@@ -1,0 +1,3371 @@
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: src/ombra/config.cpp
+msgid "a theme needs a name"
+msgstr "у темы должно быть название"
+
+#: src/ombra/config.cpp
+msgid "a theme name is at most 32 characters"
+msgstr "название темы — не длиннее 32 символов"
+
+#: src/ombra/config.cpp
+msgid "a theme name can't start or end with a space"
+msgstr "название темы не может начинаться или заканчиваться пробелом"
+
+#: src/ombra/config.cpp
+msgid "a theme name can't hold control characters"
+msgstr "в названии темы не может быть управляющих символов"
+
+#: src/ombra/config.cpp
+msgid "a preset already has that name"
+msgstr "так уже называется готовая тема"
+
+#: src/ombra/config.cpp
+msgid "another theme has that name"
+msgstr "так уже называется другая тема"
+
+#: src/ombra/engine_pipe.cpp
+msgid "Ombra — Instant Replay on"
+msgstr "Ombra — мгновенный повтор включён"
+
+#: src/ombra/engine_pipe.cpp
+msgid "Ombra — Instant Replay off"
+msgstr "Ombra — мгновенный повтор выключен"
+
+#: src/ombra/hotkey_spec.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Ombra can't bind that key."
+msgstr "Ombra не может назначить эту клавишу."
+
+#: src/ombra/hotkey_spec.cpp
+msgid "Add Ctrl, Alt or Win, or it fires while you type."
+msgstr "Добавьте Ctrl, Alt или Win, иначе она сработает при наборе текста."
+
+#: src/ombra/hotkey_spec.cpp
+msgid "Alt+F4 closes windows."
+msgstr "Alt+F4 закрывает окна."
+
+#: src/ombra/marker.cpp
+msgid "Marker"
+msgstr "Метка"
+
+#: src/ombra/marker.cpp
+msgid "Kill"
+msgstr "Убийство"
+
+#: src/ombra/marker.cpp
+msgid "Death"
+msgstr "Смерть"
+
+#: src/ombra/marker.cpp
+msgid "Assist"
+msgstr "Помощь"
+
+#: src/ombra/marker.cpp
+msgid "Win"
+msgstr "Победа"
+
+#: src/ombra/marker.cpp
+msgid "Loss"
+msgstr "Поражение"
+
+#: src/ombra/marker.cpp
+msgid "Objective"
+msgstr "Цель"
+
+#: src/ombra/marker.cpp
+msgid "Highlight"
+msgstr "Яркий момент"
+
+#: src/ombra/marker.cpp
+msgid "Round start"
+msgstr "Начало раунда"
+
+#: src/ombra/marker.cpp
+msgid "Round end"
+msgstr "Конец раунда"
+
+#: src/ombra/marker.cpp
+#: src/ombra/save_toast.h
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+#: src/ombra-ui/toast_window.cpp
+msgid "Clip saved"
+msgstr "Клип сохранён"
+
+#: src/ombra/marker.cpp
+msgid "Game start"
+msgstr "Начало игры"
+
+#: src/ombra/marker.cpp
+msgid "Game end"
+msgstr "Конец игры"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "{0} and {1} more"
+msgid_plural "{0} and {1} more"
+msgstr[0] "{0} и ещё {1}"
+msgstr[1] "{0} и ещё {1}"
+msgstr[2] "{0} и ещё {1}"
+
+#: src/ombra/save_toast.h
+#: src/ombra-ui/toast_window.cpp
+msgid "Saving clip…"
+msgstr "Сохранение клипа…"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+#: src/ombra/tray.cpp
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "{0} s"
+msgstr "{0} с"
+
+#: src/ombra/save_toast.h
+msgid "Recording clip"
+msgstr "Запись клипа"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "{0} left"
+msgstr "Осталось {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "{0} min {1} s"
+msgstr "{0} мин {1} с"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+#: src/ombra/tray.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "{0} min"
+msgstr "{0} мин"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "{0} h {1} min"
+msgstr "{0} ч {1} мин"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "{0} h"
+msgstr "{0} ч"
+
+#: src/ombra/save_toast.h
+#: src/ombra-ui/toast_window.cpp
+msgid "Recording saved"
+msgstr "Запись сохранена"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "{0} recording recovered"
+msgid_plural "{0} recordings recovered"
+msgstr[0] "Восстановлена {0} запись"
+msgstr[1] "Восстановлено {0} записи"
+msgstr[2] "Восстановлено {0} записей"
+
+#: src/ombra/save_toast.h
+#: src/ombra-ui/toast_window.cpp
+msgid "Recording recovered"
+msgstr "Запись восстановлена"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "{0} clip saved"
+msgid_plural "{0} clips saved"
+msgstr[0] "Сохранён {0} клип"
+msgstr[1] "Сохранено {0} клипа"
+msgstr[2] "Сохранено {0} клипов"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/save_toast.h
+msgid "Last {0}"
+msgstr "Последние {0}"
+
+#: src/ombra/tray.cpp
+msgid "Logs saved"
+msgstr "Логи сохранены"
+
+#: src/ombra/tray.cpp
+msgid "Attach the selected .zip to your report."
+msgstr "Приложите выделенный .zip к сообщению об ошибке."
+
+#: src/ombra/tray.cpp
+msgid "Couldn't save logs"
+msgstr "Не удалось сохранить логи"
+
+#: src/ombra/tray.cpp
+msgid "Instant Replay off"
+msgstr "Мгновенный повтор выключен"
+
+#: src/ombra/tray.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Waiting for a game"
+msgstr "Ожидание игры"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/tray.cpp
+msgid "{0} · last {1}"
+msgstr "{0} · последние {1}"
+
+#: src/ombra/tray.cpp
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Recording"
+msgstr "Запись"
+
+#: src/ombra/tray.cpp
+msgid "Save clip"
+msgstr "Сохранить клип"
+
+#: src/ombra/tray.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Instant Replay"
+msgstr "Мгновенный повтор"
+
+#: src/ombra/tray.cpp
+msgid "Open clips folder"
+msgstr "Открыть папку клипов"
+
+#: src/ombra/tray.cpp
+msgid "Settings"
+msgstr "Настройки"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra/tray.cpp
+msgid "Install update {0}"
+msgstr "Установить обновление {0}"
+
+#: src/ombra/tray.cpp
+msgid "Open Settings"
+msgstr "Открыть настройки"
+
+#: src/ombra/tray.cpp
+msgid "Get logs"
+msgstr "Собрать логи"
+
+#: src/ombra/tray.cpp
+msgid "Exit"
+msgstr "Выход"
+
+#: src/ombra-ui/clip_player.cpp
+msgid "Playback stopped with an error"
+msgstr "Воспроизведение прервалось с ошибкой"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/setup_screen.cpp
+#: src/ombra-ui/ui/widget.cpp
+msgid "{0} GB"
+msgstr "{0} ГБ"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/ui/widget.cpp
+msgid "{0} MB"
+msgstr "{0} МБ"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Clips"
+msgstr "Клипы"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Open folder"
+msgstr "Открыть папку"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Back to clips"
+msgstr "К клипам"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Save trimmed"
+msgstr "Сохранить обрезку"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replace original"
+msgstr "Заменить оригинал"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Newest"
+msgstr "Новые"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Oldest"
+msgstr "Старые"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Largest"
+msgstr "Большие"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Longest"
+msgstr "Длинные"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Game"
+msgstr "Игра"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.h
+msgid "Cancel"
+msgstr "Отмена"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Copy"
+msgstr "Копировать"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Show in folder"
+msgstr "Показать в папке"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Delete clip"
+msgstr "Удалить клип"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Get the AV1 Video Extension"
+msgstr "Установить AV1 Video Extension"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Play / pause"
+msgstr "Пуск / пауза"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Playback"
+msgstr "Воспроизведение"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Skip 5 s"
+msgstr "Перемотка 5 с"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Step a frame"
+msgstr "На кадр"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Jump to a marker"
+msgstr "К метке"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Start here"
+msgstr "Начало здесь"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Trim"
+msgstr "Обрезка"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "End here"
+msgstr "Конец здесь"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Shortcuts"
+msgstr "Горячие клавиши"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Click or press"
+msgstr "Щёлкните или нажмите"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "This clip is being trimmed"
+msgstr "Этот клип сейчас обрезается"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "It opens again when the trim is saved."
+msgstr "Он откроется, когда обрезка сохранится."
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/screens.cpp
+msgid "OK"
+msgstr "ОК"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Audio"
+msgstr "Звук"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Get the HEVC Video Extensions"
+msgstr "Установить HEVC Video Extensions"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replace the original?"
+msgstr "Заменить оригинал?"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "The trimmed clip takes the name {0}. The original goes to the Recycle Bin."
+msgstr "Обрезанный клип получит имя {0}. Оригинал отправится в корзину."
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replace"
+msgstr "Заменить"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Save without {0}"
+msgstr "Сохранить без: {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Save without {0} track"
+msgid_plural "Save without {0} tracks"
+msgstr[0] "Сохранить без {0} дорожки"
+msgstr[1] "Сохранить без {0} дорожек"
+msgstr[2] "Сохранить без {0} дорожек"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Copy edited"
+msgstr "Копировать правку"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replacing the original…"
+msgstr "Замена оригинала…"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saving a copy…"
+msgstr "Сохранение копии…"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Cancelled"
+msgstr "Отменено"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't replace the original"
+msgstr "Не удалось заменить оригинал"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't save the copy"
+msgstr "Не удалось сохранить копию"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replaced the original ({0}); the old one is in the Recycle Bin"
+msgstr "Оригинал заменён ({0}), старый — в корзине"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept"
+msgstr "Сохранено как {0}: оригинал не удалось отправить в корзину, он остался"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saved {0} ({1})"
+msgstr "Сохранено: {0} ({1})"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't start the trim"
+msgstr "Не удалось начать обрезку"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Copied"
+msgstr "Скопировано"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Copied {0}: paste it into Discord or a folder"
+msgstr "Скопировано: {0}. Можно вставить в Discord или в папку"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't copy to the clipboard"
+msgstr "Не удалось скопировать в буфер обмена"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Delete this clip?"
+msgstr "Удалить этот клип?"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0} goes to the Recycle Bin."
+msgstr "{0} отправится в корзину."
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't delete the clip"
+msgstr "Не удалось удалить клип"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Delete"
+msgstr "Удалить"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "All"
+msgstr "Все"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Looking for clips…"
+msgstr "Поиск клипов…"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0} clip · {1}"
+msgid_plural "{0} clips · {1}"
+msgstr[0] "{0} клип · {1}"
+msgstr[1] "{0} клипа · {1}"
+msgstr[2] "{0} клипов · {1}"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "No clips yet"
+msgstr "Клипов пока нет"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saved replays show up here."
+msgstr "Здесь появятся сохранённые повторы."
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions."
+msgstr "Это клип HEVC. Windows воспроизводит его через HEVC Video Extensions от Microsoft."
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "This clip is AV1. Windows plays it with Microsoft's free AV1 Video Extension."
+msgstr "Это клип AV1. Windows воспроизводит его через бесплатное AV1 Video Extension от Microsoft."
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Preview isn't available on this graphics device."
+msgstr "Предпросмотр недоступен на этом графическом устройстве."
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "This clip can't be played"
+msgstr "Этот клип не воспроизводится"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Loading…"
+msgstr "Загрузка…"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Finishing…"
+msgstr "Завершение…"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replacing {0}%"
+msgstr "Замена {0}%"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saving {0}%"
+msgstr "Сохранение {0}%"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Keeps {0} – {1}  ({2})"
+msgstr "Останется {0} – {1}  ({2})"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Drag the ends of the timeline to trim"
+msgstr "Перетащите края шкалы, чтобы обрезать"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0}  ·  starts between keyframes: saving re-encodes"
+msgstr "{0}  ·  начало между ключевыми кадрами: сохранение перекодирует"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saves and copies leave out: {0}"
+msgstr "В сохранение и копию не войдут: {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "+{0} more"
+msgid_plural "+{0} more"
+msgstr[0] "ещё {0}"
+msgstr[1] "ещё {0}"
+msgstr[2] "ещё {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/overlay_window.cpp
+msgid "Stop {0}'s recording?"
+msgstr "Остановить запись {0}?"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/overlay_window.cpp
+msgid "{0} started it and is told you stopped it."
+msgstr "Запись начало приложение {0}, ему сообщат об остановке."
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Stop"
+msgstr "Остановить"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Keep recording"
+msgstr "Продолжить запись"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Auto-Tune Failed"
+msgstr "Автонастройка не удалась"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/overlay_window.cpp
+msgid "The benchmark didn't complete: {0}"
+msgstr "Тест не завершился: {0}"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Auto-Tune Aborted"
+msgstr "Автонастройка прервана"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/overlay_window.cpp
+msgid "The benchmark was interrupted: {0}"
+msgstr "Тест прерван: {0}"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Auto-Tune Complete"
+msgstr "Автонастройка завершена"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/overlay_window.cpp
+msgid ""
+"Measured end-to-end latency p99 {0} ms.\n"
+"\n"
+"{1}"
+msgstr ""
+"Сквозная задержка p99: {0} мс.\n"
+"\n"
+"{1}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/overlay_window.cpp
+msgid ""
+"Measured end-to-end latency p99 {0} ms.\n"
+"\n"
+"{1}\n"
+"\n"
+"Apply encoder preset {2}?"
+msgstr ""
+"Сквозная задержка p99: {0} мс.\n"
+"\n"
+"{1}\n"
+"\n"
+"Применить пресет кодировщика {2}?"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Apply"
+msgstr "Применить"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Not now"
+msgstr "Не сейчас"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Ombra crashed"
+msgstr "Сбой Ombra"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Windows version and GPUs, and a memory snapshot that may hold personal details."
+msgstr "Сбой случился до завершения настройки. Отправить отчёт разработчику? В нём ошибка, версия Windows, видеокарты и снимок памяти, где могут быть личные данные."
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Send"
+msgstr "Отправить"
+
+#: src/ombra-ui/overlay_window.cpp
+msgid "Don't send"
+msgstr "Не отправлять"
+
+#: src/ombra-ui/screens.cpp
+msgid "Capture"
+msgstr "Захват"
+
+#: src/ombra-ui/screens.cpp
+msgid "Video"
+msgstr "Видео"
+
+#: src/ombra-ui/screens.cpp
+msgid "Replay"
+msgstr "Повтор"
+
+#: src/ombra-ui/screens.cpp
+msgid "Replay & Quality"
+msgstr "Повтор и качество"
+
+#: src/ombra-ui/screens.cpp
+msgid "Output"
+msgstr "Файлы"
+
+#: src/ombra-ui/screens.cpp
+msgid "Games"
+msgstr "Игры"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Appearance"
+msgstr "Оформление"
+
+#: src/ombra-ui/screens.cpp
+msgid "Look"
+msgstr "Вид"
+
+#: src/ombra-ui/screens.cpp
+msgid "Layout"
+msgstr "Расположение"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Notifications"
+msgstr "Уведомления"
+
+#: src/ombra-ui/screens.cpp
+msgid "Advanced"
+msgstr "Дополнительно"
+
+#: src/ombra-ui/screens.cpp
+msgid "Encoder"
+msgstr "Кодировщик"
+
+#: src/ombra-ui/screens.cpp
+msgid "Diagnostics"
+msgstr "Диагностика"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Always"
+msgstr "Всегда"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Only in games"
+msgstr "Только в играх"
+
+#: src/ombra-ui/screens.cpp
+msgid "Displays"
+msgstr "Дисплеи"
+
+#: src/ombra-ui/screens.cpp
+msgid "The game"
+msgstr "Игра"
+
+#: src/ombra-ui/screens.cpp
+msgid "One window"
+msgstr "Одно окно"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Dark"
+msgstr "Тёмная"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Light"
+msgstr "Светлая"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "System"
+msgstr "Как в системе"
+
+#: src/ombra-ui/screens.cpp
+msgid "True black"
+msgstr "Чёрная"
+
+#: src/ombra-ui/screens.cpp
+msgid "Slate"
+msgstr "Графит"
+
+#: src/ombra-ui/screens.cpp
+msgid "Ember"
+msgstr "Угли"
+
+#: src/ombra-ui/screens.cpp
+msgid "Forest"
+msgstr "Лес"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Sharp"
+msgstr "Острые"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Default"
+msgstr "По умолчанию"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Round"
+msgstr "Круглые"
+
+#: src/ombra-ui/screens.cpp
+msgid "Floating"
+msgstr "Отдельно"
+
+#: src/ombra-ui/screens.cpp
+msgid "Attached"
+msgstr "У края"
+
+#: src/ombra-ui/screens.cpp
+msgid "Center"
+msgstr "По центру"
+
+#: src/ombra-ui/screens.cpp
+msgid "Top"
+msgstr "Сверху"
+
+#: src/ombra-ui/screens.cpp
+msgid "Bottom"
+msgstr "Снизу"
+
+#: src/ombra-ui/screens.cpp
+msgid "Left"
+msgstr "Слева"
+
+#: src/ombra-ui/screens.cpp
+msgid "Right"
+msgstr "Справа"
+
+#: src/ombra-ui/screens.cpp
+msgid "Row"
+msgstr "В ряд"
+
+#: src/ombra-ui/screens.cpp
+msgid "Column"
+msgstr "Столбцом"
+
+#: src/ombra-ui/screens.cpp
+msgid "Match"
+msgstr "В тон"
+
+#: src/ombra-ui/screens.cpp
+msgid "Contrast"
+msgstr "Контраст"
+
+#: src/ombra-ui/screens.cpp
+msgid "Accent"
+msgstr "Акцент"
+
+#: src/ombra-ui/screens.cpp
+msgid "Top right"
+msgstr "Справа сверху"
+
+#: src/ombra-ui/screens.cpp
+msgid "Bottom right"
+msgstr "Справа снизу"
+
+#: src/ombra-ui/screens.cpp
+msgid "Top left"
+msgstr "Слева сверху"
+
+#: src/ombra-ui/screens.cpp
+msgid "Bottom left"
+msgstr "Слева снизу"
+
+#: src/ombra-ui/screens.cpp
+msgid "Card"
+msgstr "Карточка"
+
+#: src/ombra-ui/screens.cpp
+msgid "Compact"
+msgstr "Компактно"
+
+#: src/ombra-ui/screens.cpp
+msgid "Comfortable"
+msgstr "Просторно"
+
+#: src/ombra-ui/screens.cpp
+msgid "Match display"
+msgstr "Как у дисплея"
+
+#: src/ombra-ui/screens.cpp
+msgid "Native"
+msgstr "Исходное"
+
+#: src/ombra-ui/screens.cpp
+msgid "Low"
+msgstr "Низкое"
+
+#: src/ombra-ui/screens.cpp
+msgid "Medium"
+msgstr "Среднее"
+
+#: src/ombra-ui/screens.cpp
+msgid "High"
+msgstr "Высокое"
+
+#: src/ombra-ui/screens.cpp
+msgid "Ultra"
+msgstr "Максимальное"
+
+#: src/ombra-ui/screens.cpp
+msgid "Custom"
+msgstr "Своё"
+
+#: src/ombra-ui/screens.cpp
+msgid "Pad"
+msgstr "Поля"
+
+#: src/ombra-ui/screens.cpp
+msgid "Scale"
+msgstr "Масштаб"
+
+#: src/ombra-ui/screens.cpp
+msgid "Variable (VBR)"
+msgstr "Переменный (VBR)"
+
+#: src/ombra-ui/screens.cpp
+msgid "Constant (CBR)"
+msgstr "Постоянный (CBR)"
+
+#: src/ombra-ui/screens.cpp
+msgid "Constant quality"
+msgstr "Постоянное качество"
+
+#: src/ombra-ui/screens.cpp
+msgid "P1 - fastest"
+msgstr "P1 - быстрее всего"
+
+#: src/ombra-ui/screens.cpp
+msgid "P4 - balanced"
+msgstr "P4 - баланс"
+
+#: src/ombra-ui/screens.cpp
+msgid "P7 - best quality"
+msgstr "P7 - лучшее качество"
+
+#: src/ombra-ui/screens.cpp
+msgid "Fresh each save"
+msgstr "Каждый раз заново"
+
+#: src/ombra-ui/screens.cpp
+msgid "Allow overlap"
+msgstr "Разрешить перекрытие"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+#: src/ombra-ui/ui/containers.cpp
+msgid "Memory"
+msgstr "Память"
+
+#: src/ombra-ui/screens.cpp
+msgid "Disk file"
+msgstr "Файл на диске"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Automatic"
+msgstr "Автоматически"
+
+#: src/ombra-ui/screens.cpp
+msgid "Keyboard hook"
+msgstr "Перехват"
+
+#: src/ombra-ui/screens.cpp
+msgid "Polling"
+msgstr "Опрос"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Press {0} to save your replay"
+msgstr "{0} — сохранить повтор"
+
+#: src/ombra-ui/screens.cpp
+msgid "Replay Save Unconfirmed"
+msgstr "Сохранение не подтверждено"
+
+#: src/ombra-ui/screens.cpp
+msgid "The engine did not confirm this save. It may still finish. Check Clips before saving again."
+msgstr "Движок не подтвердил сохранение. Оно ещё может завершиться. Проверьте клипы, прежде чем сохранять снова."
+
+#: src/ombra-ui/screens.cpp
+msgid "Replay buffer"
+msgstr "Буфер повтора"
+
+#: src/ombra-ui/screens.cpp
+msgid "Under a minute of space left"
+msgstr "Места меньше чем на минуту"
+
+#: src/ombra-ui/screens.cpp
+msgid "Over 99 h of space left"
+msgstr "Места больше чем на 99 ч"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} min of space left"
+msgstr "Места на {0} мин"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} h {1} min of space left"
+msgstr "Места на {0} ч {1} мин"
+
+#: src/ombra-ui/screens.cpp
+msgid "Checking the space left"
+msgstr "Проверка свободного места"
+
+#: src/ombra-ui/screens.cpp
+msgid "Record"
+msgstr "Запись"
+
+#: src/ombra-ui/screens.cpp
+msgid "Now"
+msgstr "Сейчас"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} s ago"
+msgstr "{0} с назад"
+
+#: src/ombra-ui/screens.cpp
+msgid "Instant Replay is off, so recording starts now"
+msgstr "Мгновенный повтор выключен, запись начнётся сейчас"
+
+#: src/ombra-ui/screens.cpp
+msgid "Nothing held yet, so recording starts now"
+msgstr "В буфере пока пусто, запись начнётся сейчас"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Starts {0} s back"
+msgstr "Начнётся на {0} с раньше"
+
+#: src/ombra-ui/screens.cpp
+msgid "Click to start"
+msgstr "Щёлкните, чтобы начать"
+
+#: src/ombra-ui/screens.cpp
+msgid "Recording didn't stop"
+msgstr "Запись не остановилась"
+
+#: src/ombra-ui/screens.cpp
+msgid "Recording didn't start"
+msgstr "Запись не началась"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "The engine didn't answer."
+msgstr "Движок не ответил."
+
+#: src/ombra-ui/screens.cpp
+msgid "Not responding"
+msgstr "Не отвечает"
+
+#: src/ombra-ui/screens.cpp
+msgid "Off"
+msgstr "Выкл"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} display"
+msgid_plural "{0} displays"
+msgstr[0] "{0} дисплей"
+msgstr[1] "{0} дисплея"
+msgstr[2] "{0} дисплеев"
+
+#: src/ombra-ui/screens.cpp
+msgid "Your display"
+msgstr "Дисплей"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Last {0} min"
+msgstr "Последние {0} мин"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Last {0} s"
+msgstr "Последние {0} с"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0}: Ombra dropped {1}% of frames, so clips may stutter"
+msgstr "{0}: Ombra пропустила {1}% кадров, клипы могут дёргаться"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0}: the {1} sent {2} of {3} fps; Ombra dropped none"
+msgstr "{0}: {1} выдаёт {2} из {3} кадр/с; Ombra ничего не пропустила"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0}: the {1} sent {2} of {3} fps"
+msgstr "{0}: {1} выдаёт {2} из {3} кадр/с"
+
+#: src/ombra-ui/screens.cpp
+msgid "Waiting for the window"
+msgstr "Ожидание окна"
+
+#: src/ombra-ui/screens.cpp
+msgid "None"
+msgstr "Нет"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} (cross-GPU)"
+msgstr "{0} (через другой GPU)"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Buffer: {0}%  •  RAM: {1} MB  •  Encoder: {2}"
+msgstr "Буфер: {0}%  •  ОЗУ: {1} МБ  •  Кодировщик: {2}"
+
+#: src/ombra-ui/screens.cpp
+msgctxt "frame notice: the {1}"
+msgid "game"
+msgstr "игра"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Last {0} s ready"
+msgstr "Готовы последние {0} с"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Press {0} to save the last {1} second"
+msgid_plural "Press {0} to save the last {1} seconds"
+msgstr[0] "{0} — сохранить последнюю {1} секунду"
+msgstr[1] "{0} — сохранить последние {1} секунды"
+msgstr[2] "{0} — сохранить последние {1} секунд"
+
+#: src/ombra-ui/screens.cpp
+msgid "MB/min"
+msgstr "МБ/мин"
+
+#: src/ombra-ui/screens.cpp
+msgid "Mbps"
+msgstr "Мбит/с"
+
+#: src/ombra-ui/screens.cpp
+msgid "s"
+msgstr "с"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} monitor"
+msgid_plural "{0} monitors"
+msgstr[0] "{0} монитор"
+msgstr[1] "{0} монитора"
+msgstr[2] "{0} мониторов"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} source"
+msgid_plural "{0} sources"
+msgstr[0] "{0} источник"
+msgstr[1] "{0} источника"
+msgstr[2] "{0} источников"
+
+#: src/ombra-ui/screens.cpp
+msgid "MB"
+msgstr "МБ"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Reserves {0} on disk, uses up to {1} RAM ({2})"
+msgstr "Занимает {0} на диске и до {1} памяти ({2})"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Uses up to {0} RAM once full (video {1}, audio {2}; {3})"
+msgstr "До {0} памяти, когда заполнится (видео {1}, звук {2}; {3})"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Auto ({0})"
+msgstr "Авто ({0})"
+
+#: src/ombra-ui/screens.cpp
+msgid "New"
+msgstr "Новая"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "My theme {0}"
+msgstr "Моя тема {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Name"
+msgstr "Название"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Text is hard to read on Cards ({0}:1, aim for 4.5:1)."
+msgstr "Текст плохо читается на фоне карточек ({0}:1, нужно от 4.5:1)."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Muted text is hard to read on Cards ({0}:1, aim for 4.5:1)."
+msgstr "Приглушённый текст плохо читается на фоне карточек ({0}:1, нужно от 4.5:1)."
+
+#: src/ombra-ui/screens.cpp
+msgid "All themes"
+msgstr "Все темы"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Theme"
+msgstr "Тема"
+
+#: src/ombra-ui/screens.cpp
+msgid "System: follows Windows' light or dark mode."
+msgstr "Светлая или тёмная, как в Windows."
+
+#: src/ombra-ui/screens.cpp
+msgid "Selected controls, the Save button and focus rings."
+msgstr "Выбранные элементы, кнопка «Сохранить» и рамка фокуса."
+
+#: src/ombra-ui/screens.cpp
+msgid "Language"
+msgstr "Язык"
+
+#: src/ombra-ui/screens.cpp
+msgid "Auto follows Windows. Applies the next time the overlay opens."
+msgstr "«Авто» — как в Windows. Применится при следующем открытии оверлея."
+
+#: src/ombra-ui/screens.cpp
+msgid "Font"
+msgstr "Шрифт"
+
+#: src/ombra-ui/screens.cpp
+msgid "Inter and Geist ship with Ombra; System is Windows' own."
+msgstr "Inter и Geist идут с Ombra, «Как в системе» — шрифт Windows."
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Corners"
+msgstr "Углы"
+
+#: src/ombra-ui/screens.cpp
+msgid "How round every card, button and menu is."
+msgstr "Насколько скруглены карточки, кнопки и меню."
+
+#: src/ombra-ui/screens.cpp
+msgid "Density"
+msgstr "Плотность"
+
+#: src/ombra-ui/screens.cpp
+msgid "How much space rows and controls get."
+msgstr "Сколько места у строк и элементов."
+
+#: src/ombra-ui/screens.cpp
+msgid "Outlines"
+msgstr "Контуры"
+
+#: src/ombra-ui/screens.cpp
+msgid "A thin line around each card."
+msgstr "Тонкая линия вокруг каждой карточки."
+
+#: src/ombra-ui/screens.cpp
+msgid "Themes"
+msgstr "Темы"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Back"
+msgstr "Назад"
+
+#: src/ombra-ui/screens.cpp
+msgid "Presets"
+msgstr "Готовые"
+
+#: src/ombra-ui/screens.cpp
+msgid "System follows Windows' light or dark mode."
+msgstr "«Как в системе» берёт светлый или тёмный режим из Windows."
+
+#: src/ombra-ui/screens.cpp
+msgid "Your themes"
+msgstr "Свои темы"
+
+#: src/ombra-ui/screens.cpp
+msgid "Rename"
+msgstr "Переименовать"
+
+#: src/ombra-ui/screens.cpp
+msgid "Make your own"
+msgstr "Своя тема"
+
+#: src/ombra-ui/screens.cpp
+msgid "New starts from the theme you're using."
+msgstr "«Новая» начинается с текущей темы."
+
+#: src/ombra-ui/screens.cpp
+msgid "Click a colour to change it."
+msgstr "Цвет меняется щелчком по нему."
+
+#: src/ombra-ui/screens.cpp
+msgid "Pick one to change its colours, or New to copy the theme you're using."
+msgstr "Выберите тему, чтобы изменить её цвета, или «Новая», чтобы скопировать текущую."
+
+#: src/ombra-ui/screens.cpp
+msgid "Panel"
+msgstr "Панель"
+
+#: src/ombra-ui/screens.cpp
+msgid "Click an edge or the middle to place the panel"
+msgstr "Щелчок по краю или середине ставит туда панель"
+
+#: src/ombra-ui/screens.cpp
+msgid "Style"
+msgstr "Стиль"
+
+#: src/ombra-ui/screens.cpp
+msgid "Attached fuses into the edge."
+msgstr "«У края» сливается с краем экрана."
+
+#: src/ombra-ui/screens.cpp
+msgid "Tabs"
+msgstr "Вкладки"
+
+#: src/ombra-ui/screens.cpp
+msgid "Which side the page list sits on."
+msgstr "С какой стороны список страниц."
+
+#: src/ombra-ui/screens.cpp
+msgid "Home tiles"
+msgstr "Плитки на главной"
+
+#: src/ombra-ui/screens.cpp
+msgid "Side by side, or stacked."
+msgstr "Рядом или друг под другом."
+
+#: src/ombra-ui/screens.cpp
+msgid "Memory card"
+msgstr "Карточка памяти"
+
+#: src/ombra-ui/screens.cpp
+msgid "Memory use beside Settings."
+msgstr "Расход памяти рядом с настройками."
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Screen frame"
+msgstr "Рамка экрана"
+
+#: src/ombra-ui/screens.cpp
+msgid "Shape"
+msgstr "Форма"
+
+#: src/ombra-ui/screens.cpp
+msgid "Its corners, border and colour."
+msgstr "Углы, толщина и цвет."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Radius {0}"
+msgstr "Радиус {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Border {0}"
+msgstr "Толщина {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Rounds the screen's corners while the overlay is open, so it reads as one surface."
+msgstr "Скругляет углы экрана, пока открыт оверлей, и всё выглядит одной поверхностью."
+
+#: src/ombra-ui/screens.cpp
+msgid "Saves and trims, and \"Nothing new to save\"."
+msgstr "Сохранения и обрезка, а также «Нового для сохранения нет»."
+
+#: src/ombra-ui/screens.cpp
+msgid "Started, saved, recovered after a crash."
+msgstr "Начало, сохранение, восстановление после сбоя."
+
+#: src/ombra-ui/screens.cpp
+msgid "Screenshots"
+msgstr "Скриншоты"
+
+#: src/ombra-ui/screens.cpp
+msgid "Each one saved."
+msgstr "Каждый сохранённый."
+
+#: src/ombra-ui/screens.cpp
+msgid "Bookmarks"
+msgstr "Закладки"
+
+#: src/ombra-ui/screens.cpp
+msgid "Each one marked, and \"Nothing to mark\"."
+msgstr "Каждая поставленная и «Нечего отмечать»."
+
+#: src/ombra-ui/screens.cpp
+msgid "Buffer on/off"
+msgstr "Буфер вкл/выкл"
+
+#: src/ombra-ui/screens.cpp
+msgid "The replay buffer turning on or off."
+msgstr "Буфер повтора включается или выключается."
+
+#: src/ombra-ui/screens.cpp
+msgid "Problems"
+msgstr "Проблемы"
+
+#: src/ombra-ui/screens.cpp
+msgid "A failed save, a full disk, recording on the CPU."
+msgstr "Неудачное сохранение, полный диск, запись на процессоре."
+
+#: src/ombra-ui/screens.cpp
+msgid "Event"
+msgstr "Событие"
+
+#: src/ombra-ui/screens.cpp
+msgid "Popup"
+msgstr "Сообщение"
+
+#: src/ombra-ui/screens.cpp
+msgid "Sound"
+msgstr "Звук"
+
+#: src/ombra-ui/screens.cpp
+msgid "A card, or a pill as wide as its text."
+msgstr "Карточка или плашка по ширине текста."
+
+#: src/ombra-ui/screens.cpp
+msgid "Details line"
+msgstr "Подробности"
+
+#: src/ombra-ui/screens.cpp
+msgid "A second line: the clip's length and game, or why it failed."
+msgstr "Вторая строка: длина клипа и игра или причина сбоя."
+
+#: src/ombra-ui/screens.cpp
+msgid "Time bar"
+msgstr "Полоса времени"
+
+#: src/ombra-ui/screens.cpp
+msgid "A line along the card's foot runs down until it goes. Not on a pill."
+msgstr "Полоска внизу карточки убывает, пока сообщение не исчезнет. На плашке её нет."
+
+#: src/ombra-ui/screens.cpp
+msgid "Duration"
+msgstr "Длительность"
+
+#: src/ombra-ui/screens.cpp
+msgid "How long a popup stays once it has its result."
+msgstr "Сколько сообщение остаётся на экране после результата."
+
+#: src/ombra-ui/screens.cpp
+msgid "Show in recordings and streams"
+msgstr "Видно в записях и трансляциях"
+
+#: src/ombra-ui/screens.cpp
+msgid "OBS, Discord and Ombra's recordings see popups. A saved clip never shows its own."
+msgstr "Сообщения попадают в OBS, Discord и записи Ombra. В сохранённом клипе его собственного сообщения не бывает."
+
+#: src/ombra-ui/screens.cpp
+msgid "No popups. Saves and the buffer work the same; you just aren't told on screen."
+msgstr "Без сообщений. Сохранение и буфер работают как обычно, просто на экране об этом не пишется."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "{0} Mbps"
+msgstr "{0} Мбит/с"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} s of video is about {1} MB on disk, plus audio"
+msgstr "{0} с видео — около {1} МБ на диске, плюс звук"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} s of video is about {1} MB of RAM once full, plus audio"
+msgstr "{0} с видео — около {1} МБ памяти, когда заполнится, плюс звук"
+
+#: src/ombra-ui/screens.cpp
+msgid "Replay length"
+msgstr "Длина повтора"
+
+#: src/ombra-ui/screens.cpp
+msgid "Keep it in"
+msgstr "Где хранить"
+
+#: src/ombra-ui/screens.cpp
+msgid "The file is recreated on every start; it doesn't survive a restart."
+msgstr "Файл создаётся заново при каждом запуске и не переживает перезапуск."
+
+#: src/ombra-ui/screens.cpp
+msgid "Memory is fastest; a disk file trades RAM for disk space."
+msgstr "Память быстрее всего, а файл на диске экономит память за счёт места на диске."
+
+#: src/ombra-ui/screens.cpp
+msgid "Folder"
+msgstr "Папка"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Records {0} × {1}, scaled down"
+msgstr "Запись {0} × {1}, с уменьшением"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Records {0} × {1}"
+msgstr "Запись {0} × {1}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Resolution"
+msgstr "Разрешение"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Records {0} fps, your display's rate"
+msgstr "Запись {0} fps, как у дисплея"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Your display runs at {0} Hz"
+msgstr "Частота дисплея {0} Гц"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} fps"
+msgstr "{0} кадр/с"
+
+#: src/ombra-ui/screens.cpp
+msgid "Framerate"
+msgstr "Частота кадров"
+
+#: src/ombra-ui/screens.cpp
+msgid "Codec"
+msgstr "Кодек"
+
+#: src/ombra-ui/screens.cpp
+msgid "Plays in every app"
+msgstr "Открывается везде"
+
+#: src/ombra-ui/screens.cpp
+msgid "Smaller than H.264, needs Windows' HEVC Video Extensions"
+msgstr "Меньше, чем H.264, нужно расширение HEVC для Windows"
+
+#: src/ombra-ui/screens.cpp
+msgid "Sharper at the same bitrate"
+msgstr "Чётче при том же битрейте"
+
+#: src/ombra-ui/screens.cpp
+msgid "This GPU can't record HEVC, so it falls back to H.264"
+msgstr "Этот GPU не записывает HEVC, поэтому запись пойдёт в H.264"
+
+#: src/ombra-ui/screens.cpp
+msgid "Your NVIDIA driver is too old for AV1, so it falls back to H.264"
+msgstr "Драйвер NVIDIA слишком старый для AV1, поэтому запись пойдёт в H.264"
+
+#: src/ombra-ui/screens.cpp
+msgid "This GPU can't record AV1, so it falls back to H.264"
+msgstr "Этот GPU не записывает AV1, поэтому запись пойдёт в H.264"
+
+#: src/ombra-ui/screens.cpp
+msgid "More is sharper, and makes the replay bigger"
+msgstr "Чем больше, тем чётче картинка и тем больше повтор"
+
+#: src/ombra-ui/screens.cpp
+msgid "Your own number, in 1 Mbps steps"
+msgstr "Своё значение, шаг 1 Мбит/с"
+
+#: src/ombra-ui/screens.cpp
+msgid "Bitrate"
+msgstr "Битрейт"
+
+#: src/ombra-ui/screens.cpp
+msgid "The CPU (x264)"
+msgstr "Процессор (x264)"
+
+#: src/ombra-ui/screens.cpp
+msgid ", which drives this display"
+msgstr ", он выводит этот дисплей"
+
+#: src/ombra-ui/screens.cpp
+msgid ", not the GPU driving this display"
+msgstr ", не тот GPU, что выводит этот дисплей"
+
+#: src/ombra-ui/screens.cpp
+msgid "Chosen on Advanced > Encoder"
+msgstr "Выбирается в «Дополнительно > Кодировщик»"
+
+#: src/ombra-ui/screens.cpp
+msgid "Change"
+msgstr "Изменить"
+
+#: src/ombra-ui/screens.cpp
+msgid "Recording GPU"
+msgstr "GPU для записи"
+
+#: src/ombra-ui/screens.cpp
+msgid "Saved clips"
+msgstr "Сохранённые клипы"
+
+#: src/ombra-ui/screens.cpp
+msgid "Where a save puts its clip."
+msgstr "Куда попадают сохранённые клипы."
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "A folder per game"
+msgstr "Папка для каждой игры"
+
+#: src/ombra-ui/screens.cpp
+msgid "A Valorant clip goes in Valorant, the desktop's in the folder itself."
+msgstr "Клип из Valorant попадает в папку Valorant, клип рабочего стола — в саму папку."
+
+#: src/ombra-ui/screens.cpp
+msgid "Every clip goes in the folder itself."
+msgstr "Все клипы попадают в саму папку."
+
+#: src/ombra-ui/screens.cpp
+msgid "Date"
+msgstr "Дата"
+
+#: src/ombra-ui/screens.cpp
+msgid "Time"
+msgstr "Время"
+
+#: src/ombra-ui/screens.cpp
+msgid "Monitor"
+msgstr "Дисплей"
+
+#: src/ombra-ui/screens.cpp
+msgid "File name"
+msgstr "Имя файла"
+
+#: src/ombra-ui/screens.cpp
+msgid "Monitor adds the monitor's name when you record several, except on the first one."
+msgstr "«Дисплей» добавляет имя дисплея, когда их записывается несколько, кроме первого."
+
+#: src/ombra-ui/screens.cpp
+msgid "Added by you"
+msgstr "Добавлена вручную"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Matches any {0}, wherever it runs from."
+msgstr "Подходит любой {0}, откуда бы он ни запускался."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "A shared {0}: every program it runs counts as this game."
+msgstr "Общий {0}: любая программа, которую он запускает, считается этой игрой."
+
+#: src/ombra-ui/screens.cpp
+msgid "Browse for a folder…"
+msgstr "Выбрать папку…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Ombra's engine didn't answer, so installed games aren't listed. Only the ones you added are."
+msgstr "Движок Ombra не ответил, поэтому установленных игр в списке нет, только добавленные вручную."
+
+#: src/ombra-ui/screens.cpp
+msgid "Riot, Steam, Epic, GOG and Ubisoft Connect games are found on their own. Switch one off and it never counts as a game."
+msgstr "Игры из Riot, Steam, Epic, GOG и Ubisoft Connect находятся сами. Выключенная здесь программа больше не считается игрой."
+
+#: src/ombra-ui/screens.cpp
+msgid "Looked like a game"
+msgstr "Похоже на игру"
+
+#: src/ombra-ui/screens.cpp
+msgid "Looking for installed games…"
+msgstr "Поиск установленных игр…"
+
+#: src/ombra-ui/screens.cpp
+msgid "No games yet. Riot, Steam, Epic, GOG and Ubisoft Connect games show up here on their own; add any other from ⋯."
+msgstr "Игр пока нет. Игры из Riot, Steam, Epic, GOG и Ubisoft Connect появятся здесь сами, а другие можно добавить через ⋯."
+
+#: src/ombra-ui/screens.cpp
+msgid "It's a game"
+msgstr "Это игра"
+
+#: src/ombra-ui/screens.cpp
+msgid "Not a game"
+msgstr "Не игра"
+
+#: src/ombra-ui/screens.cpp
+msgid "Remove"
+msgstr "Удалить"
+
+#: src/ombra-ui/screens.cpp
+msgid "Done"
+msgstr "Готово"
+
+#: src/ombra-ui/screens.cpp
+msgid "Add game"
+msgstr "Добавить игру"
+
+#: src/ombra-ui/screens.cpp
+msgid "Rescan launchers"
+msgstr "Обновить список лаунчеров"
+
+#: src/ombra-ui/screens.cpp
+msgid "Edit list"
+msgstr "Изменить список"
+
+#: src/ombra-ui/screens.cpp
+msgid "Auto"
+msgstr "Авто"
+
+#: src/ombra-ui/screens.cpp
+msgid "Display's GPU; NVIDIA in games"
+msgstr "GPU дисплея, в играх NVIDIA"
+
+#: src/ombra-ui/screens.cpp
+msgid "Picks the CPU"
+msgstr "Выбран процессор"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Picks {0}"
+msgstr "Выбран {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Fell back to the CPU"
+msgstr "Переход на процессор"
+
+#: src/ombra-ui/screens.cpp
+msgid "CPU"
+msgstr "Процессор"
+
+#: src/ombra-ui/screens.cpp
+msgid "x264 · heavy on the CPU"
+msgstr "x264 · грузит процессор"
+
+#: src/ombra-ui/screens.cpp
+msgid "Recording now"
+msgstr "Идёт запись"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} · drives the display"
+msgstr "{0} · выводит изображение"
+
+#: src/ombra-ui/screens.cpp
+msgid "Driver too old"
+msgstr "Старый драйвер"
+
+#: src/ombra-ui/screens.cpp
+msgid "Waiting for the engine to report its GPUs."
+msgstr "Движок ещё не сообщил, какие есть GPU."
+
+#: src/ombra-ui/screens.cpp
+msgid "Your NVIDIA driver is too old for Ombra's GPU encoder, so it records on the CPU. That takes several cores and can lower your game's FPS. Update the driver from NVIDIA's website or the NVIDIA app, then restart Ombra."
+msgstr "Драйвер NVIDIA слишком старый для GPU-кодировщика Ombra, поэтому запись идёт на процессоре. Это занимает несколько ядер и может снизить FPS в игре. Драйвер можно обновить на сайте NVIDIA или в приложении NVIDIA, затем перезапустить Ombra."
+
+#: src/ombra-ui/screens.cpp
+msgid "No GPU encoder would start, so Ombra records on the CPU. That takes several cores and can lower your game's FPS; updating the GPU driver usually fixes it."
+msgstr "Ни один GPU-кодировщик не запустился, поэтому Ombra пишет на процессоре. Это занимает несколько ядер и может снизить FPS в игре. Обычно помогает обновление драйвера GPU."
+
+#: src/ombra-ui/screens.cpp
+msgid "The CPU encoder works on any PC but takes several cores while recording, which can lower your game's FPS. Pick a GPU if one works."
+msgstr "Кодировщик на процессоре работает на любом ПК, но при записи занимает несколько ядер, и FPS в игре может упасть. Если GPU работает, лучше выбрать его."
+
+#: src/ombra-ui/screens.cpp
+msgid "Auto records on the GPU that drives the display, and on NVIDIA while a game runs there: it encodes better and is awake anyway. Switching rebuilds the pipeline; a clip can't span the switch."
+msgstr "«Авто» пишет на GPU, который выводит дисплей, а пока на NVIDIA идёт игра — на NVIDIA: он кодирует лучше и всё равно не простаивает. Переключение перестраивает конвейер, и клип не может захватить момент переключения."
+
+#: src/ombra-ui/screens.cpp
+msgid "HEVC"
+msgstr "HEVC"
+
+#: src/ombra-ui/screens.cpp
+msgid "The CPU encoder records H.264 only."
+msgstr "Кодировщик на процессоре пишет только H.264."
+
+#: src/ombra-ui/screens.cpp
+msgid "This GPU can't encode HEVC, so it records H.264."
+msgstr "Этот GPU не кодирует HEVC, поэтому пишет H.264."
+
+#: src/ombra-ui/screens.cpp
+msgid "AV1"
+msgstr "AV1"
+
+#: src/ombra-ui/screens.cpp
+msgid "The CPU encoder records H.264: AV1 on the CPU is too slow to record live."
+msgstr "Кодировщик на процессоре пишет H.264: AV1 на процессоре слишком медленный для записи на лету."
+
+#: src/ombra-ui/screens.cpp
+msgid "Your NVIDIA driver is too old for AV1, so this GPU records H.264. Update the driver from NVIDIA's website or the NVIDIA app, then restart Ombra."
+msgstr "Драйвер NVIDIA слишком старый для AV1, поэтому этот GPU пишет H.264. Драйвер можно обновить на сайте NVIDIA или в приложении NVIDIA, затем перезапустить Ombra."
+
+#: src/ombra-ui/screens.cpp
+msgid "This GPU can't encode AV1, so it records H.264."
+msgstr "Этот GPU не кодирует AV1, поэтому пишет H.264."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "This GPU codes AV1 exactly only at multiples of {0}×{1}."
+msgstr "Этот GPU кодирует AV1 точно только при размерах, кратных {0}×{1}."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "At {0} it records H.264."
+msgstr "При {0} запись идёт в H.264."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} black lines along the bottom and {1} black columns on the right"
+msgstr "снизу чёрных строк: {0}, справа чёрных столбцов: {1}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} black lines along the bottom"
+msgstr "снизу чёрных строк: {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} black columns on the right"
+msgstr "справа чёрных столбцов: {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Pad records AV1 at {0}, with {1}."
+msgstr "С полями AV1 пишется в {0}, {1}."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Scale records AV1 at {0}, squeezed slightly from {1}."
+msgstr "С масштабом AV1 пишется в {0}, чуть сжатым из {1}."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "AV1 at {0}"
+msgstr "AV1 при {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Recording H.264 right now: this GPU didn't open AV1. The log says why."
+msgstr "Сейчас запись идёт в H.264: этот GPU не открыл AV1. Причина — в журнале."
+
+#: src/ombra-ui/screens.cpp
+msgid "Recording H.264 right now: this GPU didn't open HEVC. The log says why."
+msgstr "Сейчас запись идёт в H.264: этот GPU не открыл HEVC. Причина — в журнале."
+
+#: src/ombra-ui/screens.cpp
+msgid "Encoding"
+msgstr "Кодирование"
+
+#: src/ombra-ui/screens.cpp
+msgid "Quality"
+msgstr "Качество"
+
+#: src/ombra-ui/screens.cpp
+msgid "Holds a quality level instead of a bitrate. Lower CQ looks better and makes bigger files, so how many seconds fit in the buffer varies."
+msgstr "Держит уровень качества вместо битрейта. Меньший CQ — лучше картинка и больше файлы, поэтому число секунд в буфере меняется."
+
+#: src/ombra-ui/screens.cpp
+msgid "Bitrate stays at the target all the time: predictable size, a little softer in busy scenes."
+msgstr "Битрейт всё время равен целевому: размер предсказуем, в динамичных сценах картинка чуть мягче."
+
+#: src/ombra-ui/screens.cpp
+msgid "Bitrate follows the scene and peaks at the number beside it. Auto is 1.25× the target."
+msgstr "Битрейт следует за сценой, пик — число рядом. «Авто» — 1.25× от целевого."
+
+#: src/ombra-ui/screens.cpp
+msgid "Rate control"
+msgstr "Режим битрейта"
+
+#: src/ombra-ui/screens.cpp
+msgid "Auto-Tune"
+msgstr "Автонастройка"
+
+#: src/ombra-ui/screens.cpp
+msgid "Preset"
+msgstr "Пресет"
+
+#: src/ombra-ui/screens.cpp
+msgid "On AMD it has three steps: P1-P3 speed, P4-P5 balanced, P6-P7 quality."
+msgstr "У AMD три ступени: P1-P3 скорость, P4-P5 баланс, P6-P7 качество."
+
+#: src/ombra-ui/screens.cpp
+msgid "Slower looks better and costs more GPU time."
+msgstr "Медленнее — лучше картинка и больше нагрузка на GPU."
+
+#: src/ombra-ui/screens.cpp
+msgid "Keyframes"
+msgstr "Ключевые кадры"
+
+#: src/ombra-ui/screens.cpp
+msgid "Shorter gives finer save points for 10-15% more bitrate."
+msgstr "Короче — точнее точки сохранения, ценой 10-15% битрейта."
+
+#: src/ombra-ui/screens.cpp
+msgid "This closes this panel and draws a small window on the desktop for a few seconds to benchmark latency. Make sure no games are currently fullscreen in the foreground. Results appear here the next time you open Settings."
+msgstr "Панель закроется, а на рабочем столе на несколько секунд появится небольшое окно для замера задержки. На переднем плане не должно быть игры на весь экран. Результаты появятся здесь при следующем открытии настроек."
+
+#: src/ombra-ui/screens.cpp
+msgid "Startup"
+msgstr "Запуск"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Start with Windows"
+msgstr "Запуск вместе с Windows"
+
+#: src/ombra-ui/screens.cpp
+msgid "Ombra starts in the background when you sign in, so the replay buffer is ready before your first game."
+msgstr "Ombra запускается в фоне при входе в систему, и буфер повтора готов ещё до первой игры."
+
+#: src/ombra-ui/screens.cpp
+msgid "Updates"
+msgstr "Обновления"
+
+#: src/ombra-ui/screens.cpp
+msgid "Install now"
+msgstr "Установить"
+
+#: src/ombra-ui/screens.cpp
+msgid "Release notes"
+msgstr "Что нового"
+
+#: src/ombra-ui/screens.cpp
+msgid "Checking…"
+msgstr "Проверка…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Check now"
+msgstr "Проверить"
+
+#: src/ombra-ui/screens.cpp
+msgid "Check for updates"
+msgstr "Проверять обновления"
+
+#: src/ombra-ui/screens.cpp
+msgid "Looks for a new release on GitHub twice a day."
+msgstr "Ищет новую версию на GitHub дважды в день."
+
+#: src/ombra-ui/screens.cpp
+msgid "Install automatically"
+msgstr "Устанавливать автоматически"
+
+#: src/ombra-ui/screens.cpp
+msgid "While you're away from the PC and no game is running. Installing restarts Ombra, which empties the replay buffer."
+msgstr "Пока за ПК никого нет и игра не запущена. Установка перезапускает Ombra, и буфер повтора очищается."
+
+#: src/ombra-ui/screens.cpp
+msgid "Setup"
+msgstr "Настройка"
+
+#: src/ombra-ui/screens.cpp
+msgid "Run setup again"
+msgstr "Пройти заново"
+
+#: src/ombra-ui/screens.cpp
+msgid "First-run setup"
+msgstr "Первоначальная настройка"
+
+#: src/ombra-ui/screens.cpp
+msgid "Go through the recommendations for this PC again."
+msgstr "Ещё раз пройти рекомендации для этого ПК."
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Share with the developer"
+msgstr "Отправлять разработчику"
+
+#: src/ombra-ui/screens.cpp
+msgid "Troubleshooting"
+msgstr "Устранение неполадок"
+
+#: src/ombra-ui/screens.cpp
+msgid "Open GitHub issue"
+msgstr "Issue на GitHub"
+
+#: src/ombra-ui/screens.cpp
+msgid "Sending…"
+msgstr "Отправка…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Send to developer"
+msgstr "Отправить разработчику"
+
+#: src/ombra-ui/screens.cpp
+msgid "Saving…"
+msgstr "Сохранение…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Save zip"
+msgstr "Сохранить zip"
+
+#: src/ombra-ui/screens.cpp
+msgid "Logs for a bug report"
+msgstr "Журналы для отчёта об ошибке"
+
+#: src/ombra-ui/screens.cpp
+msgid "3 days of logs and tracking files, crash reports, settings and system info, user name and paths removed."
+msgstr "Журналы и файлы отслеживания за 3 дня, отчёты о сбоях, настройки и сведения о системе. Имя пользователя и пути удалены."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Sent as {0}. Open an issue to say what went wrong."
+msgstr "Отправлено как {0}. Что пошло не так, можно описать в issue."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Still sending {0}. It shows under What was sent when done."
+msgstr "{0} ещё отправляется. Когда закончится, появится в списке «Отправлено с этого ПК»."
+
+#: src/ombra-ui/screens.cpp
+msgid "Couldn't send. Save the zip for a GitHub issue instead."
+msgstr "Не удалось отправить. Вместо этого можно сохранить zip для issue на GitHub."
+
+#: src/ombra-ui/screens.cpp
+msgid "This copy can't send. Save the zip for a GitHub issue."
+msgstr "Эта копия не умеет отправлять. Можно сохранить zip для issue на GitHub."
+
+#: src/ombra-ui/screens.cpp
+msgid "Couldn't collect logs. Save the zip for a GitHub issue."
+msgstr "Не удалось собрать журналы. Можно сохранить zip для issue на GitHub."
+
+#: src/ombra-ui/screens.cpp
+msgid "Sent 5 times today. Save the zip for a GitHub issue."
+msgstr "Сегодня отправлено уже 5 раз. Можно сохранить zip для issue на GitHub."
+
+#: src/ombra-ui/screens.cpp
+msgid "Detailed logging"
+msgstr "Подробный журнал"
+
+#: src/ombra-ui/screens.cpp
+msgid "For a problem that's hard to pin down. Leave it off unless asked."
+msgstr "Для проблемы, которую трудно поймать. Без просьбы не включать."
+
+#: src/ombra-ui/screens.cpp
+msgid "Resource tracking"
+msgstr "Отслеживание ресурсов"
+
+#: src/ombra-ui/screens.cpp
+msgid "Ombra's memory, CPU, GPU and frame pacing every 30 s, kept on this PC (up to 50 MB)."
+msgstr "Память, процессор, GPU и плавность кадров Ombra каждые 30 с, хранится на этом ПК (до 50 МБ)."
+
+#: src/ombra-ui/screens.cpp
+msgid "Logs and tracking files"
+msgstr "Журналы и файлы отслеживания"
+
+#: src/ombra-ui/screens.cpp
+msgid "Unscrubbed, to read yourself."
+msgstr "Без очистки, для чтения самому."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Couldn't save the logs: {0}"
+msgstr "Не удалось сохранить журналы: {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Error reports"
+msgstr "Ошибки"
+
+#: src/ombra-ui/screens.cpp
+msgid "+ Usage"
+msgstr "+ Использование"
+
+#: src/ombra-ui/screens.cpp
+msgid "Nothing is sent."
+msgstr "Ничего не отправляется."
+
+#: src/ombra-ui/screens.cpp
+msgid "Logs stay on this PC for a bug report you send yourself."
+msgstr "Журналы остаются на этом ПК для отчёта об ошибке, который отправляется вручную."
+
+#: src/ombra-ui/screens.cpp
+msgid "Nothing leaves this PC."
+msgstr "Ничего не покидает этот ПК."
+
+#: src/ombra-ui/screens.cpp
+msgid "Crashes and failed recordings are sent."
+msgstr "Отправляются сбои и неудачные записи."
+
+#: src/ombra-ui/screens.cpp
+msgid "With your GPU, settings and recent log lines, paths and window titles removed. A crash snapshot may still hold one. No ID."
+msgstr "Вместе с GPU, настройками и последними строками журнала; пути и заголовки окон удалены. В снимке сбоя они ещё могут встретиться. Без ID."
+
+#: src/ombra-ui/screens.cpp
+msgid "Crashes and failed recordings."
+msgstr "Сбои и неудачные записи."
+
+#: src/ombra-ui/screens.cpp
+msgid "Also how Ombra runs on this PC."
+msgstr "А также как Ombra работает на этом ПК."
+
+#: src/ombra-ui/screens.cpp
+msgid "Daily performance numbers and settings, and per game: its exe name, how long you played and how it was recorded. With a random ID for this install."
+msgstr "Ежедневные показатели производительности и настройки, а по каждой игре — имя exe, сколько в неё играли и как она записывалась. Со случайным ID этой установки."
+
+#: src/ombra-ui/screens.cpp
+msgid "Also daily performance, settings and the games recorded."
+msgstr "А также производительность за день, настройки и записанные игры."
+
+#: src/ombra-ui/screens.cpp
+msgid "timed out"
+msgstr "истекло время ожидания"
+
+#: src/ombra-ui/screens.cpp
+msgid "no connection"
+msgstr "нет соединения"
+
+#: src/ombra-ui/screens.cpp
+msgid "too many reports, tried again later"
+msgstr "слишком много отчётов, повтор позже"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "server error ({0})"
+msgstr "ошибка сервера ({0})"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "refused ({0})"
+msgstr "отклонено ({0})"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} byte"
+msgid_plural "{0} bytes"
+msgstr[0] "{0} байт"
+msgstr[1] "{0} байта"
+msgstr[2] "{0} байт"
+
+#: src/ombra-ui/screens.cpp
+msgid "KB"
+msgstr "КБ"
+
+#: src/ombra-ui/screens.cpp
+msgid "Crash report"
+msgstr "Отчёт о сбое"
+
+#: src/ombra-ui/screens.cpp
+msgid "Error report"
+msgstr "Отчёт об ошибке"
+
+#: src/ombra-ui/screens.cpp
+msgid "Daily health"
+msgstr "Состояние за день"
+
+#: src/ombra-ui/screens.cpp
+msgid "Game sessions"
+msgstr "Игровые сессии"
+
+#: src/ombra-ui/screens.cpp
+msgid "Daily usage"
+msgstr "Использование за день"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Settings and performance for {0}"
+msgstr "Настройки и производительность за {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Logs you sent"
+msgstr "Отправленные журналы"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "A zip of {0}"
+msgstr "Архив zip: {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Report"
+msgstr "Отчёт"
+
+#: src/ombra-ui/screens.cpp
+msgid "Sent"
+msgstr "Отправлено"
+
+#: src/ombra-ui/screens.cpp
+msgid "Not confirmed"
+msgstr "Не подтверждено"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Not sent: {0}"
+msgstr "Не отправлено: {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Sent from this PC"
+msgstr "Отправлено с этого ПК"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Each report is written here before it leaves this PC. The last {0} are kept."
+msgstr "Каждый отчёт записывается сюда до того, как покинуть этот ПК. Хранятся последние {0}."
+
+#: src/ombra-ui/screens.cpp
+msgid "Nothing has been sent from this PC."
+msgstr "С этого ПК ничего не отправлялось."
+
+#: src/ombra-ui/screens.cpp
+msgid "Copied the whole record."
+msgstr "Запись скопирована целиком."
+
+#: src/ombra-ui/screens.cpp
+msgid "Open in Notepad"
+msgstr "Открыть в Блокноте"
+
+#: src/ombra-ui/screens.cpp
+msgid "Save replay"
+msgstr "Сохранить повтор"
+
+#: src/ombra-ui/screens.cpp
+msgid "Screenshot"
+msgstr "Скриншот"
+
+#: src/ombra-ui/screens.cpp
+msgid "Saves the current frame as a PNG"
+msgstr "Сохраняет текущий кадр в PNG"
+
+#: src/ombra-ui/screens.cpp
+msgid "Pauses or resumes the replay buffer"
+msgstr "Приостанавливает и возобновляет буфер повтора"
+
+#: src/ombra-ui/screens.cpp
+msgid "Starts or stops your own recording"
+msgstr "Начинает и останавливает запись"
+
+#: src/ombra-ui/screens.cpp
+msgid "Bookmark"
+msgstr "Закладка"
+
+#: src/ombra-ui/screens.cpp
+msgid "Marks this moment in your clips and recording"
+msgstr "Отмечает этот момент в клипах и записи"
+
+#: src/ombra-ui/screens.cpp
+msgid "Open overlay"
+msgstr "Открыть оверлей"
+
+#: src/ombra-ui/screens.cpp
+msgid "Opens and closes this overlay"
+msgstr "Открывает и закрывает этот оверлей"
+
+#: src/ombra-ui/screens.cpp
+msgid "another shortcut"
+msgstr "другая горячая клавиша"
+
+#: src/ombra-ui/screens.cpp
+msgid "keyboard hook"
+msgstr "перехват клавиатуры"
+
+#: src/ombra-ui/screens.cpp
+msgid "polling"
+msgstr "опрос"
+
+#: src/ombra-ui/screens.cpp
+msgid "unknown"
+msgstr "неизвестно"
+
+#: src/ombra-ui/screens.cpp
+msgid "Press the new shortcut. Esc cancels."
+msgstr "Нажмите новое сочетание клавиш. Esc — отмена."
+
+#: src/ombra-ui/screens.cpp
+msgid "Click a shortcut, then press the new keys. Each needs Ctrl, Alt or Win, so it can't fire while you type."
+msgstr "Щёлкните горячую клавишу и нажмите новое сочетание. В каждом нужен Ctrl, Alt или Win, чтобы оно не срабатывало при наборе текста."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Saves the last {0} as a clip"
+msgstr "Сохраняет последние {0} как клип"
+
+#: src/ombra-ui/screens.cpp
+msgid "Saves the replay buffer as a clip"
+msgstr "Сохраняет буфер повтора как клип"
+
+#: src/ombra-ui/screens.cpp
+msgid "Not working: another app holds this shortcut. Pick another, or use Automatic below."
+msgstr "Не работает: сочетание занято другим приложением. Подойдёт другое сочетание или способ «Автоматически» ниже."
+
+#: src/ombra-ui/screens.cpp
+msgid "Not working: Windows refused it. The log has the details."
+msgstr "Не работает: Windows отказала. Подробности в журнале."
+
+#: src/ombra-ui/screens.cpp
+msgid "Shared"
+msgstr "Общая"
+
+#: src/ombra-ui/screens.cpp
+msgid "Another app registered this shortcut first. Ombra still hears it through a keyboard hook."
+msgstr "Другое приложение заняло это сочетание первым. Ombra всё равно слышит его через перехват клавиатуры."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "already used by {0}."
+msgstr "уже занято: {0}."
+
+#: src/ombra-ui/screens.cpp
+msgid "Remove this shortcut"
+msgstr "Убрать горячую клавишу"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Reset to {0}"
+msgstr "Сбросить на {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Polling, the default, reads the keys itself, so it works in games that block the other methods; an app sharing a shortcut still reacts to it. Automatic registers each shortcut with Windows and falls back to a keyboard hook when another app already holds it."
+msgstr "«Опрос» (по умолчанию) сам читает клавиши и работает в играх, которые блокируют другие способы; приложение с тем же сочетанием тоже на него реагирует. «Автоматически» регистрирует каждое сочетание в Windows, а если оно уже занято другим приложением, переходит на перехват клавиатуры."
+
+#: src/ombra-ui/screens.cpp
+msgid "Hotkey method"
+msgstr "Способ"
+
+#: src/ombra-ui/screens.cpp
+msgid "Can't reach the engine, so which method is live is unknown."
+msgstr "Движок недоступен, поэтому неизвестно, какой способ работает."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Not working: {0}."
+msgstr "Не работает: {0}."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "All shortcuts working, via {0}."
+msgstr "Все горячие клавиши работают, способ: {0}."
+
+#: src/ombra-ui/screens.cpp
+msgid "No game running"
+msgstr "Игра не запущена"
+
+#: src/ombra-ui/screens.cpp
+msgid "Starts when a game opens"
+msgstr "Ждёт запуска игры"
+
+#: src/ombra-ui/screens.cpp
+msgid "Open now"
+msgstr "Сейчас открыта"
+
+#: src/ombra-ui/screens.cpp
+msgid "One program's window, while it's open."
+msgstr "Окно одной программы, пока она открыта."
+
+#: src/ombra-ui/screens.cpp
+msgid "The game's window, while a game from your Games list is open."
+msgstr "Окно игры, пока открыта игра из списка «Игры»."
+
+#: src/ombra-ui/screens.cpp
+msgid "The game's window while one is open, the checked displays otherwise."
+msgstr "Окно игры, пока она открыта, а иначе — отмеченные дисплеи."
+
+#: src/ombra-ui/screens.cpp
+msgid "Each checked display, as its own file."
+msgstr "Каждый отмеченный дисплей — отдельным файлом."
+
+#: src/ombra-ui/screens.cpp
+msgid "When to record"
+msgstr "Когда записывать"
+
+#: src/ombra-ui/screens.cpp
+msgid "Doesn't apply while Capture records one window: that records while its program is open."
+msgstr "Не действует, пока записывается одно окно: оно записывается, пока открыта его программа."
+
+#: src/ombra-ui/screens.cpp
+msgid "Always, or only while a game from your Games list is open."
+msgstr "Всегда или только пока открыта игра из списка «Игры»."
+
+#: src/ombra-ui/screens.cpp
+msgid "Records only while a game from your Games list is open."
+msgstr "Запись идёт, только пока открыта игра из списка «Игры»."
+
+#: src/ombra-ui/screens.cpp
+msgid "Records all of each checked display, but only while a game from your Games list is open."
+msgstr "Отмеченные дисплеи записываются целиком, но только пока открыта игра из списка «Игры»."
+
+#: src/ombra-ui/screens.cpp
+msgid "Mouse cursor"
+msgstr "Курсор мыши"
+
+#: src/ombra-ui/screens.cpp
+msgid "Shows the pointer in the recording."
+msgstr "Показывает указатель в записи."
+
+#: src/ombra-ui/screens.cpp
+msgid "What gets recorded"
+msgstr "Что записывается"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is open: recording your displays"
+msgstr "Открыта игра {0}: идёт запись дисплеев"
+
+#: src/ombra-ui/screens.cpp
+msgid "No game open: not recording"
+msgstr "Игра не открыта: запись не идёт"
+
+#: src/ombra-ui/screens.cpp
+msgid "Loading displays…"
+msgstr "Загрузка дисплеев…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Changing which displays are checked restarts Ombra and clears the replay buffer."
+msgstr "Если отметить другие дисплеи, Ombra перезапустится и буфер повтора очистится."
+
+#: src/ombra-ui/screens.cpp
+msgid "Changing which are checked restarts Ombra and clears the replay buffer."
+msgstr "Если отметить другие дисплеи, Ombra перезапустится и буфер повтора очистится."
+
+#: src/ombra-ui/screens.cpp
+msgid "While a game is open"
+msgstr "Пока открыта игра"
+
+#: src/ombra-ui/screens.cpp
+msgid "While no game is open"
+msgstr "Пока игры нет"
+
+#: src/ombra-ui/screens.cpp
+msgid "Show"
+msgstr "Показать"
+
+#: src/ombra-ui/screens.cpp
+msgid "Hidden from this list."
+msgstr "Скрыт из этого списка."
+
+#: src/ombra-ui/screens.cpp
+msgid "Window"
+msgstr "Окно"
+
+#: src/ombra-ui/screens.cpp
+msgid "Changing it briefly pauses recording."
+msgstr "Смена окна ненадолго прерывает запись."
+
+#: src/ombra-ui/screens.cpp
+msgid "Loading windows…"
+msgstr "Загрузка окон…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Not running"
+msgstr "Не запущено"
+
+#: src/ombra-ui/screens.cpp
+msgid "Show fewer"
+msgstr "Свернуть"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Show all {0}"
+msgstr "Показать все ({0})"
+
+#: src/ombra-ui/screens.cpp
+msgid "No windows to capture right now."
+msgstr "Сейчас нет окон для захвата."
+
+#: src/ombra-ui/screens.cpp
+msgid "Mark as game"
+msgstr "Отметить как игру"
+
+#: src/ombra-ui/screens.cpp
+msgid "Up to date"
+msgstr "Последняя версия"
+
+#: src/ombra-ui/screens.cpp
+msgid "Up to date· checked just now"
+msgstr "Последняя версия · проверено только что"
+
+#: src/ombra-ui/screens.cpp
+msgid "Asking Ombra…"
+msgstr "Запрос к Ombra…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Ombra isn't answering, so the update status is unknown."
+msgstr "Ombra не отвечает, поэтому статус обновлений неизвестен."
+
+#: src/ombra-ui/screens.cpp
+msgid "Updates are off in this test instance."
+msgstr "В этом тестовом экземпляре обновления выключены."
+
+#: src/ombra-ui/screens.cpp
+msgid "Checking for updates…"
+msgstr "Проверка обновлений…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Downloading the update…"
+msgstr "Загрузка обновления…"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Installing {0}. Ombra restarts by itself."
+msgstr "Установка версии {0}. Ombra перезапустится сама."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is ready. It installs the next time you're away and no game is running."
+msgstr "Версия {0} готова. Установится, когда за ПК никого не будет и игра не будет запущена."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is ready to install."
+msgstr "Версия {0} готова к установке."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is out. Scoop installs it: scoop update ombra"
+msgstr "Вышла версия {0}. Её ставит Scoop: scoop update ombra"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is out. Download it from the release page."
+msgstr "Вышла версия {0}. Скачать её можно со страницы выпуска."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is out, but the download failed: {1}"
+msgstr "Вышла версия {0}, но загрузка не удалась: {1}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is out."
+msgstr "Вышла версия {0}."
+
+#: src/ombra-ui/screens.cpp
+msgid "No release is published yet."
+msgstr "Выпусков пока нет."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Couldn't check for updates: {0}"
+msgstr "Не удалось проверить обновления: {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Not checked yet."
+msgstr "Ещё не проверялось."
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Microphone"
+msgstr "Микрофон"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Desktop"
+msgstr "Звук системы"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} (already has a track)"
+msgstr "{0} (уже есть дорожка)"
+
+#: src/ombra-ui/screens.cpp
+msgid "Sources"
+msgstr "Источники"
+
+#: src/ombra-ui/screens.cpp
+msgid "App tracks"
+msgstr "Дорожки приложений"
+
+#: src/ombra-ui/screens.cpp
+msgid "Record chosen apps on tracks of their own."
+msgstr "Выбранные приложения пишутся на отдельные дорожки."
+
+#: src/ombra-ui/screens.cpp
+msgid "Add app"
+msgstr "Добавить приложение"
+
+#: src/ombra-ui/screens.cpp
+msgid "Add microphone"
+msgstr "Добавить микрофон"
+
+#: src/ombra-ui/screens.cpp
+msgid "One track: these are mixed."
+msgstr "Одна дорожка: эти источники смешиваются."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Mix with {0}"
+msgstr "Смешать с: {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Split into separate tracks"
+msgstr "Разделить на отдельные дорожки"
+
+#: src/ombra-ui/screens.cpp
+msgid "Add app to this track"
+msgstr "Добавить приложение на эту дорожку"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Leaving out {0}."
+msgstr "Без {0}."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Recording only {0}."
+msgstr "Записывается только {0}."
+
+#: src/ombra-ui/screens.cpp
+msgid "All desktop audio"
+msgstr "Весь звук системы"
+
+#: src/ombra-ui/screens.cpp
+msgid "Only the detected game"
+msgstr "Только найденная игра"
+
+#: src/ombra-ui/screens.cpp
+msgid "Default: "
+msgstr "По умолчанию: "
+
+#: src/ombra-ui/screens.cpp
+msgid "dB"
+msgstr "дБ"
+
+#: src/ombra-ui/screens.cpp
+msgid "Drop here for its own track"
+msgstr "Отпустите здесь, чтобы выделить дорожку"
+
+#: src/ombra-ui/screens.cpp
+msgid "Playing now"
+msgstr "Сейчас со звуком"
+
+#: src/ombra-ui/screens.cpp
+msgid "Apps making sound that aren't on a track. Desktop already leaves one app out (a Windows limit): remove that app's track to give another its own."
+msgstr "Приложения со звуком, которых нет на дорожках. «Звук системы» уже исключает одно приложение (ограничение Windows): чтобы выделить другое, удалите дорожку того."
+
+#: src/ombra-ui/screens.cpp
+msgid "Apps making sound that aren't on a track. \"Own track\" also leaves the app out of Desktop (one app at a time, a Windows limit)."
+msgstr "Приложения со звуком, которых нет на дорожках. «Своя дорожка» ещё и исключает приложение из «Звука системы» (по одному, ограничение Windows)."
+
+#: src/ombra-ui/screens.cpp
+msgid "Own track"
+msgstr "Своя дорожка"
+
+#: src/ombra-ui/screens.cpp
+msgid "Mix into…"
+msgstr "Смешать с…"
+
+#: src/ombra-ui/screens.cpp
+msgid "Saved audio"
+msgstr "Звук в клипах"
+
+#: src/ombra-ui/screens.cpp
+msgid "Combined track"
+msgstr "Общий микс"
+
+#: src/ombra-ui/screens.cpp
+msgid "Also save every source mixed into one extra track, for a quick upload."
+msgstr "Дополнительно сохранять все источники, смешанные в одну дорожку, для быстрой выкладки."
+
+#: src/ombra-ui/screens.cpp
+msgid "Kbps, per track."
+msgstr "Кбит/с на дорожку."
+
+#: src/ombra-ui/screens.cpp
+msgid "Live"
+msgstr "Активен"
+
+#: src/ombra-ui/screens.cpp
+msgid "Quiet"
+msgstr "Тихо"
+
+#: src/ombra-ui/screens.cpp
+msgid "Can't capture"
+msgstr "Захват не удался"
+
+#: src/ombra-ui/screens.cpp
+msgid "Paused"
+msgstr "Пауза"
+
+#: src/ombra-ui/screens.cpp
+msgid "The engine refused these settings."
+msgstr "Движок отклонил эти настройки."
+
+#: src/ombra-ui/screens.cpp
+msgid "The engine didn't answer. Your changes are still here, so try Save again."
+msgstr "Движок не ответил. Изменения на месте, можно сохранить ещё раз."
+
+#: src/ombra-ui/screens.cpp
+msgid ""
+"This change requires reallocating the replay ring buffer. Any unsaved replay buffer will be dropped.\n"
+"\n"
+"Do you want to continue?"
+msgstr ""
+"Для этого изменения буфер повтора нужно создать заново. Всё, что в нём не сохранено, пропадёт.\n"
+"\n"
+"Продолжить?"
+
+#: src/ombra-ui/screens.cpp
+msgid "Reallocate Replay Buffer"
+msgstr "Пересоздать буфер повтора"
+
+#: src/ombra-ui/screens.cpp
+msgid "Couldn't save"
+msgstr "Не удалось сохранить"
+
+#: src/ombra-ui/screens.cpp
+msgid "Unsaved changes"
+msgstr "Несохранённые изменения"
+
+#: src/ombra-ui/screens.cpp
+msgid "Saving reallocates the replay buffer."
+msgstr "При сохранении буфер повтора создаётся заново."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free on {1}"
+msgstr "Свободно {0} на {1}"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "A hard drive, with the most room."
+msgstr "Жёсткий диск с наибольшим запасом места."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Most free space. All your drives are SSDs."
+msgstr "Больше всего места. Все диски — SSD."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Your only drive, an SSD."
+msgstr "Единственный диск, SSD."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Most free space."
+msgstr "Больше всего места."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Ombra can't bind that."
+msgstr "Ombra не может назначить это сочетание."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "already used by the other shortcut."
+msgstr "уже занято другой горячей клавишей."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "{0} is already a shortcut in Settings."
+msgstr "{0} уже назначено в настройках."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Couldn't apply the setup"
+msgstr "Не удалось применить настройку"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Reports"
+msgstr "Отчёты"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Native ({0}p)"
+msgstr "Исходное ({0}p)"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Back to the recommended bitrate"
+msgstr "Вернуть рекомендуемый битрейт"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Recommended"
+msgstr "Рекомендуется"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Desktop + Mic"
+msgstr "Система + микрофон"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Mic"
+msgstr "Микрофон"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Save a clip"
+msgstr "Сохранить клип"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Open this panel"
+msgstr "Открыть эту панель"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Recommended for this PC"
+msgstr "Рекомендации для этого ПК"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Picked for your {0} Hz monitor and {1} of memory."
+msgstr "Подобрано под монитор {0} Гц и {1} памяти."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Picked for your {0}, {1} Hz monitor and {2} of memory."
+msgstr "Подобрано под {0}, монитор {1} Гц и {2} памяти."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "No video encoder on a GPU, so the CPU records"
+msgstr "На GPU нет видеокодировщика, поэтому пишет CPU"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Your monitor is on another GPU, so frames cross over"
+msgstr "Монитор подключён к другому GPU, кадры идут между ними"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Records on the GPU your monitor is connected to"
+msgstr "Запись на GPU, к которому подключён монитор"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "{0}p, {1} fps"
+msgstr "{0}p, {1} кадр/с"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Quality stays fixed, so a busy scene can shorten the replay"
+msgstr "Качество фиксировано, поэтому динамичная сцена может укоротить повтор"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Your bitrate: it won't follow size or frame rate"
+msgstr "Свой битрейт: не меняется вслед за размером и частотой кадров"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Sharper clips at the same size"
+msgstr "Чётче при том же размере"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Smaller clips; Windows needs the HEVC Video Extensions"
+msgstr "Клипы меньше, но Windows нужны HEVC Video Extensions"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Plays on anything"
+msgstr "Воспроизводится везде"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Last {0} second"
+msgid_plural "Last {0} seconds"
+msgstr[0] "Последняя {0} секунда"
+msgstr[1] "Последние {0} секунды"
+msgstr[2] "Последние {0} секунд"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Last {0} minute"
+msgid_plural "Last {0} minutes"
+msgstr[0] "Последняя {0} минута"
+msgstr[1] "Последние {0} минуты"
+msgstr[2] "Последние {0} минут"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Your full screen, smooth enough for clips"
+msgstr "Весь экран, достаточно плавно для клипов"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Uses up to {0} of your memory"
+msgstr "До {0} памяти"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Always ready"
+msgstr "Всегда наготове"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Nothing records until a game is running"
+msgstr "Ничего не пишется, пока не запущена игра"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Or only while a game is running"
+msgstr "Или только пока запущена игра"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Ready when a game starts"
+msgstr "Готов к старту игры"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Audio in your clips"
+msgstr "Звук в клипах"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Together in one track"
+msgstr "Вместе на одной дорожке"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Separate tracks"
+msgstr "Отдельные дорожки"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Clips will have no sound."
+msgstr "Клипы будут без звука."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Next"
+msgstr "Далее"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Use recommended"
+msgstr "Как рекомендовано"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Your clips"
+msgstr "Клипы"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Where they go, and where the replay waits until you save."
+msgstr "Куда они сохраняются и где ждёт повтор до сохранения."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Clip folder"
+msgstr "Папка клипов"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Keep the replay in"
+msgstr "Где держать повтор"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Up to {0}. Nothing is written until you save."
+msgstr "До {0}. На диск ничего не пишется до сохранения."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "For very long replays. Writes about {0} GB an hour, all the time."
+msgstr "Для очень длинных повторов. Постоянно пишет около {0} ГБ в час."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Disk"
+msgstr "Диск"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "When a clip saves"
+msgstr "Когда клип сохранён"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Click a corner to move it."
+msgstr "Щёлкните угол, чтобы переместить."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Make it yours"
+msgstr "На свой вкус"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Changes show right away. There's more in Settings > Appearance."
+msgstr "Изменения видны сразу. Остальное — в «Настройки > Оформление»."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Rounds the screen's corners while the overlay is open."
+msgstr "Скругляет углы экрана, пока открыт оверлей."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Accent colour"
+msgstr "Акцентный цвет"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Where the panel sits"
+msgstr "Положение панели"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "When something goes wrong"
+msgstr "Если что-то пойдёт не так"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "What Ombra may send so it can be fixed. You can change this in Settings > Advanced."
+msgstr "Что Ombra может отправить, чтобы ошибку исправили. Это можно изменить в «Настройки > Дополнительно»."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Never sent"
+msgstr "Никогда не отправляется"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Your clips, screenshots and sound"
+msgstr "Клипы, скриншоты и звук"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "What's on your screen or what you type"
+msgstr "Что на экране и что вы набираете"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "What's in your files"
+msgstr "Содержимое файлов"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Logs and resource tracking are always kept on this PC, so you can send them with a bug report yourself."
+msgstr "Логи и данные о ресурсах всегда хранятся на этом ПК, их можно приложить к отчёту об ошибке самостоятельно."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Start Instant Replay"
+msgstr "Запустить мгновенный повтор"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Clip not saved"
+msgstr "Клип не сохранён"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "See the log"
+msgstr "Подробности в логе"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Nothing new to save"
+msgstr "Нового для сохранения нет"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Already in the last clip"
+msgstr "Всё уже в прошлом клипе"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Clip saved to Videos\\Ombra"
+msgstr "Клип сохранён в Видео\\Ombra"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Output folder unavailable"
+msgstr "Папка недоступна"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Trim saved"
+msgstr "Обрезка сохранена"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Replaced the original"
+msgstr "Оригинал заменён"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Original kept"
+msgstr "Оригинал оставлен"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Trim not saved"
+msgstr "Обрезка не сохранена"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Screenshot saved"
+msgstr "Скриншот сохранён"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Screenshot not saved"
+msgstr "Скриншот не сохранён"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Screenshot saved to Videos\\Ombra"
+msgstr "Скриншот сохранён в Видео\\Ombra"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Buffering to RAM"
+msgstr "Буфер в ОЗУ"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Buffer drive unavailable"
+msgstr "Диск буфера недоступен"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Buffer on"
+msgstr "Буфер включён"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Buffer off"
+msgstr "Буфер выключен"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Recording started"
+msgstr "Запись началась"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Nothing to record"
+msgstr "Нечего записывать"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Disk nearly full"
+msgstr "Диск почти заполнен"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Recording cut short"
+msgstr "Запись прервана"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Recording not saved"
+msgstr "Запись не сохранена"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Bookmark added"
+msgstr "Закладка добавлена"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Shows as a chapter when you save"
+msgstr "Станет главой, когда сохраните"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Nothing to mark"
+msgstr "Нечего отмечать"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Nothing is being recorded"
+msgstr "Сейчас ничего не записывается"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Bookmark not added"
+msgstr "Закладка не добавлена"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Too many markers in the buffer"
+msgstr "В буфере слишком много меток"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Recording on the CPU"
+msgstr "Запись на CPU"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "The GPU encoder failed"
+msgstr "Кодировщик GPU не запустился"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "NVIDIA driver too old"
+msgstr "Драйвер NVIDIA устарел"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Buffer restarted"
+msgstr "Буфер перезапущен"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "The GPU stopped responding"
+msgstr "GPU перестал отвечать"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Click to stop"
+msgstr "Остановить"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Start from"
+msgstr "Начало"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/containers.cpp
+msgid "Show {0} in Explorer"
+msgstr "Показать {0} в проводнике"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/containers.cpp
+msgid "Stop {0}'s recording"
+msgstr "Остановить запись {0}"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Video buffer is a file on disk"
+msgstr "Видеобуфер — файл на диске"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Replay buffer + engine"
+msgstr "Буфер повтора + движок"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Waiting for the engine…"
+msgstr "Ожидание движка…"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/containers.cpp
+msgid "{0}% of {1}"
+msgstr "{0}% из {1}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/containers.cpp
+msgid "Up to {0} once the buffer is full"
+msgstr "До {0} с полным буфером"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/containers.cpp
+msgid "of {0} · {1}"
+msgstr "из {0} · {1}"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Video buffer"
+msgstr "Видеобуфер"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/containers.cpp
+msgid "disk {0}"
+msgstr "диск {0}"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Audio buffer"
+msgstr "Аудиобуфер"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Engine"
+msgstr "Движок"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Fixed overhead"
+msgstr "Постоянные расходы"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "After Save, once the buffer is full"
+msgstr "После сохранения, полный буфер"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "System RAM"
+msgstr "ОЗУ системы"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/containers.cpp
+msgid "{0}% used"
+msgstr "Занято {0}%"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "GPU memory"
+msgstr "Память GPU"
+
+#: src/ombra-ui/ui/containers.cpp
+msgid "Capture and encoder surfaces"
+msgstr "Захват и кодировщик"
+
+#: src/ombra-ui/ui/containers.h
+msgid "Confirm"
+msgstr "Подтвердить"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Reset"
+msgstr "Сбросить"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Browse"
+msgstr "Обзор"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Ombra can't bind that key. Use a letter, digit, F-key or navigation key."
+msgstr "Ombra не может назначить эту клавишу. Подойдёт буква, цифра, F-клавиша или клавиша навигации."
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Not set"
+msgstr "Не задана"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Close to the red Ombra uses for errors"
+msgstr "Похож на красный, которым Ombra отмечает ошибки"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Background"
+msgstr "Фон"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Cards"
+msgstr "Карточки"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Menus"
+msgstr "Меню"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Lines"
+msgstr "Линии"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Text"
+msgstr "Текст"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Muted text"
+msgstr "Приглушённый текст"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Six hex digits, like #3d7eff"
+msgstr "Шесть шестнадцатеричных цифр, например #3d7eff"
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Darker, so filled controls stand out."
+msgstr "Темнее, чтобы заливка выделялась."
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Lighter, so filled controls stand out."
+msgstr "Светлее, чтобы заливка выделялась."
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Darker as text, so it stays readable."
+msgstr "Темнее в тексте, чтобы читался."
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Lighter as text, so it stays readable."
+msgstr "Светлее в тексте, чтобы читался."
+
+#: src/ombra-ui/ui/controls.cpp
+msgid "Used as picked."
+msgstr "Как выбран."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "Free space unknown on {0}"
+msgstr "Свободное место на {0} неизвестно"
+
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "Free space unknown"
+msgstr "Свободное место неизвестно"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free"
+msgstr "Свободно {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "Needs {0}, only {1} free on {2}"
+msgstr "Нужно {0}, свободно только {1} на {2}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "Needs {0}, only {1} free"
+msgstr "Нужно {0}, свободно только {1}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "Buffer file {0} · {1} free on {2}"
+msgstr "Файл буфера {0} · свободно {1} на {2}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "Buffer file {0} · {1} free"
+msgstr "Файл буфера {0} · свободно {1}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "Default folder · {0}"
+msgstr "Папка по умолчанию · {0}"
+
+#: src/ombra-ui/ui/navigation.cpp
+msgid "Discard"
+msgstr "Отменить"
+
+#: src/ombra-ui/ui/navigation.cpp
+msgid "Save"
+msgstr "Сохранить"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Jan"
+msgstr "янв"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Feb"
+msgstr "фев"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Mar"
+msgstr "мар"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Apr"
+msgstr "апр"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "May"
+msgstr "мая"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Jun"
+msgstr "июн"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Jul"
+msgstr "июл"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Aug"
+msgstr "авг"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Sep"
+msgstr "сен"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Oct"
+msgstr "окт"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Nov"
+msgstr "ноя"
+
+#: src/ombra-ui/ui/widget.cpp
+msgid "Dec"
+msgstr "дек"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/widget.cpp
+msgid "Today {0}"
+msgstr "Сегодня {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/widget.cpp
+msgid "Yesterday {0}"
+msgstr "Вчера {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/ui/widget.cpp
+msgctxt "date: month, day, time or year"
+msgid "{0} {1} {2}"
+msgstr "{1} {0} {2}"
