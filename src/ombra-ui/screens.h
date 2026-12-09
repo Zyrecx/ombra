@@ -233,6 +233,12 @@ public:
     virtual void ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std::wstring>& options,
                               int selected, std::function<void(int)> on_select,
                               std::function<void()> on_close = nullptr) = 0;
+    // A menu of actions (a right-click menu) at `anchor`, a zero-width rect for a point. `on_select`
+    // gets the picked row and, for a pick in that row's submenu, the child's index (else -1); the
+    // menu is already gone when it runs. `on_close` runs after any close, as ShowDropdown's.
+    virtual void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
+                          std::function<void(int row, int child)> on_select,
+                          std::function<void()> on_close = nullptr) = 0;
     // Any other popup (the colour editor) against `anchor` (view pixels): the host places it, draws
     // it above the page, routes input to it first and destroys it once it reports Closed().
     virtual void ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anchor) = 0;

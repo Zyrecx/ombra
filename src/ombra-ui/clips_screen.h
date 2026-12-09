@@ -115,6 +115,9 @@ public:
     bool OnMouseUp(D2D1_POINT_2F pt);
     bool OnKeyDown(UINT vk);
     void OnMouseWheel(float delta);
+    // A right-click at `pt`, or the menu key / Shift+F10 (no point: the tile under the pointer):
+    // the clip tile's menu. False when there's no tile there to open one for.
+    bool OnContextMenu(std::optional<D2D1_POINT_2F> pt);
     // The host's frame timer (SetFrameTimer): true when the screen needs a repaint.
     bool OnFrameTimer();
     bool QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor);
@@ -217,8 +220,8 @@ private:
     enum class SaveMode { Copy, CopyThenClipboard, Replace };
     void SaveTrimmed(SaveMode mode);
     void CopyToClipboard(const std::wstring& path);
-    void ShowInFolder();
-    void DeleteClip();
+    void ShowInFolder(const std::wstring& path);
+    void DeleteClip(const std::wstring& path);  // asks first
 
     // Markers close enough to overlap draw as one: the highest-ranked, with a count.
     struct MarkerGroup {
@@ -249,6 +252,7 @@ private:
     float        content_h_ = 0.0f;
     ScrollBar    bar_;                 // the grid's, placed by Draw
     int          hover_tile_ = -1;
+    std::optional<D2D1_POINT_2F> pointer_;  // the last mouse move: the menu key's tile is under it
     ItemFade     tile_fade_;
     std::vector<ClipAddonRun> runs_;
     bool         runs_pending_ = false;

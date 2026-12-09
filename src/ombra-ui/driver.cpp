@@ -22,7 +22,8 @@
 //   clearclips | seedclip SRC GAME [START LEN] [AGE]: an exact grid (the demo video): SRC's cut into
 //     clips\GAME, named and dated AGE ago (5m, 3h, 2d, 1d4h)
 //   click T | rclick T | hover T | drag T T2|dx,dy [hold] | release | scroll T NOTCHES | key [ctrl+|alt+|shift+]NAME
-//     (NAME: a letter, f1-f12, esc, enter, tab, space, arrows, home, end, pageup, comma, period, ...)
+//     (NAME: a letter, f1-f12, esc, enter, tab, space, arrows, home, end, pageup, comma, period,
+//     apps (the menu key), ...; rclick presses and releases, so its release opens a context menu)
 //     ("hold" keeps the button down so a snap shows the drag in progress; release lets go there)
 //   type "text" | set KEY JSON | commit KEY JSON (set, as if saved; no engine) | wait MS | waitfor "text" [MS]
 //     (set/commit fail on a key Settings doesn't know or before Settings loaded: `fixture settings`
@@ -676,7 +677,7 @@ private:
         const D2D1_POINT_2F pt = Center(h->rect);
         Move(pt);
         Send(down, down == WM_LBUTTONDOWN ? MK_LBUTTON : MK_RBUTTON, pt);
-        if (down == WM_LBUTTONDOWN && host_.HeadlessOpen()) Send(WM_LBUTTONUP, 0, pt);
+        if (host_.HeadlessOpen()) Send(down == WM_LBUTTONDOWN ? WM_LBUTTONUP : WM_RBUTTONUP, 0, pt);
         if (host_.HeadlessOpen()) Settle();
         std::printf("  clicked %s %s\n", h->what.c_str(), RectStr(h->rect).c_str());
     }
@@ -727,7 +728,8 @@ private:
             {"esc", VK_ESCAPE}, {"enter", VK_RETURN}, {"tab", VK_TAB}, {"space", VK_SPACE},
             {"backspace", VK_BACK}, {"delete", VK_DELETE}, {"up", VK_UP}, {"down", VK_DOWN},
             {"left", VK_LEFT}, {"right", VK_RIGHT}, {"home", VK_HOME}, {"end", VK_END},
-            {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"comma", VK_OEM_COMMA}, {"period", VK_OEM_PERIOD}};
+            {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"comma", VK_OEM_COMMA}, {"period", VK_OEM_PERIOD},
+            {"apps", VK_APPS}};
         UINT vk = 0;
         for (const auto& [name, code] : kNames)
             if (s == name) vk = code;

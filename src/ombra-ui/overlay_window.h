@@ -104,6 +104,9 @@ public:
     void ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std::wstring>& options,
                       int selected, std::function<void(int)> on_select,
                       std::function<void()> on_close = nullptr) override;
+    void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
+                  std::function<void(int row, int child)> on_select,
+                  std::function<void()> on_close = nullptr) override;
     void ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anchor) override;
     void RequestWindowListAsync(std::function<void(std::vector<WindowEntry>)> on_result) override;
     void RequestMonitorListAsync(std::function<void(std::vector<MonitorEntry>)> on_result) override;
@@ -310,6 +313,13 @@ private:
     std::unique_ptr<ModalDialog>    active_modal_;
     std::unique_ptr<Popup> active_popup_;  // a menu or the colour editor, above everything but a modal
     void ReapClosedPopup();
+    // ShowDropdown and ShowMenu: places `menu` at `anchor` and makes it active_popup_; a pick
+    // (row, child or -1) or a dismissal (-1, -1) destroys it, then runs `on_pick` and `on_close`.
+    void OpenMenu(std::unique_ptr<MenuPopup> menu, const D2D1_RECT_F& anchor,
+                  std::function<void(int row, int child)> on_pick, std::function<void()> on_close);
+    // WM_CONTEXTMENU: `pt` in client pixels, or keyboard (Shift+F10, the menu key) for no point.
+    // True when a menu opened.
+    bool OnContextMenu(std::optional<D2D1_POINT_2F> pt);
 
     // Pointer shape for the spot under the mouse (UpdateCursor, after each mouse move); WM_SETCURSOR
     // re-applies it so Windows doesn't reset it to the class arrow.

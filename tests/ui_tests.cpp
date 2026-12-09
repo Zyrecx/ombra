@@ -183,6 +183,18 @@ public:
         dropdown_pick = std::move(on_select);
         dropdown_close = std::move(on_close);
     }
+    // The last action menu asked for; a test picks with `menu_pick(row, child)`.
+    std::vector<MenuItem> menu_items;
+    D2D1_RECT_F menu_anchor{};
+    std::function<void(int, int)> menu_pick;
+    int menu_count = 0;
+    void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items, std::function<void(int, int)> on_select,
+                  std::function<void()>) override {
+        ++menu_count;
+        menu_anchor = anchor;
+        menu_items = std::move(items);
+        menu_pick = std::move(on_select);
+    }
     // The last popup asked for, kept open until a test drives it and drops it once it Closed().
     std::unique_ptr<Popup> popup;
     D2D1_RECT_F popup_anchor{};
@@ -5595,6 +5607,94 @@ TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists t
     DeleteFileW(quick.c_str());
     DeleteFileW(made.c_str());
     DeleteFileW(src.c_str());
+}
+
+TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an add-on is working on") {
+    const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(sandbox.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 30; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    const std::wstring a = sandbox + L"\\Menu 2026-11-07 10-00-00.mp4";
+    const std::wstring b = sandbox + L"\\Menu 2026-11-07 11-00-00.mp4";
+    REQUIRE(ombra::MuxWriteMp4(a, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    REQUIRE(ombra::MuxWriteMp4(b, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+
+    FakeScreenHost host;
+    ClipsScreen clips(&host);
+    clips.Open(L"");
+    clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+    const std::vector<std::wstring> grid = clips.GridNamesForTest(0);
+    auto tile_of = [&](const std::wstring& path) {
+        const auto pos = std::find(grid.begin(), grid.end(), std::filesystem::path(path).filename().wstring());
+        REQUIRE(pos != grid.end());
+        return clips.TileCenterForTest(static_cast<int>(pos - grid.begin()));
+    };
+    auto row = [&](const wchar_t* label) {
+        for (size_t i = 0; i < host.menu_items.size(); ++i)
+            if (host.menu_items[i].label == label) return static_cast<int>(i);
+        return -1;
+    };
+
+    // Nothing under the pointer: no menu.
+    CHECK_FALSE(clips.OnContextMenu(D2D1::Point2F(5, 5)));
+    CHECK(host.menu_count == 0);
+
+    // A right-click at the tile: the menu opens at that point, Delete last in the danger colour.
+    const D2D1_POINT_2F at = tile_of(b);
+    clips.OnContextMenu(at);
+    REQUIRE(host.menu_count == 1);
+    CHECK(host.menu_anchor.left == at.x);
+    CHECK(host.menu_anchor.right == at.x);
+    REQUIRE(row(L"Play") == 0);
+    CHECK(row(L"Copy") >= 0);
+    CHECK(row(L"Show in folder") >= 0);
+    REQUIRE(row(L"Delete") == static_cast<int>(host.menu_items.size()) - 1);
+    CHECK(host.menu_items.back().danger);
+    for (const MenuItem& m : host.menu_items) CHECK(m.enabled);
+
+    // Play opens that clip, not whichever is first.
+    host.menu_pick(row(L"Play"), -1);
+    REQUIRE(clips.PlayerOpen());
+    CHECK(clips.OpenPathForTest() == b);
+    clips.OnContextMenu(at);  // the player has no tile menu
+    CHECK(host.menu_count == 1);
+    CHECK(clips.OnKeyDown(VK_ESCAPE));
+
+    // The menu key: the tile under the pointer, opened at the pointer; none off the tiles.
+    clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+    clips.OnMouseMove(D2D1::Point2F(5, 5));
+    CHECK_FALSE(clips.OnContextMenu(std::nullopt));
+    clips.OnMouseMove(tile_of(a));
+    CHECK(clips.OnContextMenu(std::nullopt));
+    REQUIRE(host.menu_count == 2);
+    CHECK(host.menu_anchor.left == tile_of(a).x);
+    // Delete (the fake host confirms): that file goes, the other stays.
+    host.menu_pick(row(L"Delete"), -1);
+    CHECK(GetFileAttributesW(a.c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(GetFileAttributesW(b.c_str()) != INVALID_FILE_ATTRIBUTES);
+    for (size_t i = 0; i < clips.ClipCount(); ++i) CHECK(clips.ClipPathForTest(static_cast<int>(i)) != a);
+
+    // An add-on working on the clip: it can't be played or deleted from the menu.
+    ClipAddonRun run;
+    run.addon = "test.blur";
+    run.path = b;
+    clips.SetAddonRunsForTest({run});
+    clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+    {
+        const std::vector<std::wstring> now = clips.GridNamesForTest(0);
+        const auto pos = std::find(now.begin(), now.end(), std::filesystem::path(b).filename().wstring());
+        REQUIRE(pos != now.end());
+        clips.OnContextMenu(clips.TileCenterForTest(static_cast<int>(pos - now.begin())));
+    }
+    REQUIRE(host.menu_count == 3);
+    CHECK_FALSE(host.menu_items[row(L"Play")].enabled);
+    CHECK_FALSE(host.menu_items[row(L"Delete")].enabled);
+    CHECK(host.menu_items[row(L"Show in folder")].enabled);
+    clips.SetAddonRunsForTest({});
+    clips.Leave();
+    DeleteFileW(a.c_str());
+    DeleteFileW(b.c_str());
 }
 
 TEST_CASE("clips: Replace original swaps in the trim under the original's name and times") {

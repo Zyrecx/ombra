@@ -872,31 +872,40 @@ void OverlayHost::ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std:
     auto menu = std::make_unique<MenuPopup>();
     menu->options = options;
     menu->selected = selected;
+    OpenMenu(std::move(menu), anchor, [on_select](int row, int) { if (on_select) on_select(row); }, std::move(on_close));
+}
+
+void OverlayHost::ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
+                           std::function<void(int, int)> on_select, std::function<void()> on_close) {
+    auto menu = std::make_unique<MenuPopup>();
+    menu->items = std::move(items);
+    OpenMenu(std::move(menu), anchor, std::move(on_select), std::move(on_close));
+}
+
+void OverlayHost::OpenMenu(std::unique_ptr<MenuPopup> menu, const D2D1_RECT_F& anchor,
+                           std::function<void(int, int)> on_pick, std::function<void()> on_close) {
     menu->Place(anchor, D2D1::RectF(0.0f, 0.0f, static_cast<float>(bounds_.right - bounds_.left),
                                     static_cast<float>(bounds_.bottom - bounds_.top)),
                 theme_, dpi_scale_);
-    menu->on_select = [this, on_select, on_close](int idx) {
-        // This lambda is `active_popup_`'s own member (MenuPopup::on_select) and is
-        // still executing when it fires -- `active_popup_.reset()` alone would destroy the
-        // MenuPopup (and, with it, this very closure's captured storage, including the
-        // by-value `on_select` copy read on the next line) while still inside the call, a
-        // use-after-free. `std::move` first keeps the widget (and this closure) alive in `self`
-        // until the end of scope, well past the `on_select(idx)` call below; `active_popup_`
-        // itself is cleared immediately after the move so a re-entrant ShowDropdown from inside
-        // `on_select(idx)` (e.g. a Realloc confirm modal opening another picker) sees it gone.
-        // Root cause of a real bug: picking a window in the Settings window-target
-        // picker highlighted correctly and closed the dropdown, but visibly applied nothing --
-        // config.json's capture.target/capture.target_window never changed. Smaller single-key
-        // Enum dropdowns likely only "worked" by luck (freed memory not yet overwritten before the
-        // use-after-read); the window-target picker's on_select closure is heap-allocated (it
-        // captures a FieldSpec plus a std::vector<std::wstring> of window titles) and reliably hit
-        // reused/corrupted memory instead.
-        auto self = std::move(active_popup_);
-        active_popup_.reset();
-        if (on_select && idx >= 0) on_select(idx);
-        if (on_close) on_close();
-        RequestRepaint();
-    };
+    // Both callbacks are `active_popup_`'s own members and still executing when they fire --
+    // `active_popup_.reset()` alone would destroy the MenuPopup (and, with it, this very closure's
+    // captured storage, including the by-value `on_pick` read next) while still inside the call, a
+    // use-after-free. `std::move` first keeps the widget (and this closure) alive in `self` until
+    // the end of scope; `active_popup_` is cleared at once so a re-entrant ShowDropdown from inside
+    // `on_pick` (e.g. a Realloc confirm modal opening another picker) sees it gone.
+    // Root cause of a real bug: picking a window in the Settings window-target picker highlighted
+    // correctly and closed the dropdown, but applied nothing (the heap-allocated closure read freed
+    // memory).
+    auto done = std::make_shared<std::function<void(int, int)>>(
+        [this, on_pick = std::move(on_pick), on_close = std::move(on_close)](int row, int child) {
+            auto self = std::move(active_popup_);
+            active_popup_.reset();
+            if (on_pick && row >= 0) on_pick(row, child);
+            if (on_close) on_close();
+            RequestRepaint();
+        });
+    menu->on_select = [done](int row) { (*done)(row, -1); };
+    menu->on_select_child = [done](int row, int child) { (*done)(row, child); };
     active_popup_ = std::move(menu);
     RequestRepaint();
 }
@@ -908,6 +917,11 @@ void OverlayHost::ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anc
                  theme_, dpi_scale_);
     active_popup_ = std::move(popup);
     RequestRepaint();
+}
+
+bool OverlayHost::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
+    if ((active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible)) return false;
+    return active_screen_ == ActiveScreen::Clips && clips_screen_ && clips_screen_->OnContextMenu(pt);
 }
 
 // A popup that closed itself during the event just handled goes now, outside its own callbacks.
@@ -2210,8 +2224,23 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
 
+        case WM_SYSKEYDOWN:
+            // Shift+F10 (F10 is a system key): opened here, not by DefWindowProc's WM_CONTEXTMENU
+            // on the release, which would first put the window in menu mode.
+            if (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0 && GetKeyState(VK_MENU) >= 0 && OnContextMenu(std::nullopt)) {
+                RenderFrame();
+                return 0;
+            }
+            break;
+
         case WM_KEYDOWN: {
             const UINT vk = static_cast<UINT>(wp);
+            // The menu key opens on its press, as Explorer's does; the WM_CONTEXTMENU its release
+            // brings then finds the menu open and does nothing.
+            if (vk == VK_APPS && OnContextMenu(std::nullopt)) {
+                RenderFrame();
+                return 0;
+            }
             if (vk == VK_ESCAPE) {
                 // Esc in a text field cancels the edit; it doesn't close the overlay.
                 if (!(active_modal_ && active_modal_->visible) && !(active_popup_ && active_popup_->visible) &&
@@ -2379,6 +2408,37 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
             break;
+        }
+
+        case WM_RBUTTONDOWN: {
+            // Outside an open popup the right button dismisses it, as the left does; its release
+            // (DefWindowProc's WM_CONTEXTMENU) may then open a menu where it was pressed.
+            const D2D1_POINT_2F pt = D2D1::Point2F(static_cast<float>(static_cast<short>(LOWORD(lp))),
+                                                   static_cast<float>(static_cast<short>(HIWORD(lp))));
+            if (!(active_modal_ && active_modal_->visible) && active_popup_ && active_popup_->visible) {
+                const auto* menu = dynamic_cast<const MenuPopup*>(active_popup_.get());
+                const bool inside = PointIn(active_popup_->bounds, pt) ||
+                                    (menu && menu->Submenu() && PointIn(menu->Submenu()->bounds, pt));
+                if (!inside) {
+                    active_popup_->OnMouseDown(pt);
+                    ReapClosedPopup();
+                    RenderFrame();
+                }
+                return 0;
+            }
+            break;
+        }
+
+        case WM_CONTEXTMENU: {
+            // Screen coordinates, or -1, -1 from the keyboard.
+            POINT p{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+            std::optional<D2D1_POINT_2F> at;
+            if (p.x != -1 || p.y != -1) {
+                ScreenToClient(hwnd_, &p);
+                at = D2D1::Point2F(static_cast<float>(p.x), static_cast<float>(p.y));
+            }
+            if (OnContextMenu(at)) RenderFrame();
+            return 0;
         }
 
         case WM_LBUTTONUP: {

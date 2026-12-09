@@ -499,6 +499,10 @@ msgid "Delete"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Play"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "All"
 msgstr ""
 

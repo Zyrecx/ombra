@@ -273,11 +273,11 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
     };
     show_btn_.label = Tr(L"Show in folder");
     show_btn_.icon = IconType::Folder;
-    show_btn_.on_click = [this] { ShowInFolder(); };
+    show_btn_.on_click = [this] { if (selected_ >= 0) ShowInFolder(clips_[selected_].path); };
     delete_btn_.tooltip = Tr(L"Delete clip");
     delete_btn_.icon = IconType::Trash;
     delete_btn_.kind = ButtonControl::Kind::Danger;
-    delete_btn_.on_click = [this] { DeleteClip(); };
+    delete_btn_.on_click = [this] { if (selected_ >= 0) DeleteClip(clips_[selected_].path); };
     filter_chips_.on_change = [this](int i) {
         filter_ = i - 1;
         scroll_y_ = 0.0f;
@@ -396,6 +396,11 @@ void ClipsScreen::Open(const std::wstring& root) {
 void ClipsScreen::OnStatusTick() {
     // The grid shows them; an open clip isn't one a run holds (OpenClip refuses those).
     if (selected_ < 0) RequestRuns();
+    // The grid's status (a tile menu's Copy) ends here; the player's ends on its frame timer.
+    if (selected_ < 0 && !status_.empty() && motion::NowMs() >= status_until_) {
+        status_.clear();
+        if (host_) host_->RequestRepaint();
+    }
 }
 
 void ClipsScreen::RequestRuns() {
@@ -529,6 +534,7 @@ void ClipsScreen::DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1
 }
 
 void ClipsScreen::Leave() {
+    pointer_.reset();
     CloseClip();
     if (host_) host_->SetFrameTimer(false);
 }
@@ -1230,30 +1236,97 @@ void ClipsScreen::CopyToClipboard(const std::wstring& path) {
                  : std::wstring(Tr(L"Couldn't copy to the clipboard")));
 }
 
-void ClipsScreen::ShowInFolder() {
-    if (selected_ < 0) return;
-    ShowFileInExplorer(clips_[selected_].path);
+void ClipsScreen::ShowInFolder(const std::wstring& path) {
+    ShowFileInExplorer(path);
     if (host_) host_->CloseOverlay();
 }
 
-void ClipsScreen::DeleteClip() {
-    if (selected_ < 0 || !host_) return;
-    const std::wstring path = clips_[selected_].path;
+void ClipsScreen::DeleteClip(const std::wstring& path) {
+    if (!host_) return;
     const std::wstring name = std::filesystem::path(path).filename().wstring();
     host_->ShowModal(Tr(L"Delete this clip?"), TrF(L"{0} goes to the Recycle Bin.", {name}), true, [this, path] {
-        if (player_) player_->Close();  // the engine holds the file open
+        // From the player or a grid tile's menu: only the player holds the file open.
+        const bool open = selected_ >= 0 && clips_[selected_].path == path;
+        if (open && player_) player_->Close();
         NativeWindowBlocked(L"Recycle Bin: " + path);  // --drive reports it; an isolated instance deletes
         const bool ok = ombra::RecycleClip(path, host_->OwnerWindow());
         if (!ok) {
-            if (player_ && selected_ >= 0) player_->Open(path);
+            if (open && player_) player_->Open(path);
             SetStatus(Tr(L"Couldn't delete the clip"));
             return;
         }
-        const int idx = selected_;
-        CloseClip();
-        if (idx >= 0 && idx < static_cast<int>(clips_.size()) && clips_[idx].path == path) clips_.erase(clips_.begin() + idx);
+        if (open) CloseClip();
+        for (size_t i = 0; i < clips_.size(); ++i) {
+            if (clips_[i].path != path) continue;
+            clips_.erase(clips_.begin() + static_cast<ptrdiff_t>(i));
+            if (selected_ > static_cast<int>(i)) --selected_;
+            break;
+        }
+        hover_tile_ = -1;
         host_->RequestRepaint();
     }, nullptr, ModalButtons{N_(L"Delete"), N_(L"Cancel")});
+}
+
+bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
+    if (selected_ >= 0 || !host_) return false;  // the grid's tiles; the player has its own buttons
+    // The grid has no selection, so the keyboard's menu is the tile under the pointer, opened at
+    // the pointer (the tile under it now: a scroll or a filter may have moved it).
+    const bool keyboard = !pt;
+    if (keyboard) pt = pointer_;
+    if (!pt) return false;
+    const Hit h = HitAt(*pt);
+    const std::vector<int> vis = Visible();
+    if (h.kind != Hit::Tile || h.index < 0 || h.index >= static_cast<int>(vis.size())) return false;
+    const D2D1_POINT_2F at = *pt;
+    const ClipEntry& clip = clips_[vis[h.index]];
+    // A clip an add-on is working on stays shut (as its tile's click); neither it nor one a trim is
+    // reading (ClipBusy, maybe from an earlier overlay) is deleted under it. Play on the latter
+    // explains itself (OpenClip).
+    auto busy = [this](const ClipEntry& c) { return RunOn(c) != nullptr; };
+    auto held = [this](const ClipEntry& c) { return RunOn(c) != nullptr || ombra::ClipBusy(c.path); };
+
+    enum Act { None, Play, Copy, Show, Delete };
+    std::vector<MenuItem> items;
+    std::vector<Act> acts;  // per row
+    auto add = [&](Act a, const wchar_t* label, IconType icon, bool enabled, bool danger) {
+        MenuItem m;
+        m.label = Tr(label);
+        m.icon = icon;
+        m.enabled = enabled;
+        m.danger = danger;
+        items.push_back(std::move(m));
+        acts.push_back(a);
+    };
+    auto separator = [&] {
+        MenuItem m;
+        m.kind = MenuItem::Kind::Separator;
+        items.push_back(std::move(m));
+        acts.push_back(None);
+    };
+    add(Play, N_(L"Play"), IconType::Play, !busy(clip), false);
+    add(Copy, N_(L"Copy"), IconType::Copy, true, false);
+    add(Show, N_(L"Show in folder"), IconType::Folder, true, false);
+    separator();
+    add(Delete, N_(L"Delete"), IconType::Trash, !held(clip), true);
+
+    // By path, not index: a refresh may reorder or drop clips while the menu is open.
+    host_->ShowMenu(D2D1::RectF(at.x, at.y, at.x, at.y), std::move(items),
+                    [this, path = clip.path, acts, busy, held](int row, int) {
+        if (row < 0 || row >= static_cast<int>(acts.size()) || selected_ >= 0) return;
+        int index = -1;
+        for (size_t i = 0; i < clips_.size() && index < 0; ++i)
+            if (clips_[i].path == path) index = static_cast<int>(i);
+        if (index < 0) return;
+        switch (acts[row]) {
+            case Play: if (!busy(clips_[index])) OpenClip(index); break;
+            case Copy: CopyToClipboard(path); break;
+            case Show: ShowInFolder(path); break;
+            case Delete: if (!held(clips_[index])) DeleteClip(path); break;
+            case None: break;
+        }
+        if (host_) host_->RequestRepaint();
+    });
+    return true;
 }
 
 // ---- layout and drawing ------------------------------------------------------------------
@@ -1436,11 +1509,15 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
         const float text_r = (sort_select_.visible ? sort_select_.bounds.left : open_folder_btn_.bounds.left) - z.space_sm() * s;
         const float title_b = bounds_.top + LineHeight(TypeRole::Title) * s;
         p.Text(Tr(L"Clips"), TypeRole::Title, D2D1::RectF(bounds_.left, bounds_.top, text_r, title_b), c.text);
-        const std::wstring sub = loading_ && clips_.empty()
+        // A tile menu's result (Copied, Couldn't delete) stands in for the count while it lasts.
+        const bool status = !status_.empty() && motion::NowMs() < status_until_;
+        const std::wstring sub = status ? status_
+                                 : loading_ && clips_.empty()
                                      ? std::wstring(Tr(L"Looking for clips…"))
                                      : ombra::TrNF(clips_.size(), L"{0} clip · {1}", L"{0} clips · {1}",
                                                    {std::to_wstring(clips_.size()), FormatBytes(total)});
-        p.Text(sub, TypeRole::Caption, D2D1::RectF(bounds_.left, title_b, text_r, title_b + LineHeight(TypeRole::Caption) * s), c.text3);
+        p.Text(sub, TypeRole::Caption, D2D1::RectF(bounds_.left, title_b, text_r, title_b + LineHeight(TypeRole::Caption) * s),
+               status ? c.text2 : c.text3);
         open_folder_btn_.Draw(dc, theme, s);
         sort_select_.Draw(dc, theme, s);
 
@@ -1823,6 +1900,7 @@ ClipsScreen::Hit ClipsScreen::HitAt(D2D1_POINT_2F pt) const {
 }
 
 bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
+    pointer_ = pt;
     bool rep = false;
     for (Control* b : Buttons()) rep |= b->OnMouseMove(pt);
     if (selected_ < 0 && bar_.Drag(pt, scroll_y_)) {
