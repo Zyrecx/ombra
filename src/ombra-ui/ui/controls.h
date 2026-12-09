@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -295,31 +296,94 @@ private:
     SoftShadow shadow_;
 };
 
-// A floating list of choices: a Select's menu, a list's ⋯ menu. The host (OverlayHost::ShowDropdown)
-// and the gallery both place it with Place and draw it with Draw. The current item is a tinted row
-// in accent text with a short accent bar.
+// One row of a menu of actions (a right-click menu). A separator or heading is never picked.
+struct MenuItem {
+    enum class Kind { Action, Separator, Heading };
+    Kind kind = Kind::Action;
+    std::wstring label;
+    IconType icon = IconType::None;
+    std::wstring detail;  // quiet text at the row's end: a key, a run's progress
+    bool enabled = true;
+    bool danger = false;  // label and icon in the danger colour (Delete)
+    // A submenu: the row opens these beside the menu and ends in a chevron instead of the detail.
+    // One level: a child's own children are ignored.
+    std::vector<MenuItem> children;
+};
+
+// A floating list of choices: a Select's menu, a list's ⋯ menu, a right-click menu. The host
+// (OverlayHost::ShowDropdown, ShowPopup) and the gallery both place it with Place and draw it with
+// Draw. The current item is a tinted row in accent text with a short accent bar.
 class MenuPopup : public Popup {
 public:
-    std::vector<std::wstring> options;
+    MenuPopup() = default;
+    MenuPopup(const MenuPopup&) = delete;  // an open submenu's callback holds `this`
+    MenuPopup& operator=(const MenuPopup&) = delete;
+    std::vector<std::wstring> options;  // plain choices (a Select's)
+    std::vector<MenuItem> items;        // or rows with icons and groups; used when not empty
     int selected = -1;       // the current choice; -1 for a menu of actions
     int hovered_index = -1;  // mouse or arrow keys
     float scroll_y = 0.0f;   // pixels; a list taller than the room scrolls
-    std::function<void(int)> on_select;  // the picked index, or -1 when dismissed
+    std::function<void(int)> on_select;  // the picked index (into items or options), or -1 when dismissed
+    // A pick in a submenu: the row that opened it, and the index into that row's children. Instead
+    // of on_select, so the host closes the menu here too; a menu with submenus needs it (without
+    // it, a pick only closes the submenu). The menu touches nothing of itself after
+    // calling either, so the callback may destroy it (as ShowDropdown's does, moving it out first).
+    std::function<void(int row, int child)> on_select_child;
 
     // Below `anchor` (above when that side has more room and the list doesn't fit below), at least
-    // as wide as it and wide enough for every option untrimmed, inside `view`. Pixels. Call once
-    // per open.
+    // as wide as it and wide enough for every row untrimmed, inside `view`. A zero-width anchor is
+    // a point (a right-click): the menu opens to its right, or to its left when it doesn't fit.
+    // Pixels. Call once per open. `theme` must outlive the menu (the host's, the gallery's): an
+    // open submenu is placed with it later.
     void Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& theme, float s) override;
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
+    // A submenu opens when its row is clicked, on Right/Enter/Space, or after the pointer rests on
+    // the row for Windows' menu show delay; resting on another row closes it after the same delay.
+    // Keys and the wheel go to an open submenu once it was entered (Right, Enter, or the pointer in
+    // it) until the pointer comes back over this menu. Left or Esc closes an open submenu first.
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
     bool OnKeyDown(UINT vk) override;
     void OnMouseWheel(float delta) override;
 
+    // The open submenu (for the gallery and tests), or nullptr.
+    const MenuPopup* Submenu() const { return child_ && child_->visible ? child_.get() : nullptr; }
+    // Opens row `i`'s submenu now, as the keyboard does (`enter`: its first row hovered, keys to it).
+    void OpenSubmenu(int i, bool enter);
+
 private:
     float item_h_ = 32.0f, pad_ = 4.0f;  // pixels, from Place
+    std::vector<MenuItem> rows_;         // items, or options as plain actions
+    std::vector<float> tops_;            // each row's top inside the padding, unscrolled; one more at the end
+    bool icons_ = false;                 // some row has an icon: every label leaves room for one
+    // The submenu. The child reports a pick into child_pick_ only; this menu then calls
+    // on_select_child itself, so no callback runs inside a menu its host may be destroying.
+    std::unique_ptr<MenuPopup> child_;
+    int child_row_ = -1;      // the row whose submenu is open
+    int child_want_ = -1;     // the row the pointer asks for (-1: none), applied after the delay
+    int child_pick_ = -2;     // the child's on_select result; -2 = nothing yet
+    bool keys_in_child_ = false;
+    // When child_want_ applies (motion::NowMs). A timer, not motion: Windows keeps the menu show
+    // delay with Animation effects off, and it is what lets the pointer cut a corner past other
+    // rows on its way into the submenu.
+    double child_due_ms_ = 0.0;
+    int show_delay_ms_ = 400; // SPI_GETMENUSHOWDELAY, read on Place
+    D2D1_RECT_F view_{};
+    const Theme* theme_ = nullptr;
+    float s_ = 1.0f;
+
+    // Rows, widths and heights from items/options; returns the natural width, pixels.
+    float MeasureRows(const Theme& t, float s);
+    void PlaceBeside(const D2D1_RECT_F& row, const D2D1_RECT_F& view, const Theme& t, float s);
+    void CloseSubmenu();
+    void WantSubmenu(int row);
+    void SettleSubmenu();
+    bool InChild(D2D1_POINT_2F pt) const;
+    bool TakeChildPick();  // forwards a pick the child made; true if it made one
     int IndexAt(D2D1_POINT_2F pt) const;
+    bool Pickable(int i) const;
+    bool HasSubmenu(int i) const;
     float MaxScroll() const;
 };
 

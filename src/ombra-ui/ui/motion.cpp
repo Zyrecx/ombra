@@ -43,6 +43,8 @@ bool TakeRunning() {
     return r;
 }
 
+void KeepRunning() { g_running = true; }
+
 }  // namespace motion
 
 float Fade::Value() const {

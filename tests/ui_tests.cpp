@@ -2923,6 +2923,212 @@ TEST_CASE("ui: a menu blurs its shadow once per open, and it shows under the men
     CHECK(MenuPopup::ShadowRendersForTest() == before + 2);
 }
 
+namespace {
+
+MenuItem MenuAct(const wchar_t* label, bool enabled = true) {
+    MenuItem m;
+    m.label = label;
+    m.enabled = enabled;
+    return m;
+}
+MenuItem MenuOf(MenuItem::Kind kind, const wchar_t* label = L"") {
+    MenuItem m;
+    m.kind = kind;
+    m.label = label;
+    return m;
+}
+
+// Play, Copy (off) | Add-ons > [Blur heading, Blur 60 (off), GIF heading, Make a GIF, Sticker] | Delete.
+std::vector<MenuItem> ClipMenuForTest() {
+    MenuItem addons = MenuAct(L"Add-ons");
+    addons.children = {MenuOf(MenuItem::Kind::Heading, L"Motion blur"), MenuAct(L"Blur to 60 fps", false),
+                       MenuOf(MenuItem::Kind::Separator), MenuOf(MenuItem::Kind::Heading, L"GIF maker"),
+                       MenuAct(L"Make a GIF"), MenuAct(L"Make a sticker")};
+    return {MenuAct(L"Play"), MenuAct(L"Copy", false), MenuOf(MenuItem::Kind::Separator), addons,
+            MenuOf(MenuItem::Kind::Separator), MenuAct(L"Delete")};
+}
+
+D2D1_POINT_2F RowCenter(const MenuPopup& m, const wchar_t* label, const Theme& t) {
+    // Rows top to bottom from the padding, by the same heights Place uses.
+    const Sizes& z = t.size;
+    float y = m.bounds.top + z.space_xs();
+    for (const MenuItem& r : m.items) {
+        const float h = r.kind == MenuItem::Kind::Separator ? z.space_sm()
+                        : r.kind == MenuItem::Kind::Heading ? z.control_sm() * 0.75f
+                                                            : z.control_sm();
+        if (r.label == label) return D2D1::Point2F((m.bounds.left + m.bounds.right) / 2, y + h / 2);
+        y += h;
+    }
+    return D2D1::Point2F(-1, -1);
+}
+
+// The submenu's show delay on a hand-driven clock, with motion off: the delay is a timer, not a fade.
+double g_menu_now = 1000.0;
+struct MenuClock {
+    MenuClock() {
+        g_menu_now = 1000.0;
+        motion::SetClockForTest([] { return g_menu_now; });
+        motion::SetForcedOff(true);
+        motion::TakeRunning();
+    }
+    ~MenuClock() {
+        motion::SetClockForTest(nullptr);
+        motion::SetForcedOff(false);
+    }
+};
+
+// The pointer resting at `pt` past any show delay.
+void RestAt(MenuPopup& m, D2D1_POINT_2F pt) {
+    m.OnMouseMove(pt);
+    g_menu_now += 5000.0;
+    m.OnMouseMove(pt);
+}
+
+}  // namespace
+
+TEST_CASE("ui: menu rows: headings, separators and disabled rows are never picked or stepped onto") {
+    HeadlessDraw h;
+    REQUIRE(h.ok);
+    MenuClock clock;
+    MenuPopup menu;
+    menu.items = ClipMenuForTest();
+    int picked = -2;
+    menu.on_select = [&](int i) { picked = i; };
+    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.OnKeyDown(VK_DOWN);
+    CHECK(menu.hovered_index == 0);
+    menu.OnKeyDown(VK_DOWN);  // past Copy (off) and the line
+    CHECK(menu.hovered_index == 3);
+    menu.OnKeyDown(VK_DOWN);
+    CHECK(menu.hovered_index == 5);
+    menu.OnKeyDown(VK_DOWN);  // the end: it stays
+    CHECK(menu.hovered_index == 5);
+    menu.OnMouseDown(RowCenter(menu, L"Copy", h.theme));
+    CHECK(picked == -2);  // a disabled row does nothing
+    menu.OnMouseDown(RowCenter(menu, L"Delete", h.theme));
+    CHECK(picked == 5);
+}
+
+TEST_CASE("ui: a submenu opens from the keyboard, picks through on_select_child, and Left closes only it") {
+    HeadlessDraw h;
+    REQUIRE(h.ok);
+    MenuClock clock;
+    MenuPopup menu;
+    menu.items = ClipMenuForTest();
+    int picked = -2, row = -1, child = -1;
+    menu.on_select = [&](int i) { picked = i; };
+    menu.on_select_child = [&](int r, int c) { row = r; child = c; };
+    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.OnKeyDown(VK_DOWN);
+    menu.OnKeyDown(VK_DOWN);
+    REQUIRE(menu.hovered_index == 3);
+    menu.OnKeyDown(VK_RETURN);  // Enter on a submenu row opens it, picks nothing
+    CHECK(picked == -2);
+    REQUIRE(menu.Submenu() != nullptr);
+    const MenuPopup& sub = *menu.Submenu();
+    CHECK(sub.hovered_index == 4);  // past the heading and the disabled Blur row
+    CHECK(sub.bounds.left == doctest::Approx(menu.bounds.right));
+    menu.OnKeyDown(VK_LEFT);
+    CHECK(menu.Submenu() == nullptr);
+    CHECK(menu.hovered_index == 3);
+    menu.OnKeyDown(VK_RIGHT);
+    REQUIRE(menu.Submenu() != nullptr);
+    menu.OnKeyDown(VK_ESCAPE);  // only the submenu
+    CHECK(menu.Submenu() == nullptr);
+    CHECK(picked == -2);
+    menu.OnKeyDown(VK_RIGHT);
+    menu.OnKeyDown(VK_DOWN);
+    menu.OnKeyDown(VK_RETURN);
+    CHECK(row == 3);
+    CHECK(child == 5);
+    CHECK(picked == -2);
+    menu.OnKeyDown(VK_ESCAPE);  // the first Esc closes the submenu, the second dismisses the menu
+    CHECK(picked == -2);
+    menu.OnKeyDown(VK_ESCAPE);
+    CHECK(picked == -1);
+}
+
+TEST_CASE("ui: a submenu follows the pointer, takes a click, and flips left at the view's edge") {
+    HeadlessDraw h;
+    REQUIRE(h.ok);
+    MenuClock clock;
+    MenuPopup menu;
+    menu.items = ClipMenuForTest();
+    int picked = -2, child = -1;
+    menu.on_select = [&](int i) { picked = i; };
+    menu.on_select_child = [&](int, int c) { child = c; };
+    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    RestAt(menu, RowCenter(menu, L"Add-ons", h.theme));
+    REQUIRE(menu.Submenu() != nullptr);
+    const MenuPopup* sub = menu.Submenu();
+    CHECK(sub->bounds.top < RowCenter(menu, L"Add-ons", h.theme).y);
+    const D2D1_POINT_2F gif = RowCenter(*sub, L"Make a GIF", h.theme);
+    RestAt(menu, D2D1::Point2F(menu.bounds.right + 2, 50));  // outside both: it stays
+    CHECK(menu.Submenu() != nullptr);
+    RestAt(menu, gif);
+    CHECK(sub->hovered_index == 4);
+    menu.OnKeyDown(VK_ESCAPE);  // opened by the pointer, Esc still closes only the submenu
+    CHECK(menu.Submenu() == nullptr);
+    CHECK(picked == -2);
+    RestAt(menu, RowCenter(menu, L"Add-ons", h.theme));
+    REQUIRE(menu.Submenu() != nullptr);
+    sub = menu.Submenu();
+    RestAt(menu, gif);
+    menu.OnMouseMove(D2D1::Point2F(menu.bounds.left + 1, menu.bounds.top + 1));  // back over this menu's padding
+    menu.OnKeyDown(VK_UP);  // keys followed the pointer back
+    CHECK(menu.Submenu() == nullptr);
+    CHECK(menu.hovered_index == 5);  // Up from no row: the last
+    RestAt(menu, RowCenter(menu, L"Add-ons", h.theme));
+    REQUIRE(menu.Submenu() != nullptr);
+    RestAt(menu, RowCenter(menu, L"Play", h.theme));  // another row closes it
+    CHECK(menu.Submenu() == nullptr);
+    menu.OnMouseDown(RowCenter(menu, L"Add-ons", h.theme));  // a click opens it too
+    REQUIRE(menu.Submenu() != nullptr);
+    menu.OnMouseDown(gif);
+    CHECK(child == 4);
+    CHECK(picked == -2);
+
+    MenuPopup edge;  // no room on the right: the submenu opens on the left
+    edge.items = ClipMenuForTest();
+    edge.Place(D2D1::RectF(880, 100, 880, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    edge.OpenSubmenu(3, true);
+    REQUIRE(edge.Submenu() != nullptr);
+    CHECK(edge.Submenu()->bounds.right == doctest::Approx(edge.bounds.left));
+}
+
+TEST_CASE("ui: a submenu waits for the menu show delay, with Animation effects off too") {
+    HeadlessDraw h;
+    REQUIRE(h.ok);
+    MenuClock clock;  // motion off
+    UINT delay = 400;
+    SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0);
+    if (delay == 0) { MESSAGE("the menu show delay is 0 here: nothing to wait for"); return; }
+    MenuPopup menu;
+    menu.items = ClipMenuForTest();
+    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.OnMouseMove(RowCenter(menu, L"Add-ons", h.theme));
+    CHECK(menu.Submenu() == nullptr);
+    h.Draw(menu);
+    CHECK(motion::TakeRunning());  // the wait keeps frames coming, so a Draw sees it end
+    g_menu_now += delay + 1;
+    h.Draw(menu);
+    CHECK(menu.Submenu() != nullptr);
+    CHECK_FALSE(motion::TakeRunning());
+    // The pointer cutting across Delete on its way into the submenu leaves it open...
+    menu.OnMouseMove(RowCenter(menu, L"Delete", h.theme));
+    CHECK(menu.Submenu() != nullptr);
+    g_menu_now += delay / 2.0;
+    menu.OnMouseMove(D2D1::Point2F(menu.Submenu()->bounds.left + 10, menu.Submenu()->bounds.bottom - 10));
+    g_menu_now += delay + 1;
+    h.Draw(menu);
+    CHECK(menu.Submenu() != nullptr);
+    // ...resting on Delete closes it.
+    menu.OnMouseMove(RowCenter(menu, L"Delete", h.theme));
+    g_menu_now += delay + 1;
+    h.Draw(menu);
+    CHECK(menu.Submenu() == nullptr);
+}
+
 
 // Moving the rail has to actually re-lay-out the page. Layout() short-circuits RebuildGroupRows
 // unless the scroll area's bounds or the dpi changed, and ui.rail_position isn't either of those

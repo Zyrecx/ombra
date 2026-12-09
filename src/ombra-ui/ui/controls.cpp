@@ -747,20 +747,64 @@ void Popup::Opened() {
 
 // --- Menu popup ---------------------------------------------------------------------------------
 
-void MenuPopup::Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& t, float s) {
+float MenuPopup::MeasureRows(const Theme& t, float s) {
     const Sizes& z = t.size;
     item_h_ = z.control_sm() * s;
     pad_ = z.space_xs() * s;
+    theme_ = &t;
+    s_ = s;
+    CloseSubmenu();
+    child_want_ = -1;
+    rows_ = items;
+    if (rows_.empty())
+        for (const auto& o : options) rows_.emplace_back().label = o;
+    icons_ = std::any_of(rows_.begin(), rows_.end(), [](const MenuItem& r) { return r.icon != IconType::None; });
+
+    // Widths: label weight (the current item draws in it, and it's the wider of the two), the
+    // icon lane, and the detail after a gap.
+    const float lane = icons_ ? (z.icon() + z.space_sm()) * s : 0.0f;
+    float row_w = 0.0f, y = 0.0f;
+    tops_.clear();
+    for (const MenuItem& r : rows_) {
+        tops_.push_back(y);
+        float rw = 0.0f;
+        switch (r.kind) {
+        case MenuItem::Kind::Separator: y += z.space_sm() * s; break;
+        case MenuItem::Kind::Heading:
+            y += item_h_ * 0.75f;
+            rw = t.MeasureText(t.Font(TypeRole::Caption), r.label).width;
+            break;
+        case MenuItem::Kind::Action:
+            y += item_h_;
+            rw = lane + t.MeasureText(t.Font(TypeRole::Label), r.label).width;
+            if (!r.children.empty()) rw += z.space_lg() * s + z.glyph() * s;
+            else if (!r.detail.empty()) rw += z.space_lg() * s + t.MeasureText(t.Font(TypeRole::Caption), r.detail).width;
+            break;
+        }
+        row_w = (std::max)(row_w, rw);
+    }
+    tops_.push_back(y);
+    return std::ceil(row_w) + 2 * pad_ + 2 * z.space_sm() * s;
+}
+
+void MenuPopup::Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& t, float s) {
+    const Sizes& z = t.size;
+    const float natural = MeasureRows(t, s);
+    view_ = view;
+    if (std::any_of(rows_.begin(), rows_.end(), [](const MenuItem& r) { return !r.children.empty(); })) {
+        UINT delay = 400;
+        if (SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0)) show_delay_ms_ = static_cast<int>((std::min)(delay, 2000u));
+    }
     const float margin = z.space_md() * s, gap = z.space_xs() * s;
-    // Label weight: the current item draws in it, and it's the wider of the two.
-    float text_w = 0.0f;
-    for (const auto& o : options) text_w = (std::max)(text_w, t.MeasureText(t.Font(TypeRole::Label), o).width);
-    float w = (std::max)(anchor.right - anchor.left, std::ceil(text_w) + 2 * pad_ + 2 * z.space_sm() * s);
+    const float y = tops_.back();
+    float w = (std::max)(anchor.right - anchor.left, natural);
     w = (std::min)(w, (view.right - view.left) - 2 * margin);
-    float left = (std::min)(anchor.left, view.right - margin - w);
+    float left = anchor.left;
+    if (anchor.right <= anchor.left && left + w > view.right - margin) left = anchor.left - w;  // a point: flip
+    left = (std::min)(left, view.right - margin - w);
     left = (std::max)(left, view.left + margin);
 
-    const float ideal = item_h_ * static_cast<float>(options.size()) + 2 * pad_;
+    const float ideal = y + 2 * pad_;
     const float least = item_h_ + 2 * pad_;
     const float below = view.bottom - margin - anchor.bottom - gap;
     const float above = anchor.top - gap - (view.top + margin);
@@ -775,22 +819,116 @@ void MenuPopup::Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const 
     bounds = D2D1::RectF(left, top, left + w, top + h);
     hovered_index = -1;
     // The current choice in the middle of the visible list, when it scrolls.
-    scroll_y = selected < 0 ? 0.0f
-                            : std::clamp(pad_ + (selected + 0.5f) * item_h_ - h * 0.5f, 0.0f, MaxScroll());
+    scroll_y = selected < 0 || selected >= static_cast<int>(rows_.size())
+                   ? 0.0f
+                   : std::clamp(pad_ + (tops_[selected] + tops_[selected + 1]) * 0.5f - h * 0.5f, 0.0f, MaxScroll());
     Opened();
 }
 
+// A submenu: its first row level with `row` (the parent row, pixels), touching the parent's right
+// edge, or its left edge when there is no room on the right; moved up to stay inside `view`.
+void MenuPopup::PlaceBeside(const D2D1_RECT_F& row, const D2D1_RECT_F& view, const Theme& t, float s) {
+    const Sizes& z = t.size;
+    const float natural = MeasureRows(t, s);
+    view_ = view;
+    const float margin = z.space_md() * s;
+    const float w = (std::min)(natural, (view.right - view.left) - 2 * margin);
+    float left = row.right;
+    if (left + w > view.right - margin) left = row.left - w;
+    left = std::clamp(left, view.left + margin, (std::max)(view.left + margin, view.right - margin - w));
+    const float h = (std::min)(tops_.back() + 2 * pad_, (view.bottom - view.top) - 2 * margin);
+    float top = row.top - pad_;
+    top = std::clamp(top, view.top + margin, (std::max)(view.top + margin, view.bottom - margin - h));
+    bounds = D2D1::RectF(left, top, left + w, top + h);
+    hovered_index = -1;
+    scroll_y = 0.0f;
+    Opened();
+}
+
+bool MenuPopup::HasSubmenu(int i) const { return Pickable(i) && !rows_[i].children.empty(); }
+
+bool MenuPopup::InChild(D2D1_POINT_2F pt) const { return child_ && child_->visible && PointIn(child_->bounds, pt); }
+
+void MenuPopup::OpenSubmenu(int i, bool enter) {
+    if (!HasSubmenu(i) || !theme_) return;
+    if (child_row_ != i || !child_ || !child_->visible) {
+        child_ = std::make_unique<MenuPopup>();  // fresh: no hover fade left over from another row's
+        child_->items = rows_[i].children;
+        for (MenuItem& c : child_->items) c.children.clear();  // one level
+        child_->options.clear();
+        child_->selected = -1;
+        child_->on_select = [this](int j) { child_pick_ = j; };  // only a note: see child_pick_
+        const float top = bounds.top + pad_ + tops_[i] - scroll_y;
+        child_->PlaceBeside(D2D1::RectF(bounds.left, top, bounds.right, top + (tops_[i + 1] - tops_[i])), view_, *theme_, s_);
+        child_row_ = i;
+    }
+    child_want_ = i;
+    keys_in_child_ = enter;
+    if (enter) {
+        child_->hovered_index = -1;
+        child_->OnKeyDown(VK_DOWN);  // the first pickable row
+    }
+}
+
+void MenuPopup::CloseSubmenu() {
+    if (child_) child_->visible = false;
+    child_row_ = -1;
+    keys_in_child_ = false;
+}
+
+// The pointer asks for row `row`'s submenu (-1: none); it changes after the show delay.
+void MenuPopup::WantSubmenu(int row) {
+    if (row == child_want_) return;
+    child_want_ = row;
+    child_due_ms_ = motion::NowMs() + show_delay_ms_;
+}
+
+// Applies a wanted change whose delay has run out; until then asks the host for frames, so a
+// Draw sees it run out without another event.
+void MenuPopup::SettleSubmenu() {
+    if (child_want_ == child_row_) return;
+    if (motion::NowMs() < child_due_ms_) {
+        motion::KeepRunning();
+        return;
+    }
+    if (child_want_ < 0) CloseSubmenu();
+    else OpenSubmenu(child_want_, false);
+}
+
+bool MenuPopup::TakeChildPick() {
+    if (child_pick_ == -2) return false;
+    const int j = child_pick_, row = child_row_;
+    child_pick_ = -2;
+    if (j < 0) {  // the child's own dismissal (a click in nothing): only the submenu goes
+        CloseSubmenu();
+        child_want_ = -1;
+    } else if (on_select_child) {
+        on_select_child(row, j);
+    } else {  // a host that set no on_select_child: never a click that looks dead
+        CloseSubmenu();
+        child_want_ = -1;
+    }
+    return true;
+}
+
 float MenuPopup::MaxScroll() const {
-    return (std::max)(0.0f, item_h_ * static_cast<float>(options.size()) + 2 * pad_ - (bounds.bottom - bounds.top));
+    const float content = tops_.empty() ? 0.0f : tops_.back();
+    return (std::max)(0.0f, content + 2 * pad_ - (bounds.bottom - bounds.top));
+}
+
+bool MenuPopup::Pickable(int i) const {
+    return i >= 0 && i < static_cast<int>(rows_.size()) && rows_[i].kind == MenuItem::Kind::Action && rows_[i].enabled;
 }
 
 int MenuPopup::IndexAt(D2D1_POINT_2F pt) const {
-    if (!PointIn(bounds, pt) || pt.y < bounds.top + pad_ || pt.y >= bounds.bottom - pad_ || item_h_ <= 0) return -1;
-    const int i = static_cast<int>((pt.y - bounds.top - pad_ + scroll_y) / item_h_);
-    return i >= 0 && i < static_cast<int>(options.size()) ? i : -1;
+    if (!PointIn(bounds, pt) || pt.y < bounds.top + pad_ || pt.y >= bounds.bottom - pad_ || tops_.size() < 2) return -1;
+    const float y = pt.y - bounds.top - pad_ + scroll_y;
+    const int i = static_cast<int>(std::upper_bound(tops_.begin(), tops_.end() - 1, y) - tops_.begin()) - 1;
+    return Pickable(i) ? i : -1;
 }
 
 CursorKind MenuPopup::CursorAt(D2D1_POINT_2F pt) const {
+    if (InChild(pt)) return child_->CursorAt(pt);
     return visible && IndexAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow;
 }
 
@@ -885,7 +1023,8 @@ void Popup::EndSurface(ID2D1DeviceContext* dc) {
 }
 
 void MenuPopup::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
-    if (!visible || options.empty()) return;
+    if (!visible || rows_.empty()) return;
+    SettleSubmenu();  // a hover delay that ran out since the last event
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     BeginSurface(dc, t, s);
@@ -895,65 +1034,155 @@ void MenuPopup::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     // Clipped to the padded inside: a scrolled list has rows partly out of it.
     const auto inner = D2D1::RectF(bounds.left + pad_, bounds.top + pad_, bounds.right - pad_, bounds.bottom - pad_);
     dc->PushAxisAlignedClip(inner, D2D1_ANTIALIAS_MODE_ALIASED);
-    TrackItems(hovered_index);
+    TrackItems(hovered_index >= 0 ? hovered_index : child_row_);  // an open submenu keeps its row lit
     const float irad = (std::max)(0.0f, rad - pad_ * 0.5f);
-    for (size_t i = 0; i < options.size(); ++i) {
-        const float y = inner.top + item_h_ * static_cast<float>(i) - scroll_y;
-        if (y + item_h_ < inner.top || y > inner.bottom) continue;
-        const auto item = D2D1::RectF(inner.left, y, inner.right, y + item_h_);
+    const float inset = z.space_sm() * s, ic = z.icon() * s;
+    for (size_t i = 0; i < rows_.size(); ++i) {
+        const MenuItem& r = rows_[i];
+        const float y = inner.top + tops_[i] - scroll_y, bottom = inner.top + tops_[i + 1] - scroll_y;
+        if (bottom < inner.top || y > inner.bottom) continue;
+        const auto item = D2D1::RectF(inner.left, y, inner.right, bottom);
+        if (r.kind == MenuItem::Kind::Separator) {
+            const float ly = std::round(Cy(item)) + 0.5f;
+            p.Line(item.left + inset, ly, item.right - inset, ly, c.line, 1.0f);
+            continue;
+        }
+        if (r.kind == MenuItem::Kind::Heading) {  // sits on the rows under it
+            p.Text(r.label, TypeRole::Caption, D2D1::RectF(item.left + inset, item.top + z.space_xxs() * s, item.right - inset, item.bottom),
+                   c.text3, {TextAlign::Leading, false, true});
+            continue;
+        }
         const bool sel = static_cast<int>(i) == selected;
-        D2D1_COLOR_F ink = c.text;
+        D2D1_COLOR_F ink = !r.enabled ? c.text_off : r.danger ? c.danger : c.text;
+        D2D1_COLOR_F icon_ink = !r.enabled ? c.text_off : r.danger ? c.danger : c.text2;
         if (sel) {
             p.Fill(item, irad, c.accent_soft);
-            ink = c.accent_text;
+            ink = icon_ink = c.accent_text;
         }
         p.Fill(item, irad, c.HoverLayer(item_hover_.Amount(static_cast<int>(i))));
         if (sel) {  // a short accent bar sets the current item apart from a hovered one
             const float bh = z.icon() * s, bw = z.space_xxs() * s;
             p.Fill(D2D1::RectF(item.left, Cy(item) - bh * 0.5f, item.left + bw, Cy(item) + bh * 0.5f), bw * 0.5f, c.accent);
         }
-        p.Text(options[i], sel ? TypeRole::Label : TypeRole::Body,
-               D2D1::RectF(item.left + z.space_sm() * s, item.top, item.right - z.space_sm() * s, item.bottom), ink,
+        float x = item.left + inset, right = item.right - inset;
+        if (icons_) {
+            if (r.icon != IconType::None) DrawIcon(dc, t, r.icon, x + ic * 0.5f, Cy(item), ic, p.B(icon_ink).Get());
+            x += ic + inset;
+        }
+        if (!r.children.empty()) {  // a chevron pointing right, glyph-wide
+            const float gw = z.glyph() * s, cx = right - gw * 0.5f, cy = Cy(item);
+            const float hw = gw * 0.2f, hh = gw * 0.4f;
+            const D2D1_COLOR_F ci = r.enabled ? c.text3 : c.text_off;
+            p.Line(cx - hw, cy - hh, cx + hw, cy, ci);
+            p.Line(cx + hw, cy, cx - hw, cy + hh, ci);
+            right -= gw + z.space_lg() * s;
+        } else if (!r.detail.empty()) {
+            const float dw = std::ceil(p.TextW(r.detail, TypeRole::Caption));
+            p.Text(r.detail, TypeRole::Caption, D2D1::RectF(right - dw, item.top, right, item.bottom),
+                   r.enabled ? c.text3 : c.text_off, {TextAlign::Trailing, false, false});
+            right -= dw + z.space_lg() * s;
+        }
+        p.Text(r.label, sel ? TypeRole::Label : TypeRole::Body, D2D1::RectF(x, item.top, right, item.bottom), ink,
                {TextAlign::Leading, false, true});
     }
     dc->PopAxisAlignedClip();
     EndSurface(dc);
+    if (child_ && child_->visible) child_->Draw(dc, t, s);
 }
 
 bool MenuPopup::OnMouseMove(D2D1_POINT_2F pt) {
     const int was = hovered_index;
-    hovered_index = IndexAt(pt);
-    return was != hovered_index;
+    bool changed = false;
+    if (InChild(pt)) {  // the submenu: it stays, and takes the keys
+        hovered_index = -1;
+        WantSubmenu(child_row_);
+        keys_in_child_ = true;
+        changed = child_->OnMouseMove(pt);
+    } else {
+        hovered_index = IndexAt(pt);
+        if (child_ && child_->visible) changed = child_->OnMouseMove(pt);  // its hover goes
+        if (PointIn(bounds, pt)) keys_in_child_ = false;  // keys and the wheel follow the pointer back
+        // Another row closes an open submenu, a submenu row opens its own; padding and the
+        // outside change nothing, so the pointer can cut a corner on its way to the submenu.
+        if (hovered_index >= 0) WantSubmenu(HasSubmenu(hovered_index) ? hovered_index : -1);
+    }
+    const int open = child_row_;
+    SettleSubmenu();
+    return changed || was != hovered_index || open != child_row_;
 }
 
 bool MenuPopup::OnMouseDown(D2D1_POINT_2F pt) {
-    // A click in the padding or outside dismisses.
+    if (InChild(pt)) {
+        child_->OnMouseDown(pt);
+        TakeChildPick();
+        return true;
+    }
+    // A click in the padding or outside dismisses; one on a disabled row, a heading or a
+    // separator does nothing; one on a submenu's row opens it.
     const int i = IndexAt(pt);
+    if (i < 0 && PointIn(bounds, pt) && pt.y >= bounds.top + pad_ && pt.y < bounds.bottom - pad_) return true;
+    if (HasSubmenu(i)) {
+        OpenSubmenu(i, false);
+        return true;
+    }
     if (on_select) on_select(i);
     return true;
 }
 
 bool MenuPopup::OnKeyDown(UINT vk) {
-    const int n = static_cast<int>(options.size());
+    const int n = static_cast<int>(rows_.size());
+    if (child_ && child_->visible) {
+        if (vk == VK_LEFT || vk == VK_ESCAPE) {  // however it opened: back to this menu, on its row
+            hovered_index = child_row_;
+            CloseSubmenu();
+            child_want_ = -1;
+            return true;
+        }
+        if (keys_in_child_) {
+            child_->OnKeyDown(vk);
+            TakeChildPick();
+            return true;
+        }
+    }
     if (vk == VK_ESCAPE) {
         if (on_select) on_select(-1);
         return true;
     }
     const int from = hovered_index >= 0 ? hovered_index : selected;
-    auto move_to = [&](int i) {
-        hovered_index = std::clamp(i, 0, n - 1);
-        const float view = bounds.bottom - bounds.top - 2 * pad_;
-        const float top = hovered_index * item_h_, bottom = top + item_h_;
-        if (top < scroll_y) scroll_y = top;
-        else if (bottom > scroll_y + view) scroll_y = bottom - view;
+    // The next pickable row that way; at the end it stays.
+    auto step = [&](int dir) {
+        for (int i = (from < 0 ? (dir > 0 ? -1 : n) : from) + dir; i >= 0 && i < n; i += dir) {
+            if (!Pickable(i)) continue;
+            hovered_index = i;
+            const float view = bounds.bottom - bounds.top - 2 * pad_;
+            if (tops_[i] < scroll_y) scroll_y = tops_[i];
+            else if (tops_[i + 1] > scroll_y + view) scroll_y = tops_[i + 1] - view;
+            return;
+        }
     };
-    if (n > 0 && vk == VK_UP) move_to(from < 0 ? n - 1 : from - 1);
-    else if (n > 0 && vk == VK_DOWN) move_to(from < 0 ? 0 : from + 1);
-    else if ((vk == VK_RETURN || vk == VK_SPACE) && on_select) on_select(from);
+    if (vk == VK_UP || vk == VK_DOWN) {
+        step(vk == VK_UP ? -1 : +1);
+        if (hovered_index != child_row_) {  // a submenu the pointer opened goes with its row
+            CloseSubmenu();
+            child_want_ = -1;
+        }
+    } else if ((vk == VK_RIGHT || vk == VK_RETURN || vk == VK_SPACE) && HasSubmenu(from)) {
+        OpenSubmenu(from, true);
+    } else if ((vk == VK_RETURN || vk == VK_SPACE) && on_select && (from < 0 || Pickable(from))) {
+        on_select(from);
+    }
     return true;  // modal: no key reaches the page under it
 }
 
 void MenuPopup::OnMouseWheel(float delta) {
+    if (child_ && child_->visible) {
+        if (keys_in_child_) {
+            child_->OnMouseWheel(delta);
+            return;
+        }
+        CloseSubmenu();  // it is placed against its row, which is about to move
+        child_want_ = -1;
+    }
     scroll_y = std::clamp(scroll_y - delta * item_h_ * 1.25f, 0.0f, MaxScroll());
 }
 

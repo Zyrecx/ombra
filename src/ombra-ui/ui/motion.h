@@ -27,6 +27,9 @@ void SetForcedOn(bool on);
 
 // True if a Fade was read mid-transition since the last call, i.e. another frame is needed.
 bool TakeRunning();
+// Asks for another frame without a Fade: a timer read at draw time (a submenu's show delay), which
+// runs whether or not motion is on.
+void KeepRunning();
 
 }  // namespace motion
 
