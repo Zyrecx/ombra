@@ -1,4 +1,5 @@
 // The translations (ombra/i18n.h): one line per lang/<code>.po, named by its code in capitals,
 // type PO, e.g. `RU PO "lang/ru.po"`. Linked into ombra-ui only; the engine reads them from here.
 // CMake puts the repo root on this file's include path, which rc.exe also searches for the files.
+PT-BR PO "lang/pt-BR.po"
 RU PO "lang/ru.po"
