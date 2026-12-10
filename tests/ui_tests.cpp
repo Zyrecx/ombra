@@ -6309,4 +6309,97 @@ TEST_CASE("ui: Home's frame notice blames only a game; a still window repeats fr
     CHECK(screen.FrameNoticeForTest().find(L"Ombra dropped 9%") != std::wstring::npos);
 }
 
+TEST_CASE("ui: Add-ons stage settings as a per-add-on diff and switches as addon_set_enabled on Save") {
+    struct AddonHost : FakeScreenHost {
+        std::vector<JsonValue> switches;
+        int lists = 0;
+        bool accept = true;
+        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+            const JsonValue* t = req.Find("type");
+            if (t && t->str == "addon_set_enabled") {
+                switches.push_back(req);
+                JsonValue resp = JsonValue::MakeObject();
+                resp.Set("ok", JsonValue::MakeBool(accept));
+                if (!accept) resp.Set("error", JsonValue::MakeStr("not now"));
+                if (cb) cb(resp);
+                return;
+            }
+            if (t && t->str == "addon_list") { ++lists; return; }  // never answered: keeps the rows
+            FakeScreenHost::RequestAsync(std::move(req), timeout, std::move(cb));
+        }
+    } host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    config.Set("addons", ombra::ParseJson(R"({"blur":{"amount":0.5},"sorter":{"by":"game"}})"));
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"blur","state":"ready","name":"Blur","settings":[{"id":"amount","type":"number","default":1,"min":0,"max":2,"step":0.1}]},
+        {"addon":"sorter","state":"off","name":"Sorter","settings":[{"id":"by","type":"text","default":""}]}]})");
+    screen.ApplyAddonsReply(&reply);
+    screen.SetActiveRail(kRailAddons);
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+
+    // The diff names only what changed; an id missing from the staged object goes out as null.
+    const JsonValue saved = *config.Find("addons");
+    CHECK(screen.AddonsPatchForTest(saved).obj.empty());
+    JsonValue staged = saved;
+    staged.Set("blur", ombra::ParseJson(R"({"amount":1.5})"));
+    staged.obj.erase(std::remove_if(staged.obj.begin(), staged.obj.end(),
+                                    [](const auto& kv) { return kv.first == "sorter"; }), staged.obj.end());
+    const JsonValue diff = screen.AddonsPatchForTest(staged);
+    REQUIRE(diff.obj.size() == 2);
+    REQUIRE(diff.Find("blur"));
+    CHECK(diff.Find("blur")->Find("amount")->num == 1.5);
+    REQUIRE(diff.Find("sorter"));
+    CHECK(diff.Find("sorter")->type == JsonValue::Type::Null);
+
+    // Setting a value back to what is saved leaves nothing staged.
+    screen.StageAddonValueForTest("blur", "amount", JsonValue::MakeNum(1.5));
+    CHECK(screen.HasPendingChangesForTest());
+    screen.StageAddonValueForTest("blur", "amount", JsonValue::MakeNum(0.5));
+    CHECK_FALSE(screen.HasPendingChangesForTest());
+
+    // A switch back to its current state unstages; Discard drops both kinds of edit.
+    screen.StageAddonSwitchForTest("sorter", true);
+    CHECK(screen.StagedAddonSwitchesForTest().size() == 1);
+    screen.StageAddonSwitchForTest("sorter", false);
+    CHECK(screen.StagedAddonSwitchesForTest().empty());
+    screen.StageAddonSwitchForTest("blur", false);
+    screen.StageAddonValueForTest("blur", "amount", JsonValue::MakeNum(2.0));
+    screen.DiscardAllForTest();
+    CHECK(screen.StagedAddonSwitchesForTest().empty());
+    CHECK_FALSE(screen.HasPendingChangesForTest());
+
+    // Save: the switch goes as addon_set_enabled, the value as set_config's diff of "addons".
+    screen.StageAddonSwitchForTest("blur", false);
+    screen.StageAddonValueForTest("sorter", "by", JsonValue::MakeStr("day"));
+    screen.SaveAllForTest();
+    REQUIRE(host.switches.size() == 1);
+    CHECK(host.switches[0].Find("addon")->str == "blur");
+    CHECK(host.switches[0].Find("enabled")->type == JsonValue::Type::Bool);
+    CHECK_FALSE(host.switches[0].Find("enabled")->b);
+    CHECK(screen.StagedAddonSwitchesForTest().empty());
+    const JsonValue* patch = host.pipe.last_set_config.Find("config");
+    REQUIRE(patch);
+    const JsonValue* addons = patch->Find("addons");
+    REQUIRE(addons);
+    CHECK(addons->obj.size() == 1);
+    REQUIRE(addons->Find("sorter"));
+    CHECK(addons->Find("sorter")->Find("by")->str == "day");
+    CHECK(host.lists >= 1);  // the rows are asked for again after Save
+    CHECK_FALSE(screen.HasPendingChangesForTest());
+
+    // A refused switch stays staged, so Save can try it again.
+    host.accept = false;
+    screen.StageAddonSwitchForTest("sorter", true);
+    screen.SaveAllForTest();
+    REQUIRE(host.switches.size() == 2);
+    CHECK(screen.StagedAddonSwitchesForTest().size() == 1);
+    CHECK(screen.HasPendingChangesForTest());
+
+    // An add-on the list no longer has is left out of the diff (the engine would refuse the key).
+    JsonValue staged2 = ombra::ParseJson(R"({"blur":{"amount":0.5},"sorter":{"by":"day"},"gone":{"x":1}})");
+    CHECK(screen.AddonsPatchForTest(staged2).obj.empty());
+}
+
 }  // namespace ombra_ui::test

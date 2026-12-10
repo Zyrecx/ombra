@@ -118,6 +118,7 @@ const SettingsPage kSettingsPages[kRailCount] = {
     {IconType::Palette,  N_(L"Appearance"), {N_(L"Look"), N_(L"Layout"), N_(L"Notifications")}},
     {IconType::Keyboard, N_(L"Shortcuts"),  {}},
     {IconType::Sliders,  N_(L"Advanced"),   {N_(L"Encoder"), N_(L"Diagnostics")}},
+    {IconType::Zap,      N_(L"Add-ons"),    {}},
 };
 
 // Between the Settings panel and the memory card beside it.
@@ -316,7 +317,7 @@ const FieldFormEntry kFieldForms[] = {
     { "log.max_bytes",             FieldForm::Hidden },
     { "save.overlap_policy",       FieldForm::Hidden },
     { "record.start_back",         FieldForm::Hidden },    // the Record card's Now / N s ago picker, on Home
-    { "developer.addons",          FieldForm::Hidden },    // until the Add-ons page draws it
+    { "developer.addons",          FieldForm::Custom },    // Add-ons > Developer
 };
 
 }  // namespace
@@ -1320,6 +1321,10 @@ void SettingsScreen::ShowPage(int rail, int subtab) {
     if (rail < 0 || rail >= kRailCount) return;
     const auto& tabs = kSettingsPages[rail].tabs;
     if (rail != rail_.selected || subtab != subtab_[static_cast<size_t>(rail)]) theme_gallery_open_ = false;
+    if (rail != rail_.selected) {
+        addon_page_.clear();
+        if (rail == kRailAddons && addons_failed_ && !addons_pending_) addons_fetched_ = false;  // ask again
+    }
     rail_.selected = rail;
     subtab_[static_cast<size_t>(rail)] = tabs.empty() ? 0 : std::clamp(subtab, 0, static_cast<int>(tabs.size()) - 1);
     tabs_.tabs = SettingsTabNames(rail);
@@ -1626,6 +1631,14 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
     games_seen_.clear();
     games_list_scroll_ = 0.0f;
     games_edit_list_ = false;
+    addons_fetched_ = false;
+    addons_pending_ = false;
+    addons_failed_ = false;
+    ++addons_generation_;
+    addons_.clear();
+    addon_page_.clear();
+    addon_switches_.clear();
+    addon_action_error_.clear();
     // A fetch from the last open never answers (its window is gone). Loaded icons stay; failures
     // are tried again, in case the file has turned up since.
     game_icons_pending_ = false;
@@ -1842,6 +1855,9 @@ void SettingsScreen::RebuildGroupRows(float dpi_scale) {
         template_edit_.reset();
     }
     template_field_.reset();  // BuildOutputPage sets it again
+    if (auto f = FocusedAddonTextField()) addon_text_edit_ = AddonTextEdit{f->id, f->Caret()};
+    else addon_text_edit_.reset();
+    addon_text_fields_.clear();  // BuildAddonSettingsPage fills it again
     max_rebuild_body_depth_for_test_ = (std::max)(max_rebuild_body_depth_for_test_, rebuild_body_depth_for_test_);
 
     ++rebuild_count_for_test_;
@@ -1869,6 +1885,7 @@ void SettingsScreen::RebuildGroupRows(float dpi_scale) {
             break;
         case kRailShortcuts:  BuildShortcutsPage(); break;
         case kRailAdvanced:   sub == 0 ? BuildAdvancedEncoderPage() : BuildAdvancedSystemPage(); break;
+        case kRailAddons:     BuildAddonsPage(); break;
         default: break;
     }
 
@@ -1917,6 +1934,7 @@ void SettingsScreen::RebuildGroupRows(float dpi_scale) {
     scroll_area_.scroll_y = std::clamp(scroll_area_.scroll_y, 0.0f, (std::max)(0.0f, page_h - view_h));
     --rebuild_body_depth_for_test_;
     if (template_field_.expired()) template_edit_.reset();
+    if (!FocusedAddonTextField()) addon_text_edit_.reset();
     // A shortcut was recording and the page it was on is gone (rail or sub-tab switch): release the
     // engine's hotkeys now rather than when the lease lapses.
     if (!recording_key_.empty() && !recording_restored_) {
@@ -6357,7 +6375,7 @@ void SettingsScreen::ApplySettingChange(const FieldSpec& spec, const ombra::Json
     if (host_) host_->RequestRepaint();
     // What the staged config would cost -- the reservation line and memory card. Where clips go
     // and their names cost nothing, and the file name restages on every keystroke.
-    if (spec.key.rfind("output.", 0) != 0) FetchPreviewAsync();
+    if (spec.key.rfind("output.", 0) != 0 && spec.key != "addons" && spec.key != "developer.addons") FetchPreviewAsync();
 }
 
 void SettingsScreen::RecomputePendingWorstApply() {
@@ -6393,13 +6411,34 @@ void SettingsScreen::SaveAll() {
                 current_config_.Set("audio.per_app_mode", ombra::JsonValue::MakeBool(audio_per_app_mode_));
                 audio_sources_dirty_ = false;
             }
+            for (auto& a : addons_) {
+                if (const auto it = addon_switches_.find(a.id); it != addon_switches_.end())
+                    a.state = it->second ? (a.state == "off" || a.state == "crashed" ? "ready" : a.state) : "off";
+            }
+            addon_switches_.clear();
             return;
         }
 
         save_error_.clear();
+        // Add-on switches go after the settings they may depend on (a required one filled in), and
+        // only once those are taken; each stays staged until the engine confirms it.
+        const std::map<std::string, bool> switches = addon_switches_;
+        if (pending_changes_.empty() && !audio_sources_dirty_) {
+            if (!switches.empty()) SendAddonSwitches(switches);
+            RebuildGroupRows(current_dpi_scale_);
+            if (host_) host_->RequestRepaint();
+            return;
+        }
         ombra::JsonValue patch = ombra::JsonValue::MakeObject();
         std::vector<std::pair<std::string, ombra::JsonValue>> staged(pending_changes_.begin(), pending_changes_.end());
-        for (const auto& [key, val] : staged) patch.Set(key, val);
+        bool addons_changed = false;
+        for (const auto& [key, val] : staged) {
+            // Add-on settings go as a diff: the engine checks each named add-on against its
+            // manifest, and refuses the whole key over one no longer installed.
+            if (key != "addons") patch.Set(key, val);
+            else if (ombra::JsonValue diff = AddonsPatch(val); !diff.obj.empty()) patch.Set(key, std::move(diff));
+            addons_changed |= key == "addons" || key == "developer.addons";
+        }
         const bool audio_included = audio_sources_dirty_;
         ombra::JsonValue sent_audio_sources = ombra::JsonValue::MakeArray();
         const bool sent_per_app_mode = audio_per_app_mode_;
@@ -6421,7 +6460,8 @@ void SettingsScreen::SaveAll() {
         uint64_t my_audio_generation = audio_sources_generation_;
 
         host_->RequestSetConfigAsync(
-            patch, [this, staged, my_seqs, audio_included, my_audio_generation, sent_audio_sources, sent_per_app_mode]
+            patch, [this, staged, my_seqs, audio_included, my_audio_generation, sent_audio_sources, sent_per_app_mode,
+                    addons_changed, switches]
                 (std::optional<ombra::JsonValue> resp) {
                 const bool engine_ok = resp && resp->type == ombra::JsonValue::Type::Object &&
                                        [&]() {
@@ -6457,6 +6497,9 @@ void SettingsScreen::SaveAll() {
                         // since this Save was issued.
                         if (audio_sources_generation_ == my_audio_generation) audio_sources_dirty_ = false;
                     }
+                    // A setting filled in, or the Developer switch: what the list says has moved.
+                    if (addons_changed) FetchAddonsAsync();
+                    if (!switches.empty()) SendAddonSwitches(switches);
                 } else if (resp) {
                     ombra::Log::Warn("set_config (batch) rejected: %s", error.c_str());
                     if (error.empty()) {
@@ -6513,6 +6556,8 @@ void SettingsScreen::DiscardAll() {
     pending_changes_.clear();
     pending_worst_apply_ = ApplyKind::Free;
     replay_length_custom_ = false;
+    addon_switches_.clear();
+    addon_text_edit_.reset();
     SyncUiTheme();  // staged appearance edits were being previewed live; put them back
     if (audio_sources_dirty_) DiscardAudioSources();
     else {
@@ -6757,6 +6802,11 @@ bool SettingsScreen::OnChar(wchar_t ch) {
         if (host_) host_->RequestRepaint();
         return true;
     }
+    if (auto tf = FocusedAddonTextField()) {
+        if (!tf->OnChar(ch)) return false;
+        if (host_) host_->RequestRepaint();
+        return true;
+    }
     return false;
 }
 
@@ -6764,6 +6814,17 @@ bool SettingsScreen::OnKeyDown(UINT vk) {
     if (auto tf = template_field_.lock(); tf && tf->focused) {
         if (vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_TAB) EndTemplateEdit(vk == VK_ESCAPE);
         else if (!tf->OnKeyDown(vk)) return false;
+        if (host_) host_->RequestRepaint();
+        return true;
+    }
+    if (auto tf = FocusedAddonTextField()) {
+        // Enter, Esc and Tab leave the field; what was typed stays staged.
+        if (vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_TAB) {
+            tf->focused = tf->focus_visible = false;
+            addon_text_edit_.reset();
+        } else if (!tf->OnKeyDown(vk)) {
+            return false;
+        }
         if (host_) host_->RequestRepaint();
         return true;
     }

@@ -315,6 +315,163 @@ bool SettingRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
     return RouteTooltip(controls, text, anchor);
 }
 
+// --- Add-on row ---------------------------------------------------------------------------------
+
+namespace {
+D2D1_COLOR_F AddonToneColor(const ColorRoles& c, AddonRow::Tone tone) {
+    switch (tone) {
+        case AddonRow::Tone::Good:    return c.success;
+        case AddonRow::Tone::Warning: return c.warning;
+        case AddonRow::Tone::Danger:  return c.danger;
+        default:                      return c.text3;
+    }
+}
+float AddonIconBox(const Sizes& z, float s) { return z.control_lg() * s; }
+}  // namespace
+
+float AddonRow::ControlsWidth(const LayoutContext& ctx) const {
+    const float gap = ctx.theme->size.space_sm() * ctx.dpi_scale;
+    float w = 0;
+    for (const auto& k : controls)
+        if (k && k->visible) w += k->Measure(LayoutConstraints{}, ctx).width + (w > 0 ? gap : 0.0f);
+    return w;
+}
+
+float AddonRow::TextWidth(float w, const LayoutContext& ctx) const {
+    const Sizes& z = ctx.theme->size;
+    const float s = ctx.dpi_scale, cw = ControlsWidth(ctx);
+    return w - 2 * z.card_padding() * s - AddonIconBox(z, s) - z.space_md() * s - (cw > 0 ? cw + z.space_lg() * s : 0.0f);
+}
+
+float AddonRow::TextHeight(float text_w, const LayoutContext& ctx) const {
+    const Theme& t = *ctx.theme;
+    const float s = ctx.dpi_scale;
+    float h = LineHeight(TypeRole::Body) * s;
+    if (!description.empty())
+        h += t.size.space_xxs() * s +
+             t.MeasureText(t.Font(TypeRole::Caption, {TextAlign::Leading, true, false, false}), description, text_w).height;
+    if (!status.empty()) h += t.size.space_xs() * s + LineHeight(TypeRole::Caption) * s;
+    return h;
+}
+
+D2D1_SIZE_F AddonRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    const Sizes& z = ctx.theme->size;
+    const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s;
+    const float body = (std::max)(AddonIconBox(z, s), TextHeight((std::max)(1.0f, TextWidth(w, ctx)), ctx));
+    return D2D1::SizeF(w, body + 2 * z.space_md() * s);
+}
+
+void AddonRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+    bounds = rect;
+    const float s = ctx.dpi_scale, gap = ctx.theme->size.space_sm() * s;
+    controls_w_ = ControlsWidth(ctx);
+    float x = rect.right - ctx.theme->size.card_padding() * s - controls_w_;
+    const float cy = Cy(rect);
+    for (const auto& k : controls) {
+        if (!k || !k->visible) continue;
+        const D2D1_SIZE_F m = k->Measure(LayoutConstraints{}, ctx);
+        k->Arrange(D2D1::RectF(x, cy - m.height * 0.5f, x + m.width, cy + m.height * 0.5f), ctx);
+        x += m.width + gap;
+    }
+}
+
+void AddonRow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const ColorRoles& c = t.color;
+    const Sizes& z = t.size;
+    const D2D1_RECT_F& r = bounds;
+    const Paint full{dc, t, s};
+    const Paint p{dc, t, s, on ? 1.0f : 0.5f};
+    if (divider_above) full.Line(r.left, r.top + 0.5f * s, r.right, r.top + 0.5f * s, c.line, 1.0f);
+
+    const float pad = z.card_padding() * s, ib = AddonIconBox(z, s), rad = z.radius_control() * s;
+    const float bx = r.left + pad, by_ = Cy(r) - ib * 0.5f;
+    const auto box = D2D1::RectF(bx, by_, bx + ib, by_ + ib);
+    p.Fill(box, rad, Faded(tint, 0.16f));
+    p.Stroke(box, rad, Faded(tint, 0.30f));
+    DrawIcon(dc, t, glyph, bx + ib * 0.5f, by_ + ib * 0.5f, ib * 0.5f, p.B(tint).Get());
+
+    const LayoutContext ctx{s, &t};
+    const float x = bx + ib + z.space_md() * s;
+    const float text_w = r.right - pad - (controls_w_ > 0 ? controls_w_ + z.space_lg() * s : 0.0f) - x;
+    float y = Cy(r) - TextHeight(text_w, ctx) * 0.5f;
+
+    // Name, then who made it and the tag on the same line; the name gives way first.
+    const float lh = LineHeight(TypeRole::Body) * s, lh_cap = LineHeight(TypeRole::Caption) * s;
+    const float tag_pad = z.space_sm() * s, tag_h = lh_cap + 2 * z.space_xxs() * s;
+    const float tag_w = tag.empty() ? 0.0f : p.TextW(tag, TypeRole::Caption) + 2 * tag_pad;
+    const float by_w = by.empty() ? 0.0f : p.TextW(by, TypeRole::Caption) + 1;
+    const float after = (by_w > 0 ? z.space_sm() * s + by_w : 0.0f) + (tag_w > 0 ? z.space_sm() * s + tag_w : 0.0f);
+    const float name_w = (std::max)(0.0f, (std::min)(p.TextW(name, TypeRole::Body) + 1, text_w - after));
+    p.Text(name, TypeRole::Body, D2D1::RectF(x, y, x + name_w, y + lh), c.text, {TextAlign::Leading, false, true});
+    float nx = x + name_w;
+    if (by_w > 0) {
+        nx += z.space_sm() * s;
+        p.Text(by, TypeRole::Caption, D2D1::RectF(nx, y, nx + by_w, y + lh), c.text3, {TextAlign::Leading, false, true});
+        nx += by_w;
+    }
+    if (tag_w > 0) {
+        nx += z.space_sm() * s;
+        const auto pill = D2D1::RectF(nx, y + (lh - tag_h) * 0.5f, nx + tag_w, y + (lh + tag_h) * 0.5f);
+        p.Fill(pill, z.radius_inner() * s, Faded(c.warning, 0.16f));
+        p.Text(tag, TypeRole::Caption, pill, c.warning, {TextAlign::Center});
+    }
+    y += lh;
+    if (!description.empty()) {
+        y += z.space_xxs() * s;
+        const TextOpts wrap{TextAlign::Leading, true, false, false};
+        const float dh = t.MeasureText(t.Font(TypeRole::Caption, wrap), description, text_w).height;
+        p.Text(description, TypeRole::Caption, D2D1::RectF(x, y, x + text_w, y + dh), c.text2, wrap);
+        y += dh;
+    }
+    if (!status.empty()) {
+        y += z.space_xs() * s;
+        // A warning or a crash stays at full strength on an add-on that's off: it says why.
+        const bool loud = tone == Tone::Warning || tone == Tone::Danger;
+        const Paint& sp = loud ? full : p;
+        const float dot = z.space_xs() * 0.75f * s;
+        sp.Circle(x + dot, y + lh_cap * 0.5f, dot, AddonToneColor(c, tone));
+        const float tx = x + 2 * dot + z.space_sm() * s;
+        sp.Text(status, TypeRole::Caption, D2D1::RectF(tx, y, x + text_w, y + lh_cap), loud ? AddonToneColor(c, tone) : c.text3,
+                {TextAlign::Leading, false, true});
+    }
+    for (const auto& k : controls) if (k) k->Draw(dc, t, s);
+}
+
+CursorKind AddonRow::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(controls, pt); }
+bool AddonRow::OnMouseMove(D2D1_POINT_2F pt) {
+    const bool self = Widget::OnMouseMove(pt);
+    return RouteMove(controls, pt) || self;
+}
+bool AddonRow::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(controls, pt); }
+bool AddonRow::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(controls, pt); }
+bool AddonRow::OnKeyDown(UINT vk) { return RouteKey(controls, vk); }
+bool AddonRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+    return RouteTooltip(controls, text, anchor);
+}
+
+// --- Info line ----------------------------------------------------------------------------------
+
+D2D1_SIZE_F InfoLine::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    const Theme& t = *ctx.theme;
+    const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s;
+    const float tw = w - (t.size.icon() + t.size.space_sm()) * s;
+    const float h = t.MeasureText(t.Font(TypeRole::Caption, {TextAlign::Leading, true, false, false}), text, tw).height;
+    return D2D1::SizeF(w, (std::max)(h, t.size.icon() * s));
+}
+
+void InfoLine::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const Paint p{dc, t, s};
+    const float ic = t.size.icon() * s, x = bounds.left, lh = LineHeight(TypeRole::Caption) * s;
+    const float cy = bounds.top + (std::max)(lh, ic) * 0.5f, rr = ic * 0.5f;
+    p.Ring(x + rr, cy, rr - 0.6f * s, t.color.text3, 1.2f);
+    p.Text(L"i", TypeRole::Caption, D2D1::RectF(x, cy - rr, x + ic, cy + rr), t.color.text3, {TextAlign::Center});
+    const float tx = x + ic + t.size.space_sm() * s;
+    p.Text(text, TypeRole::Caption, D2D1::RectF(tx, bounds.top, bounds.right, bounds.bottom), t.color.text3,
+           {TextAlign::Leading, true, false, false});
+}
+
 // --- Row list -----------------------------------------------------------------------------------
 
 float RowList::LeadHeight(size_t n) const {
@@ -769,7 +926,7 @@ namespace {
 // A SettingRow (or a list of them) pads itself; anything else in a card (a tile grid) gets the card's padding.
 bool FullBleed(Widget& r) {
     return dynamic_cast<SettingRow*>(&r) || dynamic_cast<RowList*>(&r) || dynamic_cast<SentList*>(&r) ||
-           dynamic_cast<SwitchTable*>(&r);
+           dynamic_cast<SwitchTable*>(&r) || dynamic_cast<AddonRow*>(&r);
 }
 float BlockHeight(Widget& r, float w, const LayoutContext& ctx) {
     if (FullBleed(r)) return r.Measure(LayoutConstraints::Exact(w), ctx).height;
@@ -836,6 +993,9 @@ void CardContainer::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
         const auto box = D2D1::RectF(rect.left, y, rect.right, y + h);
         if (auto* row = dynamic_cast<SettingRow*>(r.get())) {
             row->divider_above = !first;
+            r->Arrange(box, ctx);
+        } else if (auto* addon = dynamic_cast<AddonRow*>(r.get())) {
+            addon->divider_above = !first;
             r->Arrange(box, ctx);
         } else if (FullBleed(*r)) {
             r->Arrange(box, ctx);

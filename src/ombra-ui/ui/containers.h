@@ -146,6 +146,46 @@ private:
     float ActionsWidth(const LayoutContext& ctx) const;
 };
 
+// One add-on in a card: its picture (a glyph in a box tinted for that add-on), the name, who made it
+// and a squared tag ("Full access"), what it does, then a status line with a dot in its tone. The
+// trailing controls (a link to its page, its switch) stay centred on the row. Off: all but the
+// controls and a warning or danger status pale, so what needs doing stays readable.
+class AddonRow : public Widget {
+public:
+    enum class Tone { Neutral, Good, Warning, Danger };
+    IconType glyph = IconType::Puzzle;
+    D2D1_COLOR_F tint{};
+    std::wstring name, by, description, tag, status;
+    Tone tone = Tone::Neutral;
+    bool on = true;
+    bool divider_above = false;  // set by CardContainer between rows
+    std::vector<std::shared_ptr<Widget>> controls;  // left to right, at the trailing edge
+
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
+    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseDown(D2D1_POINT_2F pt) override;
+    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool OnKeyDown(UINT vk) override;
+    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+
+private:
+    float ControlsWidth(const LayoutContext& ctx) const;
+    float TextWidth(float w, const LayoutContext& ctx) const;
+    float TextHeight(float text_w, const LayoutContext& ctx) const;
+    float controls_w_ = 0;  // last Arrange's, for Draw
+};
+
+// A muted line in a card with an (i) before it: what a page's settings come to, said once.
+class InfoLine : public Widget {
+public:
+    std::wstring text;
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+};
+
 // A card's rows in a box of their own that scrolls, under a header that doesn't. On Games only the
 // list moves; the card's title and the Save bar stay put. Put it in a CardContainer
 // as its one row. The caller sizes the box (`viewport_h_dip`) and keeps the

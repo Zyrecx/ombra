@@ -103,6 +103,7 @@ enum SettingsRail : int {
     kRailAppearance,
     kRailShortcuts,
     kRailAdvanced,     // Encoder | Diagnostics
+    kRailAddons,
     kRailCount
 };
 // A page's rail label ("Capture"), and a page by a prefix of it in any case ("rep"); -1 if none.
@@ -477,6 +478,28 @@ private:
     uint64_t    record_changed_ms_ = 0;   // the last click's start or stop, answered
 };
 
+// One add-on as addon_list reports it (protocol.h), for the Add-ons page.
+struct AddonView {
+    struct Setting {
+        std::string  id, type;  // "checkbox" | "number" | "dropdown" | "text" | "info"
+        std::wstring title, description;
+        ombra::JsonValue def;
+        double min = 0, max = 0, step = 0;
+        std::vector<std::pair<std::string, std::wstring>> options;  // value, title
+        size_t max_length = 0;
+        bool required = false;
+    };
+    std::string  id, state;  // ready | not_allowed | crashed | off | needs_setting | broken
+    bool         dev = false;
+    std::wstring folder, error;  // a developer's link; error: a broken one's reason
+    std::wstring name, author, version, description, missing_setting;
+    bool         full_access = false;
+    std::vector<std::wstring> clip_actions, games;
+    std::vector<Setting> settings;
+    bool Switchable() const { return state != "not_allowed" && state != "broken"; }
+    bool Enabled() const { return state != "off" && state != "crashed"; }
+};
+
 class SettingsScreen {
 public:
     explicit SettingsScreen(ScreenHost* host);
@@ -535,6 +558,24 @@ public:
     void SeedUpdateForSnapshot(const std::string& state, const std::string& kind);
     // A list_games reply, as FetchGamesAsync applies it. Public for tests.
     void ApplyGamesReply(const ombra::JsonValue* resp);
+    // An addon_list reply, as FetchAddonsAsync applies it. Public for tests.
+    void ApplyAddonsReply(const ombra::JsonValue* resp);
+    // --snapshots and --drive: add-ons in every state (a crash, a missing setting, a broken link).
+    void SeedAddonsForSnapshot();
+    const std::vector<AddonView>& AddonsForTest() const { return addons_; }
+    // The add-on whose own settings page is open ("" for the list); opening rebuilds.
+    void OpenAddonPage(const std::string& id);
+    const std::string& OpenAddonPageForTest() const { return addon_page_; }
+    const std::map<std::string, bool>& StagedAddonSwitchesForTest() const { return addon_switches_; }
+    // set_config's "addons" patch for `staged`: only the add-ons whose object differs from the
+    // saved one, null for one put back to its defaults.
+    ombra::JsonValue AddonsPatchForTest(const ombra::JsonValue& staged) const { return AddonsPatch(staged); }
+    void StageAddonValueForTest(const std::string& addon, const std::string& setting, ombra::JsonValue v) {
+        StageAddonValue(addon, setting, std::move(v));
+    }
+    void StageAddonSwitchForTest(const std::string& addon, bool on) {
+        for (const auto& a : addons_) if (a.id == addon) StageAddonSwitch(a, on);
+    }
     // The Games page's list as last built (empty when the page isn't showing).
     const std::vector<GameRow>& GameRowsForTest() const { return game_rows_; }
     std::shared_ptr<RowList> GamesListForTest() const { return games_list_.lock(); }
@@ -864,6 +905,36 @@ private:
     // Shortcuts: a card of KeyCaptureControl rows and a Troubleshooting card with the
     // registration method and what the engine reports is actually live.
     void BuildShortcutsPage();
+    // Add-ons (addons_page.cpp): a card of add-on rows (switch, status, a link to its own page when
+    // it declares settings), then Developer: its switch and each linked folder with Unlink. An
+    // add-on's own page: a back link, its row, and the settings its manifest declares, staged
+    // under the raw "addons" key. Switches are staged apart (addon_switches_) and sent as
+    // addon_set_enabled on Save.
+    void BuildAddonsPage();
+    void BuildAddonSettingsPage(const AddonView& a);
+    void FetchAddonsAsync();
+    // "addons" as staged, else as saved: {id: {setting: value}}.
+    ombra::JsonValue StagedAddonValues() const;
+    void StageAddonValues(const ombra::JsonValue& all);
+    void StageAddonValue(const std::string& addon, const std::string& setting, ombra::JsonValue value);
+    ombra::JsonValue AddonsPatch(const ombra::JsonValue& staged) const;
+    void StageAddonSwitch(const AddonView& a, bool on);
+    void SendAddonSwitches(std::map<std::string, bool> sent);
+    void UnlinkAddon(const std::string& id);
+    std::vector<AddonView> addons_;
+    bool     addons_fetched_ = false;
+    bool     addons_pending_ = false;
+    bool     addons_failed_  = false;
+    uint64_t addons_generation_ = 0;
+    std::string addon_page_;                   // "" the list, else an add-on's own page
+    std::map<std::string, bool> addon_switches_;  // staged: id -> on
+    std::wstring addon_action_error_;          // an Unlink the engine refused
+    // Declared text settings: keys reach whichever is focused. Every key restages and rebuilds the
+    // page, so the focused field (by id) and its caret carry over to its successor.
+    std::vector<std::weak_ptr<TextFieldControl>> addon_text_fields_;
+    struct AddonTextEdit { std::string field_id; size_t caret = 0; };
+    std::optional<AddonTextEdit> addon_text_edit_;
+    std::shared_ptr<TextFieldControl> FocusedAddonTextField() const;
     // Games: one card whose rows -- led by any apps that only looked like a game -- scroll in a
     // RowList under its fixed title.
     void BuildGamesPage();
@@ -960,7 +1031,9 @@ private:
     // True while any field (pending_changes_) or the audio panel (audio_sources_dirty_) has a
     // staged, not-yet-saved edit -- the one condition the Save bar's visibility and Layout()'s
     // space reservation for it both key off.
-    bool HasPendingChanges() const { return !pending_changes_.empty() || audio_sources_dirty_; }
+    bool HasPendingChanges() const {
+        return !pending_changes_.empty() || audio_sources_dirty_ || !addon_switches_.empty();
+    }
     // pending_worst_apply_ from scratch over pending_changes_: an edit can also leave staging.
     void RecomputePendingWorstApply();
     // Stages audio_sources_ui_/audio_per_app_mode_, or clears the staging when they match the

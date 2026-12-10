@@ -414,8 +414,49 @@ private:
     std::wstring Format(double v) const;  // "40 Mbps"
 };
 
+// A number in [min, max] on `step`: a track filled to the value, a round thumb, the value after it.
+// For a range explored by feel (a blur's amount) rather than typed. A drag moves the thumb and
+// reports once, on release (`on_change`), since a report restages and rebuilds the page under the
+// pointer; Left/Right step and report at once.
+class SliderControl : public Control {
+public:
+    double value = 0, min = 0, max = 1, step = 0;  // step 0: continuous, shown to two places
+    float width_dip = 200.0f;                       // the track
+    std::function<void(double)> on_change;
+    std::wstring Format(double v) const;
+    double Snap(double v) const;  // clamped to min..max, on the step, rounded to the step's places
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool OnKeyDown(UINT vk) override;
+protected:
+    void Press(D2D1_POINT_2F pt) override;
+private:
+    int Places() const;
+    D2D1_RECT_F Track() const;  // a zero-height line through the thumb's centre, pixels
+    void SetFromX(float x);
+    double pressed_value_ = 0;
+    float s_ = 1.0f;  // the last Draw's scale, for pointer maths
+};
+
 // A live level: a row of blocks, lit up to `db` on a -60..0 dBFS scale, in OBS's zones (green, yellow
 // from -20 dB, red from -9 dB). Shows only; `enabled` false draws it unlit.
+// A quiet link to another page: an optional leading icon, the label, a trailing chevron. Text-only
+// until hovered, when a layer fills it. A back link is the Back icon with no chevron.
+class LinkControl : public Control {
+public:
+    IconType icon = IconType::None;
+    std::wstring label;
+    bool chevron = true;
+    std::function<void()> on_click;
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    bool OnKeyDown(UINT vk) override;
+protected:
+    void Press(D2D1_POINT_2F pt) override;
+};
+
 class LevelMeter : public Widget {
 public:
     static constexpr int kBlocks = 24;

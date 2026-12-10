@@ -260,6 +260,7 @@ msgid "Open clips folder"
 msgstr "Abrir pasta de clipes"
 
 #: src/ombra/tray.cpp
+#: src/ombra-ui/addons_page.cpp
 msgid "Settings"
 msgstr "Configurações"
 
@@ -279,6 +280,125 @@ msgstr "Obter logs"
 #: src/ombra/tray.cpp
 msgid "Exit"
 msgstr "Sair"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Ombra's engine didn't answer."
+msgstr "O motor do Ombra não respondeu."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "From a folder"
+msgstr "De uma pasta"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "by {0}"
+msgstr "por {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Full access"
+msgstr "Acesso total"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Its manifest can't be read."
+msgstr "Não foi possível ler o manifesto."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Not allowed yet"
+msgstr "Ainda não permitido"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Turned off: it crashed 3 times in 5 minutes"
+msgstr "Desligado: travou 3 vezes em 5 minutos"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Needs {0} before it can run"
+msgstr "Precisa de {0} para funcionar"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Off"
+msgstr "Desligado"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "In a clip's menu: {0}"
+msgstr "No menu do clipe: {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs while you play {0}"
+msgstr "Funciona enquanto você joga {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "On"
+msgstr "Ligado"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Add-ons"
+msgstr "Complementos"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "They add to what Ombra does, each in a process of its own."
+msgstr "Ampliam o que o Ombra faz, cada um em seu próprio processo."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Its settings"
+msgstr "Configurações"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Ombra's engine didn't answer, so add-ons can't be listed."
+msgstr "O motor do Ombra não respondeu, então não dá para listar os complementos."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Looking for add-ons…"
+msgstr "Procurando complementos…"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "No add-ons installed yet."
+msgstr "Nenhum complemento instalado ainda."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Developer"
+msgstr "Desenvolvedor"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Run add-ons from a folder"
+msgstr "Executar complementos de uma pasta"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "For add-ons you're making: \"ombra addon dev FOLDER\" links one, and it runs without being installed. They aren't reviewed or signed."
+msgstr "Para complementos que você está criando: \"ombra addon dev FOLDER\" vincula um, e ele roda sem ser instalado. Eles não são revisados nem assinados."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Unlink"
+msgstr "Desvincular"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't unlink it"
+msgstr "Não foi possível desvincular"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Linked add-ons show here once this is saved."
+msgstr "Os complementos vinculados aparecem aqui depois de salvar."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Reset to defaults"
+msgstr "Restaurar padrões"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Required"
+msgstr "Obrigatório"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Needed before it can run"
+msgstr "Necessário para funcionar"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "It has no settings."
+msgstr "Não tem configurações."
 
 #: src/ombra-ui/clip_player.cpp
 msgid "Playback stopped with an error"
@@ -539,10 +659,6 @@ msgstr "Renomear"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Play"
 msgstr "Reproduzir"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Add-ons"
-msgstr "Complementos"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Turned off"
@@ -1116,10 +1232,6 @@ msgstr "O motor não respondeu."
 #: src/ombra-ui/screens.cpp
 msgid "Not responding"
 msgstr "Sem resposta"
-
-#: src/ombra-ui/screens.cpp
-msgid "Off"
-msgstr "Desligado"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp

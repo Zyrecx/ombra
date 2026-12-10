@@ -263,6 +263,7 @@ msgid "Open clips folder"
 msgstr "Открыть папку клипов"
 
 #: src/ombra/tray.cpp
+#: src/ombra-ui/addons_page.cpp
 msgid "Settings"
 msgstr "Настройки"
 
@@ -282,6 +283,125 @@ msgstr "Собрать логи"
 #: src/ombra/tray.cpp
 msgid "Exit"
 msgstr "Выход"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Ombra's engine didn't answer."
+msgstr "Движок Ombra не ответил."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "From a folder"
+msgstr "Из папки"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "by {0}"
+msgstr "автор: {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Full access"
+msgstr "Полный доступ"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Its manifest can't be read."
+msgstr "Не удаётся прочитать его манифест."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Not allowed yet"
+msgstr "Ещё не разрешено"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Turned off: it crashed 3 times in 5 minutes"
+msgstr "Выключено: 3 сбоя за 5 минут"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Needs {0} before it can run"
+msgstr "Для запуска нужно: {0}"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Off"
+msgstr "Выкл"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "In a clip's menu: {0}"
+msgstr "В меню клипа: {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs while you play {0}"
+msgstr "Работает, пока вы играете в {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "On"
+msgstr "Вкл"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Add-ons"
+msgstr "Дополнения"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "They add to what Ombra does, each in a process of its own."
+msgstr "Расширяют возможности Ombra, каждое в собственном процессе."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Its settings"
+msgstr "Настройки"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Ombra's engine didn't answer, so add-ons can't be listed."
+msgstr "Движок Ombra не ответил, поэтому список дополнений недоступен."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Looking for add-ons…"
+msgstr "Поиск дополнений…"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "No add-ons installed yet."
+msgstr "Дополнения пока не установлены."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Developer"
+msgstr "Для разработчиков"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Run add-ons from a folder"
+msgstr "Запускать дополнения из папки"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "For add-ons you're making: \"ombra addon dev FOLDER\" links one, and it runs without being installed. They aren't reviewed or signed."
+msgstr "Для дополнений, которые вы создаёте: \"ombra addon dev FOLDER\" подключает одно, и оно работает без установки. Они не проверяются и не подписаны."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Unlink"
+msgstr "Отвязать"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't unlink it"
+msgstr "Не удалось отвязать"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Linked add-ons show here once this is saved."
+msgstr "Подключённые дополнения появятся здесь после сохранения."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Reset to defaults"
+msgstr "Сбросить настройки"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Required"
+msgstr "Обязательно"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Needed before it can run"
+msgstr "Нужно для запуска"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "It has no settings."
+msgstr "У него нет настроек."
 
 #: src/ombra-ui/clip_player.cpp
 msgid "Playback stopped with an error"
@@ -543,10 +663,6 @@ msgstr "Переименовать"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Play"
 msgstr "Воспроизвести"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Add-ons"
-msgstr "Дополнения"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Turned off"
@@ -1122,10 +1238,6 @@ msgstr "Движок не ответил."
 #: src/ombra-ui/screens.cpp
 msgid "Not responding"
 msgstr "Не отвечает"
-
-#: src/ombra-ui/screens.cpp
-msgid "Off"
-msgstr "Выкл"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp

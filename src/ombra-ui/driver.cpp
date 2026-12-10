@@ -40,6 +40,7 @@
 //   fixture meters: fixed levels for the Audio page built next (then `fixture audio`): Desktop
 //     -12 dB, Discord -3 dB (red), League -30 dB, Spotify -44 dB; the off mic stays unlit
 //   fixture games: 14 detected games (two switched off), two that looked like one, three added by hand
+//   fixture addons: add-ons in each state (a crash, a missing setting, not allowed), two developer links
 //   fixture home [on|off|waiting] [SECONDS] [game:NAME|window:NAME|displays:N] [frames:S,N,R,D]: Home
 //     with an engine's status and config (hotkeys, folder, stats), recording that subject ("game:A B"
 //     for spaces); frames: the save window held S s, N frames, R repeated, D dropped, at 60 fps
@@ -548,8 +549,8 @@ private:
             if (arg(1) == "sent") return SeedSent(arg(2) == "empty");
             if (arg(1) == "ask") return SeedCrashAsk();
             if (arg(1) != "settings" && arg(1) != "windows" && arg(1) != "audio" && arg(1) != "games" &&
-                arg(1) != "update" && arg(1) != "monitors")
-                return Fail("fixture: settings | windows [SAVED] | audio [perapp] | monitors [plain] | meters | games"
+                arg(1) != "update" && arg(1) != "monitors" && arg(1) != "addons")
+                return Fail("fixture: settings | windows [SAVED] | audio [perapp] | monitors [plain] | meters | games | addons"
                             " | home [on|off|waiting] | rec MINE [LEFT] [APPS] [KEYS] | setup | update STATE [KIND]"
                             " | homeupdate STATE [KIND] [long] | sent [empty] | ask");
             host_.SwitchScreen(ActiveScreen::Settings);
@@ -576,6 +577,10 @@ private:
             }
             if (arg(1) == "games") {
                 s->SeedGamesForSnapshot();
+                return Settle();
+            }
+            if (arg(1) == "addons") {
+                s->SeedAddonsForSnapshot();
                 return Settle();
             }
             if (arg(1) == "update") {  // fixture update up_to_date|ready|available|failed|checking [installer|scoop|portable]
@@ -765,7 +770,7 @@ private:
         int idx = -1;
         if (!which.empty() && std::isdigit(static_cast<unsigned char>(which[0]))) idx = std::atoi(which.c_str());
         else idx = SettingsRailByName(Widen(which == "monitors" ? std::string("capture") : which));
-        if (idx < 0 || idx >= kRailCount) return Fail("rail: capture|replay|games|appearance|shortcuts|advanced or 0-5");
+        if (idx < 0 || idx >= kRailCount) return Fail("rail: capture|replay|games|appearance|shortcuts|advanced|add-ons or 0-6");
         host_.SwitchScreen(ActiveScreen::Settings);
         if (auto* s = host_.GetSettingsScreen()) s->SetActiveRail(idx);
         Settle();

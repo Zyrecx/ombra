@@ -260,6 +260,7 @@ msgid "Open clips folder"
 msgstr ""
 
 #: src/ombra/tray.cpp
+#: src/ombra-ui/addons_page.cpp
 msgid "Settings"
 msgstr ""
 
@@ -278,6 +279,125 @@ msgstr ""
 
 #: src/ombra/tray.cpp
 msgid "Exit"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Ombra's engine didn't answer."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "From a folder"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "by {0}"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Full access"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Its manifest can't be read."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Not allowed yet"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Turned off: it crashed 3 times in 5 minutes"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Needs {0} before it can run"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Off"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "In a clip's menu: {0}"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs while you play {0}"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "On"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Add-ons"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "They add to what Ombra does, each in a process of its own."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Its settings"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Ombra's engine didn't answer, so add-ons can't be listed."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Looking for add-ons…"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "No add-ons installed yet."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Developer"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Run add-ons from a folder"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "For add-ons you're making: \"ombra addon dev FOLDER\" links one, and it runs without being installed. They aren't reviewed or signed."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Unlink"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't unlink it"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Linked add-ons show here once this is saved."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Reset to defaults"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Required"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Needed before it can run"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "It has no settings."
 msgstr ""
 
 #: src/ombra-ui/clip_player.cpp
@@ -538,10 +658,6 @@ msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Play"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Add-ons"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1107,10 +1223,6 @@ msgstr ""
 
 #: src/ombra-ui/screens.cpp
 msgid "Not responding"
-msgstr ""
-
-#: src/ombra-ui/screens.cpp
-msgid "Off"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order

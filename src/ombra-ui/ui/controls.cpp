@@ -1186,6 +1186,143 @@ void MenuPopup::OnMouseWheel(float delta) {
     scroll_y = std::clamp(scroll_y - delta * item_h_ * 1.25f, 0.0f, MaxScroll());
 }
 
+// --- Slider -------------------------------------------------------------------------------------
+
+int SliderControl::Places() const {
+    if (step <= 0) return 2;
+    int places = 0;
+    for (double st = step; places < 3 && std::fabs(st - std::round(st)) > 1e-6; st *= 10) ++places;
+    return places;
+}
+
+std::wstring SliderControl::Format(double v) const {
+    wchar_t b[32];
+    swprintf_s(b, L"%.*f", Places(), v);
+    return b;
+}
+
+double SliderControl::Snap(double v) const {
+    v = (std::clamp)(v, min, max);
+    if (step > 0) v = (std::min)(max, min + std::round((v - min) / step) * step);
+    // 0.1 + 3 * 0.05 is 0.25000000000000006: keep what is shown, not the float noise.
+    const double scale = std::pow(10.0, Places());
+    return std::round(v * scale) / scale;
+}
+
+D2D1_SIZE_F SliderControl::Measure(const LayoutConstraints&, const LayoutContext& ctx) {
+    const Theme& t = *ctx.theme;
+    const float s = ctx.dpi_scale;
+    // One value column for every slider, so tracks on a page end level whatever their numbers.
+    float vw = t.MeasureText(t.Font(TypeRole::Body), L"00.00").width;
+    for (double v : {min, max}) vw = (std::max)(vw, t.MeasureText(t.Font(TypeRole::Body), Format(v)).width);
+    return D2D1::SizeF((width_dip + t.size.space_md()) * s + std::ceil(vw), t.size.control_sm() * s);
+}
+
+D2D1_RECT_F SliderControl::Track() const {
+    const float cy = Cy(bounds), r = 7 * s_;
+    return D2D1::RectF(bounds.left + r, cy, bounds.left + width_dip * s_ - r, cy);
+}
+
+void SliderControl::SetFromX(float x) {
+    const D2D1_RECT_F tr = Track();
+    const double f = (std::clamp)((x - tr.left) / (std::max)(1.0f, tr.right - tr.left), 0.0f, 1.0f);
+    value = Snap(min + f * (max - min));
+}
+
+void SliderControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    s_ = s;
+    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const ColorRoles& c = t.color;
+    const D2D1_RECT_F tr = Track();
+    const float f = max > min ? static_cast<float>((value - min) / (max - min)) : 0.0f;
+    const float x = tr.left + f * (tr.right - tr.left), h = 4 * s, r = 7 * s;
+    p.Fill(D2D1::RectF(tr.left, tr.top - h * 0.5f, tr.right, tr.top + h * 0.5f), h * 0.5f, c.line_strong);
+    p.Fill(D2D1::RectF(tr.left, tr.top - h * 0.5f, x, tr.top + h * 0.5f), h * 0.5f, c.accent);
+    const float hr = r + 4 * s * (pressed ? 1.0f : Hover());
+    if (hr > r) p.Circle(x, tr.top, hr, c.HoverLayer(2.0f));
+    p.Circle(x, tr.top, r, c.raised);
+    p.Stroke(D2D1::RectF(x - r, tr.top - r, x + r, tr.top + r), r, c.line_strong);
+    if (focus_visible) p.Focus(D2D1::RectF(x - r, tr.top - r, x + r, tr.top + r), r);
+    const float vx = bounds.left + (width_dip + t.size.space_md()) * s;
+    p.Text(Format(value), TypeRole::Body, D2D1::RectF(vx, bounds.top, bounds.right, bounds.bottom), c.text,
+           {TextAlign::Trailing, false, true});
+}
+
+void SliderControl::Press(D2D1_POINT_2F pt) {
+    pressed_value_ = value;
+    SetFromX(pt.x);
+}
+
+bool SliderControl::OnMouseMove(D2D1_POINT_2F pt) {
+    const bool rep = Control::OnMouseMove(pt);
+    if (!pressed) return rep;
+    const double was = value;
+    SetFromX(pt.x);
+    return rep || value != was;
+}
+
+bool SliderControl::OnMouseUp(D2D1_POINT_2F pt) {
+    const bool was = Control::OnMouseUp(pt);
+    if (was && value != pressed_value_ && on_change) on_change(value);
+    return was;
+}
+
+bool SliderControl::OnKeyDown(UINT vk) {
+    if (!focused || (vk != VK_LEFT && vk != VK_RIGHT)) return false;
+    const double by = step > 0 ? step : (max - min) / 100.0;
+    const double v = Snap(value + (vk == VK_RIGHT ? by : -by));
+    if (v == value) return true;
+    value = v;
+    if (on_change) on_change(value);
+    return true;
+}
+
+// --- Link ---------------------------------------------------------------------------------------
+
+D2D1_SIZE_F LinkControl::Measure(const LayoutConstraints&, const LayoutContext& ctx) {
+    const Theme& t = *ctx.theme;
+    const float s = ctx.dpi_scale;
+    float w = 2 * t.size.space_sm() * s + t.MeasureText(t.Font(TypeRole::Body), label).width;
+    if (icon != IconType::None) w += (t.size.icon() + t.size.space_xs()) * s;
+    if (chevron) w += (t.size.space_xs() + t.size.glyph() * 0.5f) * s;
+    return D2D1::SizeF(std::ceil(w), t.size.control_sm() * s);
+}
+
+void LinkControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const ColorRoles& c = t.color;
+    const float h = Hover(), rad = t.size.radius_control() * s;
+    if (pressed) p.Fill(bounds, rad, c.PressedLayer());
+    else if (h > 0) p.Fill(bounds, rad, c.HoverLayer(h));
+    const D2D1_COLOR_F ink = Mix(c.text2, c.text, h);
+    const float cy = Cy(bounds);
+    float x = bounds.left + t.size.space_sm() * s;
+    if (icon != IconType::None) {
+        DrawIcon(dc, t, icon, x + t.size.icon() * s * 0.5f, cy, t.size.icon() * s, p.B(ink).Get());
+        x += (t.size.icon() + t.size.space_xs()) * s;
+    }
+    const float tw = p.TextW(label, TypeRole::Body);
+    p.Text(label, TypeRole::Body, D2D1::RectF(x, bounds.top, x + tw + 1, bounds.bottom), ink, {TextAlign::Leading, false, true});
+    if (chevron) {
+        const float cx = x + tw + (t.size.space_xs() + t.size.glyph() * 0.25f) * s, u = t.size.glyph() * 0.2f * s;
+        p.Line(cx - u * 0.5f, cy - u, cx + u * 0.5f, cy, ink, 1.25f);
+        p.Line(cx + u * 0.5f, cy, cx - u * 0.5f, cy + u, ink, 1.25f);
+    }
+    if (focus_visible && focused) p.Focus(bounds, rad);
+}
+
+bool LinkControl::OnKeyDown(UINT vk) {
+    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+    Press({});
+    return true;
+}
+
+void LinkControl::Press(D2D1_POINT_2F) {
+    if (on_click) on_click();
+}
+
 // --- Stepper ------------------------------------------------------------------------------------
 
 std::wstring StepperControl::Format(double v) const {

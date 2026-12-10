@@ -226,6 +226,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/pipe_client.cpp
     src/ombra-ui/engine_events.cpp
     src/ombra-ui/screens.cpp
+    src/ombra-ui/addons_page.cpp
     src/ombra-ui/audio_levels.cpp
     src/ombra-ui/clips_screen.cpp
     src/ombra-ui/setup_screen.cpp
