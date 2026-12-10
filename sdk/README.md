@@ -138,6 +138,11 @@ files and network, like any program you install", with a stronger confirmation.
    ends your process at once. Whatever you were writing is deleted.
 4. You finish your clip, and Ombra lists it in Clips as `<clip> (<label>).mp4`. Then you exit.
 
+When you can't finish, tell the user why in one sentence before exiting non-zero:
+`ombra.Fail("This clip is 60 fps; motion blur needs 120 or more.")`. The failure toast shows it
+under your add-on's name instead of "See the log". Write it in the hello's language, plain
+text, at most 120 bytes; a later call replaces it. Exiting 0, a cancel or a crash shows none.
+
 A run that crashes fails and isn't retried. Three crashes within a few minutes disable the
 add-on until the user turns it back on.
 
@@ -256,6 +261,7 @@ you're done with them.
 | `clip_write_finish` (clip_write) | none | `path`. Errors: `still_open`, `not_a_clip`, `failed` |
 | `progress` (progress) | `fraction`? (0..1), `text`? (at most 128 bytes) | `{}` |
 | `frame_pass` (clip_read, clip_write) | `label`?, `fps`? | `handle`: a pipe to Ombra's exporter |
+| `fail` (none) | `text` (1-120 bytes, one line: the sentence the user sees if you then exit non-zero) | `{}` |
 | `log` (none) | `text` (each line cut at 1000 bytes; Ombra keeps a run's first 500 lines) | `{}` |
 
 A request outside your scopes is refused with `not_allowed`.

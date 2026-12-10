@@ -240,6 +240,7 @@ struct AddonHost::RunState {
     std::mutex                  progress_mutex;
     double                      fraction = -1;
     std::string                 text;
+    std::string                 reason;      // its last `fail`
     size_t                      logged = 0;  // `log` lines this run put in Ombra's log (kAddonLogLinesPerRun)
     std::shared_ptr<DevLog>     dev;         // a developer's add-on's record; null for an installed one
 };
@@ -398,6 +399,7 @@ std::optional<AddonDevRecord> AddonHost::DevRecord(const std::string& id, uint64
     out.crashed    = rec.crashed;
     out.cancelled  = rec.cancelled;
     out.error      = rec.error;
+    out.reason     = rec.reason;
     out.written    = rec.written;
     const size_t skip = from > rec.first_line
                             ? static_cast<size_t>((std::min<uint64_t>)(from - rec.first_line, rec.lines.size()))
@@ -703,6 +705,19 @@ JsonValue AddonHost::LogText(uint64_t run_id, const JsonValue& req) {
         }
     }
     if (state->dev) state->dev->Append(lines);
+    return JsonValue::MakeObject();
+}
+
+JsonValue AddonHost::FailText(uint64_t run_id, const JsonValue& req) {
+    const std::shared_ptr<RunState> state = StateOf(run_id);
+    if (!state) return Refused("not_allowed", "this connection has no run");
+    const JsonValue* text = req.Find("text");
+    if (!text || text->type != JsonValue::Type::String || !ValidShownText(text->str, kAddonFailTextMaxBytes))
+        return Refused("bad_request", "\"text\" must be 1-" + std::to_string(kAddonFailTextMaxBytes) +
+                                          " bytes of visible text, one sentence for the user");
+    std::lock_guard<std::mutex> lock(state->progress_mutex);
+    if (state->ended) return Refused("not_allowed", "this run has ended");
+    state->reason = text->str;
     return JsonValue::MakeObject();
 }
 
@@ -1057,6 +1072,11 @@ void AddonHost::Exited(Run* run) {
     owned->process.Close();
     end.written = EndState(*owned->state);
     end.name    = owned->state->name;
+    if (!end.cancelled && !end.crashed && end.exit_code != 0) {
+        std::lock_guard<std::mutex> lock(owned->state->progress_mutex);  // ended now: no fail changes it
+        end.reason = owned->state->reason;
+    }
+    if (!end.reason.empty()) Log::Info("addons: %s said: %s", owned->id.c_str(), end.reason.c_str());
     if (dev) {
         std::lock_guard<std::mutex> lock(dev->mutex);
         dev->record.running   = false;
@@ -1064,6 +1084,7 @@ void AddonHost::Exited(Run* run) {
         dev->record.exit_code = end.exit_code;
         dev->record.crashed   = end.crashed;
         dev->record.cancelled = end.cancelled;
+        dev->record.reason    = end.reason;
         dev->record.written   = end.written;
     }
     ended_runs_.fetch_add(1);  // after EndState: a list taken on seeing it has the clip in place

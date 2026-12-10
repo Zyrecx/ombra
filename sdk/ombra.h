@@ -476,14 +476,14 @@ public:
     // False when it was started some other way.
     bool Open() {
         const wchar_t* arg = std::wcsstr(GetCommandLineW(), L"--ombra-pipe=");
-        if (!arg) return Fail("not_started_by_ombra", "no --ombra-pipe= on the command line");
+        if (!arg) return Failed("not_started_by_ombra", "no --ombra-pipe= on the command line");
         return Open(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::wcstoull(arg + 13, nullptr, 10))));
     }
     // Takes `pipe` (closed with the Connection).
     bool Open(HANDLE pipe) {
         link_.Close();
         link_ = detail::Lines(pipe);
-        return pipe ? true : Fail("not_started_by_ombra", "no connection");
+        return pipe ? true : Failed("not_started_by_ombra", "no connection");
     }
 
     // Says hello; must come first. `run` gets why Ombra started the add-on.
@@ -491,8 +491,8 @@ public:
         Json hello = Json::Object();
         hello.Set("type", "hello").Set("id", next_id_++).Set("api", kApiVersion);
         Json reply;
-        if (!link_.Send(hello) || !link_.Receive(reply)) return Fail("disconnected", "Ombra closed the connection");
-        if (!Ok(reply)) return Fail(reply["error"].String(), reply["message"].String());
+        if (!link_.Send(hello) || !link_.Receive(reply)) return Failed("disconnected", "Ombra closed the connection");
+        if (!Ok(reply)) return Failed(reply["error"].String(), reply["message"].String());
         engine_   = reply["engine"].String();
         language_ = reply["language"].String();
         if (reply["settings"].IsObject()) settings_ = reply["settings"];
@@ -527,11 +527,11 @@ public:
                     continue;
                 }
                 if (message["id"].Number(-1) != id) continue;  // not ours (no request is pipelined)
-                if (!Ok(message)) Fail(message["error"].String(), message["message"].String());
+                if (!Ok(message)) Failed(message["error"].String(), message["message"].String());
                 return message;
             }
         }
-        Fail("disconnected", "Ombra closed the connection");
+        Failed("disconnected", "Ombra closed the connection");
         Json broken = Json::Object();
         broken.Set("ok", false).Set("error", "disconnected");
         return broken;
@@ -551,7 +551,7 @@ public:
             TakeSettings(event);
             return true;
         }
-        return Fail("disconnected", "Ombra closed the connection");
+        return Failed("disconnected", "Ombra closed the connection");
     }
 
     // Scope clip_read: the clip this run is for, opened read only.
@@ -567,7 +567,7 @@ public:
         clip.duration = reply["duration"].Number();
         clip.audio_tracks.clear();
         for (const Json& t : reply["audio_tracks"].Items()) clip.audio_tracks.push_back(t.String());
-        return clip.file ? true : Fail("failed", "no handle in clip_read's reply");
+        return clip.file ? true : Failed("failed", "no handle in clip_read's reply");
     }
     // Scope clip_write: a new hidden file beside the clip, read and write, yours to close before
     // FinishClip. `label` (1-32 bytes, empty: the add-on's name) ends the new clip's name:
@@ -602,6 +602,15 @@ public:
         fields.Set("text", Json(text));
         return Ok(Request("log", std::move(fields)));
     }
+    // Why this run failed, in one short sentence for the user (no scope needed): Ombra's failure
+    // toast shows it under your add-on's name instead of "See the log". Write it in Language(),
+    // plain text, at most 120 bytes; a later call replaces it. It is shown only if the process
+    // then exits with a non-zero code: return one right after (a crash shows no sentence).
+    bool Fail(std::string_view sentence) {
+        Json fields = Json::Object();
+        fields.Set("text", Json(sentence));
+        return Ok(Request("fail", std::move(fields)));
+    }
 
     // The last failure: a stable code ("not_allowed", "busy", "disconnected", ...) and a sentence.
     const std::string& ErrorCode() const { return error_code_; }
@@ -609,7 +618,7 @@ public:
 
 private:
     friend class FramePass;
-    bool Fail(std::string code, std::string message) {
+    bool Failed(std::string code, std::string message) {
         error_code_    = std::move(code);
         error_message_ = std::move(message);
         return false;
@@ -795,7 +804,7 @@ private:
     bool Fail(std::string code, std::string message) {
         error_code_    = std::move(code);
         error_message_ = std::move(message);
-        if (ombra_) ombra_->Fail(error_code_, error_message_);
+        if (ombra_) ombra_->Failed(error_code_, error_message_);
         return false;
     }
     template <class T>

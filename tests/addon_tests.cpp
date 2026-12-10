@@ -480,6 +480,7 @@ struct HostRig {
                           if (t == "progress") return host.Progress(caller.addon_run_id, req);
                           if (t == "frame_pass") return host.FramePass(caller.addon_run_id, req);
                           if (t == "log") return host.LogText(caller.addon_run_id, req);
+                          if (t == "fail") return host.FailText(caller.addon_run_id, req);
                           return JsonValue::MakeObject();
                       },
                       nullptr, &events};
@@ -834,6 +835,24 @@ TEST_CASE("addons host: each clip request needs its scope") {
         REQUIRE(end);
         CHECK(end->exit_code == 0);
     }
+}
+
+// `fail` needs no scope; its sentence reaches the end only when the add-on then exits non-zero.
+TEST_CASE("addons host: a failure's sentence goes with a non-zero exit only") {
+    const ContainerCleanup cleanup{"stub-fail"};
+    InstalledAddon addon = InstallStub("stub-fail", "fail\n3\n", false, kClipActionTriggers);
+    HostRig rig;
+    const std::wstring clip = AClip(L"addons-fail.mp4");
+    std::optional<AddonRunEnd> end = RunToEnd(rig, addon, clip, 0);
+    REQUIRE(end);
+    CHECK(end->exit_code == 3);  // 20-23: a sentence was refused or taken wrongly
+    CHECK(end->reason == "Este clipe tem 60 fps; o desfoque precisa de 120.");
+
+    WriteText(fs::path(addon.dir) / "stub.txt", "fail\n0\n");
+    end = RunToEnd(rig, addon, clip, 1);
+    REQUIRE(end);
+    CHECK(end->exit_code == 0);
+    CHECK(end->reason.empty());
 }
 
 TEST_CASE("addons host: a derived clip appears beside its source only once finished and valid") {

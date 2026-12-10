@@ -42,6 +42,8 @@ inline constexpr ULONGLONG kAddonStrikeWindowMs = 5 * 60 * 1000;
 inline constexpr size_t    kMaxRunningAddons    = 4;  // at once, one run per add-on
 inline constexpr size_t    kAddonLabelMaxBytes  = 32;   // clip_write's "label"
 inline constexpr size_t    kAddonProgressTextMaxBytes = 128;
+// `fail`'s sentence, which the failure toast shows in full (save_toast.h kToastReasonUnits).
+inline constexpr size_t    kAddonFailTextMaxBytes = 120;
 // How long clip_write_finish waits for a frame pass's export to exit.
 inline constexpr DWORD     kFramePassFinishWaitMs = 15000;
 
@@ -90,6 +92,7 @@ struct AddonDevRecord {
     bool                     crashed = false;
     bool                     cancelled = false;
     std::string              error;             // why it didn't start (a manifest error...)
+    std::string              reason;            // why it failed, as its `fail` told the user
     std::wstring             written;           // the clip it made
     uint64_t                 first_line = 0;    // the number of lines[0] in the run's log
     std::vector<std::string> lines;             // its `log` lines, the last kAddonDevLogLines
@@ -108,6 +111,9 @@ struct AddonRunEnd {
     bool  cancelled = false;  // the user ended it (Cancel): never a strike
     std::wstring written;     // the clip it made (clip_write), if it finished one
     std::string  name;        // the add-on's display name, for the toast
+    // Its `fail` sentence, kept only for a run that then exited non-zero, neither crashed nor
+    // cancelled: a crash didn't end the way it said it would.
+    std::string  reason;
 };
 
 // A run in progress, as the overlay shows it.
@@ -213,6 +219,9 @@ public:
     // log {"text"}: lines into Ombra's log, named after the add-on (AddonLogLines), and a
     // developer's add-on's record.
     JsonValue LogText(uint64_t run_id, const JsonValue& req);
+    // fail {"text"}: the one sentence the user reads (the failure toast) if the add-on then exits
+    // non-zero; a later one replaces it. In the hello's language, at most kAddonFailTextMaxBytes.
+    JsonValue FailText(uint64_t run_id, const JsonValue& req);
 
     // The exe that runs frame passes (`export`): this process's own by default (ombra.exe); tests
     // point it at the one built beside them.

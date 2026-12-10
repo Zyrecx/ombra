@@ -144,6 +144,13 @@ int ClipMode(const std::wstring& mode, const std::wstring& arg) {
         if (!g_ombra.Log("third")) return 21;
         return _wtoi(arg.c_str());
     }
+    if (mode == L"fail") {  // a refused sentence, two accepted (the last stands), then exits with `arg`
+        if (g_ombra.Fail(std::string(121, 'x')) || g_ombra.ErrorCode() != "bad_request") return 20;
+        if (g_ombra.Fail("line\nbreak") || g_ombra.ErrorCode() != "bad_request") return 21;
+        if (!g_ombra.Fail("first")) return 22;
+        if (!g_ombra.Fail("Este clipe tem 60 fps; o desfoque precisa de 120.")) return 23;
+        return _wtoi(arg.c_str());
+    }
     if (mode == L"long_log") {  // `arg` lines of 1000 bytes, more than one status reply carries
         for (int i = 0; i < _wtoi(arg.c_str()); ++i)
             if (!g_ombra.Log(std::to_string(i) + std::string(996, 'x'))) return 20;
@@ -252,7 +259,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdline, int) {
 
     if (mode == L"exit") return 0;
     if (mode == L"read" || mode == L"refused" || mode == L"write" || mode == L"junk" || mode == L"abandon" ||
-        mode == L"progress" || mode == L"log" || mode == L"long_log" || mode.rfind(L"frames", 0) == 0)
+        mode == L"progress" || mode == L"log" || mode == L"fail" || mode == L"long_log" || mode.rfind(L"frames", 0) == 0)
         return ClipMode(mode, lines[1]);
 
     if (mode == L"hello-late") {  // a breakpoint before the hello

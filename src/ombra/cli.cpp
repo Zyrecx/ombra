@@ -922,7 +922,8 @@ int RunAddonRun(const Args& args) {
         wchar_t text[64];
         swprintf(text, 64, flag("crashed") ? L"the add-on crashed (0x%08lX)" : L"the add-on exited with code %ld",
                  flag("crashed") ? exit : static_cast<long>(exit));
-        Err(text);
+        const std::string reason = StrField(*status, "reason");  // its `fail`, as the user's toast shows it
+        Err(reason.empty() ? std::wstring(text) : std::wstring(text) + L": " + Wide(reason));
     }
     return kExitError;
 }

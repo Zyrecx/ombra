@@ -465,7 +465,7 @@ TEST_CASE("engine pipe: addon_run goes to the add-on host, internal only") {
     cancel.Set("addon", JsonValue::MakeStr("not-running"));
     CHECK(rig.Request("addon_cancel", cancel).Find("error")->str == "that add-on isn't running");
     CHECK(IsBool(rig.ApiRequest("addon_cancel", cancel).Find("ok"), false));
-    for (const char* type : {"clip_read", "clip_write", "clip_write_finish", "progress"}) {
+    for (const char* type : {"clip_read", "clip_write", "clip_write_finish", "progress", "log", "fail"}) {
         CAPTURE(type);
         CHECK(rig.ApiRequest(type).Find("error")->str == "not_allowed");
     }

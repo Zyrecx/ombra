@@ -503,6 +503,7 @@ struct PipeRequest {
     JsonValue OnApiFramePass();
     JsonValue OnApiProgress();
     JsonValue OnApiLog();
+    JsonValue OnApiFail();
     JsonValue OnApiAddonDev();
     JsonValue OnApiAddonDevRun();
     JsonValue OnApiAddonDevStatus();
@@ -1737,6 +1738,11 @@ JsonValue PipeRequest::OnApiLog() {
     return api->addons->LogText(caller->addon_run_id, req);
 }
 
+JsonValue PipeRequest::OnApiFail() {
+    if (!api || !api->addons || !caller || !caller->addon_run_id) return ApiError("not_allowed", "only an add-on has a run");
+    return api->addons->FailText(caller->addon_run_id, req);
+}
+
 // A developer's add-on (addon_dev.h), through `ombra addon dev|run`: only Ombra's command line,
 // and only with the Developer switch on (the host checks it).
 namespace {
@@ -1806,6 +1812,7 @@ JsonValue PipeRequest::OnApiAddonDevStatus() {
         resp.Set("exit_code", JsonValue::MakeNum(static_cast<double>(rec->exit_code)));
         resp.Set("crashed", JsonValue::MakeBool(rec->crashed));
         resp.Set("cancelled", JsonValue::MakeBool(rec->cancelled));
+        if (!rec->reason.empty()) resp.Set("reason", JsonValue::MakeStr(rec->reason));
     }
     if (!rec->error.empty()) resp.Set("error", JsonValue::MakeStr(rec->error));
     if (!rec->written.empty()) resp.Set("written", JsonValue::MakeStr(NarrowUtf8(rec->written)));
@@ -2206,6 +2213,7 @@ constexpr PipeCommand kApiCommands[] = {
     {"frame_pass",        false, &PipeRequest::OnApiFramePass},
     {"progress",          false, &PipeRequest::OnApiProgress},
     {"log",               false, &PipeRequest::OnApiLog},
+    {"fail",              false, &PipeRequest::OnApiFail},
     // A developer's add-on, Ombra's command line only: a link reads a manifest, a run copies a folder.
     {"addon_dev",         false, &PipeRequest::OnApiAddonDev},
     {"addon_dev_run",     false, &PipeRequest::OnApiAddonDevRun},
