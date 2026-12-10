@@ -195,6 +195,11 @@ public:
     // manifest asks for (the developer's own; asked again only through another link). Replaces a
     // link of the same id or folder. False with `error` (one sentence) when it can't be.
     bool LinkDev(const std::wstring& folder, AddonManifest& manifest, std::string& error);
+    // Ends link `id` (by the link alone: its folder may be gone): the link, the developer's
+    // approval of it, its last run's record and its copy. Its sandbox and settings stay. Works with
+    // the Developer switch off. False with `error` (one sentence) when nothing is linked as `id` or
+    // it is starting or running.
+    bool UnlinkDev(const std::string& id, std::string& error);
     // Add-on `id`'s last run, if it is a linked developer's add-on that ran or failed to start;
     // its log from line `from` on, at least one line and no more than kAddonDevStatusBytes
     // (`more` says lines were left).

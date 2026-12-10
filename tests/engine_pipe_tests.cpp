@@ -469,6 +469,11 @@ TEST_CASE("engine pipe: addon_run goes to the add-on host, internal only") {
     toggle.Set("enabled", JsonValue::MakeBool(true));
     CHECK(rig.Request("addon_set_enabled", toggle).Find("error")->str == "that add-on isn't installed");
     CHECK(IsBool(rig.ApiRequest("addon_set_enabled", toggle).Find("ok"), false));
+    JsonValue unlink = JsonValue::MakeObject();
+    CHECK(rig.Request("addon_unlink", unlink).Find("error")->str == "expected {\"addon\"}");
+    unlink.Set("addon", JsonValue::MakeStr("not-linked"));
+    CHECK(rig.Request("addon_unlink", unlink).Find("error")->str == "no add-on is linked with that id");
+    CHECK(IsBool(rig.ApiRequest("addon_unlink", unlink).Find("ok"), false));
     JsonValue cancel = JsonValue::MakeObject();
     cancel.Set("addon", JsonValue::MakeStr("not-running"));
     CHECK(rig.Request("addon_cancel", cancel).Find("error")->str == "that add-on isn't running");

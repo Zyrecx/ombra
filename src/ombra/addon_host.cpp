@@ -163,6 +163,14 @@ bool SaveApproval(AddonApproval a, std::string& error) {
     return true;
 }
 
+// Removes a developer's approval of `id`; an installed add-on's of the same id stays.
+bool RemoveDevApproval(const std::string& id) {
+    std::lock_guard<std::mutex> lock(g_approvals_mutex);
+    std::vector<AddonApproval>  approvals = LoadLocked();
+    if (std::erase_if(approvals, [&](const AddonApproval& a) { return a.id == id && a.dev; }) == 0) return true;
+    return SaveLocked(approvals);
+}
+
 }  // namespace
 
 bool ApproveAddon(const InstalledAddon& addon, std::string& error) {
@@ -378,6 +386,42 @@ bool AddonHost::LinkDev(const std::wstring& folder, AddonManifest& manifest, std
     dev_links_ = std::move(links);
     Log::Info("addons: dev: linked %s from %ls", m->id.c_str(), dir.c_str());
     manifest = std::move(*m);
+    return true;
+}
+
+bool AddonHost::UnlinkDev(const std::string& id, std::string& error) {
+    // All under the lock, as LinkDev: a link of the same id meanwhile would lose its approval and copy.
+    std::lock_guard<std::mutex> lock(mutex_);
+    {
+        const auto linked = [&](const AddonDevLink& l) { return l.id == id; };
+        if (std::none_of(dev_links_.begin(), dev_links_.end(), linked)) {
+            error = "no add-on is linked with that id";
+            return false;
+        }
+        // A start copies into the slot unlocked, and a run holds it and its record.
+        if (std::find(starting_.begin(), starting_.end(), id) != starting_.end() ||
+            std::any_of(runs_.begin(), runs_.end(), [&](const std::unique_ptr<Run>& r) { return r->id == id; })) {
+            error = "it's running: wait for it to end, or cancel it";
+            return false;
+        }
+        // The link goes first: without it, a leftover approval starts nothing.
+        std::vector<AddonDevLink> links = dev_links_;
+        std::erase_if(links, linked);
+        if (!SaveAddonDevLinks(links)) {
+            error = "couldn't save the links";
+            return false;
+        }
+        dev_links_ = std::move(links);
+        dev_logs_.erase(id);
+    }
+    // A leftover approval starts nothing without the link, and a link approves again.
+    if (!RemoveDevApproval(id)) Log::Warn("addons: dev: couldn't remove %s's permission", id.c_str());
+    // Its copy. Its sandbox stays for a link again (an installed add-on of the same id shares it).
+    std::error_code ec;
+    const std::wstring slot = AddonDevSlot(id);
+    if (!slot.empty()) fs::remove_all(slot, ec);
+    if (ec) Log::Warn("addons: dev: couldn't remove %ls (%s)", slot.c_str(), ec.message().c_str());
+    Log::Info("addons: dev: unlinked %s", id.c_str());
     return true;
 }
 

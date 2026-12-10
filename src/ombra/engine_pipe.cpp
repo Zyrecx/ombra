@@ -498,6 +498,7 @@ struct PipeRequest {
     JsonValue OnAddonClipActions();
     JsonValue OnAddonList();
     JsonValue OnAddonSetEnabled();
+    JsonValue OnAddonUnlink();
     JsonValue OnAddonCancel();
     JsonValue OnApiClipRead();
     JsonValue OnApiClipWrite();
@@ -1807,6 +1808,15 @@ JsonValue PipeRequest::OnAddonSetEnabled() {
     return InternalResult(ok, ok ? nullptr : error.c_str());
 }
 
+JsonValue PipeRequest::OnAddonUnlink() {
+    if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
+    const JsonValue* addon = req.Find("addon");
+    if (!addon || addon->type != JsonValue::Type::String) return InternalResult(false, "expected {\"addon\"}");
+    std::string error;
+    const bool  ok = api->addons->UnlinkDev(addon->str, error);
+    return InternalResult(ok, ok ? nullptr : error.c_str());
+}
+
 JsonValue PipeRequest::OnAddonCancel() {
     if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
     const JsonValue* addon = req.Find("addon");
@@ -2305,6 +2315,7 @@ constexpr PipeCommand kPipeCommands[] = {
     {"addon_clip_actions",        false, &PipeRequest::OnAddonClipActions},
     {"addon_list",                false, &PipeRequest::OnAddonList},
     {"addon_set_enabled",         false, &PipeRequest::OnAddonSetEnabled},
+    {"addon_unlink",              false, &PipeRequest::OnAddonUnlink},
     {"addon_cancel",              false, &PipeRequest::OnAddonCancel},
 };
 

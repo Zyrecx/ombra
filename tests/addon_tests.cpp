@@ -1269,6 +1269,14 @@ TEST_CASE("addons dev: a linked folder runs confined from a fresh copy, read aga
         part = rig.host.DevRecord("stub-dev", total);
     }
     CHECK(total == 60);
+
+    // Not unlinked while it runs: the run holds its copy and its record.
+    WriteText(folder / "stub.txt", "wait\n");
+    REQUIRE_MESSAGE(rig.host.RunClipAction("stub-dev", "", clip, error), error);
+    CHECK_FALSE(rig.host.UnlinkDev("stub-dev", error));
+    CHECK(error == "it's running: wait for it to end, or cancel it");
+    REQUIRE(rig.host.Cancel("stub-dev"));
+    WaitDevEnd(rig.host, "stub-dev");
     WriteText(folder / "stub.txt", "log\n7\n");
 
     SUBCASE("asking for more needs linking again") {
@@ -1300,6 +1308,21 @@ TEST_CASE("addons dev: a linked folder runs confined from a fresh copy, read aga
         CHECK(error == "this add-on hasn't been allowed yet: link its folder again to allow it");
     }
     CHECK(rig.host.Running() == 0);
+
+    // Unlinking takes the link, the developer's permission, the record and the copy; an installed
+    // add-on's permission of the same id (the last subcase) stays.
+    size_t installed_approvals = 0;
+    for (const AddonApproval& ap : LoadAddonApprovals()) installed_approvals += ap.dev ? 0 : 1;
+    REQUIRE_MESSAGE(rig.host.UnlinkDev("stub-dev", error), error);
+    CHECK_FALSE(rig.host.IsDevLinked("stub-dev"));
+    CHECK(LoadAddonDevLinks().empty());
+    CHECK_FALSE(rig.host.DevRecord("stub-dev"));
+    CHECK_FALSE(fs::exists(slot));
+    CHECK(LoadAddonApprovals().size() == installed_approvals);
+    for (const AddonApproval& ap : LoadAddonApprovals()) CHECK_FALSE(ap.dev);
+    CHECK_FALSE(rig.host.RunClipAction("stub-dev", "blur", clip, error));
+    CHECK_FALSE(rig.host.UnlinkDev("stub-dev", error));
+    CHECK(error == "no add-on is linked with that id");
 }
 
 TEST_CASE("addons dev: crashes are no strikes, and links outlive the host unless an installed add-on takes the id") {
@@ -1490,6 +1513,12 @@ TEST_CASE("addons host: the list shows each add-on's state and its switch never 
     for (const AddonClipActions& c : rig.host.ClipActions()) CHECK(c.id != "stub-list-dev");
 
     rig.on = false;  // the Developer switch off: its links aren't listed
+    CHECK_FALSE(find(rig.host.List(), "stub-list-dev"));
+
+    // A broken link is unlinked by its id alone, the switch off or not.
+    REQUIRE_MESSAGE(rig.host.UnlinkDev("stub-list-dev", error), error);
+    CHECK(LoadAddonDevLinks().empty());
+    rig.on = true;
     CHECK_FALSE(find(rig.host.List(), "stub-list-dev"));
 
     for (const char* id : ids) fs::remove_all(fs::path(AddonsRoot()) / id);

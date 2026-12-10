@@ -306,6 +306,10 @@
 //   addon_set_enabled -> {"addon":string, "enabled":bool}
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      An allowed add-on's switch; on also undoes "crashed". Allows nothing.
+//   addon_unlink    -> {"addon":string}
+//                   <- {"ok":true} | {"ok":false, "error":string}
+//                      Ends a developer's link (a "broken" one too): the link, its permission, its
+//                      last run's log and copy; its sandbox and settings stay. Refused while it runs.
 //   addon_cancel    -> {"addon":string}
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      Ends that add-on's run at once; what it was writing is deleted.
