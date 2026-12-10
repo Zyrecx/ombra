@@ -20,6 +20,7 @@
 #include <windows.h>
 #include <sddl.h>
 #include <tlhelp32.h>
+#include <userenv.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -1550,7 +1551,13 @@ TEST_CASE("addons dev: the copy follows a linked file, skips a linked folder and
     // A last run's copy with something the new one doesn't have.
     for (int i = 0; i < 50; ++i) WriteText(slot / ("stale" + std::to_string(i) + ".dll"), "old");
     std::string error;
-    REQUIRE_MESSAGE(CopyAddonDevFolder(src.wstring(), slot.wstring(), error), error);
+    // An install takes no link at all: the add-on would read what it points to.
+    const fs::path staged = fs::path(Instance().data_dir) / "dev-src" / "links-staged";
+    CHECK_FALSE(CopyAddonFolder(src.wstring(), staged.wstring(), AddonFolderSource::kInstall, error));
+    CHECK(error == std::string(file_link ? "entry.txt" : "outside") +
+                       " is a link to something else: an add-on's folder can only hold its own files");
+    fs::remove_all(staged);
+    REQUIRE_MESSAGE(CopyAddonFolder(src.wstring(), slot.wstring(), AddonFolderSource::kDeveloper, error), error);
     CHECK(fs::exists(slot / "sub" / "plain.txt"));
     CHECK_FALSE(fs::exists(slot / "stale0.dll"));
     CHECK(std::distance(fs::directory_iterator(slot), fs::directory_iterator()) == (file_link ? 2 : 1));
@@ -1564,7 +1571,7 @@ TEST_CASE("addons dev: the copy follows a linked file, skips a linked folder and
 
     fs::remove(out / "entry.txt");  // a link to nothing fails the copy, naming it
     if (file_link) {
-        CHECK_FALSE(CopyAddonDevFolder(src.wstring(), slot.wstring(), error));
+        CHECK_FALSE(CopyAddonFolder(src.wstring(), slot.wstring(), AddonFolderSource::kDeveloper, error));
         CHECK(error == "entry.txt is a link to a file that can't be found");
     }
     fs::remove(src / "outside");  // the junction, not what it points to
@@ -1584,6 +1591,143 @@ TEST_CASE("addons dev: a developer's add-on may say hello after the deadline an 
     const AddonDevRecord rec = WaitDevEnd(rig.host, "stub-dev-late");
     CHECK(rec.exit_code == 0);  // 4: the connection was closed before the hello
     CHECK(rig.host.Running() == 0);
+}
+
+namespace {
+
+// Whether the add-on's AppContainer profile exists (creating it says so; one made here is removed).
+bool ContainerExists(const std::string& id) {
+    PSID          sid = nullptr;
+    const HRESULT hr  = CreateAppContainerProfile(AddonContainerName(id).c_str(), L"test", L"test", nullptr, 0, &sid);
+    if (sid) FreeSid(sid);
+    if (SUCCEEDED(hr)) DeleteAddonContainer(id);
+    return hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+}
+
+std::optional<AddonInstallOffer> Offer(AddonHost& host, const fs::path& folder) {
+    std::string                      error;
+    std::optional<AddonInstallOffer> offer = host.OfferInstall(folder.wstring(), error);
+    INFO(error);
+    REQUIRE(offer);
+    return offer;
+}
+
+}  // namespace
+
+TEST_CASE("addons install: a folder installs as shown, updates, and uninstalls leaving nothing behind") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-inst"};
+    const std::wstring     clip   = AClip(L"addons-install.mp4");
+    const fs::path         folder = DevFolder("stub-inst", "hello\nblur\n" + NarrowUtf8(clip) + "\n");
+    const fs::path         id_dir = fs::path(AddonsRoot()) / "stub-inst";
+    fs::remove_all(id_dir);
+    DevRig rig;
+    rig.host.Scan();
+    std::string error, id;
+
+    CHECK_FALSE(rig.host.OfferInstall((folder / "missing").wstring(), error));
+    CHECK(error == "that folder can't be found");
+    // A hard link is another name for a file elsewhere: refused like a symlink, and nothing stays.
+    REQUIRE(CreateHardLinkW((folder / "assets" / "hard.txt").c_str(), (folder / "stub.txt").c_str(), nullptr));
+    CHECK_FALSE(rig.host.OfferInstall(folder.wstring(), error));
+    CHECK(error == "assets\\hard.txt is a link to something else: an add-on's folder can only hold its own files");
+    CHECK((!fs::exists(AddonStagingRoot()) || fs::is_empty(AddonStagingRoot())));
+    fs::remove(folder / "assets" / "hard.txt");
+    std::optional<AddonInstallOffer> offer = Offer(rig.host, folder);
+    CHECK(offer->manifest.id == "stub-inst");
+    CHECK_FALSE(offer->replaces);
+    CHECK(offer->new_scopes == offer->manifest.scopes);
+    CHECK_FALSE(offer->new_full_access);
+    const fs::path staged = fs::path(AddonStagingRoot()) / offer->token;
+    CHECK(fs::exists(staged / "stub.exe"));
+    CHECK_FALSE(fs::exists(id_dir));  // nothing installs before it is confirmed
+    CHECK_FALSE(rig.host.Install("not-a-token", id, error));
+    CHECK(error == "that add-on is no longer waiting to install: pick its folder again");
+
+    // What it was shown is what installs: the source changing afterwards doesn't reach it.
+    WriteText(folder / "stub.txt", "exit\n");
+    REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
+    CHECK(id == "stub-inst");
+    CHECK_FALSE(fs::exists(staged));
+    CHECK(fs::exists(id_dir / "0.1.0" / "assets" / "note.txt"));
+    std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    REQUIRE(approvals.size() == 1);
+    CHECK_FALSE(approvals[0].dev);
+    CHECK(approvals[0].entry_sha256.size() == 64);
+    REQUIRE_MESSAGE(rig.host.RunClipAction("stub-inst", "blur", clip, error), error);
+    REQUIRE(rig.End(0));
+    CHECK(rig.End(0)->exit_code == 0);  // the hello it was shown with, not the source's "exit"
+    CHECK(ContainerExists("stub-inst"));
+
+    // The same version again, or a developer's link of its id, is refused.
+    CHECK_FALSE(rig.host.OfferInstall(folder.wstring(), error));
+    CHECK(error == "version 0.1.0 is already installed");
+    AddonManifest m;
+    CHECK_FALSE(rig.host.LinkDev(folder.wstring(), m, error));
+
+    // An update asks only for what's beyond what was allowed, keeps the switch, drops the old version.
+    REQUIRE(rig.host.SetEnabled("stub-inst", false, error));
+    WriteText(folder / "stub.txt", "wait\n");
+    RewriteFile(folder / "addon.json", R"("version":"0.1.0")", R"("version":"0.2.0")");
+    RewriteFile(folder / "addon.json", R"("progress"])", R"("progress","control"])");
+    offer = Offer(rig.host, folder);
+    REQUIRE(offer->replaces);
+    CHECK(AddonVersionText(*offer->replaces) == "0.1.0");
+    CHECK(offer->new_scopes == static_cast<AddonScopes>(AddonScope::kControl));
+    REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
+    CHECK_FALSE(fs::exists(id_dir / "0.1.0"));
+    CHECK(fs::exists(id_dir / "0.2.0" / "stub.exe"));
+    approvals = LoadAddonApprovals();
+    REQUIRE(approvals.size() == 1);
+    CHECK(approvals[0].off);
+    CHECK(approvals[0].scopes == offer->manifest.scopes);
+
+    // Neither installed over nor removed while it runs; the offer waits for another try.
+    REQUIRE(rig.host.SetEnabled("stub-inst", true, error));
+    REQUIRE_MESSAGE(rig.host.RunClipAction("stub-inst", "blur", clip, error), error);
+    RewriteFile(folder / "addon.json", R"("version":"0.2.0")", R"("version":"0.3.0")");
+    offer = Offer(rig.host, folder);
+    CHECK_FALSE(rig.host.Install(offer->token, id, error));
+    CHECK(error == "it's running: wait for it to end, or cancel it");
+    CHECK_FALSE(rig.host.Uninstall("stub-inst", error));
+    CHECK(error == "it's running: wait for it to end, or cancel it");
+    REQUIRE(rig.host.Cancel("stub-inst"));
+    REQUIRE(rig.End(1));
+
+    // An entry changed after it was shown doesn't install, and its copy goes.
+    const fs::path waiting = fs::path(AddonStagingRoot()) / offer->token;
+    {
+        std::ofstream out(waiting / "stub.exe", std::ios::binary | std::ios::app);
+        out << "changed";
+    }
+    CHECK_FALSE(rig.host.Install(offer->token, id, error));
+    CHECK(error == "the add-on changed since it was shown: pick its folder again");
+    CHECK_FALSE(fs::exists(waiting));
+    CHECK(fs::exists(id_dir / "0.2.0"));
+
+    // A new engine's scan clears what waited; a dropped offer's copy goes at once.
+    offer = Offer(rig.host, folder);
+    rig.host.Scan();
+    CHECK_FALSE(fs::exists(AddonStagingRoot()));
+    CHECK_FALSE(rig.host.Install(offer->token, id, error));
+    offer = Offer(rig.host, folder);
+    rig.host.DropOffer(offer->token);
+    CHECK_FALSE(fs::exists(fs::path(AddonStagingRoot()) / offer->token));
+
+    // Uninstalling takes its folder, its permission and its sandbox.
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-inst", error), error);
+    CHECK_FALSE(fs::exists(id_dir));
+    CHECK(LoadAddonApprovals().empty());
+    CHECK_FALSE(ContainerExists("stub-inst"));
+    CHECK_FALSE(rig.host.RunClipAction("stub-inst", "blur", clip, error));
+    CHECK(error == "that add-on isn't installed");
+    CHECK_FALSE(rig.host.Uninstall("stub-inst", error));
+    CHECK(error == "that add-on isn't installed");
+
+    // A developer's link keeps its id from being installed.
+    REQUIRE_MESSAGE(rig.host.LinkDev(folder.wstring(), m, error), error);
+    CHECK_FALSE(rig.host.OfferInstall(folder.wstring(), error));
+    CHECK(error == "a developer's add-on is linked as \"stub-inst\": unlink it first");
 }
 
 TEST_CASE("addons: log lines are cut, cleaned and never empty") {

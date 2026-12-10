@@ -33,21 +33,40 @@ struct CopyItem {
     bool         dir = false;
 };
 
-// Lists `from` (relative paths, folders before what they hold). A linked folder (junction, symlink)
-// is skipped, since it may loop or leave the tree; a linked file is copied from what it points to,
-// as builds that link their output expect. False with `error` past the caps or on a broken link.
-bool ListFolder(const std::wstring& from, const std::wstring& rel, std::vector<CopyItem>& out, uint64_t& bytes,
-                std::string& error) {
+const char* LogTag(AddonFolderSource source) {
+    return source == AddonFolderSource::kDeveloper ? "addons: dev:" : "addons: install:";
+}
+
+// Whether the file at `path` (not what it may link to) has other names: a hard link to a file
+// elsewhere would hand that file's contents to the add-on.
+bool HasOtherNames(const std::wstring& path) {
+    const HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;  // the copy then fails on it
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool more = GetFileInformationByHandle(h, &info) && info.nNumberOfLinks > 1;
+    CloseHandle(h);
+    return more;
+}
+
+// Lists `from` (relative paths, folders before what they hold). A developer's folder: a linked
+// folder (junction, symlink) is skipped, since it may loop or leave the tree, and a linked file is
+// copied from what it points to, as builds that link their output expect. An install refuses any
+// link or hard-linked file: the add-on would get to read what it points to. False with `error`
+// past the caps, on a broken link, or on a link in an install.
+bool ListFolder(const std::wstring& from, const std::wstring& rel, AddonFolderSource source, std::vector<CopyItem>& out,
+                uint64_t& bytes, std::string& error) {
     WIN32_FIND_DATAW fd;
     const std::wstring pattern = from + (rel.empty() ? L"" : L"\\" + rel) + L"\\*";
     const HANDLE find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr,
                                          FIND_FIRST_EX_LARGE_FETCH);
     if (find == INVALID_HANDLE_VALUE) {
         error = "couldn't read the add-on's folder";
-        Log::Warn("addons: dev: can't list %ls (%lu)", pattern.c_str(), GetLastError());
+        Log::Warn("%s can't list %ls (%lu)", LogTag(source), pattern.c_str(), GetLastError());
         return false;
     }
-    bool ok = true;
+    const bool install = source == AddonFolderSource::kInstall;
+    bool       ok      = true;
     do {
         const std::wstring name = fd.cFileName;
         if (name == L"." || name == L"..") continue;
@@ -55,8 +74,13 @@ bool ListFolder(const std::wstring& from, const std::wstring& rel, std::vector<C
         const bool         dir   = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
         // A name surrogate is a link; other reparse points (cloud placeholders) are the files themselves.
         const bool link = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(fd.dwReserved0);
+        if (install && (link || (!dir && HasOtherNames(from + L"\\" + child)))) {
+            error = NarrowUtf8(child) + " is a link to something else: an add-on's folder can only hold its own files";
+            ok    = false;
+            break;
+        }
         if (dir && link) {
-            Log::Info("addons: dev: not copying %ls: a linked folder", child.c_str());
+            Log::Info("%s not copying %ls: a linked folder", LogTag(source), child.c_str());
             continue;
         }
         uint64_t size = (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
@@ -79,11 +103,12 @@ bool ListFolder(const std::wstring& from, const std::wstring& rel, std::vector<C
         bytes += size;
         if (out.size() > kAddonDevCopyMaxFiles || bytes > kAddonDevCopyMaxBytes) {
             error = "the add-on's folder holds more than " + std::to_string(kAddonDevCopyMaxFiles) + " files or " +
-                    std::to_string(kAddonDevCopyMaxBytes >> 20) + " MB: link the folder your build outputs the add-on to";
+                    std::to_string(kAddonDevCopyMaxBytes >> 20) + " MB" +
+                    (install ? "" : ": link the folder your build outputs the add-on to");
             ok = false;
             break;
         }
-        if (dir && !ListFolder(from, child, out, bytes, error)) {
+        if (dir && !ListFolder(from, child, source, out, bytes, error)) {
             ok = false;
             break;
         }
@@ -161,10 +186,10 @@ bool SaveAddonDevLinks(const std::vector<AddonDevLink>& links) {
     return true;
 }
 
-bool CopyAddonDevFolder(const std::wstring& from, const std::wstring& slot, std::string& error) {
+bool CopyAddonFolder(const std::wstring& from, const std::wstring& slot, AddonFolderSource source, std::string& error) {
     std::vector<CopyItem> items;
     uint64_t              bytes = 0;
-    if (!ListFolder(from, L"", items, bytes, error)) return false;
+    if (!ListFolder(from, L"", source, items, bytes, error)) return false;
 
     std::error_code ec;
     fs::create_directories(slot, ec);
@@ -178,7 +203,7 @@ bool CopyAddonDevFolder(const std::wstring& from, const std::wstring& slot, std:
     for (fs::directory_iterator it(slot, ec), end; !ec && it != end; it.increment(ec)) old_items.push_back(it->path());
     if (ec) {
         error = "couldn't read the add-on's last copy";
-        Log::Warn("addons: dev: can't list %ls (%s)", slot.c_str(), ec.message().c_str());
+        Log::Warn("%s can't list %ls (%s)", LogTag(source), slot.c_str(), ec.message().c_str());
         return false;
     }
     for (const fs::path& old : old_items) {
@@ -186,25 +211,33 @@ bool CopyAddonDevFolder(const std::wstring& from, const std::wstring& slot, std:
         fs::remove_all(old, rm);
         if (rm) {
             error = "the add-on's last copy is still in use";
-            Log::Warn("addons: dev: can't clear %ls (%s)", old.c_str(), rm.message().c_str());
+            Log::Warn("%s can't clear %ls (%s)", LogTag(source), old.c_str(), rm.message().c_str());
             return false;
         }
     }
+    // An install copies a link that appeared since the listing as a link, never what it points to.
+    const DWORD copy_flags = source == AddonFolderSource::kInstall ? COPY_FILE_COPY_SYMLINK : 0;
     for (const CopyItem& item : items) {
         const std::wstring src = from + L"\\" + item.rel;
         const std::wstring dst = slot + L"\\" + item.rel;
         // Created here, the copies take the slot's inheritable grants, not the source's ACL.
         const bool ok = item.dir ? (CreateDirectoryW(dst.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS)
-                                 : CopyFileExW(src.c_str(), dst.c_str(), nullptr, nullptr, nullptr, 0) != 0;
+                                 : CopyFileExW(src.c_str(), dst.c_str(), nullptr, nullptr, nullptr, copy_flags) != 0;
         if (!ok) {
             const DWORD e = GetLastError();
             error = "couldn't copy " + NarrowUtf8(item.rel) +
                     (e == ERROR_SHARING_VIOLATION ? " (a build may be writing it)" : "");
-            Log::Warn("addons: dev: copying %ls failed (%lu)", src.c_str(), e);
+            Log::Warn("%s copying %ls failed (%lu)", LogTag(source), src.c_str(), e);
             return false;
         }
     }
-    Log::Info("addons: dev: copied %zu items (%llu KB) from %ls", items.size(),
+    // A link swapped in since the listing came across as a link: the copy is checked as the source was.
+    if (source == AddonFolderSource::kInstall) {
+        std::vector<CopyItem> copied;
+        uint64_t              copied_bytes = 0;
+        if (!ListFolder(slot, L"", source, copied, copied_bytes, error)) return false;
+    }
+    Log::Info("%s copied %zu items (%llu KB) from %ls", LogTag(source), items.size(),
               static_cast<unsigned long long>(bytes >> 10), from.c_str());
     return true;
 }

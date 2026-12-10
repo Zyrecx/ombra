@@ -166,6 +166,24 @@ struct AddonClipActions {
     AddonActionsState            state = AddonActionsState::kReady;
 };
 
+// An add-on copied in from a folder and waiting for the user to allow it: what its access card
+// shows. Installing takes this copy, never the folder again, so what was shown is what installs.
+struct AddonInstallOffer {
+    std::string                 token;     // names it to Install and DropOffer
+    AddonManifest               manifest;  // its text in Ombra's language
+    std::optional<AddonVersion> replaces;  // the installed version it updates
+    // What it asks for beyond what the installed version was allowed (everything when none was).
+    AddonScopes                 new_scopes = 0;
+    bool                        new_full_access = false;
+};
+
+// Offers kept at once; a newer one drops the oldest. The card shows one.
+inline constexpr size_t kAddonOffersMax = 2;
+
+// `<data_dir>\addon-staging`, where offers and removed add-ons wait: on the add-ons root's volume
+// (a rename moves them), outside it (never scanned). Emptied at each Scan.
+std::wstring AddonStagingRoot();
+
 // The exit code of a run the user cancelled.
 inline constexpr DWORD kAddonCancelledExit = ERROR_CANCELLED;
 
@@ -200,6 +218,23 @@ public:
     // the Developer switch off. False with `error` (one sentence) when nothing is linked as `id` or
     // it is starting or running.
     bool UnlinkDev(const std::string& id, std::string& error);
+    // Install from a folder (spec-addons "Package", "Consent"). Copies the add-on in `folder`
+    // (absolute; no links in it) aside and reads the copy: its manifest, its entry's hash. Refused
+    // with `error` (one sentence) when it isn't an add-on this Ombra runs, a developer's linked
+    // add-on has its id, or it isn't newer than the installed version.
+    std::optional<AddonInstallOffer> OfferInstall(const std::wstring& folder, std::string& error);
+    // The user said yes to offer `token`: its copy becomes `<root>\<id>\<version>`, allowed with
+    // the entry hashed at the offer, its scopes and access; the version it replaces is removed.
+    // An update keeps the user's switch and stored settings, and clears crash strikes. Refused
+    // while the add-on starts or runs. `id` is the installed add-on's.
+    bool Install(const std::string& token, std::string& id, std::string& error);
+    // The user closed the card: the copy goes. Unknown tokens are ignored.
+    void DropOffer(const std::string& token);
+    // Removes installed add-on `id`: its folder, its permission, its sandbox (AppContainer profile,
+    // with the data it kept there). Its stored settings are the caller's (config). Refused while it
+    // starts or runs, or when a file of it is in use.
+    bool Uninstall(const std::string& id, std::string& error);
+
     // Add-on `id`'s last run, if it is a linked developer's add-on that ran or failed to start;
     // its log from line `from` on, at least one line and no more than kAddonDevStatusBytes
     // (`more` says lines were left).
@@ -288,6 +323,14 @@ private:
     void Exited(Run* run);
     // Counts a crash of `id`; true when that turned it off.
     bool Strike(const std::string& id);
+    // Whether `id` is starting or running (under mutex_).
+    bool BusyLocked(const std::string& id) const;
+    struct Offer {
+        std::string   token;
+        std::wstring  dir;           // the copy, under AddonStagingRoot
+        AddonManifest manifest;      // as the copy says, in its own text
+        std::string   entry_sha256;  // its entry's, at the offer
+    };
     std::shared_ptr<RunState> StateOf(uint64_t run_id) const;
     // Ends a run's requests: deletes an unfinished clip, lets go of its source.
     static std::wstring EndState(RunState& state);
@@ -307,6 +350,7 @@ private:
     std::vector<InstalledAddon>                   installed_;
     std::function<bool()>                         dev_enabled_;
     std::vector<AddonDevLink>                     dev_links_;
+    std::deque<Offer>                             offers_;  // oldest first, at most kAddonOffersMax
     struct DevLog;
     std::map<std::string, std::shared_ptr<DevLog>> dev_logs_;  // the last run of each linked id
     std::vector<std::unique_ptr<Run>>             runs_;

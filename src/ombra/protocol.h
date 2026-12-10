@@ -310,6 +310,27 @@
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      Ends a developer's link (a "broken" one too): the link, its permission, its
 //                      last run's log and copy; its sandbox and settings stay. Refused while it runs.
+//   addon_install_offer -> {"folder":string}   (absolute; install from a folder)
+//                   <- {"ok":true, "token", "addon", "name", "author", "version", "description",
+//                       "access":"confined"|"full", "scopes":[string], "clip_actions":[title],
+//                       "games":[string], "settings":number, "replaces"?, "new_scopes"?:[string],
+//                       "new_full_access"?:bool} | {"ok":false, "error":string}
+//                      Copies the folder aside (any link or hard-linked file refuses it) and reads
+//                      the copy; text in ui.language. "replaces" (an update: the installed version)
+//                      comes with what it asks beyond that version's permission. Refused when a
+//                      developer's add-on is linked with its id or it isn't newer. The two newest
+//                      offers wait; a new engine drops them.
+//   addon_install   -> {"token":string}
+//                   <- {"ok":true, "addon":string} | {"ok":false, "error":string}
+//                      Installs and allows the copy as offered (its entry's hash then); an update
+//                      keeps its switch and settings and removes the old version. Refused while it
+//                      runs (the offer stays) or if the copy changed (the offer goes).
+//   addon_install_drop -> {"token":string}
+//                   <- {"ok":true}   Drops an offer's copy; an unknown token is no error.
+//   addon_uninstall -> {"addon":string}
+//                   <- {"ok":true} | {"ok":false, "error":string}
+//                      Removes an installed add-on: its folder, permission, sandbox (with the data
+//                      it kept) and stored settings. Refused while it runs or a file of it is in use.
 //   addon_cancel    -> {"addon":string}
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      Ends that add-on's run at once; what it was writing is deleted.

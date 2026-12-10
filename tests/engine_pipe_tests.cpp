@@ -474,6 +474,23 @@ TEST_CASE("engine pipe: addon_run goes to the add-on host, internal only") {
     unlink.Set("addon", JsonValue::MakeStr("not-linked"));
     CHECK(rig.Request("addon_unlink", unlink).Find("error")->str == "no add-on is linked with that id");
     CHECK(IsBool(rig.ApiRequest("addon_unlink", unlink).Find("ok"), false));
+    JsonValue offer = JsonValue::MakeObject();
+    CHECK(rig.Request("addon_install_offer", offer).Find("error")->str == "expected {\"folder\"}, an absolute path");
+    offer.Set("folder", JsonValue::MakeStr("relative\\folder"));
+    CHECK(rig.Request("addon_install_offer", offer).Find("error")->str == "that folder can't be found");
+    CHECK(IsBool(rig.ApiRequest("addon_install_offer", offer).Find("ok"), false));
+    JsonValue token = JsonValue::MakeObject();
+    CHECK(rig.Request("addon_install", token).Find("error")->str == "expected {\"token\"}");
+    token.Set("token", JsonValue::MakeStr("not-offered"));
+    CHECK(rig.Request("addon_install", token).Find("error")->str ==
+          "that add-on is no longer waiting to install: pick its folder again");
+    CHECK(IsBool(rig.ApiRequest("addon_install", token).Find("ok"), false));
+    CHECK(IsBool(rig.Request("addon_install_drop", token).Find("ok"), true));
+    CHECK(IsBool(rig.ApiRequest("addon_install_drop", token).Find("ok"), false));
+    JsonValue uninstall = JsonValue::MakeObject();
+    uninstall.Set("addon", JsonValue::MakeStr("not-installed"));
+    CHECK(rig.Request("addon_uninstall", uninstall).Find("error")->str == "that add-on isn't installed");
+    CHECK(IsBool(rig.ApiRequest("addon_uninstall", uninstall).Find("ok"), false));
     JsonValue cancel = JsonValue::MakeObject();
     cancel.Set("addon", JsonValue::MakeStr("not-running"));
     CHECK(rig.Request("addon_cancel", cancel).Find("error")->str == "that add-on isn't running");

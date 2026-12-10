@@ -499,6 +499,10 @@ struct PipeRequest {
     JsonValue OnAddonList();
     JsonValue OnAddonSetEnabled();
     JsonValue OnAddonUnlink();
+    JsonValue OnAddonInstallOffer();
+    JsonValue OnAddonInstall();
+    JsonValue OnAddonInstallDrop();
+    JsonValue OnAddonUninstall();
     JsonValue OnAddonCancel();
     JsonValue OnApiClipRead();
     JsonValue OnApiClipWrite();
@@ -1817,6 +1821,85 @@ JsonValue PipeRequest::OnAddonUnlink() {
     return InternalResult(ok, ok ? nullptr : error.c_str());
 }
 
+namespace {
+JsonValue ScopeNames(AddonScopes set) {
+    JsonValue names = JsonValue::MakeArray();
+    for (uint32_t bit = 1; bit; bit <<= 1)
+        if (set & bit) names.arr.push_back(JsonValue::MakeStr(AddonScopeName(static_cast<AddonScope>(bit))));
+    return names;
+}
+}  // namespace
+
+// Install from a folder: the add-on as its access card shows it, copied aside under "token".
+JsonValue PipeRequest::OnAddonInstallOffer() {
+    if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
+    const JsonValue* folder = req.Find("folder");
+    if (!folder || folder->type != JsonValue::Type::String || folder->str.empty())
+        return InternalResult(false, "expected {\"folder\"}, an absolute path");
+    std::string                            error;
+    const std::optional<AddonInstallOffer> offer = api->addons->OfferInstall(WideFromUtf8(folder->str), error);
+    if (!offer) return InternalResult(false, error.c_str());
+    const AddonManifest& m    = offer->manifest;
+    JsonValue            resp = InternalResult(true);
+    resp.Set("token", JsonValue::MakeStr(offer->token));
+    resp.Set("addon", JsonValue::MakeStr(m.id));
+    resp.Set("name", JsonValue::MakeStr(m.name));
+    resp.Set("author", JsonValue::MakeStr(m.author));
+    resp.Set("version", JsonValue::MakeStr(AddonVersionText(m.version)));
+    resp.Set("description", JsonValue::MakeStr(m.description));
+    resp.Set("access", JsonValue::MakeStr(m.access == AddonAccess::kFull ? "full" : "confined"));
+    resp.Set("scopes", ScopeNames(m.scopes));
+    if (offer->replaces) {
+        resp.Set("replaces", JsonValue::MakeStr(AddonVersionText(*offer->replaces)));
+        resp.Set("new_scopes", ScopeNames(offer->new_scopes));
+        resp.Set("new_full_access", JsonValue::MakeBool(offer->new_full_access));
+    }
+    JsonValue actions = JsonValue::MakeArray();
+    for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
+    resp.Set("clip_actions", std::move(actions));
+    JsonValue games = JsonValue::MakeArray();
+    for (const std::string& g : m.games) games.arr.push_back(JsonValue::MakeStr(g));
+    resp.Set("games", std::move(games));
+    resp.Set("settings", JsonValue::MakeNum(static_cast<double>(m.settings.size())));
+    return resp;
+}
+
+JsonValue PipeRequest::OnAddonInstall() {
+    if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
+    const JsonValue* token = req.Find("token");
+    if (!token || token->type != JsonValue::Type::String) return InternalResult(false, "expected {\"token\"}");
+    std::string id, error;
+    if (!api->addons->Install(token->str, id, error)) return InternalResult(false, error.c_str());
+    JsonValue resp = InternalResult(true);
+    resp.Set("addon", JsonValue::MakeStr(id));
+    return resp;
+}
+
+JsonValue PipeRequest::OnAddonInstallDrop() {
+    if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
+    const JsonValue* token = req.Find("token");
+    if (!token || token->type != JsonValue::Type::String) return InternalResult(false, "expected {\"token\"}");
+    api->addons->DropOffer(token->str);
+    return InternalResult(true);
+}
+
+// Under the config lock: its stored settings go with it, so a reinstall starts from its defaults.
+JsonValue PipeRequest::OnAddonUninstall() {
+    if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
+    const JsonValue* addon = req.Find("addon");
+    if (!addon || addon->type != JsonValue::Type::String) return InternalResult(false, "expected {\"addon\"}");
+    std::string error;
+    if (!api->addons->Uninstall(addon->str, error)) return InternalResult(false, error.c_str());
+    const auto stored = raw_store ? raw_store->find("addons") : RawConfigMap::iterator{};
+    if (raw_store && stored != raw_store->end() && stored->second.type == JsonValue::Type::Object &&
+        std::erase_if(stored->second.obj, [&](const auto& kv) { return kv.first == addon->str; }) > 0) {
+        if (!SaveRawConfigValues({{"addons", stored->second}}))
+            Log::Warn("addons: uninstall: couldn't remove %s's settings from config.json", addon->str.c_str());
+        api->addons->SettingsSaved(addon->str, JsonValue{});
+    }
+    return InternalResult(true);
+}
+
 JsonValue PipeRequest::OnAddonCancel() {
     if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
     const JsonValue* addon = req.Find("addon");
@@ -2316,6 +2399,10 @@ constexpr PipeCommand kPipeCommands[] = {
     {"addon_list",                false, &PipeRequest::OnAddonList},
     {"addon_set_enabled",         false, &PipeRequest::OnAddonSetEnabled},
     {"addon_unlink",              false, &PipeRequest::OnAddonUnlink},
+    {"addon_install_offer",       false, &PipeRequest::OnAddonInstallOffer},
+    {"addon_install",             false, &PipeRequest::OnAddonInstall},
+    {"addon_install_drop",        false, &PipeRequest::OnAddonInstallDrop},
+    {"addon_uninstall",           true,  &PipeRequest::OnAddonUninstall},  // drops its stored settings
     {"addon_cancel",              false, &PipeRequest::OnAddonCancel},
 };
 

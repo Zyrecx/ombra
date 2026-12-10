@@ -7,10 +7,13 @@
 #include "ombra/derived_clip.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
+#include "ombra/paths.h"
 #include "ombra/save.h"
 #include "ombra/update.h"
 #include "ombra/util.h"
 #include "ombra/video_codec.h"
+
+#include <bcrypt.h>
 
 #include <algorithm>
 #include <atomic>
@@ -163,12 +166,32 @@ bool SaveApproval(AddonApproval a, std::string& error) {
     return true;
 }
 
-// Removes a developer's approval of `id`; an installed add-on's of the same id stays.
-bool RemoveDevApproval(const std::string& id) {
+// Removes the approval of `id` of one kind (`dev`); the other kind's stays.
+bool RemoveApproval(const std::string& id, bool dev) {
     std::lock_guard<std::mutex> lock(g_approvals_mutex);
     std::vector<AddonApproval>  approvals = LoadLocked();
-    if (std::erase_if(approvals, [&](const AddonApproval& a) { return a.id == id && a.dev; }) == 0) return true;
+    if (std::erase_if(approvals, [&](const AddonApproval& a) { return a.id == id && a.dev == dev; }) == 0) return true;
     return SaveLocked(approvals);
+}
+
+// 24 hex digits, or empty when the system's generator failed.
+std::string RandomToken() {
+    uint8_t bytes[12];
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return {};
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    for (const uint8_t b : bytes) {
+        out += kHex[b >> 4];
+        out += kHex[b & 15];
+    }
+    return out;
+}
+
+// What can't be removed now is logged; the next Scan sweeps the staging folder again.
+void RemoveFolder(const std::wstring& dir) {
+    std::error_code ec;
+    if (!dir.empty()) fs::remove_all(dir, ec);
+    if (ec) Log::Warn("addons: couldn't remove %ls (%s)", dir.c_str(), ec.message().c_str());
 }
 
 }  // namespace
@@ -321,7 +344,18 @@ AddonHost::AddonHost(Serve serve, ClipsRoot clips_root, OnEnd on_end)
 
 AddonHost::~AddonHost() { Stop(); }
 
+std::wstring AddonStagingRoot() {
+    const std::wstring& data = Instance().data_dir;
+    return data.empty() ? std::wstring() : data + L"\\addon-staging";
+}
+
 void AddonHost::Scan() {
+    // Offers and removed add-ons left by an earlier engine.
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        offers_.clear();
+    }
+    RemoveFolder(AddonStagingRoot());
     std::vector<InstalledAddon> found = ScanAddons(AddonsRoot(), kApiVersionMax);
     std::vector<AddonDevLink>   links = LoadAddonDevLinks();
     // An installed add-on owns its id: its data folder, its sandbox and its approval.
@@ -399,8 +433,7 @@ bool AddonHost::UnlinkDev(const std::string& id, std::string& error) {
             return false;
         }
         // A start copies into the slot unlocked, and a run holds it and its record.
-        if (std::find(starting_.begin(), starting_.end(), id) != starting_.end() ||
-            std::any_of(runs_.begin(), runs_.end(), [&](const std::unique_ptr<Run>& r) { return r->id == id; })) {
+        if (BusyLocked(id)) {
             error = "it's running: wait for it to end, or cancel it";
             return false;
         }
@@ -415,7 +448,7 @@ bool AddonHost::UnlinkDev(const std::string& id, std::string& error) {
         dev_logs_.erase(id);
     }
     // A leftover approval starts nothing without the link, and a link approves again.
-    if (!RemoveDevApproval(id)) Log::Warn("addons: dev: couldn't remove %s's permission", id.c_str());
+    if (!RemoveApproval(id, true)) Log::Warn("addons: dev: couldn't remove %s's permission", id.c_str());
     // Its copy. Its sandbox stays for a link again (an installed add-on of the same id shares it).
     std::error_code ec;
     const std::wstring slot = AddonDevSlot(id);
@@ -631,6 +664,248 @@ bool AddonHost::SetEnabled(const std::string& id, bool enabled, std::string& err
         strikes_.erase(id);  // a fresh count of crashes
     }
     Log::Info("addons: %s turned %s", id.c_str(), enabled ? "on" : "off");
+    return true;
+}
+
+bool AddonHost::BusyLocked(const std::string& id) const {
+    return std::find(starting_.begin(), starting_.end(), id) != starting_.end() ||
+           std::any_of(runs_.begin(), runs_.end(), [&](const std::unique_ptr<Run>& r) { return r->id == id; });
+}
+
+std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& folder, std::string& error) {
+    std::error_code ec;
+    if (!fs::path(folder).is_absolute() || !fs::is_directory(folder, ec)) {
+        error = "that folder can't be found";
+        return std::nullopt;
+    }
+    // A folder that isn't an add-on isn't copied. The copy is read again: it is what installs.
+    if (!ReadAddonManifest(folder, error)) {
+        error = "addon.json: " + error;
+        return std::nullopt;
+    }
+    const std::wstring staging = AddonStagingRoot();
+    Offer              offer;
+    offer.token = RandomToken();
+    if (staging.empty() || offer.token.empty()) {
+        error = "couldn't make room for the add-on";
+        return std::nullopt;
+    }
+    offer.dir       = staging + L"\\" + WideFromUtf8(offer.token);
+    const auto fail = [&]() -> std::optional<AddonInstallOffer> {
+        RemoveFolder(offer.dir);
+        return std::nullopt;
+    };
+    fs::create_directories(offer.dir, ec);
+    if (ec) {
+        error = "couldn't make room for the add-on";
+        Log::Warn("addons: install: can't make %ls (%s)", offer.dir.c_str(), ec.message().c_str());
+        return fail();
+    }
+    if (!CopyAddonFolder(folder, offer.dir, AddonFolderSource::kInstall, error)) return fail();
+    std::optional<AddonManifest> m = ReadAddonManifest(offer.dir, error);
+    if (!m) {
+        error = "addon.json: " + error;
+        return fail();
+    }
+    if (m->api > kApiVersionMax) {
+        error = "it needs a newer Ombra";
+        return fail();
+    }
+    for (const std::string& w : m->warnings) Log::Warn("addons: install: %s: %s", m->id.c_str(), w.c_str());
+    std::error_code    entry_ec;
+    const std::wstring entry = offer.dir + L"\\" + WideFromUtf8(m->entry);
+    if (fs::is_regular_file(entry, entry_ec)) offer.entry_sha256 = Sha256File(entry);
+    if (offer.entry_sha256.empty()) {
+        error = "its entry, " + m->entry + ", isn't in the folder";
+        return fail();
+    }
+
+    AddonInstallOffer         out;
+    std::vector<std::wstring> dropped;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (std::any_of(dev_links_.begin(), dev_links_.end(), [&](const AddonDevLink& l) { return l.id == m->id; })) {
+            error = "a developer's add-on is linked as \"" + m->id + "\": unlink it first";
+            return fail();
+        }
+        for (const InstalledAddon& a : installed_) {
+            if (a.manifest.id != m->id) continue;
+            if (a.manifest.version >= m->version) {
+                error = a.manifest.version == m->version
+                            ? "version " + AddonVersionText(m->version) + " is already installed"
+                            : "a newer version (" + AddonVersionText(a.manifest.version) + ") is installed";
+                return fail();
+            }
+            out.replaces = a.manifest.version;
+        }
+        offer.manifest = *m;
+        offers_.push_back(offer);
+        while (offers_.size() > kAddonOffersMax) {
+            dropped.push_back(offers_.front().dir);
+            offers_.pop_front();
+        }
+    }
+    for (const std::wstring& dir : dropped) RemoveFolder(dir);
+
+    // What the installed version was allowed; an update asks only for what's beyond it.
+    out.new_scopes      = m->scopes;
+    out.new_full_access = m->access == AddonAccess::kFull;
+    if (out.replaces) {
+        for (const AddonApproval& a : LoadAddonApprovals()) {
+            if (a.id != m->id || a.dev) continue;
+            out.new_scopes      = m->scopes & ~a.scopes;
+            out.new_full_access = m->access == AddonAccess::kFull && a.access != AddonAccess::kFull;
+        }
+    }
+    out.token    = offer.token;
+    out.manifest = LocalizedAddonManifest(*m, language_ ? language_() : std::string("en"));
+    Log::Info("addons: install: offered %s %s from %ls", m->id.c_str(), AddonVersionText(m->version).c_str(),
+              folder.c_str());
+    return out;
+}
+
+void AddonHost::DropOffer(const std::string& token) {
+    std::wstring dir;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = std::find_if(offers_.begin(), offers_.end(), [&](const Offer& o) { return o.token == token; });
+        if (it == offers_.end()) return;
+        dir = it->dir;
+        offers_.erase(it);
+    }
+    RemoveFolder(dir);
+}
+
+bool AddonHost::Install(const std::string& token, std::string& id, std::string& error) {
+    std::vector<std::wstring> remove;  // after the lock: old versions, a refused copy
+    bool                      ok = false;
+    {
+        // All under the lock, as LinkDev: a start, another install or a link of the same id waits.
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = std::find_if(offers_.begin(), offers_.end(), [&](const Offer& o) { return o.token == token; });
+        if (it == offers_.end()) {
+            error = "that add-on is no longer waiting to install: pick its folder again";
+            return false;
+        }
+        if (BusyLocked(it->manifest.id)) {
+            error = "it's running: wait for it to end, or cancel it";
+            return false;  // the offer stays for another try
+        }
+        const Offer offer = std::move(*it);
+        offers_.erase(it);
+        const AddonManifest& m = offer.manifest;
+        bool       refused = false;
+        const auto refuse  = [&](std::string why) {
+            error   = std::move(why);
+            refused = true;
+            remove.push_back(offer.dir);
+        };
+        const auto installed = std::find_if(installed_.begin(), installed_.end(),
+                                            [&](const InstalledAddon& a) { return a.manifest.id == m.id; });
+        const std::wstring id_dir = AddonsRoot() + L"\\" + WideFromUtf8(m.id);
+        const std::wstring target = id_dir + L"\\" + WideFromUtf8(AddonVersionText(m.version));
+        const std::wstring entry  = offer.dir + L"\\" + WideFromUtf8(m.entry);
+        std::error_code    ec;
+        if (std::any_of(dev_links_.begin(), dev_links_.end(), [&](const AddonDevLink& l) { return l.id == m.id; })) {
+            refuse("a developer's add-on is linked as \"" + m.id + "\": unlink it first");
+        } else if (installed != installed_.end() && installed->manifest.version >= m.version) {
+            refuse("version " + AddonVersionText(installed->manifest.version) + " is installed already");
+        } else if (Sha256File(entry) != offer.entry_sha256) {
+            refuse("the add-on changed since it was shown: pick its folder again");
+        } else {
+            // A folder of this version the scan skipped (an invalid manifest) is in the way.
+            fs::remove_all(target, ec);
+            fs::create_directories(id_dir, ec);
+            if (!MoveFileExW(offer.dir.c_str(), target.c_str(), 0)) {
+                Log::Warn("addons: install: can't move %ls to %ls (%lu)", offer.dir.c_str(), target.c_str(), GetLastError());
+                refuse("couldn't install the add-on");
+            }
+        }
+        if (!refused) {
+            // The user's switch carries over to the new version; a turn-off after crashing doesn't.
+            AddonApproval a;
+            a.id           = m.id;
+            a.entry_sha256 = offer.entry_sha256;
+            a.scopes       = m.scopes;
+            a.access       = m.access;
+            for (const AddonApproval& old : LoadAddonApprovals())
+                if (old.id == m.id && !old.dev) a.off = old.off;
+            if (!SaveApproval(std::move(a), error)) {
+                // Not left installed without its permission: back where it waited, then gone.
+                if (!MoveFileExW(target.c_str(), offer.dir.c_str(), 0)) remove.push_back(target);
+                else remove.push_back(offer.dir);
+            } else {
+                InstalledAddon addon;
+                addon.manifest   = m;
+                addon.dir        = target;
+                addon.entry_path = target + L"\\" + WideFromUtf8(m.entry);
+                if (installed != installed_.end()) {
+                    for (const fs::directory_entry& old : fs::directory_iterator(id_dir, ec))
+                        if (old.path().wstring() != target) remove.push_back(old.path().wstring());
+                    *installed = std::move(addon);
+                } else {
+                    installed_.insert(std::lower_bound(installed_.begin(), installed_.end(), m.id,
+                                                       [](const InstalledAddon& a, const std::string& v) {
+                                                           return a.manifest.id < v;
+                                                       }),
+                                      std::move(addon));
+                }
+                strikes_.erase(m.id);
+                id = m.id;
+                ok = true;
+                Log::Info("addons: install: installed %s %s", m.id.c_str(), AddonVersionText(m.version).c_str());
+            }
+        }
+    }
+    for (const std::wstring& dir : remove) RemoveFolder(dir);
+    return ok;
+}
+
+bool AddonHost::Uninstall(const std::string& id, std::string& error) {
+    std::wstring moved;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = std::find_if(installed_.begin(), installed_.end(),
+                                     [&](const InstalledAddon& a) { return a.manifest.id == id; });
+        if (it == installed_.end()) {
+            error = "that add-on isn't installed";
+            return false;
+        }
+        if (BusyLocked(id)) {
+            error = "it's running: wait for it to end, or cancel it";
+            return false;
+        }
+        // Moved out in one step, so it is either all there or gone from the add-ons root; deleting
+        // what was moved may then take a while, or fail on a file something holds.
+        const std::wstring staging = AddonStagingRoot();
+        const std::string  token   = RandomToken();
+        std::error_code    ec;
+        if (!staging.empty()) fs::create_directories(staging, ec);
+        if (staging.empty() || token.empty() || ec) {
+            error = "couldn't remove the add-on";
+            return false;
+        }
+        moved = staging + L"\\removed-" + WideFromUtf8(token);
+        const std::wstring id_dir = AddonsRoot() + L"\\" + WideFromUtf8(id);
+        if (!MoveFileExW(id_dir.c_str(), moved.c_str(), 0)) {
+            const DWORD e = GetLastError();
+            Log::Warn("addons: uninstall: can't move %ls (%lu)", id_dir.c_str(), e);
+            error = e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED
+                        ? "a file of the add-on is in use: close what uses it and try again"
+                        : "couldn't remove the add-on";
+            return false;
+        }
+        installed_.erase(it);
+        strikes_.erase(id);
+        // Under the lock: an install of the same id meanwhile would lose its new permission.
+        if (!RemoveApproval(id, false)) Log::Warn("addons: uninstall: couldn't remove %s's permission", id.c_str());
+        // Its sandbox, and the data it kept in it; under the lock too, or a reinstall's first run
+        // could make the profile this then deletes. No developer's link has this id (LinkDev
+        // refuses an installed id), so no linked add-on shares it.
+        if (!DeleteAddonContainer(id)) Log::Warn("addons: uninstall: couldn't remove %s's sandbox", id.c_str());
+    }
+    RemoveFolder(moved);
+    Log::Info("addons: uninstall: removed %s", id.c_str());
     return true;
 }
 
@@ -1085,7 +1360,7 @@ bool AddonHost::RunClipAction(const std::string& id, const std::string& asked_ac
         return failed();
     }
     // A developer's add-on runs from a fresh copy of its folder, its entry unhashed.
-    if (dev && !CopyAddonDevFolder(addon->dev_source, addon->dir, error)) return failed();
+    if (dev && !CopyAddonFolder(addon->dev_source, addon->dir, AddonFolderSource::kDeveloper, error)) return failed();
 
     std::optional<AddonProcess> process = LaunchAddon(*addon, approval->entry_sha256, error);
     if (!process) return failed();
