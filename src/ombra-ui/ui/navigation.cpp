@@ -53,8 +53,18 @@ D2D1_SIZE_F NavRail::Measure(const LayoutConstraints&, const LayoutContext& ctx)
 }
 
 D2D1_RECT_F NavRail::ItemRect(const Theme& t, float s, int i) const {
-    const D2D1_SIZE_F it = ItemSize(t, s);
-    const float step = (horizontal ? it.width : it.height) + t.size.space_xs() * s;
+    D2D1_SIZE_F it = ItemSize(t, s);
+    const float gap = t.size.space_xs() * s;
+    if (!horizontal && !items.empty()) {
+        // Arranged shorter than measured (a tall density, many pages, a short screen): the items
+        // give up their spare height, down to the icon and name with a little room, rather than
+        // running past the panel.
+        const float n = static_cast<float>(items.size());
+        const float fit = (bounds.bottom - bounds.top - (n - 1) * gap) / n;
+        const float least = ((t.size.icon() + 4) + t.size.space_sm() + LineHeight(TypeRole::Caption) + t.size.space_sm()) * s;
+        if (fit < it.height) it.height = (std::max)(fit, least);
+    }
+    const float step = (horizontal ? it.width : it.height) + gap;
     const float x = bounds.left + (horizontal ? step * static_cast<float>(i) : 0.0f);
     const float y = bounds.top + (horizontal ? 0.0f : step * static_cast<float>(i));
     return D2D1::RectF(x, y, x + it.width, y + it.height);

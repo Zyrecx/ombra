@@ -6563,7 +6563,7 @@ void SettingsScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
     const D2D1_SIZE_F rs = rail_.Measure(LayoutConstraints{}, ctx);
     switch (side) {
         case RailPosition::Right:
-            rail_.Arrange(D2D1::RectF(col.right - rs.width, col.top, col.right, col.top + rs.height), ctx);
+            rail_.Arrange(D2D1::RectF(col.right - rs.width, col.top, col.right, (std::min)(col.top + rs.height, col.bottom)), ctx);
             col.right -= rs.width + pad;
             break;
         case RailPosition::Top:
@@ -6575,7 +6575,7 @@ void SettingsScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
             col.bottom -= rs.height + space;
             break;
         default:
-            rail_.Arrange(D2D1::RectF(col.left, col.top, col.left + rs.width, col.top + rs.height), ctx);
+            rail_.Arrange(D2D1::RectF(col.left, col.top, col.left + rs.width, (std::min)(col.top + rs.height, col.bottom)), ctx);
             col.left += rs.width + pad;
             break;
     }
