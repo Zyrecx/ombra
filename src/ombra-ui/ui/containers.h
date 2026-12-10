@@ -413,6 +413,9 @@ public:
     // line, and a pill's caption; empty for the user's own.
     std::wstring app;
     bool details = true;  // ui.toast_details: off drops the detail line (an app's name stays)
+    // An add-on's failure in its own words, wrapped under the lines above it (at most
+    // kToastNoteLines, then "…"); the card grows to hold it. Empty: none.
+    std::wstring note;
     // ui.toast_time_bar: a track along the card's foot (no pill has one). `bar_fill` is how much of
     // it is drawn full, 0..1; the live toast draws 0 and animates its own fill (BarTrack).
     bool  time_bar = false;   // the foot's room, so a pending save's text sits where its result's will
@@ -427,6 +430,10 @@ public:
     // This card's height: two lines when it shows a detail line, or will (`gains_detail`: a pending
     // save, whose result brings one), and the time bar's foot when it has one.
     float FitHeight(const Theme& theme, float s, bool gains_detail) const;
+    static constexpr int kToastNoteLines = 3;
+    // The note's wrapped height (whole lines, at most kToastNoteLines) and the width it wraps in.
+    float NoteHeight(const Theme& theme, float s) const;
+    float NoteTextW(const Theme& theme, float s) const;
     // Where the time bar runs, and its colour (the tone's): set `bounds` first.
     D2D1_RECT_F BarTrack(const Theme& theme, float s) const;
     D2D1_COLOR_F Hue(const Theme& theme) const;

@@ -49,6 +49,6 @@ int RunToast(const std::wstring& event, std::vector<HANDLE> save_waits = {}, HAN
 int RunToastTest(const std::wstring& out_png_path, const std::wstring& event, bool compact = false,
                  double seconds = 0, bool alpha = false, float scale = 1.0f,
                  const std::wstring& app = {}, uint32_t clips = 1, const std::wstring& title = {},
-                 const std::wstring& game = {}, float bar_fill = 0.6f);
+                 const std::wstring& game = {}, float bar_fill = 0.6f, const std::wstring& reason = {});
 
 }  // namespace ombra_ui

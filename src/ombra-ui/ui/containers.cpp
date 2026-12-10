@@ -1883,7 +1883,29 @@ float ToastCard::Height(const Theme& t, float s, bool details, bool time_bar) {
 
 float ToastCard::FitHeight(const Theme& t, float s, bool gains_detail) const {
     const bool two_lines = (gains_detail && (details || !app.empty())) || !ShownDetail().empty();
-    return Height(t, s, two_lines, time_bar && !compact);
+    const float h = Height(t, s, two_lines, time_bar && !compact);
+    const float nh = NoteHeight(t, s);
+    if (nh <= 0) return h;
+    // The lines and the note, against the glyph Height already sized the body for.
+    const Sizes& z = t.size;
+    float lines = LineHeight(TypeRole::Title) * s + (two_lines ? (z.space_xxs() + LineHeight(TypeRole::Caption)) * s : 0.0f);
+    lines += z.space_xxs() * s + nh;
+    const float body = (std::max)(lines, kToastBrandDip * s) + 2 * z.space_md() * s;
+    return body + (time_bar && !compact ? (kToastBarDip + kToastBarInsetDip) * s : 0.0f);
+}
+
+float ToastCard::NoteTextW(const Theme& t, float s) const {
+    const Sizes& z = t.size;
+    const float glyph = brand ? kToastBrandDip * s : z.control() * s;
+    return Width(t, s) - 2 * z.space_md() * s - glyph - z.space_md() * s;
+}
+
+float ToastCard::NoteHeight(const Theme& t, float s) const {
+    if (note.empty()) return 0.0f;
+    const float one = LineHeight(TypeRole::Caption) * s;
+    const float h = t.MeasureText(t.Font(TypeRole::Caption, {TextAlign::Leading, true}), note, NoteTextW(t, s)).height;
+    const int n = (std::clamp)(static_cast<int>(std::lround(h / one)), 1, kToastNoteLines);
+    return n * one;
 }
 
 D2D1_COLOR_F ToastCard::Hue(const Theme& t) const {
@@ -1947,7 +1969,7 @@ void ToastCard::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     };
     const TextOpts trim{TextAlign::Leading, false, true};
 
-    if (compact) {
+    if (compact && note.empty()) {  // a pill has no room for a note
         const float lead = z.space_xs() * s, gap = z.space_sm() * s, chip_pad = z.space_sm() * s;
         const float title_w = p.TextW(title, TypeRole::Label);
         const std::wstring chip = details ? stat : std::wstring{};  // the detail line's number
@@ -2002,7 +2024,22 @@ void ToastCard::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     glyph_at(cx, cy, glyph);
     const float tx = cx + glyph / 2 + z.space_md() * s, right = r.right - pad;
     const std::wstring line2 = ShownDetail();
-    if (line2.empty()) {
+    if (!note.empty()) {
+        // Headline, the detail line if any, then the note wrapped under them; as one centred block.
+        const float th = LineHeight(TypeRole::Title) * s, gap2 = z.space_xxs() * s, dh = LineHeight(TypeRole::Caption) * s;
+        const float nh = NoteHeight(t, s);
+        const float block = th + (line2.empty() ? 0.0f : gap2 + dh) + gap2 + nh;
+        float y = cy - block / 2;
+        const TypeRole head = p.TextW(title, TypeRole::Title) <= right - tx ? TypeRole::Title : TypeRole::Label;
+        p.Text(title, head, D2D1::RectF(tx, y, right, y + th), c.text, trim);
+        y += th + gap2;
+        if (!line2.empty()) {
+            p.Text(line2, TypeRole::Caption, D2D1::RectF(tx, y, right, y + dh), c.text2, trim);
+            y += dh + gap2;
+        }
+        p.Text(note, TypeRole::Caption, D2D1::RectF(tx, y, tx + NoteTextW(t, s), y + nh), line2.empty() ? c.text2 : c.text,
+               {TextAlign::Leading, true, true, false});
+    } else if (line2.empty()) {
         // The headline alone, centred; one too long for the line (the CPU-encoder fallback) drops
         // to Label and wraps to two.
         const auto tr = D2D1::RectF(tx, r.top, right, body_bottom);

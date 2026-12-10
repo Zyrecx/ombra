@@ -311,6 +311,7 @@ public:
                 }
                 info_seconds = saved->seconds;
                 info_count   = saved->clips;
+                info_reason  = ombra::ToastReason(*saved);
                 UnmapViewOfFile(view);
             }
         }
@@ -318,6 +319,8 @@ public:
     std::wstring app;     // the API app whose action this is; empty for the user's own
     float info_seconds = 0;  // the length a one-shot toast's mapping names (a recording's); 0: none
     uint32_t info_count = 0;  // and how many files it covers (recovered recordings)
+    std::wstring info_reason;  // an add-on's failure in its own words; empty: none
+    std::wstring note;         // what the card wraps under its lines (ToastCard::note)
     bool IsPending() const { return pending_; }
     void SetCompact(bool compact) { compact_ = compact; }
     void SetDetails(bool on) { details_ = on; }    // ui.toast_details
@@ -583,6 +586,7 @@ ToastCard ToastWindow::MakeCard(float width, float height) const {
     card.brand = info.brand;
     card.app = app;
     card.details = details_;
+    card.note = note;
     card.compact = compact_;
     card.trailing = slide_from_right_;
     card.time_bar = time_bar_;
@@ -1048,6 +1052,11 @@ int RunToast(const std::wstring& event, std::vector<HANDLE> save_waits, HANDLE s
     if (event == L"record_saved") toast.info.text = ombra::RecordingSavedText(toast.info_seconds);
     if (event == L"record_recovered")
         toast.info.text = ombra::RecordingRecoveredText(toast.info_seconds, toast.info_count);
+    // The add-on's own sentence, under its name (the card's app), never in place of it.
+    if (event == L"addon_failed" && !toast.info_reason.empty()) {
+        toast.info.text.detail.clear();
+        toast.note = toast.info_reason;
+    }
     toast.SetSlideFromRight(from_right);
     toast.SetCompact(cfg.ui_toast_style == "compact");
     toast.SetDetails(cfg.ui_toast_details);
@@ -1106,7 +1115,7 @@ int RunToast(const std::wstring& event, std::vector<HANDLE> save_waits, HANDLE s
 
 int RunToastTest(const std::wstring& out_png_path, const std::wstring& event, bool compact, double seconds, bool alpha,
                  float scale, const std::wstring& app, uint32_t clips, const std::wstring& title,
-                 const std::wstring& game, float bar_fill) {
+                 const std::wstring& game, float bar_fill, const std::wstring& reason) {
     ToastInfo info{};
     if (!LookupToastInfo(event, &info)) {
         ombra::Log::Error("RunToastTest: unrecognized event \"%ls\"", event.c_str());
@@ -1123,8 +1132,10 @@ int RunToastTest(const std::wstring& out_png_path, const std::wstring& event, bo
     }
     if (event == L"record_saved") info.text = ombra::RecordingSavedText(seconds);
     if (event == L"record_recovered") info.text = ombra::RecordingRecoveredText(seconds, clips);
+    if (event == L"addon_failed" && !reason.empty()) info.text.detail.clear();  // as RunToast
     if (!title.empty()) info.text.title = title;
     ToastWindow toast;
+    if (event == L"addon_failed") toast.note = reason;
     toast.info = info;
     toast.app = app;
     toast.SetCompact(compact);
@@ -1133,6 +1144,11 @@ int RunToastTest(const std::wstring& out_png_path, const std::wstring& event, bo
     // The card's size at `scale` (RenderOffscreenTest sets the font scale to it, as here).
     toast.GetTheme().SetFontScale(scale);
     toast.dpi_scale = scale;
+    // Fonts before measuring: a note's wrapped height needs them (RunToast has them from InitGraphics).
+    ComPtr<IDWriteFactory> dwrite;
+    if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                      reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()))))
+        toast.GetTheme().InitFonts(dwrite.Get());
     const float card_h = toast.CardHeight(event == L"save" || event == L"save_ok");
     const int w = static_cast<int>(std::ceil(ToastCard::Width(toast.GetTheme(), scale) + 2.0f * kTestMarginPx * scale));
     const int h = static_cast<int>(std::ceil(card_h + 2.0f * kTestMarginPx * scale));

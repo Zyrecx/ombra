@@ -19,6 +19,8 @@ namespace ombra {
 
 // An API app name is 1-64 bytes of UTF-8 (app_name.h ValidAppName): at most 64 UTF-16 units.
 inline constexpr size_t kToastAppUnits = 64;
+// An add-on's `fail` sentence is at most 120 bytes of UTF-8 (addon_host.h kAddonFailTextMaxBytes).
+inline constexpr size_t kToastReasonUnits = 120;
 
 struct SaveToastInfo {
     uint32_t clips = 0;     // clips written (one per monitor saved)
@@ -35,7 +37,25 @@ struct SaveToastInfo {
     // The game the clip is of (its folder name, SanitizeFolderName: at most 64), written with the
     // result before its event is signalled; empty off a game. Read it through ToastGame.
     wchar_t  game[kToastAppUnits + 1] = {};
+    // An add-on's failure in its own words (its `fail`), written before the toast starts; empty
+    // for anything else. Read it through ToastReason.
+    wchar_t  reason[kToastReasonUnits + 1] = {};
 };
+
+// Copies an add-on's sentence in, cut to the buffer on a code-point boundary. Engine side, before the spawn.
+inline void SetToastReason(SaveToastInfo& info, std::wstring_view text) {
+    size_t n = (std::min)(text.size(), kToastReasonUnits);
+    if (n < text.size() && n > 0 && text[n - 1] >= 0xD800 && text[n - 1] <= 0xDBFF) --n;  // a split pair
+    std::copy_n(text.data(), n, info.reason);
+    info.reason[n] = L'\0';
+}
+
+// The sentence from a mapping another process wrote: bounded even if it isn't terminated.
+inline std::wstring ToastReason(const SaveToastInfo& info) {
+    size_t n = 0;
+    while (n < kToastReasonUnits && info.reason[n]) ++n;
+    return std::wstring(info.reason, n);
+}
 
 // Copies a game name in, cut to the buffer on a code-point boundary. Engine side, before the signal.
 inline void SetToastGame(SaveToastInfo& info, std::wstring_view name) {

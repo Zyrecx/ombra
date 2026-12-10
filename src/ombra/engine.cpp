@@ -468,7 +468,9 @@ std::shared_ptr<SaveToastSignal> SpawnSaveToast(const std::wstring& app, int64_t
 // A one-shot toast for an API app's action (`event` as ombra-ui's LookupToastInfo knows it), naming
 // the app through the same inheritable SaveToastInfo mapping a save toast reads: the name is
 // untrusted text, kept off the command line. `seconds`: the length the title names, if it names one.
-void SpawnAppToast(const wchar_t* event, const std::wstring& app, double seconds = 0, uint32_t count = 0) {
+// `reason`: an add-on's failure in its own words, shown under its name.
+void SpawnAppToast(const wchar_t* event, const std::wstring& app, double seconds = 0, uint32_t count = 0,
+                   const std::wstring& reason = {}) {
     SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
     HANDLE info = CreateFileMappingW(INVALID_HANDLE_VALUE, &inheritable, PAGE_READWRITE, 0,
                                      sizeof(SaveToastInfo), nullptr);
@@ -480,6 +482,7 @@ void SpawnAppToast(const wchar_t* event, const std::wstring& app, double seconds
         SetToastApp(*static_cast<SaveToastInfo*>(view), app);
         static_cast<SaveToastInfo*>(view)->seconds = static_cast<float>(seconds);
         static_cast<SaveToastInfo*>(view)->clips   = count;
+        SetToastReason(*static_cast<SaveToastInfo*>(view), reason);
         UnmapViewOfFile(view);
     }
     SpawnToastProcess(std::wstring(event) + L" --info " +
@@ -1678,7 +1681,7 @@ int RunEngine(int argc, wchar_t** argv) {
                                        : end.exit_code == 0 ? L"addon_done"
                                                             : L"addon_failed";
                 const ToastShow show = ReadLiveConfig(cfg, [event](const Config& c) { return ToastShowFor(c, event); });
-                if (show == ToastShow::kPopup) SpawnAppToast(event, WideFromUtf8(end.name));
+                if (show == ToastShow::kPopup) SpawnAppToast(event, WideFromUtf8(end.name), 0, 0, WideFromUtf8(end.reason));
                 else SpawnToast(event, show);
             });
         addon_host->SetDevEnabled([&cfg] { return ReadLiveConfig(cfg, [](const Config& c) { return c.developer_addons; }); });
