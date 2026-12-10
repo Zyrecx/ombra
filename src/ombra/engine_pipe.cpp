@@ -496,6 +496,8 @@ struct PipeRequest {
     JsonValue OnAddonRun();
     JsonValue OnAddonRuns();
     JsonValue OnAddonClipActions();
+    JsonValue OnAddonList();
+    JsonValue OnAddonSetEnabled();
     JsonValue OnAddonCancel();
     JsonValue OnApiClipRead();
     JsonValue OnApiClipWrite();
@@ -1698,6 +1700,113 @@ JsonValue PipeRequest::OnAddonClipActions() {
     return resp;
 }
 
+namespace {
+
+const char* AddonListStateName(AddonListState s) {
+    switch (s) {
+    case AddonListState::kReady:        return "ready";
+    case AddonListState::kNotAllowed:   return "not_allowed";
+    case AddonListState::kCrashed:      return "crashed";
+    case AddonListState::kTurnedOff:    return "off";
+    case AddonListState::kNeedsSetting: return "needs_setting";
+    case AddonListState::kBroken:       return "broken";
+    }
+    return "ready";
+}
+
+const char* AddonSettingKindName(AddonSettingKind k) {
+    switch (k) {
+    case AddonSettingKind::kCheckbox: return "checkbox";
+    case AddonSettingKind::kNumber:   return "number";
+    case AddonSettingKind::kDropdown: return "dropdown";
+    case AddonSettingKind::kText:     return "text";
+    case AddonSettingKind::kInfo:     return "info";
+    }
+    return "info";
+}
+
+// A declared setting as the page draws it: the manifest's own fields, its text in Ombra's language.
+JsonValue AddonSettingJson(const AddonSetting& s) {
+    JsonValue out = JsonValue::MakeObject();
+    out.Set("id", JsonValue::MakeStr(s.id));
+    out.Set("type", JsonValue::MakeStr(AddonSettingKindName(s.kind)));
+    out.Set("title", JsonValue::MakeStr(s.title));
+    if (!s.description.empty()) out.Set("description", JsonValue::MakeStr(s.description));
+    if (s.kind == AddonSettingKind::kInfo) return out;
+    out.Set("default", s.def);
+    if (s.kind == AddonSettingKind::kNumber) {
+        out.Set("min", JsonValue::MakeNum(s.min));
+        out.Set("max", JsonValue::MakeNum(s.max));
+        out.Set("step", JsonValue::MakeNum(s.step));
+    } else if (s.kind == AddonSettingKind::kDropdown) {
+        JsonValue options = JsonValue::MakeArray();
+        for (const AddonSettingOption& o : s.options) {
+            JsonValue option = JsonValue::MakeObject();
+            option.Set("value", JsonValue::MakeStr(o.value));
+            option.Set("title", JsonValue::MakeStr(o.title));
+            options.arr.push_back(std::move(option));
+        }
+        out.Set("options", std::move(options));
+    } else if (s.kind == AddonSettingKind::kText) {
+        out.Set("max_length", JsonValue::MakeNum(static_cast<double>(s.max_length)));
+        out.Set("required", JsonValue::MakeBool(s.required));
+    }
+    return out;
+}
+
+}  // namespace
+
+// The Add-ons page: every add-on, what it declares and where it stands. Values are config's.
+JsonValue PipeRequest::OnAddonList() {
+    JsonValue list = JsonValue::MakeArray();
+    if (api && api->addons) {
+        for (const AddonListing& a : api->addons->List()) {
+            const AddonManifest& m     = a.manifest;
+            JsonValue            entry = JsonValue::MakeObject();
+            entry.Set("addon", JsonValue::MakeStr(m.id));
+            entry.Set("state", JsonValue::MakeStr(AddonListStateName(a.state)));
+            entry.Set("dev", JsonValue::MakeBool(a.dev));
+            if (a.dev) entry.Set("folder", JsonValue::MakeStr(NarrowUtf8(a.dev_folder)));
+            if (a.state == AddonListState::kBroken) {
+                entry.Set("error", JsonValue::MakeStr(a.error));
+                list.arr.push_back(std::move(entry));
+                continue;
+            }
+            entry.Set("name", JsonValue::MakeStr(m.name));
+            entry.Set("author", JsonValue::MakeStr(m.author));
+            entry.Set("version", JsonValue::MakeStr(AddonVersionText(m.version)));
+            entry.Set("description", JsonValue::MakeStr(m.description));
+            entry.Set("access", JsonValue::MakeStr(m.access == AddonAccess::kFull ? "full" : "confined"));
+            if (!a.missing_setting.empty()) entry.Set("missing_setting", JsonValue::MakeStr(a.missing_setting));
+            JsonValue actions = JsonValue::MakeArray();
+            for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
+            entry.Set("clip_actions", std::move(actions));
+            JsonValue games = JsonValue::MakeArray();
+            for (const std::string& g : m.games) games.arr.push_back(JsonValue::MakeStr(g));
+            entry.Set("games", std::move(games));
+            JsonValue settings = JsonValue::MakeArray();
+            for (const AddonSetting& s : m.settings) settings.arr.push_back(AddonSettingJson(s));
+            entry.Set("settings", std::move(settings));
+            list.arr.push_back(std::move(entry));
+        }
+    }
+    JsonValue resp = JsonValue::MakeObject();
+    resp.Set("ok", JsonValue::MakeBool(true));
+    resp.Set("addons", std::move(list));
+    return resp;
+}
+
+JsonValue PipeRequest::OnAddonSetEnabled() {
+    if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
+    const JsonValue* addon   = req.Find("addon");
+    const JsonValue* enabled = req.Find("enabled");
+    if (!addon || addon->type != JsonValue::Type::String || !enabled || enabled->type != JsonValue::Type::Bool)
+        return InternalResult(false, "expected {\"addon\":string, \"enabled\":bool}");
+    std::string error;
+    const bool  ok = api->addons->SetEnabled(addon->str, enabled->b, error);
+    return InternalResult(ok, ok ? nullptr : error.c_str());
+}
+
 JsonValue PipeRequest::OnAddonCancel() {
     if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
     const JsonValue* addon = req.Find("addon");
@@ -2194,6 +2303,8 @@ constexpr PipeCommand kPipeCommands[] = {
     {"addon_run",                 false, &PipeRequest::OnAddonRun},  // a launch: hashes the entry
     {"addon_runs",                false, &PipeRequest::OnAddonRuns},
     {"addon_clip_actions",        false, &PipeRequest::OnAddonClipActions},
+    {"addon_list",                false, &PipeRequest::OnAddonList},
+    {"addon_set_enabled",         false, &PipeRequest::OnAddonSetEnabled},
     {"addon_cancel",              false, &PipeRequest::OnAddonCancel},
 };
 

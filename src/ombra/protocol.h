@@ -290,6 +290,22 @@
 //                      Installed add-ons with a clip action, then a linked developer's while
 //                      developer.addons is on; text in ui.language. "state" says why addon_run
 //                      would refuse it now ("off": turned off after crashing).
+//   addon_list      -> {}   (the Add-ons page)
+//                   <- {"ok":true, "addons":[{"addon", "state", "dev":bool, "folder" (dev),
+//                       "name", "author", "version", "description", "access":"confined"|"full",
+//                       "missing_setting" (needs_setting: its title), "clip_actions":[title],
+//                       "games":[string], "settings":[{"id", "type", "title", "description"?,
+//                       "default", "min"/"max"/"step" | "options":[{"value", "title"}] |
+//                       "max_length"/"required"}]}]}
+//                      Installed add-ons, then the linked developer's while developer.addons is
+//                      on; text in ui.language. "state": "ready", "not_allowed", "crashed" (turned
+//                      off after crashing), "off" (its switch), "needs_setting", or "broken" (a
+//                      linked folder it can't run: only "addon", "dev", "folder" and "error"; no
+//                      switch, its id may be an installed add-on's).
+//                      The values are config's "addons".
+//   addon_set_enabled -> {"addon":string, "enabled":bool}
+//                   <- {"ok":true} | {"ok":false, "error":string}
+//                      An allowed add-on's switch; on also undoes "crashed". Allows nothing.
 //   addon_cancel    -> {"addon":string}
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      Ends that add-on's run at once; what it was writing is deleted.

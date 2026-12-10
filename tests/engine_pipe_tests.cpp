@@ -461,6 +461,14 @@ TEST_CASE("engine pipe: addon_run goes to the add-on host, internal only") {
     CHECK(rig.Request("addon_runs").Find("runs")->arr.empty());
     CHECK(rig.Request("addon_clip_actions").Find("addons")->arr.empty());
     CHECK(IsBool(rig.ApiRequest("addon_clip_actions").Find("ok"), false));
+    CHECK(rig.Request("addon_list").Find("addons")->type == JsonValue::Type::Array);
+    CHECK(IsBool(rig.ApiRequest("addon_list").Find("ok"), false));
+    JsonValue toggle = JsonValue::MakeObject();
+    toggle.Set("addon", JsonValue::MakeStr("not-installed"));
+    CHECK(rig.Request("addon_set_enabled", toggle).Find("error")->str == "expected {\"addon\":string, \"enabled\":bool}");
+    toggle.Set("enabled", JsonValue::MakeBool(true));
+    CHECK(rig.Request("addon_set_enabled", toggle).Find("error")->str == "that add-on isn't installed");
+    CHECK(IsBool(rig.ApiRequest("addon_set_enabled", toggle).Find("ok"), false));
     JsonValue cancel = JsonValue::MakeObject();
     cancel.Set("addon", JsonValue::MakeStr("not-running"));
     CHECK(rig.Request("addon_cancel", cancel).Find("error")->str == "that add-on isn't running");
@@ -493,6 +501,21 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
     host.Scan();
     rig.api.addons = &host;
     rig.raw_store["addons"] = ParseJson(R"({"kept":{"x":1}})");
+
+    // The Add-ons page draws its settings from addon_list's declarations.
+    bool            listed = false;
+    const JsonValue list   = rig.Request("addon_list");
+    for (const JsonValue& a : list.Find("addons")->arr) {
+        if (a.Find("addon")->str != "pipe-settings") continue;
+        listed = true;
+        CHECK(a.Find("state")->str == "not_allowed");
+        CHECK(a.Find("name")->str == "P");
+        CHECK(a.Find("access")->str == "confined");
+        CHECK(WriteJsonCompact(*a.Find("clip_actions")) == R"(["Go"])");
+        CHECK(WriteJsonCompact(*a.Find("settings")) ==
+              R"([{"id":"amount","type":"number","title":"Amount","default":1,"min":0,"max":1,"step":0}])");
+    }
+    CHECK_MESSAGE(listed, WriteJsonCompact(list));
 
     CHECK(IsBool(set(R"({"pipe-settings":{"amount":0.5}})").Find("ok"), true));
     CHECK(stored() == R"({"kept":{"x":1},"pipe-settings":{"amount":0.5}})");

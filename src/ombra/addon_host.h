@@ -62,6 +62,7 @@ struct AddonApproval {
     AddonScopes scopes = 0;
     AddonAccess access = AddonAccess::kConfined;
     bool        disabled = false;  // turned off after crashing (kAddonStrikes)
+    bool        off = false;       // turned off by the user (its switch)
     // A developer's add-on (addon_dev.h): bound to scopes and access only. Never allows an
     // installed add-on of the same id, nor the reverse.
     bool        dev = false;
@@ -135,6 +136,27 @@ enum class AddonActionsState {
     kNeedsSetting,  // a required setting is empty
 };
 
+// Where an add-on stands, as its row on the Add-ons page shows it. The first that applies, in
+// this order.
+enum class AddonListState {
+    kReady,
+    kNotAllowed,    // never allowed, or it asks for more than was
+    kCrashed,       // turned off after crashing
+    kTurnedOff,     // the user turned it off
+    kNeedsSetting,  // a required setting is empty
+    kBroken,        // a developer's linked folder holds no add-on it could run (`error`)
+};
+
+// An installed or linked add-on as the Add-ons page lists it.
+struct AddonListing {
+    AddonManifest  manifest;    // its text in Ombra's language; a kBroken link: only its id
+    bool           dev = false;  // a developer's linked add-on
+    std::wstring   dev_folder;   // its folder
+    AddonListState state = AddonListState::kReady;
+    std::string    missing_setting;  // kNeedsSetting: that setting's title
+    std::string    error;            // kBroken: why (one sentence)
+};
+
 // An add-on's clip actions as the clip menu lists them, its text in Ombra's language.
 struct AddonClipActions {
     std::string                  id;
@@ -190,6 +212,16 @@ public:
     // Developer switch is on (their manifests read again), each with the state RunClipAction's own
     // checks would give it. Reads the approvals file.
     std::vector<AddonClipActions> ClipActions() const;
+
+    // Every installed add-on, then the linked developer's ones while the Developer switch is on
+    // (their manifests read again; a link whose folder can't be read is kBroken), each with the
+    // state a start would meet now. Reads the approvals file.
+    std::vector<AddonListing> List() const;
+    // The add-on's switch: off, nothing starts it until it is turned on again; on also undoes a
+    // turn-off after crashing. A run in progress keeps going. Never allows anything: false with
+    // `error` (one sentence) when `id` isn't installed or linked, or has no approval. By id: a
+    // kBroken listing has no switch (its id may be an installed add-on's).
+    bool SetEnabled(const std::string& id, bool enabled, std::string& error);
 
     size_t Running() const;
     std::vector<AddonRunInfo> Runs() const;

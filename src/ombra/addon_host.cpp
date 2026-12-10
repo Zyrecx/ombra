@@ -91,6 +91,8 @@ std::vector<AddonApproval> LoadLocked() {
         a.access                  = access == "full" ? AddonAccess::kFull : AddonAccess::kConfined;
         const JsonValue* disabled = entry.Find("disabled");
         a.disabled                = disabled && disabled->type == JsonValue::Type::Bool && disabled->b;
+        const JsonValue* off      = entry.Find("off");
+        a.off                     = off && off->type == JsonValue::Type::Bool && off->b;
         out.push_back(std::move(a));
     }
     return out;
@@ -107,6 +109,7 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
         entry.Set("scopes", ScopesJson(a.scopes));
         entry.Set("access", JsonValue::MakeStr(a.access == AddonAccess::kFull ? "full" : "confined"));
         entry.Set("disabled", JsonValue::MakeBool(a.disabled));
+        if (a.off) entry.Set("off", JsonValue::MakeBool(true));
         if (a.dev) entry.Set("dev", JsonValue::MakeBool(true));
         list.arr.push_back(std::move(entry));
     }
@@ -214,6 +217,7 @@ std::vector<std::string> AddonLogLines(const std::string& raw) {
 const char* AddonApprovalProblem(const AddonManifest& manifest, const AddonApproval* approval, bool dev) {
     if (!approval || approval->dev != dev) return "this add-on hasn't been allowed yet";
     if (approval->disabled) return "this add-on was turned off after it crashed repeatedly";
+    if (approval->off) return "this add-on is turned off";
     if ((manifest.scopes & ~approval->scopes) != 0 || manifest.access != approval->access)
         return "this add-on asks for access it wasn't allowed";
     return nullptr;
@@ -470,48 +474,120 @@ std::vector<InstalledAddon> AddonHost::Installed() const {
     return installed_;
 }
 
-std::vector<AddonClipActions> AddonHost::ClipActions() const {
-    std::vector<std::pair<AddonManifest, bool>> manifests;  // and whether it's a developer's
-    std::vector<std::wstring>                   dev_folders;
-    JsonValue                                   stored;
+std::vector<AddonListing> AddonHost::List() const {
+    std::vector<AddonListing> out;
+    JsonValue                 stored;
+    std::vector<AddonDevLink> links;
     const bool dev_on = dev_enabled_ && dev_enabled_();  // reads the config: not under mutex_
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        for (const InstalledAddon& a : installed_)
-            if (!a.manifest.clip_actions.empty()) manifests.emplace_back(a.manifest, false);
-        if (dev_on)
-            for (const AddonDevLink& l : dev_links_) dev_folders.push_back(l.folder);
+        for (const InstalledAddon& a : installed_) {
+            AddonListing entry;
+            entry.manifest = a.manifest;
+            out.push_back(std::move(entry));
+        }
+        if (dev_on) links = dev_links_;
         stored = stored_settings_;
     }
-    // As RunClipAction reads a developer's add-on: one it would refuse to read isn't listed.
-    for (const std::wstring& folder : dev_folders) {
+    const size_t installed = out.size();
+    // As RunClipAction reads a developer's add-on.
+    for (const AddonDevLink& link : links) {
+        AddonListing entry;
+        entry.dev        = true;
+        entry.dev_folder = link.folder;
         std::string                  error;
-        std::optional<AddonManifest> m = ReadAddonManifest(folder, error);
-        if (m && m->api <= kApiVersionMax && !m->clip_actions.empty() &&
-            std::none_of(manifests.begin(), manifests.end(), [&](const auto& e) { return e.first.id == m->id; }))
-            manifests.emplace_back(std::move(*m), true);
+        std::optional<AddonManifest> m = ReadAddonManifest(link.folder, error);
+        if (m && m->api > kApiVersionMax) {
+            error = "it needs a newer Ombra";
+            m.reset();
+        }
+        if (m && std::any_of(out.begin(), out.begin() + installed, [&](const AddonListing& e) { return e.manifest.id == m->id; })) {
+            error = "an installed add-on has the same id";
+            m.reset();
+        }
+        if (m) {
+            entry.manifest = std::move(*m);
+        } else {
+            entry.manifest.id = link.id;
+            entry.state       = AddonListState::kBroken;
+            entry.error       = error;
+        }
+        out.push_back(std::move(entry));
     }
     const std::vector<AddonApproval> approvals = LoadAddonApprovals();
     const std::string                language  = language_ ? language_() : std::string("en");
-    std::vector<AddonClipActions>    out;
-    for (const auto& [m, dev] : manifests) {
+    for (AddonListing& entry : out) {
+        if (entry.state == AddonListState::kBroken) continue;
+        const AddonManifest& m        = entry.manifest;
         const AddonApproval* approval = nullptr;
         for (const AddonApproval& a : approvals)
             if (a.id == m.id) approval = &a;
+        const AddonManifest  shown   = LocalizedAddonManifest(m, language);
+        const AddonSetting*  missing = MissingRequiredSetting(m, AddonSettingValues(m, stored.Find(m.id)));
+        // AddonApprovalProblem's order, so the row says what a start would.
+        if (!approval || approval->dev != entry.dev)
+            entry.state = AddonListState::kNotAllowed;
+        else if (approval->disabled)
+            entry.state = AddonListState::kCrashed;
+        else if (approval->off)
+            entry.state = AddonListState::kTurnedOff;
+        else if ((m.scopes & ~approval->scopes) != 0 || m.access != approval->access)
+            entry.state = AddonListState::kNotAllowed;
+        else if (missing)
+            entry.state = AddonListState::kNeedsSetting;
+        if (missing)
+            for (const AddonSetting& s : shown.settings)
+                if (s.id == missing->id) entry.missing_setting = s.title;
+        entry.manifest = shown;
+    }
+    return out;
+}
+
+std::vector<AddonClipActions> AddonHost::ClipActions() const {
+    std::vector<AddonClipActions> out;
+    for (AddonListing& a : List()) {
+        if (a.state == AddonListState::kBroken || a.manifest.clip_actions.empty()) continue;
         AddonClipActions entry;
-        if (MissingRequiredSetting(m, AddonSettingValues(m, stored.Find(m.id))))
-            entry.state = AddonActionsState::kNeedsSetting;
-        if (AddonApprovalProblem(m, approval, dev))
-            entry.state = approval && approval->dev == dev && approval->disabled ? AddonActionsState::kOff
-                                                                                 : AddonActionsState::kNotAllowed;
-        const AddonManifest shown = LocalizedAddonManifest(m, language);
-        entry.id      = m.id;
-        entry.name    = shown.name;
-        entry.actions = shown.clip_actions;
-        entry.dev     = dev;
+        entry.id      = a.manifest.id;
+        entry.name    = a.manifest.name;
+        entry.actions = std::move(a.manifest.clip_actions);
+        entry.dev     = a.dev;
+        entry.state   = a.state == AddonListState::kNotAllowed                                    ? AddonActionsState::kNotAllowed
+                        : a.state == AddonListState::kCrashed || a.state == AddonListState::kTurnedOff ? AddonActionsState::kOff
+                        : a.state == AddonListState::kNeedsSetting                                ? AddonActionsState::kNeedsSetting
+                                                                                                  : AddonActionsState::kReady;
         out.push_back(std::move(entry));
     }
     return out;
+}
+
+bool AddonHost::SetEnabled(const std::string& id, bool enabled, std::string& error) {
+    if (!ManifestOf(id)) {
+        error = "that add-on isn't installed";
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_approvals_mutex);
+        std::vector<AddonApproval>  approvals = LoadLocked();
+        const auto it = std::find_if(approvals.begin(), approvals.end(), [&](const AddonApproval& a) { return a.id == id; });
+        if (it == approvals.end()) {
+            error = "this add-on hasn't been allowed yet";
+            return false;
+        }
+        if (it->off == !enabled && (!enabled || !it->disabled)) return true;
+        it->off = !enabled;
+        if (enabled) it->disabled = false;
+        if (!SaveLocked(approvals)) {
+            error = "couldn't save the add-on's switch";
+            return false;
+        }
+    }
+    if (enabled) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        strikes_.erase(id);  // a fresh count of crashes
+    }
+    Log::Info("addons: %s turned %s", id.c_str(), enabled ? "on" : "off");
+    return true;
 }
 
 size_t AddonHost::Running() const {

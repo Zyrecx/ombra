@@ -1410,6 +1410,91 @@ TEST_CASE("addons host: the clip menu lists each add-on's actions and why one wo
     for (const char* id : ids) fs::remove_all(fs::path(AddonsRoot()) / id);
 }
 
+// The Add-ons page: every add-on with where it stands; its switch only turns an allowed one on or off.
+TEST_CASE("addons host: the list shows each add-on's state and its switch never allows anything") {
+    const DevCleanup dev;
+    const char*      ids[] = {"stub-list-ready", "stub-list-new", "stub-list-setting", "stub-list-crashed"};
+    const InstalledAddon ready = InstallStub("stub-list-ready", "exit\n");  // no clip action: listed all the same
+    InstallStub("stub-list-new", "exit\n", false, kClipTools);
+    const InstalledAddon setting = InstallStub(
+        "stub-list-setting", "exit\n", false,
+        std::string(kClipTools) + R"(,"settings":[{"id":"key","type":"text","title":"API key","required":true}],)"
+                                  R"("l10n":{"pt":{"settings":{"key":{"title":"Chave"}}}})");
+    const InstalledAddon crashed = InstallStub("stub-list-crashed", "exit\n", false, kClipTools);
+    const fs::path       folder  = DevFolder("stub-list-dev", "exit\n");
+
+    DevRig      rig;  // language pt-BR
+    std::string error;
+    for (const InstalledAddon* a : {&ready, &setting, &crashed}) REQUIRE(ApproveAddon(*a, error));
+    std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    for (AddonApproval& a : approvals)
+        if (a.id == "stub-list-crashed") a.disabled = true;
+    REQUIRE(SaveAddonApprovals(approvals));
+    rig.host.Scan();
+    AddonManifest m;
+    REQUIRE_MESSAGE(rig.host.LinkDev(folder.wstring(), m, error), error);
+
+    const auto find = [](const std::vector<AddonListing>& list, const std::string& id) -> const AddonListing* {
+        for (const AddonListing& a : list)
+            if (a.manifest.id == id) return &a;
+        return nullptr;
+    };
+    std::vector<AddonListing> list = rig.host.List();
+    REQUIRE(find(list, "stub-list-ready"));
+    CHECK(find(list, "stub-list-ready")->state == AddonListState::kReady);
+    CHECK_FALSE(find(list, "stub-list-ready")->dev);
+    CHECK(find(list, "stub-list-new")->state == AddonListState::kNotAllowed);
+    const AddonListing* a = find(list, "stub-list-setting");
+    REQUIRE(a);
+    CHECK(a->state == AddonListState::kNeedsSetting);
+    CHECK(a->missing_setting == "Chave");  // in Ombra's language, as the page shows it
+    REQUIRE(a->manifest.settings.size() == 1);
+    CHECK(a->manifest.settings[0].title == "Chave");
+    CHECK(find(list, "stub-list-crashed")->state == AddonListState::kCrashed);
+    a = find(list, "stub-list-dev");
+    REQUIRE(a);
+    CHECK(a->dev);
+    CHECK(a->dev_folder == folder.wstring());
+    CHECK(a->state == AddonListState::kReady);
+    CHECK(list.back().manifest.id == "stub-list-dev");
+
+    // Off by its switch: refused as off, the clip menu shows it off, and on brings it back.
+    REQUIRE_MESSAGE(rig.host.SetEnabled("stub-list-setting", false, error), error);
+    CHECK(find(rig.host.List(), "stub-list-setting")->state == AddonListState::kTurnedOff);
+    for (const AddonClipActions& c : rig.host.ClipActions())
+        if (c.id == "stub-list-setting") CHECK(c.state == AddonActionsState::kOff);
+    for (const AddonApproval& ap : LoadAddonApprovals())
+        if (ap.id == "stub-list-setting")
+            CHECK(std::string(AddonApprovalProblem(setting.manifest, &ap)) == "this add-on is turned off");
+    REQUIRE(rig.host.SetEnabled("stub-list-setting", true, error));
+    CHECK(find(rig.host.List(), "stub-list-setting")->state == AddonListState::kNeedsSetting);
+
+    // On undoes a turn-off after crashing; off and on again leaves the approval as it was.
+    REQUIRE(rig.host.SetEnabled("stub-list-crashed", true, error));
+    CHECK(find(rig.host.List(), "stub-list-crashed")->state == AddonListState::kReady);
+    for (const AddonApproval& ap : LoadAddonApprovals())
+        if (ap.id == "stub-list-crashed") CHECK_FALSE((ap.disabled || ap.off));
+
+    // Never a way to allow an add-on.
+    CHECK_FALSE(rig.host.SetEnabled("stub-list-new", true, error));
+    CHECK(error == "this add-on hasn't been allowed yet");
+    CHECK(find(rig.host.List(), "stub-list-new")->state == AddonListState::kNotAllowed);
+
+    // A linked folder that lost its manifest is listed broken, with why, and left out of the menu.
+    fs::remove(folder / "addon.json");
+    list = rig.host.List();
+    a    = find(list, "stub-list-dev");
+    REQUIRE(a);
+    CHECK(a->state == AddonListState::kBroken);
+    CHECK_FALSE(a->error.empty());
+    for (const AddonClipActions& c : rig.host.ClipActions()) CHECK(c.id != "stub-list-dev");
+
+    rig.on = false;  // the Developer switch off: its links aren't listed
+    CHECK_FALSE(find(rig.host.List(), "stub-list-dev"));
+
+    for (const char* id : ids) fs::remove_all(fs::path(AddonsRoot()) / id);
+}
+
 TEST_CASE("addons dev: the copy follows a linked file, skips a linked folder and clears the last one") {
     const DevCleanup dev;
     const fs::path   src  = fs::path(Instance().data_dir) / "dev-src" / "links";
