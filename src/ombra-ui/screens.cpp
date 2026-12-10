@@ -118,7 +118,7 @@ const SettingsPage kSettingsPages[kRailCount] = {
     {IconType::Palette,  N_(L"Appearance"), {N_(L"Look"), N_(L"Layout"), N_(L"Notifications")}},
     {IconType::Keyboard, N_(L"Shortcuts"),  {}},
     {IconType::Sliders,  N_(L"Advanced"),   {N_(L"Encoder"), N_(L"Diagnostics")}},
-    {IconType::Zap,      N_(L"Add-ons"),    {}},
+    {IconType::Puzzle,   N_(L"Add-ons"),    {}},
 };
 
 // Between the Settings panel and the memory card beside it.
