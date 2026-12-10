@@ -53,6 +53,8 @@
 //   fixture export PCT: the open clip shows a frame-exact save at PCT%
 //   fixture addonrun N PCT|- ["TEXT"]: the grid's first N clips show add-on runs (the first at
 //                    PCT% with TEXT, the rest without progress)
+//   fixture addonactions: the tile menu's Add-ons submenu lists sample add-ons (one ready, one
+//                    needing a setting, one turned off)
 //   fixture markers [few]: the open clip gets a sample match's markers (few: two)
 //   fixture sent [empty]: nine made-up records of what was sent (every kind; failed, unconfirmed)
 //     in the sandbox's sent_reports, then Settings; `empty` leaves none
@@ -474,12 +476,24 @@ private:
                     ClipAddonRun r;
                     r.addon = "test.addon" + std::to_string(i);
                     r.name = i == 0 ? L"Motion blur" : L"Upscale";
+                    r.action = i == 0 ? "blur" : "upscale";
                     r.path = cs->ClipPathForTest(i);
                     r.text = i == 0 ? ombra::WideFromUtf8(Unquote(arg(4))) : L"";
                     r.fraction = arg(3) == "-" || i > 0 ? -1.0 : std::atoi(arg(3).c_str()) / 100.0;
                     runs.push_back(std::move(r));
                 }
                 cs->SetAddonRunsForTest(std::move(runs));
+                return Settle();
+            }
+            if (arg(1) == "addonactions") {  // the run fixture's add-ons (addon ids test.addon0/1) and one more
+                ClipsScreen* cs = host_.GetClipsScreen();
+                if (!cs) return Fail("fixture addonactions: clips first");
+                std::vector<ClipAddonActions> list(3);
+                list[0] = {"test.addon0", L"Motion blur", {{"blur", L"Blur motion"}}, "ready"};
+                list[1] = {"test.addon1", L"Upscale", {{"upscale", L"Upscale to 1440p"}, {"upscale4k", L"Upscale to 4K"}},
+                           "needs_setting"};
+                list[2] = {"test.addon2", L"Watermark", {{"stamp", L"Add watermark"}}, "off"};
+                cs->SetAddonActionsForTest(std::move(list));
                 return Settle();
             }
             if (arg(1) == "markers") {  // fixture markers [few]: the open clip gets a sample match's markers

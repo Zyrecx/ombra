@@ -409,6 +409,10 @@ msgid "Click or press"
 msgstr "Щёлкните или нажмите"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't start the add-on"
+msgstr "Не удалось запустить дополнение"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "This clip is being trimmed"
 msgstr "Этот клип сейчас обрезается"
 
@@ -539,6 +543,30 @@ msgstr "Переименовать"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Play"
 msgstr "Воспроизвести"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Add-ons"
+msgstr "Дополнения"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Turned off"
+msgstr "Отключено"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Not allowed"
+msgstr "Не разрешено"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Needs a setting"
+msgstr "Нужна настройка"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Unavailable"
+msgstr "Недоступно"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Running"
+msgstr "Выполняется"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "All"

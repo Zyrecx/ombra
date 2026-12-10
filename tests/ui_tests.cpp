@@ -5575,7 +5575,9 @@ TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists t
     for (int i = 0; i < static_cast<int>(clips.ClipCount()); ++i)
         if (_wcsicmp(clips.ClipPathForTest(i).c_str(), src.c_str()) == 0) index = i;
     REQUIRE(index >= 0);
-    CHECK(host.asked == std::vector<std::string>{"addon_runs"});  // asked on entering
+    // Asked on entering: the runs, and what the tile menu's Add-ons row offers.
+    CHECK(host.asked == std::vector<std::string>{"addon_runs", "addon_clip_actions"});
+    const auto polls = [&] { return std::count(host.asked.begin(), host.asked.end(), "addon_runs"); };
 
     // Its tile is the first (newest) or wherever it sorted: click every tile's middle until ours.
     clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
@@ -5591,7 +5593,8 @@ TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists t
     host.running.clear();
     host.ended = 1;
     clips.OnStatusTick();
-    CHECK(host.asked.size() == 2);
+    CHECK(polls() == 2);
+    CHECK(host.asked.back() == "addon_clip_actions");  // a run's end may have turned its add-on off
     CHECK(clips.ClipCount() == before + 1);
     // A run too short for any poll to list still counts as ended: its clip shows up too.
     const std::wstring quick = sandbox + L"\\Run 2026-11-06 10-00-00 (Quick).mp4";
@@ -5602,7 +5605,7 @@ TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists t
     clips.OnMouseDown(clips.TileCenterForTest(0));
     CHECK(clips.PlayerOpen());  // nothing holds a tile now
     clips.OnStatusTick();
-    CHECK(host.asked.size() == 3);  // not polled behind an open clip
+    CHECK(polls() == 3);  // not polled behind an open clip
     clips.Leave();
     DeleteFileW(quick.c_str());
     DeleteFileW(made.c_str());
@@ -5766,6 +5769,125 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     clips.Leave();
     DeleteFileW(a.c_str());
     DeleteFileW(b.c_str());
+}
+
+// The tile menu's Add-ons row (PRODUCT "Right-click menus", C2): one row whose submenu groups each
+// add-on's actions under its name; what wouldn't start stays listed, off, saying why.
+TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on that clip") {
+    const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(sandbox.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 30; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    const std::wstring clip = sandbox + L"\\Addons 2026-11-08 10-00-00.mp4";
+    REQUIRE(ombra::MuxWriteMp4(clip, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+
+    struct ActionsHost : FakeScreenHost {
+        std::vector<JsonValue> runs_asked;  // addon_run requests
+        bool                   list = false;
+        bool                   refuse = false;
+        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+            const std::string type = req.Find("type")->str;
+            JsonValue resp = JsonValue::MakeObject();
+            resp.Set("ok", JsonValue::MakeBool(true));
+            if (type == "addon_clip_actions") {
+                resp.Set("addons", list ? ombra::ParseJson(R"([
+                    {"addon":"a.blur","name":"Motion blur","actions":[{"id":"blur","title":"Blur motion"}],"dev":false,"state":"ready"},
+                    {"addon":"a.up","name":"Upscale","actions":[{"id":"x2","title":"Upscale 2x"},{"id":"x4","title":"Upscale 4x"}],"dev":false,"state":"needs_setting"},
+                    {"addon":"a.none","name":"Empty","actions":[],"dev":false,"state":"ready"}])")
+                                        : JsonValue::MakeArray());
+            } else if (type == "addon_run") {
+                runs_asked.push_back(req);
+                if (refuse) {
+                    resp.Set("ok", JsonValue::MakeBool(false));
+                    resp.Set("error", JsonValue::MakeStr("that clip can't be found"));
+                }
+            } else {
+                resp.Set("runs", JsonValue::MakeArray());
+                resp.Set("ended", JsonValue::MakeNum(0));
+            }
+            if (cb) cb(resp);
+        }
+    } host;
+    ClipsScreen clips(&host);
+    auto row = [&](const wchar_t* label) {
+        for (size_t i = 0; i < host.menu_items.size(); ++i)
+            if (host.menu_items[i].label == label) return static_cast<int>(i);
+        return -1;
+    };
+    auto open_menu = [&] {
+        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        const std::vector<std::wstring> grid = clips.GridNamesForTest(0);
+        const auto pos = std::find(grid.begin(), grid.end(), std::filesystem::path(clip).filename().wstring());
+        REQUIRE(pos != grid.end());
+        REQUIRE(clips.OnContextMenu(clips.TileCenterForTest(static_cast<int>(pos - grid.begin()))));
+    };
+
+    // None installed: no Add-ons row.
+    clips.Open(L"");
+    open_menu();
+    CHECK(row(L"Add-ons") == -1);
+
+    host.list = true;
+    clips.Open(L"");
+    open_menu();
+    const int addons = row(L"Add-ons");
+    REQUIRE(addons == row(L"Rename") + 1);  // after the clip's own actions, before Delete
+    CHECK(row(L"Delete") == static_cast<int>(host.menu_items.size()) - 1);
+    const MenuItem& r = host.menu_items[addons];
+    CHECK(r.icon == IconType::Puzzle);
+    // An add-on that offers nothing has no heading.
+    REQUIRE(r.children.size() == 5);
+    CHECK(r.children[0].kind == MenuItem::Kind::Heading);
+    CHECK(r.children[0].label == L"Motion blur");
+    CHECK(r.children[1].label == L"Blur motion");
+    CHECK(r.children[1].enabled);
+    CHECK(r.children[1].detail.empty());
+    CHECK(r.children[2].kind == MenuItem::Kind::Heading);
+    CHECK(r.children[2].label == L"Upscale");
+    for (int i : {3, 4}) {
+        CHECK_FALSE(r.children[i].enabled);
+        CHECK(r.children[i].detail == L"Needs a setting");
+    }
+
+    // Picking it asks the engine to run that action on that clip.
+    host.menu_pick(addons, 1);
+    REQUIRE(host.runs_asked.size() == 1);
+    CHECK(host.runs_asked[0].Find("addon")->str == "a.blur");
+    CHECK(host.runs_asked[0].Find("action")->str == "blur");
+    CHECK(ombra::WideFromUtf8(host.runs_asked[0].Find("path")->str) == clip);
+    host.menu_pick(addons, 0);  // a heading: nothing
+    host.menu_pick(addons, 3);  // off: the menu never picks it, nor would the callback act on it
+    CHECK(host.runs_asked.size() == 1);
+
+    // While it runs (on this clip), its action stays listed, off, with its progress.
+    ClipAddonRun run;
+    run.addon = "a.blur";
+    run.action = "blur";
+    run.path = clip;
+    run.fraction = 0.42;
+    clips.SetAddonRunsForTest({run});
+    open_menu();
+    CHECK_FALSE(host.menu_items[row(L"Add-ons")].children[1].enabled);
+    CHECK(host.menu_items[row(L"Add-ons")].children[1].detail == L"42%");
+    // On another clip: off, "Running".
+    run.path = sandbox + L"\\elsewhere.mp4";
+    clips.SetAddonRunsForTest({run});
+    open_menu();
+    CHECK_FALSE(host.menu_items[row(L"Add-ons")].children[1].enabled);
+    CHECK(host.menu_items[row(L"Add-ons")].children[1].detail == L"Running");
+    clips.SetAddonRunsForTest({});
+
+    // A refusal (the clip went since the menu opened) says so in the grid's status line.
+    host.refuse = true;
+    host.runs_asked.clear();
+    open_menu();
+    host.menu_pick(row(L"Add-ons"), 1);
+    CHECK(host.runs_asked.size() == 1);
+    CHECK(clips.StatusForTest() == L"Couldn't start the add-on");
+
+    clips.Leave();
+    DeleteFileW(clip.c_str());
 }
 
 TEST_CASE("clips: Replace original swaps in the trim under the original's name and times") {

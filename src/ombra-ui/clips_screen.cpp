@@ -418,6 +418,7 @@ void ClipsScreen::Open(const std::wstring& root) {
     runs_missed_ = 0;
     LoadList();
     RequestRuns();
+    RequestAddonActions();
 }
 
 // ---- add-on runs ---------------------------------------------------------------------------
@@ -461,6 +462,8 @@ void ClipsScreen::RequestRuns() {
             run.path  = ombra::WideFromUtf8(path->str);
             if (const ombra::JsonValue* v = r.Find("name"); v && v->type == ombra::JsonValue::Type::String)
                 run.name = ombra::WideFromUtf8(v->str);
+            if (const ombra::JsonValue* v = r.Find("action"); v && v->type == ombra::JsonValue::Type::String)
+                run.action = v->str;
             if (const ombra::JsonValue* v = r.Find("text"); v && v->type == ombra::JsonValue::Type::String)
                 run.text = ombra::WideFromUtf8(v->str);
             if (const ombra::JsonValue* v = r.Find("fraction"); v && v->type == ombra::JsonValue::Type::Number)
@@ -504,6 +507,7 @@ void ClipsScreen::ApplyRuns(std::vector<ClipAddonRun> runs, std::optional<uint64
         };
     }
     if (relist && !root_.empty()) LoadList();
+    if (relist) RequestAddonActions();  // three crashes turn an add-on off
 }
 
 const ClipAddonRun* ClipsScreen::RunOn(const ClipEntry& clip) const {
@@ -522,6 +526,66 @@ void ClipsScreen::CancelRun(const std::string& addon) {
         const ombra::JsonValue* ok = resp ? resp->Find("ok") : nullptr;
         if (!ok || ok->type != ombra::JsonValue::Type::Bool || !ok->b) std::erase(cancelling_, addon);
         RequestRuns();
+    });
+}
+
+void ClipsScreen::RequestAddonActions() {
+    if (actions_pending_ || !host_) return;
+    actions_pending_ = true;
+    ombra::JsonValue req = ombra::JsonValue::MakeObject();
+    req.Set("type", ombra::JsonValue::MakeStr("addon_clip_actions"));
+    host_->RequestAsync(std::move(req), 3000, [this](std::optional<ombra::JsonValue> resp) {
+        actions_pending_ = false;
+        const ombra::JsonValue* arr = resp ? resp->Find("addons") : nullptr;
+        if (!arr || arr->type != ombra::JsonValue::Type::Array) return;  // keeps what it had
+        const auto str = [](const ombra::JsonValue& v, const char* key) -> const std::string* {
+            const ombra::JsonValue* f = v.Find(key);
+            return f && f->type == ombra::JsonValue::Type::String ? &f->str : nullptr;
+        };
+        std::vector<ClipAddonActions> list;
+        for (const ombra::JsonValue& a : arr->arr) {
+            const std::string*      id      = str(a, "addon");
+            const std::string*      name    = str(a, "name");
+            const ombra::JsonValue* actions = a.Find("actions");
+            if (!id || !name || !actions || actions->type != ombra::JsonValue::Type::Array) continue;
+            ClipAddonActions entry;
+            entry.addon = *id;
+            entry.name  = ombra::WideFromUtf8(*name);
+            if (const std::string* state = str(a, "state")) entry.state = *state;
+            for (const ombra::JsonValue& c : actions->arr) {
+                const std::string* aid   = str(c, "id");
+                const std::string* title = str(c, "title");
+                if (aid && title) entry.actions.emplace_back(*aid, ombra::WideFromUtf8(*title));
+            }
+            if (!entry.actions.empty()) list.push_back(std::move(entry));
+        }
+        addon_actions_ = std::move(list);
+    });
+}
+
+void ClipsScreen::StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path) {
+    if (!host_) return;
+    starting_.push_back(addon);
+    ombra::JsonValue req = ombra::JsonValue::MakeObject();
+    req.Set("type", ombra::JsonValue::MakeStr("addon_run"));
+    req.Set("addon", ombra::JsonValue::MakeStr(addon));
+    req.Set("action", ombra::JsonValue::MakeStr(action));
+    req.Set("path", ombra::JsonValue::MakeStr(ombra::NarrowUtf8(path)));
+    // Starting hashes the add-on's entry and reads the clip: a slow drive takes a moment.
+    host_->RequestAsync(std::move(req), 15000, [this, addon](std::optional<ombra::JsonValue> resp) {
+        std::erase(starting_, addon);
+        // No answer in time says nothing about whether it started: the runs poll below tells.
+        const ombra::JsonValue* ok = resp ? resp->Find("ok") : nullptr;
+        if (resp && (!ok || ok->type != ombra::JsonValue::Type::Bool || !ok->b)) {
+            // The menu offered only what would start, so this is a change since it opened (the
+            // clip gone, the add-on changed on disk). The engine's reason is English: logged.
+            const ombra::JsonValue* why = resp ? resp->Find("error") : nullptr;
+            ombra::Log::Warn("clips: %s didn't start: %s", addon.c_str(),
+                             why && why->type == ombra::JsonValue::Type::String ? why->str.c_str() : "no reason given");
+            SetStatus(Tr(L"Couldn't start the add-on"));
+            RequestAddonActions();
+        }
+        RequestRuns();  // its tile shows the run at once
     });
 }
 
@@ -1379,7 +1443,7 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     auto busy = [this](const ClipEntry& c) { return RunOn(c) != nullptr; };
     auto held = [this](const ClipEntry& c) { return ClipHeld(c); };
 
-    enum Act { None, Play, Copy, Show, Rename, Delete };
+    enum Act { None, Play, Copy, Show, Rename, AddOns, Delete };
     std::vector<MenuItem> items;
     std::vector<Act> acts;  // per row
     auto add = [&](Act a, const wchar_t* label, IconType icon, bool enabled, bool danger) {
@@ -1401,12 +1465,48 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     add(Copy, N_(L"Copy"), IconType::Copy, true, false);
     add(Show, N_(L"Show in folder"), IconType::Folder, true, false);
     add(Rename, N_(L"Rename"), IconType::Pencil, !held(clip), false);
+    // One row whose submenu groups each add-on's actions under its name. An action that wouldn't
+    // start stays listed, off, saying why; a running add-on's shows its progress on its own clip.
+    std::vector<std::pair<std::string, std::string>> child_acts;  // per submenu row: add-on, action
+    if (!addon_actions_.empty()) {
+        add(AddOns, N_(L"Add-ons"), IconType::Puzzle, true, false);
+        std::vector<MenuItem>& children = items.back().children;
+        for (const ClipAddonActions& a : addon_actions_) {
+            MenuItem heading;
+            heading.kind = MenuItem::Kind::Heading;
+            heading.label = a.name;
+            children.push_back(std::move(heading));
+            child_acts.emplace_back();
+            const ClipAddonRun* run = nullptr;
+            for (const ClipAddonRun& r : runs_)
+                if (r.addon == a.addon) run = &r;
+            const bool starting = std::find(starting_.begin(), starting_.end(), a.addon) != starting_.end();
+            std::wstring why;
+            if (a.state == "off") why = Tr(L"Turned off");
+            else if (a.state == "not_allowed") why = Tr(L"Not allowed");
+            else if (a.state == "needs_setting") why = Tr(L"Needs a setting");
+            else if (a.state != "ready") why = Tr(L"Unavailable");
+            for (const auto& [id, title] : a.actions) {
+                MenuItem m;
+                m.label = title;
+                m.enabled = why.empty() && !run && !starting && !busy(clip) && !held(clip);
+                if (!why.empty()) m.detail = why;
+                else if (run && run->action == id && _wcsicmp(run->path.c_str(), clip.path.c_str()) == 0 && run->fraction >= 0)
+                    m.detail = std::to_wstring(static_cast<int>(run->fraction * 100.0 + 0.5)) + L"%";
+                else if ((run && run->action == id) || starting) m.detail = Tr(L"Running");
+                // An off row names nothing to start, should a pick reach it anyway.
+                if (m.enabled) child_acts.emplace_back(a.addon, id);
+                else child_acts.emplace_back();
+                children.push_back(std::move(m));
+            }
+        }
+    }
     separator();
     add(Delete, N_(L"Delete"), IconType::Trash, !held(clip), true);
 
     // By path, not index: a refresh may reorder or drop clips while the menu is open.
     host_->ShowMenu(D2D1::RectF(at.x, at.y, at.x, at.y), std::move(items),
-                    [this, path = clip.path, at, acts, busy, held](int row, int) {
+                    [this, path = clip.path, at, acts, child_acts, busy, held](int row, int child) {
         if (row < 0 || row >= static_cast<int>(acts.size()) || selected_ >= 0) return;
         int index = -1;
         for (size_t i = 0; i < clips_.size() && index < 0; ++i)
@@ -1417,6 +1517,11 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
             case Copy: CopyToClipboard(path); break;
             case Show: ShowInFolder(path); break;
             case Rename: if (!held(clips_[index])) OpenRenamePrompt(path, at); break;
+            case AddOns:
+                if (child >= 0 && child < static_cast<int>(child_acts.size()) && !child_acts[child].first.empty() &&
+                    !busy(clips_[index]) && !held(clips_[index]))
+                    StartAddonAction(child_acts[child].first, child_acts[child].second, path);
+                break;
             case Delete: if (!held(clips_[index])) DeleteClip(path); break;
             case None: break;
         }

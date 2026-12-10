@@ -406,6 +406,10 @@ msgid "Click or press"
 msgstr "Clique ou pressione"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't start the add-on"
+msgstr "Não foi possível iniciar o complemento"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "This clip is being trimmed"
 msgstr "Este clipe está sendo cortado"
 
@@ -535,6 +539,30 @@ msgstr "Renomear"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Play"
 msgstr "Reproduzir"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Add-ons"
+msgstr "Complementos"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Turned off"
+msgstr "Desativado"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Not allowed"
+msgstr "Não permitido"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Needs a setting"
+msgstr "Falta uma configuração"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Unavailable"
+msgstr "Indisponível"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Running"
+msgstr "Em execução"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "All"

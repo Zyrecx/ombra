@@ -86,8 +86,18 @@ struct ClipEntry {
 // An add-on running a clip action (the engine's addon_runs), as its clip's tile shows it.
 struct ClipAddonRun {
     std::string  addon;          // its id: addon_cancel names it
+    std::string  action;         // the clip action's id
     std::wstring name, path, text;
     double       fraction = -1;  // 0..1, -1 when it gave none
+};
+
+// An add-on's clip actions (the engine's addon_clip_actions), as the tile menu's Add-ons submenu
+// lists them.
+struct ClipAddonActions {
+    std::string  addon;
+    std::wstring name;
+    std::vector<std::pair<std::string, std::wstring>> actions;  // id, title
+    std::string  state = "ready";  // else why addon_run would refuse it: "off", "not_allowed", "needs_setting"
 };
 
 class ClipsScreen {
@@ -161,6 +171,8 @@ public:
     }
     // As if addon_runs had answered `runs`.
     void SetAddonRunsForTest(std::vector<ClipAddonRun> runs) { ApplyRuns(std::move(runs), runs_ended_); }
+    // As if addon_clip_actions had answered `actions`.
+    void SetAddonActionsForTest(std::vector<ClipAddonActions> actions) { addon_actions_ = std::move(actions); }
     // `--drive` record mode: every listed clip has its details and thumbnail, and an open clip has
     // loaded, so a filmed frame never shows a half-loaded grid.
     bool SettledForDriver() const {
@@ -182,6 +194,9 @@ private:
     void ApplyRuns(std::vector<ClipAddonRun> runs, std::optional<uint64_t> ended);
     const ClipAddonRun* RunOn(const ClipEntry& clip) const;
     void CancelRun(const std::string& addon);
+    // The Add-ons submenu's list, asked on entering and after a run ends (a crash may turn one off).
+    void RequestAddonActions();
+    void StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path);
     void DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run, size_t slot);
     void OpenClip(int index);
     void CloseClip();
@@ -265,6 +280,9 @@ private:
     int          runs_missed_ = 0;              // unanswered polls in a row
     std::optional<uint64_t> runs_ended_;        // the engine's count at the last answer
     std::vector<std::string> cancelling_;       // add-on ids whose cancel was sent
+    std::vector<ClipAddonActions> addon_actions_;
+    bool         actions_pending_ = false;
+    std::vector<std::string> starting_;         // add-on ids whose addon_run was sent, unanswered
     // One ✕ per run (in runs_ order), placed on its tile by Draw; hidden when the tile isn't drawn.
     std::vector<std::unique_ptr<IconButtonControl>> run_cancel_btns_;
 
