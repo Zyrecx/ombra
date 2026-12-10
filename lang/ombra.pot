@@ -4,6 +4,35 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+#: src/ombra/clip_ops.cpp
+msgid "Type a name"
+msgstr ""
+
+#: src/ombra/clip_ops.cpp
+msgid "A name can't contain \\ / : * ? \" < > |"
+msgstr ""
+
+#: src/ombra/clip_ops.cpp
+msgid "Windows keeps that name for itself"
+msgstr ""
+
+#: src/ombra/clip_ops.cpp
+msgid "That name is too long"
+msgstr ""
+
+#: src/ombra/clip_ops.cpp
+msgid "Another file has that name"
+msgstr ""
+
+#: src/ombra/clip_ops.cpp
+#: src/ombra-ui/clips_screen.cpp
+msgid "The clip is in use"
+msgstr ""
+
+#: src/ombra/clip_ops.cpp
+msgid "Couldn't rename the clip"
+msgstr ""
+
 #: src/ombra/config.cpp
 msgid "a theme needs a name"
 msgstr ""
@@ -496,6 +525,11 @@ msgstr ""
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Delete"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Rename"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1321,10 +1355,6 @@ msgstr ""
 
 #: src/ombra-ui/screens.cpp
 msgid "Your themes"
-msgstr ""
-
-#: src/ombra-ui/screens.cpp
-msgid "Rename"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp

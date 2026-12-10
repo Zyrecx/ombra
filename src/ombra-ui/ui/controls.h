@@ -641,6 +641,9 @@ private:
 class TextPromptPopup : public Popup {
 public:
     std::wstring caption;
+    float inner_dip = 240;  // the field's width, or its least with `grow`
+    bool grow = false;      // widens with the text (the field doesn't scroll), up to the view's width
+    bool outside_commits = true;  // a click outside keeps a good answer; false: only Enter does
     std::function<std::wstring(const std::wstring&)> validate;  // what's wrong, or empty
     std::function<void(const std::wstring&)> on_commit;
     void SetText(const std::wstring& text);
@@ -657,6 +660,8 @@ private:
     void Layout(const Theme& t, float s);
     TextFieldControl field_;
     D2D1_RECT_F caption_{};
+    D2D1_RECT_F view_{};   // from Place: where `grow` may widen to
+    float anchor_left_ = 0;
 };
 // Your own colour: a saturation/brightness square, a hue bar and the hex, under the custom swatch.
 // Dragging previews (on_preview) and letting go

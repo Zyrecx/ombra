@@ -4,6 +4,35 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
 
+#: src/ombra/clip_ops.cpp
+msgid "Type a name"
+msgstr "Введите название"
+
+#: src/ombra/clip_ops.cpp
+msgid "A name can't contain \\ / : * ? \" < > |"
+msgstr "Название не может содержать \\ / : * ? \" < > |"
+
+#: src/ombra/clip_ops.cpp
+msgid "Windows keeps that name for itself"
+msgstr "Это имя зарезервировано Windows"
+
+#: src/ombra/clip_ops.cpp
+msgid "That name is too long"
+msgstr "Слишком длинное название"
+
+#: src/ombra/clip_ops.cpp
+msgid "Another file has that name"
+msgstr "Файл с таким названием уже есть"
+
+#: src/ombra/clip_ops.cpp
+#: src/ombra-ui/clips_screen.cpp
+msgid "The clip is in use"
+msgstr "Клип сейчас используется"
+
+#: src/ombra/clip_ops.cpp
+msgid "Couldn't rename the clip"
+msgstr "Не удалось переименовать клип"
+
 #: src/ombra/config.cpp
 msgid "a theme needs a name"
 msgstr "у темы должно быть название"
@@ -501,6 +530,15 @@ msgstr "Не удалось удалить клип"
 #: src/ombra-ui/screens.cpp
 msgid "Delete"
 msgstr "Удалить"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Rename"
+msgstr "Переименовать"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Play"
+msgstr "Воспроизвести"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "All"
@@ -1336,10 +1374,6 @@ msgstr "«Как в системе» берёт светлый или тёмны
 #: src/ombra-ui/screens.cpp
 msgid "Your themes"
 msgstr "Свои темы"
-
-#: src/ombra-ui/screens.cpp
-msgid "Rename"
-msgstr "Переименовать"
 
 #: src/ombra-ui/screens.cpp
 msgid "Make your own"

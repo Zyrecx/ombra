@@ -64,8 +64,9 @@ enum class IconType {
     GameStart,
     GameEnd,
     Bookmark,  // the user's bookmark hotkey: its Notifications row
+    Pencil,    // Clips: rename
 };
-constexpr int kIconTypeCount = static_cast<int>(IconType::Bookmark) + 1;
+constexpr int kIconTypeCount = static_cast<int>(IconType::Pencil) + 1;
 
 // Mirrors ombra::ApplyTier (config.h) without pulling the engine header into the UI layer --
 // screens.cpp maps the schema's "apply" string onto this.

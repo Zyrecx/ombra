@@ -214,6 +214,10 @@ inline constexpr const char* kIconSvgGameStart =
 inline constexpr const char* kIconSvgGameEnd =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"> <path d="m16 17 5-5-5-5" /> <path d="M21 12H9" /> <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /> </svg>)svg";
 
+// IconType::Pencil -- Clips: rename a clip (lucide-static "pencil").
+inline constexpr const char* kIconSvgPencil =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"> <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /> <path d="m15 5 4 4" /> </svg>)svg";
+
 // IconType -> embedded SVG source, or nullptr if this icon has no SVG (falls back to widget.cpp's
 // hand-drawn switch in DrawIcon).
 inline const char* IconSvgSource(IconType icon) {
@@ -261,6 +265,7 @@ inline const char* IconSvgSource(IconType icon) {
         case IconType::GameStart: return kIconSvgGameStart;
         case IconType::GameEnd:  return kIconSvgGameEnd;
         case IconType::Bookmark: return kIconSvgBookmark;
+        case IconType::Pencil:   return kIconSvgPencil;
         case IconType::None:
         case IconType::Toggle:
         default:

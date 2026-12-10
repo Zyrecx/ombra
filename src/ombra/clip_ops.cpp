@@ -1,5 +1,6 @@
 #include "ombra/clip_ops.h"
 
+#include "ombra/i18n.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
 
@@ -9,6 +10,7 @@
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+#include <algorithm>
 #include <cwctype>
 #include <thread>
 
@@ -110,6 +112,63 @@ bool ReplaceWithEdited(const std::wstring& src, const std::wstring& edited) {
     if (MoveFileExW(edited.c_str(), src.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
     // The original is in the Recycle Bin and the edit kept its own name: still both recoverable.
     Log::Warn("clips: replace: rename failed (%lu)", GetLastError());
+    return false;
+}
+
+std::wstring ClipRenameTarget(const std::wstring& clip, const std::wstring& name, std::wstring* why) {
+    auto fail = [&](const wchar_t* reason) {
+        if (why) *why = reason;
+        return std::wstring();
+    };
+    const size_t slash = clip.find_last_of(L"\\/");
+    const std::wstring folder = slash == std::wstring::npos ? std::wstring() : clip.substr(0, slash + 1);
+    const std::wstring file = clip.substr(folder.size());
+    const size_t dot = file.find_last_of(L'.');
+    const std::wstring ext = dot == std::wstring::npos ? std::wstring() : file.substr(dot);
+
+    auto trim = [](std::wstring s) {
+        const size_t b = s.find_last_not_of(L" .");
+        const size_t a = s.find_first_not_of(L' ');
+        if (b == std::wstring::npos || a > b) return std::wstring();
+        return s.substr(a, b - a + 1);
+    };
+    std::wstring stem = trim(name);
+    if (stem == file.substr(0, dot == std::wstring::npos ? file.size() : dot)) return clip;  // as prefilled
+    if (!ext.empty() && stem.size() >= ext.size() &&
+        _wcsicmp(stem.c_str() + stem.size() - ext.size(), ext.c_str()) == 0)
+        stem = trim(stem.substr(0, stem.size() - ext.size()));
+    if (stem.empty()) return fail(N_(L"Type a name"));
+    for (wchar_t c : stem)
+        if (c < 0x20 || wcschr(L"<>:\"/\\|?*", c)) return fail(N_(L"A name can't contain \\ / : * ? \" < > |"));
+    // The device names, with any extension after them.
+    std::wstring device = stem.substr(0, stem.find(L'.'));
+    device.erase(device.find_last_not_of(L' ') + 1);
+    for (auto& c : device) c = static_cast<wchar_t>(std::towupper(c));
+    static const wchar_t* const kDevices[] = {L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$"};
+    bool reserved = std::any_of(std::begin(kDevices), std::end(kDevices), [&](const wchar_t* d) { return device == d; });
+    if (device.size() == 4 && (device.starts_with(L"COM") || device.starts_with(L"LPT")) &&
+        (std::iswdigit(device[3]) || wcschr(L"¹²³", device[3])))
+        reserved = true;
+    if (reserved) return fail(N_(L"Windows keeps that name for itself"));
+    // Players and other apps still choke on paths past MAX_PATH.
+    const std::wstring target = folder + stem + ext;
+    if (stem.size() + ext.size() > 255 || (target.size() >= MAX_PATH && target.size() > clip.size()))
+        return fail(N_(L"That name is too long"));
+    if (_wcsicmp(target.c_str(), clip.c_str()) != 0 && GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return fail(N_(L"Another file has that name"));
+    return target;
+}
+
+bool RenameClip(const std::wstring& clip, const std::wstring& target, std::wstring* why) {
+    if (target == clip) return true;
+    if (MoveFileExW(clip.c_str(), target.c_str(), 0)) return true;  // no REPLACE_EXISTING: never over a file
+    const DWORD err = GetLastError();
+    Log::Warn("clips: rename %ls failed (%lu)", clip.c_str(), err);
+    if (why) {
+        *why = err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS ? N_(L"Another file has that name")
+             : err == ERROR_SHARING_VIOLATION || err == ERROR_ACCESS_DENIED ? N_(L"The clip is in use")
+                                                                            : N_(L"Couldn't rename the clip");
+    }
     return false;
 }
 

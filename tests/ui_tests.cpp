@@ -5675,7 +5675,54 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     CHECK(GetFileAttributesW(b.c_str()) != INVALID_FILE_ATTRIBUTES);
     for (size_t i = 0; i < clips.ClipCount(); ++i) CHECK(clips.ClipPathForTest(static_cast<int>(i)) != a);
 
-    // An add-on working on the clip: it can't be played or deleted from the menu.
+    // Rename: a prompt at the menu's point holding the name; a taken name stays in it with the
+    // reason, Esc leaves the file alone, a good name renames it in place.
+    const std::wstring taken = sandbox + L"\\Menu taken.mp4";
+    REQUIRE(CopyFileW(b.c_str(), taken.c_str(), FALSE));
+    auto rename_prompt = [&] {
+        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        const std::vector<std::wstring> now = clips.GridNamesForTest(0);
+        const auto pos = std::find(now.begin(), now.end(), std::filesystem::path(b).filename().wstring());
+        REQUIRE(pos != now.end());
+        const D2D1_POINT_2F p = clips.TileCenterForTest(static_cast<int>(pos - now.begin()));
+        REQUIRE(clips.OnContextMenu(p));
+        REQUIRE(row(L"Rename") == row(L"Show in folder") + 1);
+        CHECK(host.menu_items[row(L"Rename")].enabled);
+        host.menu_pick(row(L"Rename"), -1);
+        auto* prompt = dynamic_cast<TextPromptPopup*>(host.popup.get());
+        REQUIRE(prompt);
+        CHECK(host.popup_anchor.left == p.x);
+        return prompt;
+    };
+    TextPromptPopup* prompt = rename_prompt();
+    CHECK(prompt->Field().text == L"Menu 2026-11-07 11-00-00");
+    prompt->SetText(L"Menu taken");
+    prompt->OnKeyDown(VK_RETURN);
+    CHECK(prompt->visible);
+    CHECK(prompt->Field().error_text == L"Another file has that name");
+    prompt->OnKeyDown(VK_ESCAPE);
+    CHECK(GetFileAttributesW(b.c_str()) != INVALID_FILE_ATTRIBUTES);
+    prompt = rename_prompt();
+    prompt->SetText(L"Menu clutch");
+    prompt->OnKeyDown(VK_RETURN);
+    CHECK_FALSE(prompt->visible);
+    const std::wstring renamed = sandbox + L"\\Menu clutch.mp4";
+    CHECK(GetFileAttributesW(b.c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(GetFileAttributesW(renamed.c_str()) != INVALID_FILE_ATTRIBUTES);
+    {
+        int found = 0;
+        for (size_t i = 0; i < clips.ClipCount(); ++i) {
+            const std::wstring& p = clips.ClipPathForTest(static_cast<int>(i));
+            CHECK(p != b);
+            if (p == renamed) ++found;
+        }
+        CHECK(found == 1);
+    }
+    REQUIRE(MoveFileW(renamed.c_str(), b.c_str()));  // the rest of the test and its cleanup use b
+    DeleteFileW(taken.c_str());
+    clips.Open(L"");
+
+    // An add-on working on the clip: it can't be played, renamed or deleted from the menu.
     ClipAddonRun run;
     run.addon = "test.blur";
     run.path = b;
@@ -5687,8 +5734,9 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
         REQUIRE(pos != now.end());
         clips.OnContextMenu(clips.TileCenterForTest(static_cast<int>(pos - now.begin())));
     }
-    REQUIRE(host.menu_count == 3);
+    REQUIRE(host.menu_count == 5);
     CHECK_FALSE(host.menu_items[row(L"Play")].enabled);
+    CHECK_FALSE(host.menu_items[row(L"Rename")].enabled);
     CHECK_FALSE(host.menu_items[row(L"Delete")].enabled);
     CHECK(host.menu_items[row(L"Show in folder")].enabled);
     clips.SetAddonRunsForTest({});

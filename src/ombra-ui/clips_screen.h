@@ -222,6 +222,11 @@ private:
     void CopyToClipboard(const std::wstring& path);
     void ShowInFolder(const std::wstring& path);
     void DeleteClip(const std::wstring& path);  // asks first
+    // A name prompt at `at` for a grid tile's clip; a good name renames it in its folder.
+    void OpenRenamePrompt(const std::wstring& path, D2D1_POINT_2F at);
+    void RenameClip(const std::wstring& path, const std::wstring& name);
+    bool ClipHeld(const ClipEntry& clip) const;  // an add-on or an export works on it: no rename or delete
+    void RebuildGames();                         // the filter chips from clips_
 
     // Markers close enough to overlap draw as one: the highest-ranked, with a count.
     struct MarkerGroup {

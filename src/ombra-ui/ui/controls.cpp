@@ -2436,10 +2436,6 @@ void ColorEditorPopup::Commit() {
 
 // --- Text prompt --------------------------------------------------------------------------------
 
-namespace {
-constexpr float kPromptInnerDip = 240;
-}
-
 void TextPromptPopup::SetText(const std::wstring& text) {
     field_.text = text;
     field_.error_text.clear();
@@ -2454,10 +2450,12 @@ void TextPromptPopup::Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, 
     };
     field_.focused = true;
     const float pad = z.space_md() * s, gap = z.space_xs() * s, margin = z.space_md() * s;
-    const float w = z.S(kPromptInnerDip) * s + 2 * pad;
+    const float w = z.S(inner_dip) * s + 2 * pad;
     // Caption, field, and room for the reason under it so the popup doesn't grow while typing.
     const float h = 2 * pad + (LineHeight(TypeRole::Caption) + z.space_xs() + z.control_sm() + z.space_xs() +
                                LineHeight(TypeRole::Caption)) * s;
+    view_ = view;
+    anchor_left_ = anchor.left;
     const float left = (std::max)(view.left + margin, (std::min)(anchor.left, view.right - margin - w));
     float top = anchor.bottom + gap;
     if (top + h > view.bottom - margin && anchor.top - gap - h >= view.top + margin) top = anchor.top - gap - h;
@@ -2469,7 +2467,18 @@ void TextPromptPopup::Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, 
 
 void TextPromptPopup::Layout(const Theme& t, float s) {
     const Sizes& z = t.size;
-    const float pad = z.space_md() * s, l = bounds.left + pad, r = bounds.right - pad;
+    const float pad = z.space_md() * s;
+    if (grow) {
+        // The text, the field's own padding and the caret; from the anchor, moved left at the view's edge.
+        const float margin = z.space_md() * s, most = view_.right - view_.left - 2 * margin;
+        const float text_w = field_.text.empty() ? 0.0f : t.MeasureText(t.Font(field_.mono ? TypeRole::Mono : TypeRole::Body), field_.text).width;
+        const float want = text_w + 2 * z.space_md() * s + z.space_xs() * s + 2 * pad;
+        const float w = (std::min)(most, (std::max)(z.S(inner_dip) * s + 2 * pad, std::ceil(want)));
+        const float left = (std::max)(view_.left + margin, (std::min)(anchor_left_, view_.right - margin - w));
+        bounds.left = left;
+        bounds.right = left + w;
+    }
+    const float l = bounds.left + pad, r = bounds.right - pad;
     float y = bounds.top + pad;
     caption_ = D2D1::RectF(l, y, r, y + LineHeight(TypeRole::Caption) * s);
     y = caption_.bottom + z.space_xs() * s;
@@ -2493,7 +2502,7 @@ CursorKind TextPromptPopup::CursorAt(D2D1_POINT_2F pt) const {
 
 bool TextPromptPopup::OnMouseDown(D2D1_POINT_2F pt) {
     if (!PointIn(bounds, pt)) {  // outside: keep a good name, drop a bad one
-        TryCommit();
+        if (outside_commits) TryCommit();
         Close();
         return true;
     }

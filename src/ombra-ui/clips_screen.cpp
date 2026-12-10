@@ -595,17 +595,25 @@ void ClipsScreen::LoadList() {
             if (gen != generation_) return;
             ApplyList(std::move(*shared));
             loading_ = false;
-            games_.clear();
-            for (const auto& c : clips_) {
-                if (std::find(games_.begin(), games_.end(), c.game) == games_.end()) games_.push_back(c.game);
-            }
-            if (filter_ >= static_cast<int>(games_.size())) filter_ = -1;
+            RebuildGames();
             std::vector<std::wstring> paths;
             for (const auto& c : clips_) paths.push_back(c.path);
             LoadDetails(gen, std::move(paths));
             host_->RequestRepaint();
         });
     });
+}
+
+// Keeps the chosen chip by its game, wherever it lands now; gone, the filter shows all.
+void ClipsScreen::RebuildGames() {
+    const bool had = filter_ >= 0 && filter_ < static_cast<int>(games_.size());
+    const std::wstring chosen = had ? games_[filter_] : std::wstring();
+    games_.clear();
+    for (const auto& c : clips_) {
+        if (std::find(games_.begin(), games_.end(), c.game) == games_.end()) games_.push_back(c.game);
+    }
+    const auto it = std::find(games_.begin(), games_.end(), chosen);
+    filter_ = had && it != games_.end() ? static_cast<int>(it - games_.begin()) : -1;
 }
 
 // A tile from before this refresh can be open by now: follow it to its new position (keeping its
@@ -1267,6 +1275,63 @@ void ClipsScreen::DeleteClip(const std::wstring& path) {
     }, nullptr, ModalButtons{N_(L"Delete"), N_(L"Cancel")});
 }
 
+bool ClipsScreen::ClipHeld(const ClipEntry& clip) const {
+    return RunOn(clip) != nullptr || ombra::ClipBusy(clip.path);
+}
+
+void ClipsScreen::OpenRenamePrompt(const std::wstring& path, D2D1_POINT_2F at) {
+    if (!host_) return;
+    auto prompt = std::make_unique<TextPromptPopup>();
+    prompt->caption = Tr(L"Rename");
+    prompt->grow = true;  // a clip's name is often longer than the prompt's usual width
+    prompt->outside_commits = false;  // a rename is on disk at once: only Enter does it
+    prompt->Field().max_length = 200;  // ClipRenameTarget has the last word, with the folder's length
+    prompt->SetText(std::filesystem::path(path).stem().wstring());
+    prompt->validate = [path](const std::wstring& text) -> std::wstring {
+        std::wstring why;
+        if (ombra::ClipRenameTarget(path, text, &why).empty()) return Tr(why);
+        return {};
+    };
+    prompt->on_commit = [this, path](const std::wstring& text) { RenameClip(path, text); };
+    host_->ShowPopup(std::move(prompt), D2D1::RectF(at.x, at.y, at.x, at.y));
+}
+
+// In place, keeping its details and thumbnail: only the name and, for a clip named after its game
+// at the top of the clips folder, its game change.
+void ClipsScreen::RenameClip(const std::wstring& path, const std::wstring& name) {
+    int index = -1;
+    for (size_t i = 0; i < clips_.size() && index < 0; ++i)
+        if (clips_[i].path == path) index = static_cast<int>(i);
+    if (index < 0 || selected_ >= 0) return;
+    // The prompt may have stayed open while an add-on or an export took the clip.
+    if (ClipHeld(clips_[index])) {
+        SetStatus(Tr(L"The clip is in use"));
+        return;
+    }
+    std::wstring why;
+    const std::wstring target = ombra::ClipRenameTarget(path, name, &why);
+    if (target.empty() || !ombra::RenameClip(path, target, &why)) {
+        SetStatus(Tr(why));
+        return;
+    }
+    if (target == path) return;
+    ClipEntry& c = clips_[index];
+    c.path = target;
+    // At the top of a listed folder (any spelling of it), the game comes from the name.
+    const std::filesystem::path parent = std::filesystem::path(target).parent_path();
+    for (const std::wstring& root : {root_, ombra::FallbackClipsDir()}) {
+        std::error_code ec;
+        if (!root.empty() && std::filesystem::equivalent(parent, root, ec)) {
+            c.game = GameOf(target, parent);
+            break;
+        }
+    }
+    RebuildGames();
+    // Details still on their way under the old name would never land: ask again under the new one.
+    if (!c.info_loaded) LoadDetails(generation_, {target});
+    if (host_) host_->RequestRepaint();
+}
+
 bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     if (selected_ >= 0 || !host_) return false;  // the grid's tiles; the player has its own buttons
     // The grid has no selection, so the keyboard's menu is the tile under the pointer, opened at
@@ -1283,9 +1348,9 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     // reading (ClipBusy, maybe from an earlier overlay) is deleted under it. Play on the latter
     // explains itself (OpenClip).
     auto busy = [this](const ClipEntry& c) { return RunOn(c) != nullptr; };
-    auto held = [this](const ClipEntry& c) { return RunOn(c) != nullptr || ombra::ClipBusy(c.path); };
+    auto held = [this](const ClipEntry& c) { return ClipHeld(c); };
 
-    enum Act { None, Play, Copy, Show, Delete };
+    enum Act { None, Play, Copy, Show, Rename, Delete };
     std::vector<MenuItem> items;
     std::vector<Act> acts;  // per row
     auto add = [&](Act a, const wchar_t* label, IconType icon, bool enabled, bool danger) {
@@ -1306,12 +1371,13 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     add(Play, N_(L"Play"), IconType::Play, !busy(clip), false);
     add(Copy, N_(L"Copy"), IconType::Copy, true, false);
     add(Show, N_(L"Show in folder"), IconType::Folder, true, false);
+    add(Rename, N_(L"Rename"), IconType::Pencil, !held(clip), false);
     separator();
     add(Delete, N_(L"Delete"), IconType::Trash, !held(clip), true);
 
     // By path, not index: a refresh may reorder or drop clips while the menu is open.
     host_->ShowMenu(D2D1::RectF(at.x, at.y, at.x, at.y), std::move(items),
-                    [this, path = clip.path, acts, busy, held](int row, int) {
+                    [this, path = clip.path, at, acts, busy, held](int row, int) {
         if (row < 0 || row >= static_cast<int>(acts.size()) || selected_ >= 0) return;
         int index = -1;
         for (size_t i = 0; i < clips_.size() && index < 0; ++i)
@@ -1321,6 +1387,7 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
             case Play: if (!busy(clips_[index])) OpenClip(index); break;
             case Copy: CopyToClipboard(path); break;
             case Show: ShowInFolder(path); break;
+            case Rename: if (!held(clips_[index])) OpenRenamePrompt(path, at); break;
             case Delete: if (!held(clips_[index])) DeleteClip(path); break;
             case None: break;
         }

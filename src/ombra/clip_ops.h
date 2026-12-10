@@ -19,6 +19,16 @@ bool RecycleClip(const std::wstring& path, HWND owner = nullptr);
 // Bin and the edit keeps its own name. Nothing may hold `src` open.
 bool ReplaceWithEdited(const std::wstring& src, const std::wstring& edited);
 
+// The path renaming `clip` to `name` gives: the same folder and extension. Surrounding spaces and
+// trailing dots go (as Explorer drops them) and a typed extension isn't doubled. Empty, with `*why` (English,
+// marked N_ for translation), when Windows won't take the name or another file has it; `clip`
+// itself when nothing changes. A change of case alone is a rename.
+std::wstring ClipRenameTarget(const std::wstring& clip, const std::wstring& name, std::wstring* why = nullptr);
+
+// Moves `clip` to `target` (from ClipRenameTarget), never over another file. False with `*why`
+// (as above) when it couldn't. Nothing may hold `clip` open.
+bool RenameClip(const std::wstring& clip, const std::wstring& target, std::wstring* why = nullptr);
+
 // Held by `ombra.exe export` for as long as it works on a clip, so an overlay opened meanwhile
 // leaves that clip alone (no player holding it open, no second edit, no delete). Per instance
 // (OMBRA_HOME) and per normalised path.

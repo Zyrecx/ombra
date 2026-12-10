@@ -514,6 +514,57 @@ TEST_CASE("clip ops: replace keeps the original's name and times; the busy lock 
     CHECK(CompareFileTime(&attr.ftLastWriteTime, &old_write) == 0);
 }
 
+TEST_CASE("clip ops: a rename stays in its folder, keeps the extension and never takes another file's name") {
+    const std::wstring src = MakeSource(L"rename_src.mp4", VideoCodec::H264);
+    const std::wstring dir = src.substr(0, src.find_last_of(L'\\') + 1);
+    const std::wstring other = dir + L"rename_other.mp4";
+    REQUIRE(CopyFileW(src.c_str(), other.c_str(), FALSE));
+    std::wstring why;
+    auto refused = [&](const std::wstring& name) {
+        why.clear();
+        return ClipRenameTarget(src, name, &why).empty() && !why.empty();
+    };
+
+    CHECK(ClipRenameTarget(src, L"Ace clutch") == dir + L"Ace clutch.mp4");
+    // Explorer's trims, and a typed extension isn't doubled.
+    CHECK(ClipRenameTarget(src, L"  Ace clutch. ") == dir + L"Ace clutch.mp4");
+    CHECK(ClipRenameTarget(src, L"Ace clutch.MP4") == dir + L"Ace clutch.mp4");
+    CHECK(ClipRenameTarget(src, L".hidden") == dir + L".hidden.mp4");
+    CHECK(ClipRenameTarget(src, L"rename_src") == src);         // unchanged
+    CHECK(ClipRenameTarget(src, L"RENAME_SRC") == dir + L"RENAME_SRC.mp4");  // case alone is a rename
+
+    CHECK(refused(L""));
+    CHECK(refused(L"  . "));
+    CHECK(refused(L".mp4"));
+    CHECK(why == L"Type a name");
+    CHECK(refused(L"a/b"));
+    CHECK(refused(L"what?"));
+    CHECK(refused(L"tab\there"));
+    CHECK(refused(L"con"));
+    CHECK(why == L"Windows keeps that name for itself");
+    CHECK(refused(L"LPT1.backup"));
+    CHECK(refused(L"COM¹"));
+    CHECK_FALSE(refused(L"console"));
+    CHECK_FALSE(refused(L"COM10"));
+    CHECK(refused(std::wstring(256, L'a')));
+    CHECK(why == L"That name is too long");
+    CHECK(refused(L"rename_other"));
+    CHECK(refused(L"RENAME_OTHER"));
+    CHECK(why == L"Another file has that name");
+
+    // The move itself: never over a file, even one that appeared after the check.
+    const std::wstring target = ClipRenameTarget(src, L"rename_new");
+    REQUIRE(RenameClip(src, target));
+    CHECK(GetFileAttributesW(src.c_str()) == INVALID_FILE_ATTRIBUTES);
+    ClipInfo info;
+    CHECK(ReadClipInfo(target, info));
+    CHECK_FALSE(RenameClip(target, other, &why));
+    CHECK(why == L"Another file has that name");
+    CHECK(GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES);
+    DeleteFileW(target.c_str());
+    DeleteFileW(other.c_str());
+}
+
 TEST_CASE("gpu: a re-encoded trim moves the markers to its exact first frame" * doctest::test_suite("gpu")) {
     const std::wstring src = MarkedSource(L"re_marked_src.mp4");
     const std::wstring dst = TestOutputPath(L"clip_file\\re_marked.mp4");
