@@ -495,6 +495,7 @@ struct PipeRequest {
     JsonValue OnUploadSoon();
     JsonValue OnAddonRun();
     JsonValue OnAddonRuns();
+    JsonValue OnAddonClipActions();
     JsonValue OnAddonCancel();
     JsonValue OnApiClipRead();
     JsonValue OnApiClipWrite();
@@ -1665,6 +1666,37 @@ JsonValue PipeRequest::OnAddonRuns() {
     return resp;
 }
 
+// The clip menu's Add-ons submenu: what each add-on offers and whether it would start.
+JsonValue PipeRequest::OnAddonClipActions() {
+    JsonValue list = JsonValue::MakeArray();
+    if (api && api->addons) {
+        for (const AddonClipActions& a : api->addons->ClipActions()) {
+            JsonValue entry = JsonValue::MakeObject();
+            entry.Set("addon", JsonValue::MakeStr(a.id));
+            entry.Set("name", JsonValue::MakeStr(a.name));
+            JsonValue actions = JsonValue::MakeArray();
+            for (const AddonClipAction& c : a.actions) {
+                JsonValue action = JsonValue::MakeObject();
+                action.Set("id", JsonValue::MakeStr(c.id));
+                action.Set("title", JsonValue::MakeStr(c.title));
+                actions.arr.push_back(std::move(action));
+            }
+            entry.Set("actions", std::move(actions));
+            entry.Set("dev", JsonValue::MakeBool(a.dev));
+            const char* state = a.state == AddonActionsState::kOff          ? "off"
+                                : a.state == AddonActionsState::kNotAllowed   ? "not_allowed"
+                                : a.state == AddonActionsState::kNeedsSetting ? "needs_setting"
+                                                                              : "ready";
+            entry.Set("state", JsonValue::MakeStr(state));
+            list.arr.push_back(std::move(entry));
+        }
+    }
+    JsonValue resp = JsonValue::MakeObject();
+    resp.Set("ok", JsonValue::MakeBool(true));
+    resp.Set("addons", std::move(list));
+    return resp;
+}
+
 JsonValue PipeRequest::OnAddonCancel() {
     if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
     const JsonValue* addon = req.Find("addon");
@@ -2154,6 +2186,7 @@ constexpr PipeCommand kPipeCommands[] = {
     {"upload_soon",               false, &PipeRequest::OnUploadSoon},
     {"addon_run",                 false, &PipeRequest::OnAddonRun},  // a launch: hashes the entry
     {"addon_runs",                false, &PipeRequest::OnAddonRuns},
+    {"addon_clip_actions",        false, &PipeRequest::OnAddonClipActions},
     {"addon_cancel",              false, &PipeRequest::OnAddonCancel},
 };
 

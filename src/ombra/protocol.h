@@ -284,6 +284,12 @@
 //                   <- {"ok":true, "runs":[{"addon", "name", "action", "path", "fraction":number|null,
 //                       "text":string}], "ended":number (runs ended since start: a change may
 //                       mean a new clip)}
+//   addon_clip_actions -> {}   (the clip menu's Add-ons submenu)
+//                   <- {"ok":true, "addons":[{"addon", "name", "actions":[{"id", "title"}], "dev":bool,
+//                       "state":"ready"|"off"|"not_allowed"|"needs_setting"}]}
+//                      Installed add-ons with a clip action, then a linked developer's while
+//                      developer.addons is on; text in ui.language. "state" says why addon_run
+//                      would refuse it now ("off": turned off after crashing).
 //   addon_cancel    -> {"addon":string}
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      Ends that add-on's run at once; what it was writing is deleted.

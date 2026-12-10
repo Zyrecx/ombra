@@ -1324,6 +1324,73 @@ TEST_CASE("addons dev: crashes are no strikes, and links outlive the host unless
     fs::remove_all(fs::path(AddonsRoot()) / "stub-dev-crashy");
 }
 
+// The clip menu greys out what RunClipAction would refuse, before asking it.
+TEST_CASE("addons host: the clip menu lists each add-on's actions and why one wouldn't start") {
+    const DevCleanup dev;
+    const char*      ids[] = {"stub-menu-ready", "stub-menu-new", "stub-menu-setting", "stub-menu-off", "stub-menu-saved"};
+    const InstalledAddon ready = InstallStub(
+        "stub-menu-ready", "exit\n", false,
+        std::string(kClipTools) + R"(,"l10n":{"pt":{"name":"Esboço","clip_actions":{"blur":"Desfocar"}}})");
+    InstallStub("stub-menu-new", "exit\n", false, kClipTools);
+    const InstalledAddon setting = InstallStub(
+        "stub-menu-setting", "exit\n", false,
+        std::string(kClipTools) + R"(,"settings":[{"id":"key","type":"text","title":"API key","required":true}])");
+    const InstalledAddon off = InstallStub("stub-menu-off", "exit\n", false, kClipTools);
+    InstallStub("stub-menu-saved", "exit\n");  // no clip action
+    const fs::path folder = DevFolder("stub-menu-dev", "exit\n");
+
+    DevRig      rig;  // language pt-BR
+    std::string error;
+    for (const InstalledAddon* a : {&ready, &setting, &off}) REQUIRE(ApproveAddon(*a, error));
+    std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    for (AddonApproval& a : approvals)
+        if (a.id == "stub-menu-off") a.disabled = true;
+    REQUIRE(SaveAddonApprovals(approvals));
+    rig.host.Scan();
+    AddonManifest m;
+    REQUIRE_MESSAGE(rig.host.LinkDev(folder.wstring(), m, error), error);
+
+    const auto find = [](const std::vector<AddonClipActions>& list, const std::string& id) -> const AddonClipActions* {
+        for (const AddonClipActions& a : list)
+            if (a.id == id) return &a;
+        return nullptr;
+    };
+    std::vector<AddonClipActions> list = rig.host.ClipActions();
+    const AddonClipActions*       a    = find(list, "stub-menu-ready");
+    REQUIRE(a);
+    CHECK(a->state == AddonActionsState::kReady);
+    CHECK(a->name == "Esboço");  // pt-BR falls back to pt
+    REQUIRE(a->actions.size() == 1);
+    CHECK(a->actions[0].id == "blur");
+    CHECK(a->actions[0].title == "Desfocar");
+    CHECK_FALSE(a->dev);
+    REQUIRE(find(list, "stub-menu-new"));
+    CHECK(find(list, "stub-menu-new")->state == AddonActionsState::kNotAllowed);
+    REQUIRE(find(list, "stub-menu-setting"));
+    CHECK(find(list, "stub-menu-setting")->state == AddonActionsState::kNeedsSetting);
+    REQUIRE(find(list, "stub-menu-off"));
+    CHECK(find(list, "stub-menu-off")->state == AddonActionsState::kOff);
+    CHECK_FALSE(find(list, "stub-menu-saved"));
+    a = find(list, "stub-menu-dev");
+    REQUIRE(a);
+    CHECK(a->dev);
+    CHECK(a->state == AddonActionsState::kReady);
+    CHECK(a->name == "Dev stub");
+    CHECK(list.back().id == "stub-menu-dev");  // after the installed ones
+
+    // A setting saved, or the add-on asking for more than was allowed, changes its state at once.
+    rig.host.SettingsSaved("stub-menu-setting", ParseJson(R"({"key":"abc"})"));
+    RewriteFile(folder / "addon.json", R"("scopes":["clip_read")", R"("scopes":["control","clip_read")");
+    list = rig.host.ClipActions();
+    CHECK(find(list, "stub-menu-setting")->state == AddonActionsState::kReady);
+    CHECK(find(list, "stub-menu-dev")->state == AddonActionsState::kNotAllowed);
+
+    rig.on = false;  // the Developer switch off: its add-ons aren't offered
+    CHECK_FALSE(find(rig.host.ClipActions(), "stub-menu-dev"));
+
+    for (const char* id : ids) fs::remove_all(fs::path(AddonsRoot()) / id);
+}
+
 TEST_CASE("addons dev: the copy follows a linked file, skips a linked folder and clears the last one") {
     const DevCleanup dev;
     const fs::path   src  = fs::path(Instance().data_dir) / "dev-src" / "links";

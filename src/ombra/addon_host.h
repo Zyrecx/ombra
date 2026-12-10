@@ -120,6 +120,24 @@ struct AddonRunInfo {
     std::string  text;           // from its last `progress`
 };
 
+// Why an add-on's clip actions wouldn't start now, judged without starting it (the entry's hash
+// is checked only at launch).
+enum class AddonActionsState {
+    kReady,
+    kOff,           // turned off after crashing
+    kNotAllowed,    // never allowed, or it asks for more than was
+    kNeedsSetting,  // a required setting is empty
+};
+
+// An add-on's clip actions as the clip menu lists them, its text in Ombra's language.
+struct AddonClipActions {
+    std::string                  id;
+    std::string                  name;
+    std::vector<AddonClipAction> actions;
+    bool                         dev = false;  // a developer's linked add-on
+    AddonActionsState            state = AddonActionsState::kReady;
+};
+
 // The exit code of a run the user cancelled.
 inline constexpr DWORD kAddonCancelledExit = ERROR_CANCELLED;
 
@@ -161,6 +179,11 @@ public:
     // of its folder with its manifest read again; an empty `action` picks its first.
     bool RunClipAction(const std::string& id, const std::string& action, const std::wstring& clip,
                        std::string& error);
+
+    // Every installed add-on with a clip action, then the linked developer's ones while the
+    // Developer switch is on (their manifests read again), each with the state RunClipAction's own
+    // checks would give it. Reads the approvals file.
+    std::vector<AddonClipActions> ClipActions() const;
 
     size_t Running() const;
     std::vector<AddonRunInfo> Runs() const;

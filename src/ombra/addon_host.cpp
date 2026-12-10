@@ -468,6 +468,50 @@ std::vector<InstalledAddon> AddonHost::Installed() const {
     return installed_;
 }
 
+std::vector<AddonClipActions> AddonHost::ClipActions() const {
+    std::vector<std::pair<AddonManifest, bool>> manifests;  // and whether it's a developer's
+    std::vector<std::wstring>                   dev_folders;
+    JsonValue                                   stored;
+    const bool dev_on = dev_enabled_ && dev_enabled_();  // reads the config: not under mutex_
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const InstalledAddon& a : installed_)
+            if (!a.manifest.clip_actions.empty()) manifests.emplace_back(a.manifest, false);
+        if (dev_on)
+            for (const AddonDevLink& l : dev_links_) dev_folders.push_back(l.folder);
+        stored = stored_settings_;
+    }
+    // As RunClipAction reads a developer's add-on: one it would refuse to read isn't listed.
+    for (const std::wstring& folder : dev_folders) {
+        std::string                  error;
+        std::optional<AddonManifest> m = ReadAddonManifest(folder, error);
+        if (m && m->api <= kApiVersionMax && !m->clip_actions.empty() &&
+            std::none_of(manifests.begin(), manifests.end(), [&](const auto& e) { return e.first.id == m->id; }))
+            manifests.emplace_back(std::move(*m), true);
+    }
+    const std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    const std::string                language  = language_ ? language_() : std::string("en");
+    std::vector<AddonClipActions>    out;
+    for (const auto& [m, dev] : manifests) {
+        const AddonApproval* approval = nullptr;
+        for (const AddonApproval& a : approvals)
+            if (a.id == m.id) approval = &a;
+        AddonClipActions entry;
+        if (MissingRequiredSetting(m, AddonSettingValues(m, stored.Find(m.id))))
+            entry.state = AddonActionsState::kNeedsSetting;
+        if (AddonApprovalProblem(m, approval, dev))
+            entry.state = approval && approval->dev == dev && approval->disabled ? AddonActionsState::kOff
+                                                                                 : AddonActionsState::kNotAllowed;
+        const AddonManifest shown = LocalizedAddonManifest(m, language);
+        entry.id      = m.id;
+        entry.name    = shown.name;
+        entry.actions = shown.clip_actions;
+        entry.dev     = dev;
+        out.push_back(std::move(entry));
+    }
+    return out;
+}
+
 size_t AddonHost::Running() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return runs_.size();

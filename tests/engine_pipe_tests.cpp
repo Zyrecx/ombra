@@ -459,6 +459,8 @@ TEST_CASE("engine pipe: addon_run goes to the add-on host, internal only") {
 
     // Runs and cancelling are the overlay's; an app has no clip of its own to read or write.
     CHECK(rig.Request("addon_runs").Find("runs")->arr.empty());
+    CHECK(rig.Request("addon_clip_actions").Find("addons")->arr.empty());
+    CHECK(IsBool(rig.ApiRequest("addon_clip_actions").Find("ok"), false));
     JsonValue cancel = JsonValue::MakeObject();
     cancel.Set("addon", JsonValue::MakeStr("not-running"));
     CHECK(rig.Request("addon_cancel", cancel).Find("error")->str == "that add-on isn't running");
