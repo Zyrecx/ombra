@@ -967,6 +967,10 @@ msgstr "Перехват"
 msgid "Polling"
 msgstr "Опрос"
 
+#: src/ombra-ui/screens.cpp
+msgid "What's new"
+msgstr "Что нового"
+
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp
 msgid "Press {0} to save your replay"
@@ -1129,6 +1133,60 @@ msgid_plural "Press {0} to save the last {1} seconds"
 msgstr[0] "{0} — сохранить последнюю {1} секунду"
 msgstr[1] "{0} — сохранить последние {1} секунды"
 msgstr[2] "{0} — сохранить последние {1} секунд"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is ready"
+msgstr "Версия {0} готова"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "{0} is out"
+msgstr "Вышла версия {0}"
+
+#: src/ombra-ui/screens.cpp
+msgid "Update now"
+msgstr "Обновить сейчас"
+
+#: src/ombra-ui/screens.cpp
+msgid "Download"
+msgstr "Скачать"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "You have {0}. One release since."
+msgstr "У вас версия {0}. С тех пор вышел один выпуск."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "You have {0}. {1} releases since."
+msgstr "У вас версия {0}. Новых выпусков с тех пор: {1}."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "You have {0}."
+msgstr "У вас версия {0}."
+
+#: src/ombra-ui/screens.cpp
+msgid "Notes for earlier releases are on the release page."
+msgstr "Описания более ранних выпусков есть на странице выпусков."
+
+#: src/ombra-ui/screens.cpp
+msgid "Later"
+msgstr "Позже"
+
+#: src/ombra-ui/screens.cpp
+msgid "Ombra restarts to update, which empties the replay buffer."
+msgstr "Для обновления Ombra перезапустится, и буфер повтора очистится."
+
+#: src/ombra-ui/screens.cpp
+msgid "Opens the download page in your browser."
+msgstr "Откроет страницу загрузки в браузере."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/screens.cpp
+msgid "Update it with: {0}"
+msgstr "Обновить можно командой: {0}"
 
 #: src/ombra-ui/screens.cpp
 msgid "MB/min"
@@ -3035,6 +3093,18 @@ msgstr "Оригинал оставлен"
 #: src/ombra-ui/toast_window.cpp
 msgid "Trim not saved"
 msgstr "Обрезка не сохранена"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "New clip saved"
+msgstr "Сохранён новый клип"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Add-on finished"
+msgstr "Дополнение завершило работу"
+
+#: src/ombra-ui/toast_window.cpp
+msgid "Add-on failed"
+msgstr "Ошибка дополнения"
 
 #: src/ombra-ui/toast_window.cpp
 msgid "Screenshot saved"

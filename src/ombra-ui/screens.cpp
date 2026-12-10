@@ -1027,7 +1027,7 @@ void HomeScreen::OpenWhatsNew() {
     const bool seeded = update_seeded_;
     if (offer == UpdateOffer::Install) {
         sheet->confirm_text = L"Update now";
-        sheet->cancel_text = L"Later";
+        sheet->cancel_text = N_(L"Later");
         sheet->foot = ombra::Tr(L"" OMBRA_PRODUCT_NAME " restarts to update, which empties the replay buffer.");
         sheet->on_confirm = [this, seeded]() {
             if (!host_ || seeded) return;  // a --drive seed never reaches the engine
@@ -1041,7 +1041,7 @@ void HomeScreen::OpenWhatsNew() {
         };
     } else if (offer == UpdateOffer::Download) {
         sheet->confirm_text = L"Download";
-        sheet->cancel_text = L"Later";
+        sheet->cancel_text = N_(L"Later");
         sheet->foot = ombra::Tr(L"Opens the download page in your browser.");
         sheet->on_confirm = [this, url = Utf8ToWide(update_.page_url)]() {
             if (host_) host_->CloseOverlay();  // the browser takes the foreground

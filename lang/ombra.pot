@@ -1156,6 +1156,10 @@ msgid "Notes for earlier releases are on the release page."
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
+msgid "Later"
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
 msgid "Ombra restarts to update, which empties the replay buffer."
 msgstr ""
 
