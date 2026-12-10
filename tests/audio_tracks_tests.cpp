@@ -289,6 +289,53 @@ TEST_CASE("audio hub: a whole loopback buffer arriving at once after a silence l
     CHECK(std::abs(double(*resumed) - double(kResume)) <= 2.0);
 }
 
+// A source that delivers more audio than time passed (a burst after the PC wakes from sleep, or a
+// device clock running fast for days) used to stay ahead of its own stamps for good: packets behind
+// the write position were concatenated, so every one after the burst landed seconds in the future.
+// Once that lead passed the staging reach, the encoder found nothing for "now" and every clip and
+// recording was silent until Ombra restarted. The stamps win once a packet is that far behind.
+TEST_CASE("audio hub: a source that ran ahead of its stamps comes back in place") {
+    constexpr int64_t kFreq   = 10'000'000;
+    constexpr int64_t kOrigin = 1'000'000;
+    constexpr int64_t kPacket = 480;  // 10 ms
+    constexpr int64_t kBurst  = 5 * kRate;
+    auto qpc_at = [](int64_t frame) { return kOrigin + frame * kFreq / kRate; };
+    const int64_t lag = static_cast<int64_t>(AudioTrackHub::kLagSeconds * kRate);
+
+    AudioTrackHub hub(kOrigin, kFreq, 192, AudioTrackHub::SizeFor(20.0, 192, 0));
+    hub.SetSources({{"A", "a"}}, false);
+    std::vector<int16_t> packet(kPacket * 2);
+    auto fill = [&](int64_t first, double amplitude) {
+        for (int64_t i = 0; i < kPacket; ++i) {
+            const int16_t v = static_cast<int16_t>(std::lround(
+                amplitude * 32767.0 * std::sin(2.0 * std::numbers::pi * 1000.0 * double(first + i) / kRate)));
+            packet[i * 2] = packet[i * 2 + 1] = v;
+        }
+    };
+    // Paced to 1 s; then 5 s of near-silence all stamped at 1 s; then paced again to 8 s.
+    for (int64_t now = 2 * kPacket; now <= 8 * kRate + 2 * kPacket; now += kPacket) {
+        if (now % (2 * kPacket) == 0) hub.EncodeThrough(qpc_at(now - lag));
+        const int64_t first = now - 2 * kPacket;
+        if (first == kRate) {
+            fill(first, 0.001);
+            for (int64_t f = 0; f < kBurst; f += kPacket) hub.Append(0, packet.data(), packet.size(), qpc_at(first));
+        }
+        if (first < 8 * kRate) {
+            fill(first, 0.5);
+            hub.Append(0, packet.data(), packet.size(), qpc_at(first));
+        }
+    }
+
+    const auto tracks = hub.Collect(qpc_at(0), qpc_at(8 * kRate));
+    REQUIRE(tracks.size() == 1);
+    const Pcm pcm = DecodeAudio(MuxWithFixtureVideo(L"hub_ran_ahead.mp4", tracks), 0);
+    const size_t window = kRate / 10;
+    REQUIRE(pcm.Seconds() > 7.9);
+    CHECK(ToneAmplitude(pcm, 1000.0, kRate / 2, window) == doctest::Approx(0.5).epsilon(0.06));
+    CHECK(ToneAmplitude(pcm, 1000.0, 3 * kRate, window) == doctest::Approx(0.5).epsilon(0.06));
+    CHECK(ToneAmplitude(pcm, 1000.0, 7 * kRate, window) == doctest::Approx(0.5).epsilon(0.06));
+}
+
 // audio.sources edited while recording (the audio target watcher's SetSources): a source removed
 // from the middle of the list must not shift the others, a source added later starts a track of
 // its own from now on without counting the time before it as lost, and every track that still

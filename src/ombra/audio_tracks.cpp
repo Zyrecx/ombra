@@ -21,6 +21,9 @@ constexpr int64_t kIdleFrames   = static_cast<int64_t>(AudioTrackHub::kIdleSecon
 // A capture that resumes more than this after its last packet is re-placed by QPC; anything
 // closer is packet jitter and is concatenated, so 1-sample QPC rounding never opens a gap.
 constexpr int64_t kGapToleranceFrames = AudioTrackHub::kSampleRate * 30 / 1000;
+// A packet this far behind the source's write position re-places it by QPC (Append). More than a
+// loopback client's whole 200 ms buffer, which LoopbackStampRepair restamps to end at its pass.
+constexpr int64_t kResyncFrames = AudioTrackHub::kSampleRate * 250 / 1000;
 constexpr int64_t kMixChunkFrames     = 8 * kFrameSamples;
 
 int64_t FloorDiv(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
@@ -40,6 +43,7 @@ struct AudioTrackHub::Source {
     int64_t              encoded_through = INT64_MIN;
     int64_t              last_audible_qpc = 0;  // QPC of the last packet with an audible sample
     int                  audible_threshold = AudioTrackSource::kAudibleLoopback;
+    int64_t              resync_logged_at = INT64_MIN / 2;  // timeline frame of the last resync logged
 
     int16_t* At(int64_t frame) { return buf.data() + static_cast<size_t>(frame % kStageFrames) * 2; }
 };
@@ -266,6 +270,18 @@ int64_t AudioTrackHub::Append(size_t source, const int16_t* samples, size_t samp
             int16_t* d = s.At(f);
             d[0] = d[1] = 0;
         }
+        s.write_pos = pos;
+    } else if (pos >= 0 && pos + kResyncFrames < s.write_pos) {
+        // The source delivered more audio than time passed (a burst after the PC wakes from sleep,
+        // or a device clock running fast) and runs ahead of its own stamps. Concatenating would keep
+        // it there for good, and past the staging reach every track goes silent until a restart:
+        // the stamps win. What it had staged from here on is overwritten as packets arrive.
+        if (pos - s.resync_logged_at >= 10 * AudioTrackHub::kSampleRate) {
+            Log::Warn("audio: source %zu ran %lld ms ahead of its stamps; placing it by them again", source,
+                      static_cast<long long>((s.write_pos - pos) * 1000 / AudioTrackHub::kSampleRate));
+            s.resync_logged_at = pos;
+        }
+        s.oldest    = (std::min)(s.oldest, pos);
         s.write_pos = pos;
     }
     if (s.encoded_through > s.write_pos) {
