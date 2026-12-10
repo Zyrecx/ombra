@@ -5702,6 +5702,23 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     CHECK(prompt->Field().error_text == L"Another file has that name");
     prompt->OnKeyDown(VK_ESCAPE);
     CHECK(GetFileAttributesW(b.c_str()) != INVALID_FILE_ATTRIBUTES);
+    // A date alone left in the name is still a rename: no chip of its own.
+    prompt = rename_prompt();
+    prompt->SetText(L"Menu 2026-11-07 clutch");
+    prompt->OnKeyDown(VK_RETURN);
+    CHECK_FALSE(prompt->visible);
+    {
+        const std::wstring dated = sandbox + L"\\Menu 2026-11-07 clutch.mp4";
+        bool found = false;
+        for (size_t i = 0; i < clips.ClipCount(); ++i) {
+            if (clips.ClipPathForTest(static_cast<int>(i)) != dated) continue;
+            found = true;
+            CHECK(clips.ClipGameForTest(static_cast<int>(i)) == L"Clips");
+        }
+        CHECK(found);
+        REQUIRE(MoveFileW(dated.c_str(), b.c_str()));
+        clips.Open(L"");
+    }
     prompt = rename_prompt();
     prompt->SetText(L"Menu clutch");
     prompt->OnKeyDown(VK_RETURN);
@@ -5714,9 +5731,15 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
         for (size_t i = 0; i < clips.ClipCount(); ++i) {
             const std::wstring& p = clips.ClipPathForTest(static_cast<int>(i));
             CHECK(p != b);
-            if (p == renamed) ++found;
+            if (p == renamed) {
+                ++found;
+                // At the top of the folder with no date left in its name: no game chip of its own.
+                CHECK(clips.ClipGameForTest(static_cast<int>(i)) == L"Clips");
+            }
         }
         CHECK(found == 1);
+        const std::vector<std::wstring> shown = clips.GridNamesForTest(0);
+        CHECK(std::find(shown.begin(), shown.end(), L"Menu clutch.mp4") != shown.end());
     }
     REQUIRE(MoveFileW(renamed.c_str(), b.c_str()));  // the rest of the test and its cleanup use b
     DeleteFileW(taken.c_str());
@@ -5734,7 +5757,7 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
         REQUIRE(pos != now.end());
         clips.OnContextMenu(clips.TileCenterForTest(static_cast<int>(pos - now.begin())));
     }
-    REQUIRE(host.menu_count == 5);
+    REQUIRE(host.menu_count == 6);
     CHECK_FALSE(host.menu_items[row(L"Play")].enabled);
     CHECK_FALSE(host.menu_items[row(L"Rename")].enabled);
     CHECK_FALSE(host.menu_items[row(L"Delete")].enabled);

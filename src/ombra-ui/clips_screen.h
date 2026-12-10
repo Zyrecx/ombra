@@ -153,6 +153,7 @@ public:
     // A frame-exact save shown as running at done/total on the open clip (no child process).
     void SetExportForTest(uint32_t done, uint32_t total);
     const std::wstring& ClipPathForTest(int index) const { return clips_[index].path; }
+    const std::wstring& ClipGameForTest(int index) const { return clips_[index].game; }
     // The middle of grid tile `i` (Visible() order) as Layout placed it, unscrolled.
     D2D1_POINT_2F TileCenterForTest(int i) const {
         const D2D1_RECT_F& r = tile_rects_[i];

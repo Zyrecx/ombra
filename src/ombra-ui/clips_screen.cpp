@@ -64,13 +64,31 @@ std::wstring FormatBytes(uint64_t bytes) {
     return TrF(L"{0} MB", {ombra::FormatDecimal((std::max)(1.0, double(bytes) / double(1 << 20)), 0)});
 }
 
+// Whether a file name still holds the date and time a save put in it ("YYYY-MM-DD HH-MM-SS", or
+// with `_` between them: every output.filename choice); one without it was renamed by the user.
+bool HasSaveDate(const std::wstring& stem) {
+    const auto digits = [&](size_t at, size_t n) {
+        for (size_t k = at; k < at + n; ++k)
+            if (!std::iswdigit(stem[k])) return false;
+        return true;
+    };
+    for (size_t i = 0; i + 19 <= stem.size(); ++i)
+        if (digits(i, 4) && stem[i + 4] == L'-' && digits(i + 5, 2) && stem[i + 7] == L'-' && digits(i + 8, 2) &&
+            (stem[i + 10] == L' ' || stem[i + 10] == L'_') && digits(i + 11, 2) && stem[i + 13] == L'-' &&
+            digits(i + 14, 2) && stem[i + 16] == L'-' && digits(i + 17, 2))
+            return true;
+    return false;
+}
+
 // The per-game folder a save went into, else the file name up to its date ("Desktop 2026-10-15
-// 17-49-42" -> "Desktop").
+// 17-49-42" -> "Desktop"). A renamed clip at the top keeps no game: one chip per name would fill
+// the filter row.
 std::wstring GameOf(const std::filesystem::path& file, const std::filesystem::path& root) {
     std::error_code ec;
     const auto rel = std::filesystem::relative(file.parent_path(), root, ec);
     if (!ec && !rel.empty() && rel != L".") return rel.begin()->wstring();
     std::wstring stem = file.stem().wstring();
+    if (!HasSaveDate(stem)) return std::wstring(Tr(L"Clips"));
     for (size_t i = 0; i + 1 < stem.size(); ++i) {
         if (stem[i] == L' ' && std::iswdigit(stem[i + 1])) {
             stem.resize(i);
@@ -78,6 +96,17 @@ std::wstring GameOf(const std::filesystem::path& file, const std::filesystem::pa
         }
     }
     return stem.empty() ? std::wstring(Tr(L"Clips")) : stem;
+}
+
+// A tile's title: the name the user gave it, else its game. The game then leads the caption
+// unless it's only the "Clips" group.
+std::wstring TitleOf(const ClipEntry& clip) {
+    std::wstring stem = std::filesystem::path(clip.path).stem().wstring();
+    return HasSaveDate(stem) ? clip.game : stem;
+}
+std::wstring CaptionOf(const ClipEntry& clip, const std::wstring& tail) {
+    if (TitleOf(clip) == clip.game || clip.game == Tr(L"Clips")) return tail;
+    return clip.game + L"  ·  " + tail;
 }
 
 // Explorer's own thumbnail (its cache answers in a few ms per clip, measured 2026-10-19), as
@@ -1664,8 +1693,8 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
             }
             const float tx = r.left + tpad, my = thumb.bottom + z.space_sm() * s;
             const float lb = LineHeight(TypeRole::Label) * s;
-            p.Text(clip.game, TypeRole::Label, D2D1::RectF(tx, my, r.right - tpad, my + lb), c.text, {TextAlign::Leading, false, true});
-            p.Text(FormatWhen(clip.written) + L"  ·  " + FormatBytes(clip.bytes), TypeRole::Caption,
+            p.Text(TitleOf(clip), TypeRole::Label, D2D1::RectF(tx, my, r.right - tpad, my + lb), c.text, {TextAlign::Leading, false, true});
+            p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatBytes(clip.bytes)), TypeRole::Caption,
                    D2D1::RectF(tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s), c.text3,
                    {TextAlign::Leading, false, true});
         }
@@ -1684,8 +1713,9 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
     const ClipEntry& clip = clips_[selected_];
     const float lb = LineHeight(TypeRole::Label) * s;
     const D2D1_RECT_F title_r = D2D1::RectF(bounds_.left, bounds_.top, close_btn_.bounds.left - z.space_sm() * s, bounds_.top + lb);
-    p.Text(clip.game, TypeRole::Label, title_r, c.text, {TextAlign::Leading, false, true});
-    p.Text(FormatWhen(clip.written) + L"  ·  " + FormatBytes(clip.bytes) + L"  ·  " + std::filesystem::path(clip.path).filename().wstring(),
+    p.Text(TitleOf(clip), TypeRole::Label, title_r, c.text, {TextAlign::Leading, false, true});
+    p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatBytes(clip.bytes) + L"  ·  " +
+                               std::filesystem::path(clip.path).filename().wstring()),
            TypeRole::Caption, D2D1::RectF(title_r.left, title_r.bottom, title_r.right, title_r.bottom + LineHeight(TypeRole::Caption) * s),
            c.text3, {TextAlign::Leading, false, true});
     close_btn_.Draw(dc, theme, s);
