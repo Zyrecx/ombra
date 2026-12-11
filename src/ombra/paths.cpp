@@ -94,6 +94,11 @@ bool SetupCompleted() {
     return !path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
+bool FirstRunDone() {
+    const std::wstring& dir = Instance().config_dir;
+    return !dir.empty() && GetFileAttributesW((dir + L"\\first_run_done").c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
 std::wstring FallbackClipsDir() {
     if (Instance().isolated) return Instance().data_dir + L"\\fallback-clips";
     PWSTR base = nullptr;

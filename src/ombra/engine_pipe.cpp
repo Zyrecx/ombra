@@ -1,6 +1,7 @@
 // HandlePipeRequest: every request type the engine answers over \\.\pipe\OmbraEngine.
 
 #include "ombra/engine_pipe.h"
+#include "ombra/addon_catalog.h"
 #include "ombra/addon_host.h"
 #include "ombra/i18n.h"
 #include "ombra/brand.h"
@@ -502,6 +503,8 @@ struct PipeRequest {
     JsonValue OnAddonInstallOffer();
     JsonValue OnAddonInstall();
     JsonValue OnAddonInstallDrop();
+    JsonValue OnAddonCatalog();
+    JsonValue OnAddonFetchCancel();
     JsonValue OnAddonUninstall();
     JsonValue OnAddonCancel();
     JsonValue OnApiClipRead();
@@ -1830,14 +1833,24 @@ JsonValue ScopeNames(AddonScopes set) {
 }
 }  // namespace
 
-// Install from a folder: the add-on as its access card shows it, copied aside under "token".
+// Install from a folder, or from the catalog ({"addon", "version"} as addon_catalog listed it:
+// downloaded first, so it may take minutes; addon_fetch_cancel ends it). The add-on as its access
+// card shows it, copied aside under "token".
 JsonValue PipeRequest::OnAddonInstallOffer() {
     if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
-    const JsonValue* folder = req.Find("folder");
-    if (!folder || folder->type != JsonValue::Type::String || folder->str.empty())
-        return InternalResult(false, "expected {\"folder\"}, an absolute path");
-    std::string                            error;
-    const std::optional<AddonInstallOffer> offer = api->addons->OfferInstall(WideFromUtf8(folder->str), error);
+    const JsonValue*                 folder  = req.Find("folder");
+    const JsonValue*                 addon   = req.Find("addon");
+    const JsonValue*                 version = req.Find("version");
+    std::string                      error;
+    std::optional<AddonInstallOffer> offer;
+    if (folder && folder->type == JsonValue::Type::String && !folder->str.empty()) {
+        offer = api->addons->OfferInstall(WideFromUtf8(folder->str), error);
+    } else if (addon && addon->type == JsonValue::Type::String && version && version->type == JsonValue::Type::String) {
+        if (!api->addon_catalog) return InternalResult(false, "this engine has no add-on catalog");
+        offer = api->addon_catalog->Offer(addon->str, version->str, error);
+    } else {
+        return InternalResult(false, "expected {\"folder\"}, an absolute path, or {\"addon\", \"version\"}");
+    }
     if (!offer) return InternalResult(false, error.c_str());
     const AddonManifest& m    = offer->manifest;
     JsonValue            resp = InternalResult(true);
@@ -1873,6 +1886,48 @@ JsonValue PipeRequest::OnAddonInstall() {
     JsonValue resp = InternalResult(true);
     resp.Set("addon", JsonValue::MakeStr(id));
     return resp;
+}
+
+// The catalog's add-ons, the newest version of each this Ombra runs, its text in Ombra's language;
+// {"refresh": true} fetches it first (seconds). "missing": nothing is published at its address.
+JsonValue PipeRequest::OnAddonCatalog() {
+    if (!api || !api->addons || !api->addon_catalog) return InternalResult(false, "this engine has no add-on catalog");
+    const JsonValue*                    refresh = req.Find("refresh");
+    const AddonCatalogService::Listing  listing =
+        api->addon_catalog->List(refresh && refresh->type == JsonValue::Type::Bool && refresh->b);
+    JsonValue resp = InternalResult(true);
+    if (!listing.fetch.ok) resp.Set("fetch_error", JsonValue::MakeStr(listing.fetch.error));
+    if (listing.fetch.missing) resp.Set("missing", JsonValue::MakeBool(true));
+    JsonValue list = JsonValue::MakeArray();
+    if (listing.catalog) {
+        resp.Set("fetched", JsonValue::MakeNum(static_cast<double>(listing.fetched_unix)));
+        const std::string        language = api->addons->Language();
+        std::vector<std::string> seen;
+        for (const AddonCatalogEntry& e : listing.catalog->entries) {
+            if (std::find(seen.begin(), seen.end(), e.id) != seen.end()) continue;
+            seen.push_back(e.id);
+            const AddonCatalogEntry* newest = NewestAddonEntry(*listing.catalog, e.id, kApiVersionMax);
+            if (!newest) continue;
+            const AddonCatalogText text = LocalizedCatalogText(*newest, language);
+            JsonValue              item = JsonValue::MakeObject();
+            item.Set("addon", JsonValue::MakeStr(newest->id));
+            item.Set("version", JsonValue::MakeStr(AddonVersionText(newest->version)));
+            item.Set("name", JsonValue::MakeStr(text.name.empty() ? newest->id : text.name));
+            item.Set("author", JsonValue::MakeStr(newest->author));
+            item.Set("description", JsonValue::MakeStr(text.description));
+            item.Set("size", JsonValue::MakeNum(static_cast<double>(newest->size)));
+            if (newest->published_unix)
+                item.Set("published", JsonValue::MakeNum(static_cast<double>(newest->published_unix)));
+            list.arr.push_back(std::move(item));
+        }
+    }
+    resp.Set("addons", std::move(list));
+    return resp;
+}
+
+JsonValue PipeRequest::OnAddonFetchCancel() {
+    if (api && api->addon_catalog) api->addon_catalog->Cancel();
+    return InternalResult(true);
 }
 
 JsonValue PipeRequest::OnAddonInstallDrop() {
@@ -2402,6 +2457,8 @@ constexpr PipeCommand kPipeCommands[] = {
     {"addon_install_offer",       false, &PipeRequest::OnAddonInstallOffer},
     {"addon_install",             false, &PipeRequest::OnAddonInstall},
     {"addon_install_drop",        false, &PipeRequest::OnAddonInstallDrop},
+    {"addon_catalog",             false, &PipeRequest::OnAddonCatalog},  // a refresh runs a child
+    {"addon_fetch_cancel",        false, &PipeRequest::OnAddonFetchCancel},
     {"addon_uninstall",           true,  &PipeRequest::OnAddonUninstall},  // drops its stored settings
     {"addon_cancel",              false, &PipeRequest::OnAddonCancel},
 };

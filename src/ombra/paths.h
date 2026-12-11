@@ -43,6 +43,8 @@ std::wstring FallbackClipsDir();
 // Stricter than first_run_done, which also appears once the setup stops asking. Empty if unresolvable.
 std::wstring SetupCompletedPath();
 bool SetupCompleted();
+// first_run_done is in config_dir: the setup has finished or stopped asking.
+bool FirstRunDone();
 
 std::wstring ThumbsDir();
 std::wstring MonitorThumbPath(const std::string& device);

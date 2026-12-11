@@ -310,7 +310,17 @@
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      Ends a developer's link (a "broken" one too): the link, its permission, its
 //                      last run's log and copy; its sandbox and settings stay. Refused while it runs.
+//   addon_catalog   -> {"refresh"?:bool}
+//                   <- {"ok":true, "addons":[{"addon", "version", "name", "author", "description",
+//                       "size", "published"?}], "fetched"?:number, "fetch_error"?:string,
+//                       "missing"?:true} | {"ok":false, "error":string}
+//                      The cached catalog's newest runnable version of each add-on, text in
+//                      ui.language; "refresh" fetches it first (a child; seconds). "missing": the
+//                      catalog's address answers 404 (nothing published there).
+//   addon_fetch_cancel -> {}   <- {"ok":true}   Ends every catalog fetch and download in flight.
 //   addon_install_offer -> {"folder":string}   (absolute; install from a folder)
+//                       or {"addon":string, "version":string}   (from addon_catalog's list: the
+//                          zip is downloaded and checked first, which may take minutes)
 //                   <- {"ok":true, "token", "addon", "name", "author", "version", "description",
 //                       "access":"confined"|"full", "scopes":[string], "clip_actions":[title],
 //                       "games":[string], "settings":number, "replaces"?, "new_scopes"?:[string],

@@ -38,6 +38,9 @@ std::string                 AddonVersionText(const AddonVersion& v);
 // kAddonIdMaxChars: "motion-blur", "ombra.league".
 bool ValidAddonId(const std::string& id);
 
+// An l10n key: "de", "pt-BR", "zh-Hant".
+bool ValidAddonLanguageCode(const std::string& code);
+
 // What an add-on may do through its connection. The first four are the public API's (spec-app-api
 // "Scopes"); the rest are add-on only.
 enum class AddonScope : uint32_t {

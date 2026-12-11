@@ -161,6 +161,7 @@ add_library(ombra_core STATIC
     src/ombra/update.cpp
     src/ombra/cli.cpp
     src/ombra/addon_manifest.cpp
+    src/ombra/addon_catalog.cpp
     src/ombra/addon_host.cpp
     src/ombra/addon_dev.cpp
     src/ombra/derived_clip.cpp
@@ -288,6 +289,7 @@ add_executable(ombra-tests
     tests/flight_recorder_tests.cpp
     tests/crash_upload_tests.cpp
     tests/diagnostics_tests.cpp
+    tests/addon_catalog_tests.cpp
     tests/zip_reader_tests.cpp
     tests/gpu_encode_tests.cpp
     tests/pipeline_gpu_tests.cpp

@@ -342,6 +342,8 @@ std::string ReadSmallFile(const std::wstring& path, bool& ok) {
 
 }  // namespace
 
+bool ValidAddonLanguageCode(const std::string& code) { return ValidLanguageCode(code); }
+
 std::optional<AddonVersion> ParseAddonVersion(const std::string& text) {
     uint32_t parts[3]{};
     size_t   i = 0;

@@ -24,6 +24,11 @@ a part of Ombra. This isn't legal advice.
 An add-on is a folder with `addon.json` and its files. Ombra installs it to
 `%LOCALAPPDATA%\Ombra\addons\<id>\<version>\`.
 
+A release is a zip of that folder: `addon.json` at the zip's root, or inside its one top folder.
+Ombra reads stored and deflated files only (no ZIP64, encryption or links), up to 10,000 files
+and 256 MB unpacked; the zip itself may be up to 64 MB. The `id` and `version` inside must be the
+ones the catalog lists for it.
+
 ```json
 {
   "id": "mirror",

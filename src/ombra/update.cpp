@@ -374,6 +374,12 @@ std::string Sha256File(const std::wstring& path) {
     return hash;
 }
 
+std::string Sha256Hex(std::string_view data) {
+    Sha256 h;
+    h.Update(data.data(), data.size());
+    return h.Finish();
+}
+
 std::string Sha256OfFile(HANDLE file) {
     Sha256               h;
     std::vector<uint8_t> buf(1 << 16);
@@ -518,10 +524,7 @@ bool DirWritable(const std::wstring& dir) {
     return true;
 }
 
-bool SetupFinished() {
-    const std::wstring& dir = Instance().config_dir;
-    return !dir.empty() && GetFileAttributesW((dir + L"\\first_run_done").c_str()) != INVALID_FILE_ATTRIBUTES;
-}
+bool SetupFinished() { return FirstRunDone(); }
 
 std::wstring StatePath() {
     const std::wstring dir = UpdatesDir();

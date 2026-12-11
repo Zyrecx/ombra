@@ -18,6 +18,7 @@
 #include "ombra/diagnostics.h"
 #include "ombra/die.h"
 #include "ombra/version.h"
+#include "ombra/addon_catalog.h"
 #include "ombra/addon_host.h"
 #include "ombra/amf_probe.h"
 #include "ombra/encode_target.h"
@@ -678,6 +679,7 @@ int RunEngine(int argc, wchar_t** argv) {
     if (argc > 1 && std::wstring(argv[1]) == L"amfprobe") return RunAmfProbeChild();
     // The update check (update.h): same reasons, it runs beside the engine and owns nothing of it.
     if (argc > 1 && std::wstring(argv[1]) == L"update-check") return RunUpdateCheckChild(argc, argv);
+    if (argc > 1 && std::wstring(argv[1]) == L"addon-fetch") return RunAddonFetchChild(argc, argv);
     // Crash reports (crash_upload.h): the same.
     if (argc > 1 && std::wstring(argv[1]) == L"crash-upload") return crash_upload::RunUploadChild();
     // Send logs (Settings > Diagnostics): the UI writes the zip and runs this, so it works without
@@ -939,6 +941,7 @@ int RunEngine(int argc, wchar_t** argv) {
         }
     }
     std::unique_ptr<AddonHost>  addon_host;  // before pipe_server: handlers reach it via pipe_api
+    std::unique_ptr<AddonCatalogService> addon_catalog;  // the same
     std::unique_ptr<PipeServer> pipe_server;
     LogRssStage("process start");
 
@@ -1693,6 +1696,8 @@ int RunEngine(int argc, wchar_t** argv) {
         });
         addon_host->Scan();
         pipe_api.addons = addon_host.get();
+        addon_catalog   = std::make_unique<AddonCatalogService>(*addon_host);
+        pipe_api.addon_catalog = addon_catalog.get();
         // A failed Start() here means another ombra.exe instance already owns the pipe's single-
         // instance mutex (pipe.cpp) — i.e. this IS the "Ombra is already running" case, not merely
         // "no pipe available". The message says so explicitly rather than the more generic wording
@@ -1972,6 +1977,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // Pipe server first: stops accepting requests and joins every client worker before anything a
     // handler can reach (the tray, the hotkeys, then the supervisor's accessors) starts tearing down.
     // Running add-ons before it: their connections are its clients.
+    if (addon_catalog) addon_catalog->Stop();  // a download holds its request's connection
     if (addon_host) addon_host->Stop();
     if (pipe_server) pipe_server->Stop();
     g_updater_for_engine = nullptr;

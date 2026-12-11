@@ -87,6 +87,7 @@ std::vector<AddonApproval> LoadLocked() {
         a.entry_sha256 = StringOf(entry, "entry_sha256");
         const JsonValue* dev = entry.Find("dev");
         a.dev                = dev && dev->type == JsonValue::Type::Bool && dev->b;
+        a.source             = StringOf(entry, "source");
         if (!ValidAddonId(a.id) || (a.dev ? !a.entry_sha256.empty() : a.entry_sha256.size() != 64)) continue;
         a.scopes = ScopesFrom(entry.Find("scopes"));
         const std::string access = StringOf(entry, "access");
@@ -114,6 +115,7 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
         entry.Set("disabled", JsonValue::MakeBool(a.disabled));
         if (a.off) entry.Set("off", JsonValue::MakeBool(true));
         if (a.dev) entry.Set("dev", JsonValue::MakeBool(true));
+        if (!a.source.empty()) entry.Set("source", JsonValue::MakeStr(a.source));
         list.arr.push_back(std::move(entry));
     }
     JsonValue root = JsonValue::MakeObject();
@@ -672,7 +674,8 @@ bool AddonHost::BusyLocked(const std::string& id) const {
            std::any_of(runs_.begin(), runs_.end(), [&](const std::unique_ptr<Run>& r) { return r->id == id; });
 }
 
-std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& folder, std::string& error) {
+std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& folder, std::string& error,
+                                                         const std::string& source) {
     std::error_code ec;
     if (!fs::path(folder).is_absolute() || !fs::is_directory(folder, ec)) {
         error = "that folder can't be found";
@@ -686,6 +689,7 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
     const std::wstring staging = AddonStagingRoot();
     Offer              offer;
     offer.token = RandomToken();
+    offer.source = source;
     if (staging.empty() || offer.token.empty()) {
         error = "couldn't make room for the add-on";
         return std::nullopt;
@@ -826,6 +830,7 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
             AddonApproval a;
             a.id           = m.id;
             a.entry_sha256 = offer.entry_sha256;
+            a.source       = offer.source;
             a.scopes       = m.scopes;
             a.access       = m.access;
             for (const AddonApproval& old : LoadAddonApprovals())

@@ -6,16 +6,20 @@
 #include "support/media_probe.h"
 #include "support/test_env.h"
 
+#include "ombra/addon_catalog.h"
 #include "ombra/addon_host.h"
 #include "ombra/addon_launch.h"
 #include "ombra/addon_manifest.h"
 #include "ombra/clip_file.h"
 #include "ombra/derived_clip.h"
 #include "ombra/frame_pass.h"
+#include "ombra/json.h"
 #include "ombra/mux.h"
 #include "ombra/paths.h"
 #include "ombra/pipe.h"
 #include "ombra/util.h"
+#include "ombra/update.h"
+#include "ombra/zip_writer.h"
 
 #include <windows.h>
 #include <sddl.h>
@@ -1613,6 +1617,108 @@ std::optional<AddonInstallOffer> Offer(AddonHost& host, const fs::path& folder) 
 }
 
 }  // namespace
+
+// The download runs in a child (this binary, as `addon-fetch`), from a local catalog naming local zips.
+TEST_CASE("addons install: from the catalog, only the zip its hash names and only what it lists") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-cat"};
+    const fs::path         folder = DevFolder("stub-cat", "hello\n");
+    const fs::path         id_dir = fs::path(AddonsRoot()) / "stub-cat";
+    const fs::path         src    = fs::path(Instance().data_dir) / "catalog-src";
+    fs::remove_all(id_dir);
+    fs::remove_all(src);
+    fs::remove(AddonCatalogCachePath());
+    fs::create_directories(src);
+
+    // As a release zip usually is: one top folder.
+    ZipWriter zip;
+    for (const fs::directory_entry& e : fs::recursive_directory_iterator(folder)) {
+        if (!e.is_regular_file()) continue;
+        std::ifstream in(e.path(), std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        zip.Add("stub-cat/" + fs::relative(e.path(), folder).generic_string(), bytes);
+    }
+    zip.Finish();
+    REQUIRE(zip.Write((src / "stub-cat.zip").wstring()));
+    const std::string sha  = Sha256Hex(zip.Bytes());
+    const std::string size = std::to_string(zip.Bytes().size());
+    const std::string url  = NarrowUtf8((src / "stub-cat.zip").wstring());
+    const auto entry = [&](const std::string& id, const std::string& version, const std::string& hash) {
+        JsonValue e = JsonValue::MakeObject();
+        e.Set("id", JsonValue::MakeStr(id));
+        e.Set("version", JsonValue::MakeStr(version));
+        e.Set("api", JsonValue::MakeNum(1));
+        e.Set("type", JsonValue::MakeStr("addon"));
+        e.Set("url", JsonValue::MakeStr(url));
+        e.Set("size", JsonValue::MakeNum(std::stod(size)));
+        e.Set("sha256", JsonValue::MakeStr(hash));
+        return e;
+    };
+    JsonValue list = JsonValue::MakeArray();
+    list.arr.push_back(entry("stub-cat", "0.1.0", sha));
+    list.arr.push_back(entry("stub-cat", "0.2.0", std::string(64, '0')));  // the zip isn't this one
+    list.arr.push_back(entry("other-id", "1.0.0", sha));                   // the zip is stub-cat
+    JsonValue catalog = JsonValue::MakeObject();
+    catalog.Set("catalog", JsonValue::MakeNum(1));
+    catalog.Set("addons", std::move(list));
+    {
+        std::ofstream out(src / "catalog.json", std::ios::binary);
+        WriteJson(out, catalog);
+    }
+    const std::wstring source = (src / "catalog.json").wstring();
+    SetEnvironmentVariableW(L"OMBRA_ADDON_CATALOG", source.c_str());
+    struct EnvReset {
+        ~EnvReset() { SetEnvironmentVariableW(L"OMBRA_ADDON_CATALOG", nullptr); }
+    } env_reset;
+
+    DevRig rig;
+    rig.host.Scan();
+    AddonCatalogService catalogs(rig.host);
+    CHECK_FALSE(catalogs.List(false).catalog);  // nothing fetched yet
+    AddonCatalogService::Listing listing = catalogs.List(true);
+    INFO(listing.fetch.error);
+    REQUIRE(listing.fetch.ok);
+    REQUIRE(listing.catalog);
+    CHECK(listing.catalog->entries.size() == 3);
+    CHECK(listing.fetched_unix > 0);
+
+    std::string error, id;
+    CHECK_FALSE(catalogs.Offer("stub-cat", "0.2.0", error));
+    CHECK(error == "the download doesn't match the catalog's checksum");
+    CHECK_FALSE(catalogs.Offer("other-id", "1.0.0", error));
+    CHECK(error == "the download is stub-cat 0.1.0, not what the catalog lists");
+    CHECK_FALSE(catalogs.Offer("stub-cat", "9.0.0", error));
+    CHECK(error == "the catalog no longer lists that add-on: refresh it");
+    CHECK((!fs::exists(AddonStagingRoot()) || fs::is_empty(AddonStagingRoot())));  // no download left
+
+    std::optional<AddonInstallOffer> offer = catalogs.Offer("stub-cat", "0.1.0", error);
+    INFO(error);
+    REQUIRE(offer);
+    CHECK(offer->manifest.id == "stub-cat");
+    REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
+    CHECK(fs::exists(id_dir / "0.1.0" / "stub.exe"));
+    std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    REQUIRE(approvals.size() == 1);
+    CHECK(approvals[0].source == NarrowUtf8(source));
+    CHECK_FALSE(catalogs.Offer("stub-cat", "0.1.0", error));  // refused before downloading
+    CHECK(error == "version 0.1.0 is already installed");
+    for (const fs::directory_entry& e : fs::directory_iterator(AddonStagingRoot()))
+        CHECK_MESSAGE(false, "left in staging: " << e.path().string());
+
+    // A catalog that isn't there is "missing", and the last good copy stays.
+    fs::remove(src / "catalog.json");
+    listing = catalogs.List(true);
+    CHECK_FALSE(listing.fetch.ok);
+    CHECK(listing.fetch.missing);
+    CHECK(listing.catalog);
+    // Once stopped (engine exit), nothing more is fetched.
+    catalogs.Stop();
+    CHECK(catalogs.List(true).fetch.error == "stopped");
+
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-cat", error), error);
+    fs::remove_all(src);
+    fs::remove(AddonCatalogCachePath());
+}
 
 TEST_CASE("addons install: a folder installs as shown, updates, and uninstalls leaving nothing behind") {
     const DevCleanup       dev;

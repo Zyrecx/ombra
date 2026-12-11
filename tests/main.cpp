@@ -16,12 +16,16 @@
 #include "ombra/util.h"
 
 #include <windows.h>
+#include <shellapi.h>
 
 #include <cstring>
 #include <vector>
 
 namespace ombra::test {
 int RunCrashChild(const char* kind);  // crash_tests.cpp
+}
+namespace ombra {
+int RunAddonFetchChild(int argc, wchar_t** argv);  // addon_catalog.h
 }
 
 // An empty value or "0" counts as unset: shells differ on whether `VAR= cmd` passes an empty
@@ -36,6 +40,12 @@ static bool EnvOn(const wchar_t* name) {
 int main(int argc, char** argv) {
     // crash_tests.cpp runs this binary as the crashing process, in the OMBRA_HOME it set.
     if (argc > 2 && std::strcmp(argv[1], "--crash-child") == 0) return ombra::test::RunCrashChild(argv[2]);
+    // The add-on catalog's download child (addon_catalog.h), run as ombra.exe would be.
+    if (argc > 1 && std::strcmp(argv[1], "addon-fetch") == 0) {
+        int       wargc = 0;
+        wchar_t** wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+        return wargv ? ombra::RunAddonFetchChild(wargc, wargv) : 1;
+    }
     ombra::test::InitTestEnvironment();
 
     bool                gpu   = EnvOn(L"OMBRA_TEST_GPU");
