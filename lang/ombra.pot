@@ -335,6 +335,142 @@ msgid "On"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Save clips from what Ombra keeps"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Start and stop recordings of its own, and mark moments in them"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "See what Ombra is recording, and when games start and end"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Turn Instant Replay on and off"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Read the clip you use it on"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Save a new clip made from it, beside it in Clips"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Show its progress while it works"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't install from that folder"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/screens.cpp
+msgid "OK"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Update {0}?"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Install {0}?"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "From {0}"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "not checked by Ombra"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Full access to your files and network"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Like any program you install. Nothing holds it to the list below: that is its author's own description."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "NEW IN {0}"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "ALREADY ALLOWED"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHAT IT SAYS IT DOES"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHAT IT CAN DO"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHEN IT RUNS"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "When you pick “{0}” on a clip"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "While you play {0}"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Kept apart: it reaches only what is listed here, not your other files, programs or games."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Updating…"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Installing…"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Update"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Install with full access"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Install"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.h
+msgid "Cancel"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "I trust whoever made it with my files"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "I trust {0} with my files"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Add-ons"
@@ -345,7 +481,19 @@ msgid "They add to what Ombra does, each in a process of its own."
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Install from a folder…"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Its settings"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "More"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstall"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
@@ -398,6 +546,19 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 msgid "It has no settings."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstall {0}?"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "It goes with its settings and anything it kept; installing it again starts it fresh."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstalling…"
 msgstr ""
 
 #: src/ombra-ui/clip_player.cpp
@@ -460,11 +621,6 @@ msgstr ""
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Game"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/ui/containers.h
-msgid "Cancel"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -535,12 +691,6 @@ msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "It opens again when the trim is saved."
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
-#: src/ombra-ui/screens.cpp
-msgid "OK"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp

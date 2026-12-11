@@ -876,9 +876,11 @@ void OverlayHost::ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std:
 }
 
 void OverlayHost::ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
-                           std::function<void(int, int)> on_select, std::function<void()> on_close) {
+                           std::function<void(int, int)> on_select, std::function<void()> on_close,
+                           bool end_aligned) {
     auto menu = std::make_unique<MenuPopup>();
     menu->items = std::move(items);
+    menu->end_aligned = end_aligned;
     OpenMenu(std::move(menu), anchor, std::move(on_select), std::move(on_close));
 }
 

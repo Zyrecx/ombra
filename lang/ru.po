@@ -338,6 +338,142 @@ msgid "On"
 msgstr "Вкл"
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Save clips from what Ombra keeps"
+msgstr "Сохранять клипы из того, что хранит Ombra"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Start and stop recordings of its own, and mark moments in them"
+msgstr "Начинать и останавливать собственные записи и отмечать в них моменты"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "See what Ombra is recording, and when games start and end"
+msgstr "Видеть, что записывает Ombra и когда игры начинаются и заканчиваются"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Turn Instant Replay on and off"
+msgstr "Включать и выключать мгновенный повтор"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Read the clip you use it on"
+msgstr "Читать клип, к которому вы его применяете"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Save a new clip made from it, beside it in Clips"
+msgstr "Сохранять новый клип, сделанный из него, рядом с ним в Клипах"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Show its progress while it works"
+msgstr "Показывать свой прогресс во время работы"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't install from that folder"
+msgstr "Не удалось установить из этой папки"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/screens.cpp
+msgid "OK"
+msgstr "ОК"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Update {0}?"
+msgstr "Обновить {0}?"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Install {0}?"
+msgstr "Установить {0}?"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "From {0}"
+msgstr "Из {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "not checked by Ombra"
+msgstr "не проверено Ombra"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Full access to your files and network"
+msgstr "Полный доступ к вашим файлам и сети"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Like any program you install. Nothing holds it to the list below: that is its author's own description."
+msgstr "Как у любой программы, которую вы устанавливаете. Ничто не ограничивает его списком ниже: это лишь описание от автора."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "NEW IN {0}"
+msgstr "НОВОЕ В {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "ALREADY ALLOWED"
+msgstr "УЖЕ РАЗРЕШЕНО"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHAT IT SAYS IT DOES"
+msgstr "ЧТО ОНО, ПО СЛОВАМ АВТОРА, ДЕЛАЕТ"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHAT IT CAN DO"
+msgstr "ЧТО ОНО МОЖЕТ"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHEN IT RUNS"
+msgstr "КОГДА ОНО РАБОТАЕТ"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "When you pick “{0}” on a clip"
+msgstr "Когда вы выбираете «{0}» для клипа"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "While you play {0}"
+msgstr "Пока вы играете в {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Kept apart: it reaches only what is listed here, not your other files, programs or games."
+msgstr "Изолировано: оно получает доступ только к перечисленному здесь, но не к другим вашим файлам, программам или играм."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Updating…"
+msgstr "Обновление…"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Installing…"
+msgstr "Установка…"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Update"
+msgstr "Обновить"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Install with full access"
+msgstr "Установить с полным доступом"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Install"
+msgstr "Установить"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.h
+msgid "Cancel"
+msgstr "Отмена"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "I trust whoever made it with my files"
+msgstr "Я доверяю свои файлы его автору"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "I trust {0} with my files"
+msgstr "Я доверяю свои файлы {0}"
+
+#: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Add-ons"
@@ -348,8 +484,20 @@ msgid "They add to what Ombra does, each in a process of its own."
 msgstr "Расширяют возможности Ombra, каждое в собственном процессе."
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Install from a folder…"
+msgstr "Установить из папки…"
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Its settings"
 msgstr "Настройки"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "More"
+msgstr "Ещё"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstall"
+msgstr "Удалить"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Ombra's engine didn't answer, so add-ons can't be listed."
@@ -402,6 +550,19 @@ msgstr "Нужно для запуска"
 #: src/ombra-ui/addons_page.cpp
 msgid "It has no settings."
 msgstr "У него нет настроек."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstall {0}?"
+msgstr "Удалить {0}?"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "It goes with its settings and anything it kept; installing it again starts it fresh."
+msgstr "Оно удаляется вместе с настройками и всем, что хранило; повторная установка начнёт с нуля."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstalling…"
+msgstr "Удаление…"
 
 #: src/ombra-ui/clip_player.cpp
 msgid "Playback stopped with an error"
@@ -464,11 +625,6 @@ msgstr "Длинные"
 #: src/ombra-ui/screens.cpp
 msgid "Game"
 msgstr "Игра"
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/ui/containers.h
-msgid "Cancel"
-msgstr "Отмена"
 
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
@@ -539,12 +695,6 @@ msgstr "Этот клип сейчас обрезается"
 #: src/ombra-ui/clips_screen.cpp
 msgid "It opens again when the trim is saved."
 msgstr "Он откроется, когда обрезка сохранится."
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
-#: src/ombra-ui/screens.cpp
-msgid "OK"
-msgstr "ОК"
 
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp

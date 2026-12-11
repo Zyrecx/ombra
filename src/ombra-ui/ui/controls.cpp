@@ -799,7 +799,7 @@ void MenuPopup::Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const 
     const float y = tops_.back();
     float w = (std::max)(anchor.right - anchor.left, natural);
     w = (std::min)(w, (view.right - view.left) - 2 * margin);
-    float left = anchor.left;
+    float left = end_aligned && anchor.right > anchor.left ? anchor.right - w : anchor.left;
     if (anchor.right <= anchor.left && left + w > view.right - margin) left = anchor.left - w;  // a point: flip
     left = (std::min)(left, view.right - margin - w);
     left = (std::max)(left, view.left + margin);

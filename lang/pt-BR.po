@@ -335,6 +335,142 @@ msgid "On"
 msgstr "Ligado"
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Save clips from what Ombra keeps"
+msgstr "Salvar clipes do que o Ombra guarda"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Start and stop recordings of its own, and mark moments in them"
+msgstr "Iniciar e parar gravações próprias e marcar momentos nelas"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "See what Ombra is recording, and when games start and end"
+msgstr "Ver o que o Ombra está gravando e quando os jogos começam e terminam"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Turn Instant Replay on and off"
+msgstr "Ligar e desligar o Replay instantâneo"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Read the clip you use it on"
+msgstr "Ler o clipe em que você o usa"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Save a new clip made from it, beside it in Clips"
+msgstr "Salvar um novo clipe feito a partir dele, ao lado dele em Clipes"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Show its progress while it works"
+msgstr "Mostrar seu progresso enquanto trabalha"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't install from that folder"
+msgstr "Não foi possível instalar dessa pasta"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/screens.cpp
+msgid "OK"
+msgstr "OK"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Update {0}?"
+msgstr "Atualizar {0}?"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Install {0}?"
+msgstr "Instalar {0}?"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "From {0}"
+msgstr "De {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "not checked by Ombra"
+msgstr "não verificado pelo Ombra"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Full access to your files and network"
+msgstr "Acesso total aos seus arquivos e à rede"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Like any program you install. Nothing holds it to the list below: that is its author's own description."
+msgstr "Como qualquer programa que você instala. Nada o limita à lista abaixo: é a descrição do próprio autor."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "NEW IN {0}"
+msgstr "NOVO EM {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "ALREADY ALLOWED"
+msgstr "JÁ PERMITIDO"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHAT IT SAYS IT DOES"
+msgstr "O QUE ELE DIZ FAZER"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHAT IT CAN DO"
+msgstr "O QUE ELE PODE FAZER"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "WHEN IT RUNS"
+msgstr "QUANDO ELE RODA"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "When you pick “{0}” on a clip"
+msgstr "Quando você escolhe “{0}” em um clipe"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "While you play {0}"
+msgstr "Enquanto você joga {0}"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Kept apart: it reaches only what is listed here, not your other files, programs or games."
+msgstr "Isolado: ele alcança só o que está listado aqui, não seus outros arquivos, programas ou jogos."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Updating…"
+msgstr "Atualizando…"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Installing…"
+msgstr "Instalando…"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Update"
+msgstr "Atualizar"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Install with full access"
+msgstr "Instalar com acesso total"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Install"
+msgstr "Instalar"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.h
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "I trust whoever made it with my files"
+msgstr "Confio meus arquivos a quem o fez"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "I trust {0} with my files"
+msgstr "Confio meus arquivos a {0}"
+
+#: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Add-ons"
@@ -345,8 +481,20 @@ msgid "They add to what Ombra does, each in a process of its own."
 msgstr "Ampliam o que o Ombra faz, cada um em seu próprio processo."
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Install from a folder…"
+msgstr "Instalar de uma pasta…"
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Its settings"
 msgstr "Configurações"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "More"
+msgstr "Mais"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstall"
+msgstr "Desinstalar"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Ombra's engine didn't answer, so add-ons can't be listed."
@@ -399,6 +547,19 @@ msgstr "Necessário para funcionar"
 #: src/ombra-ui/addons_page.cpp
 msgid "It has no settings."
 msgstr "Não tem configurações."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstall {0}?"
+msgstr "Desinstalar {0}?"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "It goes with its settings and anything it kept; installing it again starts it fresh."
+msgstr "Ele sai junto com as configurações e tudo o que guardou; instalar de novo começa do zero."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Uninstalling…"
+msgstr "Desinstalando…"
 
 #: src/ombra-ui/clip_player.cpp
 msgid "Playback stopped with an error"
@@ -461,11 +622,6 @@ msgstr "Mais longos"
 #: src/ombra-ui/screens.cpp
 msgid "Game"
 msgstr "Jogo"
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/ui/containers.h
-msgid "Cancel"
-msgstr "Cancelar"
 
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
@@ -536,12 +692,6 @@ msgstr "Este clipe está sendo cortado"
 #: src/ombra-ui/clips_screen.cpp
 msgid "It opens again when the trim is saved."
 msgstr "Ele abre de novo quando o corte for salvo."
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
-#: src/ombra-ui/screens.cpp
-msgid "OK"
-msgstr "OK"
 
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp

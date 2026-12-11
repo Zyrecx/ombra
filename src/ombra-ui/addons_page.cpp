@@ -271,6 +271,150 @@ void SettingsScreen::UnlinkAddon(const std::string& id) {
     });
 }
 
+// --- Install and uninstall ----------------------------------------------------------------------
+
+void SettingsScreen::ApplyAddonOfferReply(const JsonValue* resp) {
+    addon_offer_busy_ = false;
+    addon_offer_.reset();
+    addon_offer_trust_ = false;
+    addon_offer_error_.clear();
+    addon_folder_error_.clear();
+    addon_offer_reveal_ = true;  // the card, or why there is none
+    if (!resp || !Flag(*resp, "ok")) {
+        addon_folder_error_ = resp ? Wide(*resp, "error") : std::wstring();
+        if (addon_folder_error_.empty()) addon_folder_error_ = Tr(L"" OMBRA_PRODUCT_NAME "'s engine didn't answer.");
+        return;
+    }
+    AddonOffer o;
+    o.token = Narrow(*resp, "token");
+    o.id = Narrow(*resp, "addon");
+    o.name = Wide(*resp, "name");
+    if (o.name.empty()) o.name = ombra::WideFromUtf8(o.id);
+    o.author = Wide(*resp, "author");
+    o.version = Wide(*resp, "version");
+    o.folder = Wide(*resp, "folder");
+    o.replaces = Wide(*resp, "replaces");
+    o.full_access = Narrow(*resp, "access") == "full";
+    o.new_full_access = Flag(*resp, "new_full_access");
+    auto narrow_list = [&](const char* key) {
+        std::vector<std::string> out;
+        if (const auto* a = resp->Find(key); a && a->type == JsonValue::Type::Array)
+            for (const auto& s : a->arr)
+                if (s.type == JsonValue::Type::String) out.push_back(s.str);
+        return out;
+    };
+    o.scopes = narrow_list("scopes");
+    o.new_scopes = narrow_list("new_scopes");
+    o.clip_actions = Strings(*resp, "clip_actions");
+    o.games = Strings(*resp, "games");
+    if (o.token.empty()) {
+        addon_folder_error_ = Tr(L"" OMBRA_PRODUCT_NAME "'s engine didn't answer.");
+        return;
+    }
+    addon_offer_ = std::move(o);
+}
+
+void SettingsScreen::PickAddonFolder() {
+    if (!host_ || addon_offer_busy_) return;
+    const std::wstring folder = PickFolderDialog(host_->OwnerWindow(), L"");
+    if (folder.empty()) return;  // cancelled, or --drive
+    DropAddonOffer();
+    addon_folder_error_.clear();
+    addon_offer_busy_ = true;
+    JsonValue req = JsonValue::MakeObject();
+    req.Set("type", JsonValue::MakeStr("addon_install_offer"));
+    req.Set("folder", JsonValue::MakeStr(ombra::NarrowUtf8(folder)));
+    // Copying a large folder aside takes a while. A reply after the user left (DropAddonOffer
+    // bumped the sequence) opens nothing, and its staged copy is dropped.
+    host_->RequestAsync(std::move(req), 30000, [this, folder, seq = addon_offer_seq_](std::optional<JsonValue> resp) {
+        if (seq != addon_offer_seq_) {
+            if (resp && Flag(*resp, "ok") && host_) {
+                JsonValue drop = JsonValue::MakeObject();
+                drop.Set("type", JsonValue::MakeStr("addon_install_drop"));
+                drop.Set("token", JsonValue::MakeStr(Narrow(*resp, "token")));
+                host_->RequestAsync(std::move(drop), 3000, [](std::optional<JsonValue>) {});
+            }
+            return;
+        }
+        ApplyAddonOfferReply(resp ? &*resp : nullptr);
+        if (addon_offer_) addon_offer_->folder = folder;
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    });
+    RebuildGroupRows(current_dpi_scale_);
+    if (host_) host_->RequestRepaint();
+}
+
+void SettingsScreen::InstallAddonOffer() {
+    if (!host_ || !addon_offer_ || addon_offer_busy_) return;
+    addon_offer_busy_ = true;
+    addon_offer_error_.clear();
+    JsonValue req = JsonValue::MakeObject();
+    req.Set("type", JsonValue::MakeStr("addon_install"));
+    req.Set("token", JsonValue::MakeStr(addon_offer_->token));
+    host_->RequestAsync(std::move(req), 30000, [this, token = addon_offer_->token](std::optional<JsonValue> resp) {
+        std::wstring error;
+        const bool ok = ReplyOk(resp, &error);
+        if (!addon_offer_ || addon_offer_->token != token) {  // the page was left meanwhile
+            if (ok) FetchAddonsAsync();                       // installed all the same
+            return;
+        }
+        addon_offer_busy_ = false;
+        if (ok) {
+            addon_offer_.reset();
+            addon_offer_trust_ = false;
+            FetchAddonsAsync();
+        } else {
+            // A refusal while it runs keeps the offer: the card stays, saying why. Cancel drops it.
+            addon_offer_error_ = error;
+        }
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    });
+    RebuildGroupRows(current_dpi_scale_);
+    if (host_) host_->RequestRepaint();
+}
+
+void SettingsScreen::DropAddonOffer() {
+    if (addon_offer_ && host_) {
+        JsonValue req = JsonValue::MakeObject();
+        req.Set("type", JsonValue::MakeStr("addon_install_drop"));
+        req.Set("token", JsonValue::MakeStr(addon_offer_->token));
+        host_->RequestAsync(std::move(req), 3000, [](std::optional<JsonValue>) {});
+    }
+    ++addon_offer_seq_;  // an offer still being copied is no longer wanted
+    addon_offer_.reset();
+    addon_offer_trust_ = false;
+    addon_offer_busy_ = false;
+    addon_offer_error_.clear();
+}
+
+void SettingsScreen::UninstallAddon(const std::string& id) {
+    if (!host_ || addon_uninstall_busy_) return;
+    addon_uninstall_error_.clear();
+    addon_uninstall_busy_ = true;
+    JsonValue req = JsonValue::MakeObject();
+    req.Set("type", JsonValue::MakeStr("addon_uninstall"));
+    req.Set("addon", JsonValue::MakeStr(id));
+    host_->RequestAsync(std::move(req), 10000, [this, id, seq = addon_uninstall_seq_](std::optional<JsonValue> resp) {
+        if (seq != addon_uninstall_seq_) return;  // sent before the overlay last opened
+        addon_uninstall_busy_ = false;
+        std::wstring error;
+        if (ReplyOk(resp, &error)) {
+            if (addon_uninstall_ask_ == id) addon_uninstall_ask_.clear();
+            if (addon_page_ == id) addon_page_.clear();
+            addon_switches_.erase(id);
+        } else if (addon_uninstall_ask_ == id) {
+            addon_uninstall_error_ = error;  // the question stays, with why
+        }
+        FetchAddonsAsync();
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    });
+    RebuildGroupRows(current_dpi_scale_);
+    if (host_) host_->RequestRepaint();
+}
+
 std::shared_ptr<TextFieldControl> SettingsScreen::FocusedAddonTextField() const {
     for (const auto& w : addon_text_fields_)
         if (auto f = w.lock(); f && f->focused) return f;
@@ -333,7 +477,112 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
     return row;
 }
 
+// One plain sentence per permission (protocol.h scope names), as browser stores list them.
+AccessCard::Line ScopeLine(const std::string& scope) {
+    if (scope == "clips") return {IconType::Save, Tr(L"Save clips from what " OMBRA_PRODUCT_NAME " keeps")};
+    if (scope == "recording") return {IconType::Record, Tr(L"Start and stop recordings of its own, and mark moments in them")};
+    if (scope == "observe") return {IconType::Eye, Tr(L"See what " OMBRA_PRODUCT_NAME " is recording, and when games start and end")};
+    if (scope == "control") return {IconType::Toggle, Tr(L"Turn Instant Replay on and off")};
+    if (scope == "clip_read") return {IconType::Film, Tr(L"Read the clip you use it on")};
+    if (scope == "clip_write") return {IconType::Plus, Tr(L"Save a new clip made from it, beside it in Clips")};
+    if (scope == "progress") return {IconType::Bell, Tr(L"Show its progress while it works")};
+    return {IconType::Alert, ombra::WideFromUtf8(scope)};  // a newer engine's scope: its name, not nothing
+}
+
 }  // namespace
+
+std::shared_ptr<Widget> SettingsScreen::MakeAddonAccessCard() {
+    if (!addon_offer_) {
+        auto row = std::make_shared<SettingRow>();
+        row->title = Tr(L"Couldn't install from that folder");
+        row->note = addon_folder_error_;
+        row->note_tone = SettingRow::Tone::Error;
+        auto close = std::make_shared<ButtonControl>();
+        close->label = Tr(L"OK");
+        close->in_row = true;
+        close->on_click = [this] {
+            addon_folder_error_.clear();
+            RebuildGroupRows(current_dpi_scale_);
+            if (host_) host_->RequestRepaint();
+        };
+        row->controls.push_back(close);
+        if (addon_offer_reveal_) {
+            reveal_ = row;
+            addon_offer_reveal_ = false;
+        }
+        return row;
+    }
+    const AddonOffer& o = *addon_offer_;
+    const bool update = !o.replaces.empty();
+    // An update warns about full access only when it newly asks for it.
+    const bool warn = o.full_access && (!update || o.new_full_access);
+    auto card = std::make_shared<AccessCard>();
+    card->glyph = IconType::Puzzle;
+    card->tint = AddonTint(o.id);
+    card->title = update ? ombra::TrF(L"Update {0}?", {o.name}) : ombra::TrF(L"Install {0}?", {o.name});
+    const std::wstring version = update ? o.replaces + L" → " + o.version : o.version;
+    card->by = o.author.empty() ? version : ombra::TrF(L"by {0}", {o.author}) + L"  ·  " + version;
+    card->source = ombra::TrF(L"From {0}", {o.folder}) + L"  ·  " + Tr(L"not checked by " OMBRA_PRODUCT_NAME);
+    if (warn) {
+        card->warn_title = Tr(L"Full access to your files and network");
+        card->warn_body = Tr(L"Like any program you install. Nothing holds it to the list below: that is its author's own description.");
+    }
+    std::vector<AccessCard::Line> can, already;
+    for (const auto& s : o.scopes) {
+        const bool is_new = !update || std::find(o.new_scopes.begin(), o.new_scopes.end(), s) != o.new_scopes.end();
+        (is_new ? can : already).push_back(ScopeLine(s));
+    }
+    if (update) {
+        card->sections.push_back({ombra::TrF(L"NEW IN {0}", {o.version}), can, false});
+        card->sections.push_back({Tr(L"ALREADY ALLOWED"), already, true});
+    } else {
+        card->sections.push_back({o.full_access ? Tr(L"WHAT IT SAYS IT DOES") : Tr(L"WHAT IT CAN DO"), can, false});
+    }
+    AccessCard::Section runs{Tr(L"WHEN IT RUNS"), {}, false};
+    for (const auto& a : o.clip_actions) runs.lines.push_back({IconType::Play, ombra::TrF(L"When you pick “{0}” on a clip", {a})});
+    if (!o.games.empty()) runs.lines.push_back({IconType::Gamepad2, ombra::TrF(L"While you play {0}", {JoinList(o.games)})});
+    card->sections.push_back(std::move(runs));
+    if (!o.full_access)
+        card->kept = Tr(L"Kept apart: it reaches only what is listed here, not your other files, programs or games.");
+    card->error = addon_offer_error_;
+    if (addon_offer_reveal_) {
+        reveal_ = card;
+        addon_offer_reveal_ = false;
+    }
+
+    card->install = std::make_shared<ButtonControl>();
+    card->install->kind = ButtonControl::Kind::Primary;
+    card->install->in_row = true;
+    card->install->label = addon_offer_busy_ && update ? Tr(L"Updating…")
+                           : addon_offer_busy_         ? Tr(L"Installing…")
+                           : update                    ? Tr(L"Update")
+                           : warn            ? Tr(L"Install with full access")
+                                             : Tr(L"Install");
+    card->install->enabled = !addon_offer_busy_ && (!warn || addon_offer_trust_);
+    card->install->on_click = [this] { InstallAddonOffer(); };
+    card->cancel = std::make_shared<ButtonControl>();
+    card->cancel->label = Tr(L"Cancel");
+    card->cancel->in_row = true;
+    card->cancel->enabled = !addon_offer_busy_;  // the install is already under way
+    card->cancel->on_click = [this] {
+        DropAddonOffer();
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    };
+    if (warn) {
+        card->trust = std::make_shared<TickControl>();
+        card->trust->id = "addon-trust";
+        card->trust->label = o.author.empty() ? Tr(L"I trust whoever made it with my files")
+                                              : ombra::TrF(L"I trust {0} with my files", {o.author});
+        card->trust->on = addon_offer_trust_;
+        card->trust->on_change = [this](bool on) {
+            addon_offer_trust_ = on;
+            RebuildGroupRows(current_dpi_scale_);
+            if (host_) host_->RequestRepaint();
+        };
+    }
+    return card;
+}
 
 void SettingsScreen::BuildAddonsPage() {
     if (!addons_fetched_ && !addons_pending_) FetchAddonsAsync();
@@ -365,6 +614,15 @@ void SettingsScreen::BuildAddonsPage() {
         auto card = std::make_shared<CardContainer>();
         card->title = Tr(L"Add-ons");
         card->help = Tr(L"They add to what " OMBRA_PRODUCT_NAME " does, each in a process of its own.");
+        // Install sits in the header, so it is there with or without Developer, and the access
+        // card opens right under it.
+        auto install = std::make_shared<ButtonControl>();
+        install->label = Tr(L"Install from a folder…");
+        install->icon = IconType::Folder;
+        install->enabled = !addon_offer_busy_;
+        install->on_click = [this] { PickAddonFolder(); };
+        card->actions = {install};
+        if (addon_offer_ || !addon_folder_error_.empty()) card->rows.push_back(MakeAddonAccessCard());
         size_t n = 0;
         for (const auto& a : addons_) {
             if (a.dev) continue;
@@ -380,7 +638,35 @@ void SettingsScreen::BuildAddonsPage() {
                 row->controls.push_back(link);
             }
             switch_for(a, *row);
+            // Uninstall: from the row's menu, then a question in place under the row.
+            auto more = std::make_shared<IconButtonControl>();
+            more->glyph = IconButtonControl::Glyph::More;
+            more->tooltip = Tr(L"More");
+            IconButtonControl* raw = more.get();
+            more->on_click = [this, raw, id = a.id] {
+                if (!host_) return;
+                D2D1_RECT_F at = raw->bounds;
+                at.top -= scroll_area_.scroll_y;
+                at.bottom -= scroll_area_.scroll_y;
+                MenuItem un;
+                un.label = Tr(L"Uninstall");
+                un.icon = IconType::Trash;
+                un.danger = true;
+                un.enabled = !addon_uninstall_busy_;
+                host_->ShowMenu(
+                    at, {un},
+                    [this, id](int row, int) {
+                        if (row != 0) return;
+                        addon_uninstall_ask_ = id;
+                        addon_uninstall_error_.clear();
+                        RebuildGroupRows(current_dpi_scale_);
+                        if (host_) host_->RequestRepaint();
+                    },
+                    nullptr, true);
+            };
+            row->controls.push_back(more);
             card->rows.push_back(row);
+            if (addon_uninstall_ask_ == a.id) card->rows.push_back(MakeUninstallAsk(a));
         }
         if (n == 0) {
             auto info = std::make_shared<InfoLine>();
@@ -574,7 +860,89 @@ void SettingsScreen::BuildAddonSettingsPage(const AddonView& a) {
     groups_.push_back(std::move(sec));
 }
 
+std::shared_ptr<Widget> SettingsScreen::MakeUninstallAsk(const AddonView& a) {
+    auto row = std::make_shared<SettingRow>();
+    row->title = ombra::TrF(L"Uninstall {0}?", {a.name});
+    row->help = Tr(L"It goes with its settings and anything it kept; installing it again starts it fresh.");
+    if (!addon_uninstall_error_.empty()) {
+        row->note = addon_uninstall_error_;
+        row->note_tone = SettingRow::Tone::Error;
+    }
+    auto cancel = std::make_shared<ButtonControl>();
+    cancel->label = Tr(L"Cancel");
+    cancel->in_row = true;
+    cancel->on_click = [this] {
+        addon_uninstall_ask_.clear();
+        addon_uninstall_error_.clear();
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    };
+    auto go = std::make_shared<ButtonControl>();
+    go->label = addon_uninstall_busy_ ? Tr(L"Uninstalling…") : Tr(L"Uninstall");
+    go->kind = ButtonControl::Kind::Danger;
+    go->in_row = true;
+    go->enabled = !addon_uninstall_busy_;
+    cancel->enabled = !addon_uninstall_busy_;
+    go->on_click = [this, id = a.id] { UninstallAddon(id); };
+    row->controls = {cancel, go};
+    return row;
+}
+
 // --- Fixtures -----------------------------------------------------------------------------------
+
+bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
+    auto strs = [](std::initializer_list<const char*> items) {
+        JsonValue arr = JsonValue::MakeArray();
+        for (const char* s : items) arr.arr.push_back(JsonValue::MakeStr(s));
+        return arr;
+    };
+    JsonValue r = JsonValue::MakeObject();
+    r.Set("ok", JsonValue::MakeBool(true));
+    r.Set("token", JsonValue::MakeStr("sample"));
+    r.Set("scopes", JsonValue::MakeArray());
+    r.Set("clip_actions", JsonValue::MakeArray());
+    r.Set("games", JsonValue::MakeArray());
+    r.Set("access", JsonValue::MakeStr("confined"));
+    std::wstring folder = L"C:\\Users\\you\\Downloads\\callout-captions";
+    if (kind == "confined") {
+        r.Set("addon", JsonValue::MakeStr("callout-captions"));
+        r.Set("name", JsonValue::MakeStr("Callout captions"));
+        r.Set("author", JsonValue::MakeStr("mira"));
+        r.Set("version", JsonValue::MakeStr("0.3.1"));
+        r.Set("scopes", strs({"clip_read", "clip_write", "progress"}));
+        r.Set("clip_actions", strs({"Make captions"}));
+    } else if (kind == "full" || kind == "fullanon") {
+        r.Set("addon", JsonValue::MakeStr("frame-stats"));
+        r.Set("name", JsonValue::MakeStr("Frame-time stats"));
+        if (kind == "full") r.Set("author", JsonValue::MakeStr("nightowl"));
+        r.Set("version", JsonValue::MakeStr("0.9.4"));
+        r.Set("access", JsonValue::MakeStr("full"));
+        r.Set("scopes", strs({"observe", "clips"}));
+        r.Set("games", strs({"Counter-Strike 2", "Valorant"}));
+        folder = L"D:\\addons\\frame-stats";
+    } else if (kind == "update" || kind == "updaterunning") {
+        r.Set("addon", JsonValue::MakeStr("clip-uploader"));
+        r.Set("name", JsonValue::MakeStr("Clip uploader"));
+        r.Set("author", JsonValue::MakeStr("tidyfox"));
+        r.Set("version", JsonValue::MakeStr("1.1.0"));
+        r.Set("replaces", JsonValue::MakeStr("1.0.0"));
+        r.Set("scopes", strs({"clip_read", "progress", "clips"}));
+        r.Set("new_scopes", strs({"clips"}));
+        r.Set("clip_actions", strs({"Upload"}));
+        folder = L"C:\\Users\\you\\Downloads\\clip-uploader-1.1.0";
+    } else if (kind == "refused") {
+        r = JsonValue::MakeObject();
+        r.Set("ok", JsonValue::MakeBool(false));
+        r.Set("error", JsonValue::MakeStr("my-trimmer is linked from a folder: unlink it before installing it."));
+    } else {
+        return false;
+    }
+    ApplyAddonOfferReply(&r);
+    if (addon_offer_) addon_offer_->folder = folder;
+    if (kind == "updaterunning") addon_offer_error_ = L"Clip uploader is running: try again once it finishes.";
+    RebuildGroupRows(current_dpi_scale_);
+    return true;
+}
 
 void SettingsScreen::SeedAddonsForSnapshot() {
     ++addons_generation_;  // drop the real (engine-less) fetch's reply

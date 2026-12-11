@@ -186,6 +186,60 @@ public:
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
 };
 
+// A box and its label, the whole line clickable: a consent the user gives on purpose ("I trust
+// <author> with my files"), so it reads as a statement, not a setting's switch. Ticked, the box
+// takes the warning colour of what it agrees to.
+class TickControl : public Control {
+public:
+    std::wstring label;
+    bool on = false;
+    std::function<void(bool)> on_change;
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    bool OnKeyDown(UINT vk) override;
+protected:
+    void Press(D2D1_POINT_2F pt) override;
+};
+
+// What an add-on can reach, shown before it installs: its picture and name, who made it and where
+// it came from; for full access an amber warning first (its list is only its author's word);
+// sections of one sentence per permission; for a confined one "Kept apart" last; then the tick
+// (full access), Cancel and Install. Edged in the accent, it opens in place under what asked for
+// it. The caller fills it and owns the buttons' actions.
+class AccessCard : public Widget {
+public:
+    struct Line { IconType icon = IconType::None; std::wstring text; };
+    struct Section { std::wstring head; std::vector<Line> lines; bool quiet = false; };
+    IconType glyph = IconType::Puzzle;
+    D2D1_COLOR_F tint{};
+    std::wstring title, by, source;
+    std::wstring warn_title, warn_body;  // empty: no warning
+    std::vector<Section> sections;
+    std::wstring kept;   // the confined add-on's closing line, ticked in green
+    std::wstring error;  // what the engine refused, under the list
+    std::shared_ptr<TickControl> trust;  // null: nothing to agree to
+    std::shared_ptr<ButtonControl> install, cancel;
+
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
+    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseDown(D2D1_POINT_2F pt) override;
+    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool OnKeyDown(UINT vk) override;
+
+private:
+    enum class K { Warn, Head, Line, Kept, Error };
+    struct Item { K k; IconType icon; std::wstring a, b; bool quiet; D2D1_RECT_F r; };
+    std::vector<Item> items_;
+    D2D1_RECT_F header_{};
+    float footer_y_ = 0;
+    std::vector<Control*> Kids() const;
+    // Lays everything out from (left, top) in `w`; returns the height. `place` arranges the kids.
+    float Lay(float left, float top, float w, const LayoutContext& ctx, bool place);
+};
+
 // A card's rows in a box of their own that scrolls, under a header that doesn't. On Games only the
 // list moves; the card's title and the Save bar stay put. Put it in a CardContainer
 // as its one row. The caller sizes the box (`viewport_h_dip`) and keeps the

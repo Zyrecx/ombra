@@ -1323,6 +1323,10 @@ void SettingsScreen::ShowPage(int rail, int subtab) {
     if (rail != rail_.selected || subtab != subtab_[static_cast<size_t>(rail)]) theme_gallery_open_ = false;
     if (rail != rail_.selected) {
         addon_page_.clear();
+        DropAddonOffer();  // an access card left open isn't an answer
+        addon_folder_error_.clear();
+        addon_uninstall_ask_.clear();
+        addon_uninstall_error_.clear();
         if (rail == kRailAddons && addons_failed_ && !addons_pending_) addons_fetched_ = false;  // ask again
     }
     rail_.selected = rail;
@@ -1639,6 +1643,12 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
     addon_page_.clear();
     addon_switches_.clear();
     addon_action_error_.clear();
+    DropAddonOffer();  // the last open's card: its copy waits in the engine's staging folder
+    addon_folder_error_.clear();
+    addon_uninstall_ask_.clear();
+    addon_uninstall_error_.clear();
+    addon_uninstall_busy_ = false;  // nor does an uninstall sent from it, and if it does it's ignored
+    ++addon_uninstall_seq_;
     // A fetch from the last open never answers (its window is gone). Loaded icons stay; failures
     // are tried again, in case the file has turned up since.
     game_icons_pending_ = false;
@@ -1931,6 +1941,16 @@ void SettingsScreen::RebuildGroupRows(float dpi_scale) {
     // A rebuild can shrink the page under the current scroll (Per-app -> Simple, a target that
     // drops the tiles); without this the view sits past the end, scrollbar below the card.
     const float view_h = scroll_area_.bounds.bottom - scroll_area_.bounds.top;
+    // Something that just opened (the add-on access card) comes fully into view, its top first
+    // when it is taller than the view.
+    if (auto w = reveal_.lock()) {
+        const float margin = (ctx.theme ? ctx.theme->size.space_md() : 12.0f) * dpi_scale;
+        const float top = w->bounds.top - scroll_area_.bounds.top - margin;
+        const float bottom = w->bounds.bottom - scroll_area_.bounds.top + margin;
+        if (bottom - scroll_area_.scroll_y > view_h) scroll_area_.scroll_y = bottom - view_h;
+        if (top < scroll_area_.scroll_y) scroll_area_.scroll_y = top;
+    }
+    reveal_.reset();
     scroll_area_.scroll_y = std::clamp(scroll_area_.scroll_y, 0.0f, (std::max)(0.0f, page_h - view_h));
     --rebuild_body_depth_for_test_;
     if (template_field_.expired()) template_edit_.reset();

@@ -106,7 +106,7 @@ public:
                       std::function<void()> on_close = nullptr) override;
     void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
                   std::function<void(int row, int child)> on_select,
-                  std::function<void()> on_close = nullptr) override;
+                  std::function<void()> on_close = nullptr, bool end_aligned = false) override;
     void ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anchor) override;
     void RequestWindowListAsync(std::function<void(std::vector<WindowEntry>)> on_result) override;
     void RequestMonitorListAsync(std::function<void(std::vector<MonitorEntry>)> on_result) override;

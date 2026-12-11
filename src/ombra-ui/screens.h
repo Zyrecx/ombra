@@ -237,9 +237,10 @@ public:
     // A menu of actions (a right-click menu) at `anchor`, a zero-width rect for a point. `on_select`
     // gets the picked row and, for a pick in that row's submenu, the child's index (else -1); the
     // menu is already gone when it runs. `on_close` runs after any close, as ShowDropdown's.
+    // `end_aligned`: a menu wider than its anchor (a "More" button) ends at the anchor's right edge.
     virtual void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
                           std::function<void(int row, int child)> on_select,
-                          std::function<void()> on_close = nullptr) = 0;
+                          std::function<void()> on_close = nullptr, bool end_aligned = false) = 0;
     // Any other popup (the colour editor) against `anchor` (view pixels): the host places it, draws
     // it above the page, routes input to it first and destroys it once it reports Closed().
     virtual void ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anchor) = 0;
@@ -562,6 +563,13 @@ public:
     void ApplyAddonsReply(const ombra::JsonValue* resp);
     // --snapshots and --drive: add-ons in every state (a crash, a missing setting, a broken link).
     void SeedAddonsForSnapshot();
+    // An addon_install_offer reply, as installing from a folder applies it ("" or a refusal
+    // closes the card). Public for tests.
+    void ApplyAddonOfferReply(const ombra::JsonValue* resp);
+    // --drive and tests: the access card for a sample offer (token "sample"): confined | full |
+    // fullanon | update | updaterunning | refused.
+    bool SeedAddonOfferForSnapshot(const std::string& kind);
+    bool AddonOfferOpenForTest() const { return addon_offer_.has_value(); }
     const std::vector<AddonView>& AddonsForTest() const { return addons_; }
     // The add-on whose own settings page is open ("" for the list); opening rebuilds.
     void OpenAddonPage(const std::string& id);
@@ -921,6 +929,34 @@ private:
     void StageAddonSwitch(const AddonView& a, bool on);
     void SendAddonSwitches(std::map<std::string, bool> sent);
     void UnlinkAddon(const std::string& id);
+    // Install from a folder: the folder picker, then addon_install_offer; the offer opens the
+    // access card, whose Install sends addon_install and Cancel addon_install_drop.
+    void PickAddonFolder();
+    void InstallAddonOffer();
+    void DropAddonOffer();
+    std::shared_ptr<Widget> MakeAddonAccessCard();
+    // Uninstall asks first, in place; then addon_uninstall.
+    void UninstallAddon(const std::string& id);
+    std::shared_ptr<Widget> MakeUninstallAsk(const AddonView& a);
+    struct AddonOffer {
+        std::string token, id;
+        std::wstring name, author, version, folder, replaces;
+        bool full_access = false, new_full_access = false;
+        std::vector<std::string> scopes, new_scopes;
+        std::vector<std::wstring> clip_actions, games;
+    };
+    std::optional<AddonOffer> addon_offer_;
+    bool addon_offer_reveal_ = false;  // the card just opened: the next build scrolls it into view
+    std::weak_ptr<Widget> reveal_;     // set by a page builder; the layout scrolls it into view once
+    bool addon_offer_trust_ = false;   // "I trust <author> with my files" ticked
+    bool addon_offer_busy_ = false;    // a request about the offer is on its way
+    std::wstring addon_offer_error_;   // the last install the engine refused, in the card
+    std::wstring addon_folder_error_;  // a folder the engine wouldn't offer
+    std::string addon_uninstall_ask_;  // the add-on whose Uninstall is asking first
+    bool addon_uninstall_busy_ = false;  // its addon_uninstall is on its way
+    uint32_t addon_uninstall_seq_ = 0;   // bumped per open: an older open's reply is ignored
+    uint32_t addon_offer_seq_ = 0;       // bumped by DropAddonOffer: an older offer reply is dropped
+    std::wstring addon_uninstall_error_;
     std::vector<AddonView> addons_;
     bool     addons_fetched_ = false;
     bool     addons_pending_ = false;

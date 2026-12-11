@@ -189,7 +189,7 @@ public:
     std::function<void(int, int)> menu_pick;
     int menu_count = 0;
     void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items, std::function<void(int, int)> on_select,
-                  std::function<void()>) override {
+                  std::function<void()>, bool) override {
         ++menu_count;
         menu_anchor = anchor;
         menu_items = std::move(items);
@@ -6400,6 +6400,130 @@ TEST_CASE("ui: Add-ons stage settings as a per-add-on diff and switches as addon
     // An add-on the list no longer has is left out of the diff (the engine would refuse the key).
     JsonValue staged2 = ombra::ParseJson(R"({"blur":{"amount":0.5},"sorter":{"by":"day"},"gone":{"x":1}})");
     CHECK(screen.AddonsPatchForTest(staged2).obj.empty());
+}
+
+TEST_CASE("ui: Add-ons install asks with the access card and uninstall asks in place") {
+    struct AddonHost : FakeScreenHost {
+        std::vector<JsonValue> sent;  // addon_install, addon_install_drop, addon_uninstall
+        int lists = 0;
+        bool accept = true;
+        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+            const JsonValue* t = req.Find("type");
+            if (t && (t->str == "addon_install" || t->str == "addon_install_drop" || t->str == "addon_uninstall")) {
+                sent.push_back(req);
+                JsonValue resp = JsonValue::MakeObject();
+                resp.Set("ok", JsonValue::MakeBool(accept));
+                if (!accept) resp.Set("error", JsonValue::MakeStr("it is running"));
+                if (cb) cb(resp);
+                return;
+            }
+            if (t && t->str == "addon_list") { ++lists; return; }
+            FakeScreenHost::RequestAsync(std::move(req), timeout, std::move(cb));
+        }
+    } host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"blur","state":"ready","name":"Blur","settings":[]}]})");
+    screen.ApplyAddonsReply(&reply);
+    screen.SetActiveRail(kRailAddons);
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+
+    auto rows = [&] {
+        auto card = PageCard(screen, L"Add-ons");
+        REQUIRE(card);
+        return card->rows;
+    };
+    auto access = [&]() -> std::shared_ptr<AccessCard> {
+        for (const auto& r : rows())
+            if (auto a = std::dynamic_pointer_cast<AccessCard>(r)) return a;
+        return nullptr;
+    };
+    CHECK_FALSE(access());
+
+    // A full-access offer: Install waits for the trust tick, then sends the offer's token.
+    REQUIRE(screen.SeedAddonOfferForSnapshot("full"));
+    auto card = access();
+    REQUIRE(card);
+    REQUIRE(card->trust);
+    CHECK_FALSE(card->install->enabled);
+    card->trust->on_change(true);
+    card = access();
+    REQUIRE(card);
+    CHECK(card->install->enabled);
+    card->install->on_click();
+    REQUIRE(host.sent.size() == 1);
+    CHECK(host.sent[0].Find("type")->str == "addon_install");
+    CHECK(host.sent[0].Find("token")->str == "sample");
+    CHECK_FALSE(screen.AddonOfferOpenForTest());
+    CHECK(host.lists >= 1);  // the list is asked for again
+
+    // A refused install keeps the card, saying why; Cancel drops the staged copy.
+    host.accept = false;
+    REQUIRE(screen.SeedAddonOfferForSnapshot("confined"));
+    card = access();
+    REQUIRE(card);
+    CHECK_FALSE(card->trust);  // confined: no tick to give
+    card->install->on_click();
+    CHECK(screen.AddonOfferOpenForTest());
+    card = access();
+    REQUIRE(card);
+    CHECK(card->error == L"it is running");
+    card->cancel->on_click();
+    REQUIRE(host.sent.size() == 3);
+    CHECK(host.sent[2].Find("type")->str == "addon_install_drop");
+    CHECK_FALSE(access());
+
+    // Uninstall: the row's menu, then a question under the row; a refusal keeps the question.
+    auto more = [&]() -> std::shared_ptr<IconButtonControl> {
+        for (const auto& r : rows())
+            if (auto row = std::dynamic_pointer_cast<AddonRow>(r))
+                for (const auto& c : row->controls)
+                    if (auto b = std::dynamic_pointer_cast<IconButtonControl>(c)) return b;
+        return nullptr;
+    };
+    auto ask = [&]() -> std::shared_ptr<SettingRow> {
+        for (const auto& r : rows())
+            if (auto row = std::dynamic_pointer_cast<SettingRow>(r); row && row->title == L"Uninstall Blur?") return row;
+        return nullptr;
+    };
+    REQUIRE(more());
+    more()->on_click();
+    REQUIRE(host.menu_items.size() == 1);
+    CHECK(host.menu_items[0].label == L"Uninstall");
+    CHECK_FALSE(ask());
+    host.menu_pick(0, -1);
+    REQUIRE(ask());
+    auto go = std::dynamic_pointer_cast<ButtonControl>(ask()->controls.back());
+    REQUIRE(go);
+    go->on_click();
+    REQUIRE(host.sent.size() == 4);
+    CHECK(host.sent[3].Find("type")->str == "addon_uninstall");
+    CHECK(host.sent[3].Find("addon")->str == "blur");
+    REQUIRE(ask());
+    CHECK(ask()->note == L"it is running");
+    host.accept = true;
+    std::dynamic_pointer_cast<ButtonControl>(ask()->controls.back())->on_click();
+    CHECK_FALSE(ask());
+}
+
+TEST_CASE("ui: an end-aligned menu ends at its anchor's right edge") {
+    HeadlessDraw h;
+    REQUIRE(h.ok);
+    MenuPopup menu;
+    MenuItem item;
+    item.label = L"Uninstall";
+    menu.items = {item};
+    menu.end_aligned = true;
+    const auto anchor = D2D1::RectF(900, 100, 928, 128);
+    menu.Place(anchor, D2D1::RectF(0, 0, 1280, 800), h.theme, 1.0f);
+    CHECK(menu.bounds.right == doctest::Approx(anchor.right));
+    CHECK(menu.bounds.right - menu.bounds.left > anchor.right - anchor.left);
+    MenuPopup plain;
+    plain.items = {item};
+    plain.Place(anchor, D2D1::RectF(0, 0, 1280, 800), h.theme, 1.0f);
+    CHECK(plain.bounds.left == doctest::Approx(anchor.left));
 }
 
 }  // namespace ombra_ui::test

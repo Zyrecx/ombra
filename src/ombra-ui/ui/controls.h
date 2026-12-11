@@ -321,6 +321,7 @@ public:
     std::vector<std::wstring> options;  // plain choices (a Select's)
     std::vector<MenuItem> items;        // or rows with icons and groups; used when not empty
     int selected = -1;       // the current choice; -1 for a menu of actions
+    bool end_aligned = false;  // wider than its anchor: grows leftward, ending at the anchor's right edge
     int hovered_index = -1;  // mouse or arrow keys
     float scroll_y = 0.0f;   // pixels; a list taller than the room scrolls
     std::function<void(int)> on_select;  // the picked index (into items or options), or -1 when dismissed

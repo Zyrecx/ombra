@@ -2584,4 +2584,210 @@ void MemoryCard::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     Flow(dc, t, s, true);
 }
 
+// --- Tick ---------------------------------------------------------------------------------------
+
+namespace {
+constexpr float kTickBoxDip = 16.0f;
+}
+
+D2D1_SIZE_F TickControl::Measure(const LayoutConstraints&, const LayoutContext& ctx) {
+    const Theme& t = *ctx.theme;
+    const float s = ctx.dpi_scale;
+    return D2D1::SizeF(std::ceil((kTickBoxDip + t.size.space_sm()) * s + t.MeasureText(t.Font(TypeRole::Body), label).width + 2),
+                       t.size.control_sm() * s);
+}
+
+void TickControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const Paint p{dc, t, s};
+    const ColorRoles& c = t.color;
+    const float b = kTickBoxDip * s, cy = Cy(bounds), h = Hover(), rad = 4 * s;
+    const auto box = D2D1::RectF(bounds.left, cy - b * 0.5f, bounds.left + b, cy + b * 0.5f);
+    if (on) {
+        p.Fill(box, rad, c.warning);
+        const float u = b * 0.18f;
+        p.Line(box.left + u * 1.2f, cy, box.left + b * 0.42f, cy + u * 1.4f, c.card, 2.0f);
+        p.Line(box.left + b * 0.42f, cy + u * 1.4f, box.right - u, cy - u * 1.6f, c.card, 2.0f);
+    } else {
+        p.Fill(box, rad, c.HoverLayer(h));
+        p.Stroke(box, rad, Mix(c.text3, c.text2, h));
+    }
+    if (focus_visible) p.Focus(box, rad);
+    const float x = box.right + t.size.space_sm() * s;
+    p.Text(label, TypeRole::Body, D2D1::RectF(x, bounds.top, bounds.right, bounds.bottom), on ? c.text : c.text2,
+           {TextAlign::Leading, false, true});
+}
+
+void TickControl::Press(D2D1_POINT_2F) {
+    on = !on;
+    if (on_change) on_change(on);
+}
+
+bool TickControl::OnKeyDown(UINT vk) {
+    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+    Press({});
+    return true;
+}
+
+// --- Access card --------------------------------------------------------------------------------
+
+std::vector<Control*> AccessCard::Kids() const {
+    std::vector<Control*> k;
+    for (Control* c : {static_cast<Control*>(trust.get()), static_cast<Control*>(cancel.get()), static_cast<Control*>(install.get())})
+        if (c && c->visible) k.push_back(c);
+    return k;
+}
+
+D2D1_SIZE_F AccessCard::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
+    return D2D1::SizeF(w, Lay(0, 0, w, ctx, false));
+}
+
+void AccessCard::Arrange(const D2D1_RECT_F& r, const LayoutContext& ctx) {
+    bounds = r;
+    Lay(r.left, r.top, r.right - r.left, ctx, true);
+}
+
+float AccessCard::Lay(float left, float top, float w, const LayoutContext& ctx, bool place) {
+    const Theme& t = *ctx.theme;
+    const Sizes& z = t.size;
+    const float s = ctx.dpi_scale, pad = z.card_padding() * s, ib = z.control_lg() * s, gap = z.space_sm() * s;
+    const float lh_label = LineHeight(TypeRole::Label) * s, lh_cap = LineHeight(TypeRole::Caption) * s;
+    const float ic = z.icon() * s;
+    auto wrapped = [&](TypeRole role, const std::wstring& text, float tw) {
+        return std::ceil(t.MeasureText(t.Font(role, {TextAlign::Leading, true, false, false}), text, tw).height);
+    };
+    auto put = [&](Control* k, float x_right, float cy) {
+        const D2D1_SIZE_F m = k->Measure(LayoutConstraints{}, ctx);
+        if (place) k->Arrange(D2D1::RectF(x_right - m.width, cy - m.height * 0.5f, x_right, cy + m.height * 0.5f), ctx);
+        return m.width;
+    };
+    items_.clear();
+    const float x0 = left + pad, x1 = left + w - pad, bw = x1 - x0;
+    float y = top + pad;
+
+    // Header: picture, then title, who made it and where it came from.
+    const float head_h = (std::max)(ib, lh_label + z.space_xxs() * s + 2 * lh_cap);
+    header_ = D2D1::RectF(x0, y, x1, y + head_h);
+    y += head_h + z.space_lg() * s;
+
+    if (!warn_title.empty()) {
+        const float ip = z.space_md() * s, tw = bw - 2 * ip - ic - gap;
+        const float h = 2 * ip + lh_label + z.space_xxs() * s + wrapped(TypeRole::Body, warn_body, tw);
+        items_.push_back({K::Warn, IconType::Alert, warn_title, warn_body, false, D2D1::RectF(x0, y, x1, y + h)});
+        y += h + z.space_lg() * s;
+    }
+    for (const Section& sec : sections) {
+        if (sec.lines.empty()) continue;
+        items_.push_back({K::Head, IconType::None, sec.head, L"", false, D2D1::RectF(x0, y, x1, y + lh_cap)});
+        y += lh_cap + z.space_xs() * s;
+        for (const Line& l : sec.lines) {
+            const float h = (std::max)(ic, wrapped(TypeRole::Body, l.text, bw - ic - gap));
+            items_.push_back({K::Line, l.icon, l.text, L"", sec.quiet, D2D1::RectF(x0, y, x1, y + h)});
+            y += h + z.space_xs() * s;
+        }
+        y += z.space_sm() * s;
+    }
+    if (!kept.empty()) {
+        const float h = (std::max)(ic, wrapped(TypeRole::Body, kept, bw - ic - gap));
+        items_.push_back({K::Kept, IconType::Check, kept, L"", false, D2D1::RectF(x0, y, x1, y + h)});
+        y += h + z.space_md() * s;
+    }
+    if (!error.empty()) {
+        const float h = (std::max)(ic, wrapped(TypeRole::Body, error, bw - ic - gap));
+        items_.push_back({K::Error, IconType::Alert, error, L"", false, D2D1::RectF(x0, y, x1, y + h)});
+        y += h + z.space_md() * s;
+    }
+
+    // Footer: the tick on the left, Cancel and Install on the right; a narrow card puts the tick
+    // on its own line above the buttons.
+    footer_y_ = y;
+    y += z.space_md() * s;
+    const float h = z.control_sm() * s;
+    const float tw = trust ? trust->Measure(LayoutConstraints{}, ctx).width : 0.0f;
+    float buttons = 0;
+    for (Control* k : {static_cast<Control*>(install.get()), static_cast<Control*>(cancel.get())})
+        if (k && k->visible) buttons += k->Measure(LayoutConstraints{}, ctx).width + gap;
+    const bool stack = trust && x0 + tw + 2 * gap > x1 - buttons;
+    if (stack) {
+        if (place) trust->Arrange(D2D1::RectF(x0, y, x0 + tw, y + h), ctx);
+        y += h + gap;
+    }
+    const float cy = y + h * 0.5f;
+    float xr = x1;
+    if (install && install->visible) xr -= put(install.get(), xr, cy) + gap;
+    if (cancel && cancel->visible) put(cancel.get(), xr, cy);
+    if (trust && !stack && place) trust->Arrange(D2D1::RectF(x0, cy - h * 0.5f, x0 + tw, cy + h * 0.5f), ctx);
+    y += h + pad;
+    return y - top;
+}
+
+void AccessCard::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const Paint p{dc, t, s};
+    const ColorRoles& c = t.color;
+    const Sizes& z = t.size;
+    const float rad = z.radius_card() * s, ic = z.icon() * s, gap = z.space_sm() * s;
+    p.Fill(bounds, rad, c.card);
+    p.Stroke(bounds, rad, Faded(c.accent_text, 0.55f));
+
+    // Header.
+    const float ib = z.control_lg() * s;
+    const auto box = D2D1::RectF(header_.left, Cy(header_) - ib * 0.5f, header_.left + ib, Cy(header_) + ib * 0.5f);
+    p.Fill(box, z.radius_control() * s, Faded(tint, 0.16f));
+    p.Stroke(box, z.radius_control() * s, Faded(tint, 0.30f));
+    DrawIcon(dc, t, glyph, (box.left + box.right) * 0.5f, Cy(box), ib * 0.5f, p.B(tint).Get());
+    const float lh_label = LineHeight(TypeRole::Label) * s, lh_cap = LineHeight(TypeRole::Caption) * s;
+    const float x = box.right + z.space_md() * s;
+    float y = Cy(header_) - (lh_label + z.space_xxs() * s + 2 * lh_cap) * 0.5f;
+    p.Text(title, TypeRole::Label, D2D1::RectF(x, y, header_.right, y + lh_label), c.text, {TextAlign::Leading, false, true});
+    y += lh_label + z.space_xxs() * s;
+    p.Text(by, TypeRole::Caption, D2D1::RectF(x, y, header_.right, y + lh_cap), c.text2, {TextAlign::Leading, false, true});
+    y += lh_cap;
+    p.Text(source, TypeRole::Caption, D2D1::RectF(x, y, header_.right, y + lh_cap), c.text3, {TextAlign::Leading, false, true});
+
+    const auto wrap = TextOpts{TextAlign::Leading, true, false, false};
+    for (const Item& it : items_) {
+        switch (it.k) {
+            case K::Warn: {
+                const float r = z.radius_control() * s, ip = z.space_md() * s;
+                p.Fill(it.r, r, Faded(c.warning, 0.10f));
+                p.Stroke(it.r, r, Faded(c.warning, 0.35f));
+                const float top = it.r.top + ip;
+                DrawIcon(dc, t, it.icon, it.r.left + ip + ic * 0.5f, top + lh_label * 0.5f, ic, p.B(c.warning).Get());
+                const float tx = it.r.left + ip + ic + gap;
+                p.Text(it.a, TypeRole::Label, D2D1::RectF(tx, top, it.r.right - ip, top + lh_label), c.warning);
+                const float by_ = top + lh_label + z.space_xxs() * s;
+                p.Text(it.b, TypeRole::Body, D2D1::RectF(tx, by_, it.r.right - ip, it.r.bottom), c.text2, wrap);
+                break;
+            }
+            case K::Head:
+                p.Text(it.a, TypeRole::Caption, it.r, c.text3);
+                break;
+            case K::Line:
+            case K::Kept:
+            case K::Error: {
+                const float lh = LineHeight(TypeRole::Body) * s;
+                const D2D1_COLOR_F ink = it.k == K::Kept ? c.success : it.k == K::Error ? c.danger : it.quiet ? c.text3 : c.text2;
+                DrawIcon(dc, t, it.icon, it.r.left + ic * 0.5f, it.r.top + lh * 0.5f, ic, p.B(ink).Get());
+                const D2D1_COLOR_F text = it.k == K::Error ? c.danger : it.k == K::Kept || it.quiet ? c.text2 : c.text;
+                p.Text(it.a, TypeRole::Body, D2D1::RectF(it.r.left + ic + gap, it.r.top, it.r.right, it.r.bottom), text, wrap);
+                break;
+            }
+        }
+    }
+    const float pad = z.card_padding() * s;
+    p.Line(bounds.left + pad, footer_y_, bounds.right - pad, footer_y_, c.line, 1.0f);
+    for (Control* k : Kids()) k->Draw(dc, t, s);
+}
+
+CursorKind AccessCard::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(Kids(), pt); }
+bool AccessCard::OnMouseMove(D2D1_POINT_2F pt) {
+    const bool self = Widget::OnMouseMove(pt);
+    return RouteMove(Kids(), pt) || self;
+}
+bool AccessCard::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(Kids(), pt); }
+bool AccessCard::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(Kids(), pt); }
+bool AccessCard::OnKeyDown(UINT vk) { return RouteKey(Kids(), vk); }
+
 }  // namespace ombra_ui
