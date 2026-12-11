@@ -401,7 +401,11 @@ void AddonRow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     const float tag_pad = z.space_sm() * s, tag_h = lh_cap + 2 * z.space_xxs() * s;
     const float tag_w = tag.empty() ? 0.0f : p.TextW(tag, TypeRole::Caption) + 2 * tag_pad;
     const float by_w = by.empty() ? 0.0f : p.TextW(by, TypeRole::Caption) + 1;
-    const float after = (by_w > 0 ? z.space_sm() * s + by_w : 0.0f) + (tag_w > 0 ? z.space_sm() * s + tag_w : 0.0f);
+    const std::wstring official_text = official ? ombra::Tr(L"Official") : std::wstring();
+    const float check = z.glyph() * s, check_gap = z.space_xxs() * 2 * s;
+    const float official_w = official ? 2 * tag_pad + check + check_gap + p.TextW(official_text, TypeRole::Caption) : 0.0f;
+    const float after = (by_w > 0 ? z.space_sm() * s + by_w : 0.0f) + (official_w > 0 ? z.space_sm() * s + official_w : 0.0f) +
+                        (tag_w > 0 ? z.space_sm() * s + tag_w : 0.0f);
     const float name_w = (std::max)(0.0f, (std::min)(p.TextW(name, TypeRole::Body) + 1, text_w - after));
     p.Text(name, TypeRole::Body, D2D1::RectF(x, y, x + name_w, y + lh), c.text, {TextAlign::Leading, false, true});
     float nx = x + name_w;
@@ -409,6 +413,16 @@ void AddonRow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
         nx += z.space_sm() * s;
         p.Text(by, TypeRole::Caption, D2D1::RectF(nx, y, nx + by_w, y + lh), c.text3, {TextAlign::Leading, false, true});
         nx += by_w;
+    }
+    if (official_w > 0) {
+        // Accent, squared like the controls around it, a check before the word.
+        nx += z.space_sm() * s;
+        const auto pill = D2D1::RectF(nx, y + (lh - tag_h) * 0.5f, nx + official_w, y + (lh + tag_h) * 0.5f);
+        p.Fill(pill, z.radius_inner() * s, c.accent_soft);
+        DrawIcon(dc, t, IconType::Check, nx + tag_pad + check * 0.5f, Cy(pill), check, p.B(c.accent_text).Get());
+        p.Text(official_text, TypeRole::Caption, D2D1::RectF(nx + tag_pad + check + check_gap, pill.top, pill.right, pill.bottom),
+               c.accent_text, {TextAlign::Leading, false, true});
+        nx += official_w;
     }
     if (tag_w > 0) {
         nx += z.space_sm() * s;

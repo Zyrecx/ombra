@@ -393,6 +393,10 @@ msgid "not checked by Ombra"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "From Ombra's add-on catalog, checked against its checksum"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Full access to your files and network"
 msgstr ""
 
@@ -561,6 +565,81 @@ msgstr ""
 msgid "Uninstalling…"
 msgstr ""
 
+#: src/ombra-ui/addons_page.cpp
+msgid "It couldn't be installed."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "No add-ons yet"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Official add-ons will show here once they're published."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't get the list of add-ons"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Try again"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Search add-ons"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't check for newer add-ons: {0}"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Games"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Clips the moments a game reports"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Clips"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Work on what you saved"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "While you play"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs beside the game"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Downloading and checking it…"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Installed"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} installed  ·  {1} is out"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "No add-ons match “{0}”."
+msgstr ""
+
 #: src/ombra-ui/clip_player.cpp
 msgid "Playback stopped with an error"
 msgstr ""
@@ -577,12 +656,6 @@ msgstr ""
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/ui/widget.cpp
 msgid "{0} MB"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/screens.cpp
-#: src/ombra-ui/setup_screen.cpp
-msgid "Clips"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1017,10 +1090,6 @@ msgid "Output"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
-msgid "Games"
-msgstr ""
-
-#: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
 msgid "Appearance"
 msgstr ""
@@ -1048,6 +1117,11 @@ msgstr ""
 
 #: src/ombra-ui/screens.cpp
 msgid "Diagnostics"
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/ui/controls.cpp
+msgid "Browse"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
@@ -3500,6 +3574,10 @@ msgid "The GPU stopped responding"
 msgstr ""
 
 #: src/ombra-ui/ui/containers.cpp
+msgid "Official"
+msgstr ""
+
+#: src/ombra-ui/ui/containers.cpp
 msgid "Click to stop"
 msgstr ""
 
@@ -3592,10 +3670,6 @@ msgstr ""
 
 #: src/ombra-ui/ui/controls.cpp
 msgid "Reset"
-msgstr ""
-
-#: src/ombra-ui/ui/controls.cpp
-msgid "Browse"
 msgstr ""
 
 #: src/ombra-ui/ui/controls.cpp

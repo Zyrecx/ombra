@@ -40,6 +40,8 @@
 //   fixture meters: fixed levels for the Audio page built next (then `fixture audio`): Desktop
 //     -12 dB, Discord -3 dB (red), League -30 dB, Spotify -44 dB; the off mic stays unlit
 //   fixture games: 14 detected games (two switched off), two that looked like one, three added by hand
+//   fixture catalog STATE: Add-ons > Browse (list | loading | missing | offline | stale | downloading |
+//     refused | offer) over the installed add-ons of `fixture addons`;
 //   fixture addons [OFFER]: add-ons in each state (a crash, a missing setting, not allowed), two developer links;
 //     OFFER opens the access card for a sample install: confined | full | fullanon (no author) | update |
 //     updaterunning (the install refused) | refused (the folder refused)
@@ -551,8 +553,9 @@ private:
             if (arg(1) == "sent") return SeedSent(arg(2) == "empty");
             if (arg(1) == "ask") return SeedCrashAsk();
             if (arg(1) != "settings" && arg(1) != "windows" && arg(1) != "audio" && arg(1) != "games" &&
-                arg(1) != "update" && arg(1) != "monitors" && arg(1) != "addons")
-                return Fail("fixture: settings | windows [SAVED] | audio [perapp] | monitors [plain] | meters | games | addons"
+                arg(1) != "update" && arg(1) != "monitors" && arg(1) != "addons" &&
+                arg(1) != "catalog")
+                return Fail("fixture: settings | windows [SAVED] | audio [perapp] | monitors [plain] | meters | games | addons | catalog STATE"
                             " | home [on|off|waiting] | rec MINE [LEFT] [APPS] [KEYS] | setup | update STATE [KIND]"
                             " | homeupdate STATE [KIND] [long] | sent [empty] | ask");
             host_.SwitchScreen(ActiveScreen::Settings);
@@ -585,6 +588,12 @@ private:
                 s->SeedAddonsForSnapshot();
                 if (!arg(2).empty() && !s->SeedAddonOfferForSnapshot(arg(2)))
                     return Fail("fixture addons: confined | full | fullanon | update | updaterunning | refused");
+                return Settle();
+            }
+            if (arg(1) == "catalog") {  // fixture catalog STATE: Browse, over the add-ons fixture's installed list
+                s->SeedAddonsForSnapshot();
+                if (!s->SeedCatalogForSnapshot(arg(2).empty() ? "list" : arg(2)))
+                    return Fail("fixture catalog: list | loading | missing | offline | stale | downloading | refused | offer");
                 return Settle();
             }
             if (arg(1) == "update") {  // fixture update up_to_date|ready|available|failed|checking [installer|scoop|portable]

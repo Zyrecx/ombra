@@ -570,6 +570,11 @@ public:
     // fullanon | update | updaterunning | refused.
     bool SeedAddonOfferForSnapshot(const std::string& kind);
     bool AddonOfferOpenForTest() const { return addon_offer_.has_value(); }
+    // An addon_catalog reply, as Browse applies it. Public for tests.
+    void ApplyCatalogReply(const ombra::JsonValue* resp);
+    // --drive and tests: Browse in one state: list | loading | missing | offline | stale |
+    // downloading | refused | offer (the access card under the add-on it came from).
+    bool SeedCatalogForSnapshot(const std::string& state);
     const std::vector<AddonView>& AddonsForTest() const { return addons_; }
     // The add-on whose own settings page is open ("" for the list); opening rebuilds.
     void OpenAddonPage(const std::string& id);
@@ -938,8 +943,30 @@ private:
     // Uninstall asks first, in place; then addon_uninstall.
     void UninstallAddon(const std::string& id);
     std::shared_ptr<Widget> MakeUninstallAsk(const AddonView& a);
+    // Browse (addons_page.cpp): what the catalog offers, by purpose, each row with Install (or
+    // Installed, Update); Install downloads and checks the zip, then the access card opens under
+    // the row. The catalog is fetched only when Browse opens, so a user who never browses never
+    // asks for it.
+    struct CatalogAddon {
+        std::string  id, version, group;  // group: games | clips | playing; anything else shows under More
+        std::wstring name, author, description;
+    };
+    void BuildAddonsBrowsePage();
+    void FetchCatalogAsync(bool refresh);
+    void InstallFromCatalog(const CatalogAddon& c);
+    void CancelCatalogFetch();
+    std::vector<CatalogAddon> catalog_;
+    bool         catalog_fetched_ = false;
+    bool         catalog_pending_ = false;
+    bool         catalog_missing_ = false;  // nothing published at the catalog's address
+    std::wstring catalog_error_;            // why the last fetch failed (the list may be an older copy)
+    uint64_t     catalog_generation_ = 0;
+    std::wstring catalog_query_;            // Browse's search
+    std::string  catalog_fetching_;         // the add-on being downloaded and checked
+    std::map<std::string, std::wstring> catalog_refusals_;  // id -> why its download was refused
     struct AddonOffer {
         std::string token, id;
+        std::string catalog_id;  // from Browse: the card opens under that add-on's row there
         std::wstring name, author, version, folder, replaces;
         bool full_access = false, new_full_access = false;
         std::vector<std::string> scopes, new_scopes;

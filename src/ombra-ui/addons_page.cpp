@@ -318,6 +318,7 @@ void SettingsScreen::PickAddonFolder() {
     if (!host_ || addon_offer_busy_) return;
     const std::wstring folder = PickFolderDialog(host_->OwnerWindow(), L"");
     if (folder.empty()) return;  // cancelled, or --drive
+    CancelCatalogFetch();  // one install at a time: a folder picked now replaces a download
     DropAddonOffer();
     addon_folder_error_.clear();
     addon_offer_busy_ = true;
@@ -522,7 +523,8 @@ std::shared_ptr<Widget> SettingsScreen::MakeAddonAccessCard() {
     card->title = update ? ombra::TrF(L"Update {0}?", {o.name}) : ombra::TrF(L"Install {0}?", {o.name});
     const std::wstring version = update ? o.replaces + L" → " + o.version : o.version;
     card->by = o.author.empty() ? version : ombra::TrF(L"by {0}", {o.author}) + L"  ·  " + version;
-    card->source = ombra::TrF(L"From {0}", {o.folder}) + L"  ·  " + Tr(L"not checked by " OMBRA_PRODUCT_NAME);
+    card->source = o.catalog_id.empty() ? ombra::TrF(L"From {0}", {o.folder}) + L"  ·  " + Tr(L"not checked by " OMBRA_PRODUCT_NAME)
+                                        : Tr(L"From " OMBRA_PRODUCT_NAME "'s add-on catalog, checked against its checksum");
     if (warn) {
         card->warn_title = Tr(L"Full access to your files and network");
         card->warn_body = Tr(L"Like any program you install. Nothing holds it to the list below: that is its author's own description.");
@@ -622,7 +624,9 @@ void SettingsScreen::BuildAddonsPage() {
         install->enabled = !addon_offer_busy_;
         install->on_click = [this] { PickAddonFolder(); };
         card->actions = {install};
-        if (addon_offer_ || !addon_folder_error_.empty()) card->rows.push_back(MakeAddonAccessCard());
+        // A catalog offer's card opens on Browse, under its row.
+        if ((addon_offer_ && addon_offer_->catalog_id.empty()) || (!addon_offer_ && !addon_folder_error_.empty()))
+            card->rows.push_back(MakeAddonAccessCard());
         size_t n = 0;
         for (const auto& a : addons_) {
             if (a.dev) continue;
@@ -888,6 +892,284 @@ std::shared_ptr<Widget> SettingsScreen::MakeUninstallAsk(const AddonView& a) {
     return row;
 }
 
+// --- Browse -------------------------------------------------------------------------------------
+
+void SettingsScreen::ApplyCatalogReply(const JsonValue* resp) {
+    catalog_pending_ = false;
+    catalog_fetched_ = true;
+    catalog_error_.clear();
+    if (!resp || !Flag(*resp, "ok")) {
+        catalog_error_ = resp ? Wide(*resp, "error") : std::wstring();
+        if (catalog_error_.empty()) catalog_error_ = Tr(L"" OMBRA_PRODUCT_NAME "'s engine didn't answer.");
+        return;  // keep what an earlier reply listed
+    }
+    catalog_missing_ = Flag(*resp, "missing");
+    if (!catalog_missing_) catalog_error_ = Wide(*resp, "fetch_error");  // the cached copy still lists
+    catalog_.clear();
+    if (const auto* arr = resp->Find("addons"); arr && arr->type == JsonValue::Type::Array) {
+        for (const auto& o : arr->arr) {
+            CatalogAddon c;
+            c.id = Narrow(o, "addon");
+            c.version = Narrow(o, "version");
+            if (c.id.empty() || c.version.empty()) continue;
+            c.group = Narrow(o, "group");
+            c.name = Wide(o, "name");
+            if (c.name.empty()) c.name = ombra::WideFromUtf8(c.id);
+            c.author = Wide(o, "author");
+            c.description = Wide(o, "description");
+            catalog_.push_back(std::move(c));
+        }
+    }
+    // A card or a download shows under its row: with the row gone from the list, nothing could
+    // answer or cancel it.
+    auto listed = [&](const std::string& id) {
+        return std::any_of(catalog_.begin(), catalog_.end(), [&](const CatalogAddon& c) { return c.id == id; });
+    };
+    if (addon_offer_ && !addon_offer_->catalog_id.empty() && !listed(addon_offer_->catalog_id)) DropAddonOffer();
+    if (!catalog_fetching_.empty() && !listed(catalog_fetching_)) CancelCatalogFetch();
+}
+
+void SettingsScreen::FetchCatalogAsync(bool refresh) {
+    if (!host_) return;
+    catalog_pending_ = true;
+    const uint64_t gen = ++catalog_generation_;
+    JsonValue req = JsonValue::MakeObject();
+    req.Set("type", JsonValue::MakeStr("addon_catalog"));
+    req.Set("refresh", JsonValue::MakeBool(refresh));
+    // A refresh downloads the list first (a child process; seconds on a slow link).
+    host_->RequestAsync(std::move(req), 60000, [this, gen](std::optional<JsonValue> resp) {
+        if (gen != catalog_generation_) return;
+        ApplyCatalogReply(resp ? &*resp : nullptr);
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    });
+}
+
+void SettingsScreen::InstallFromCatalog(const CatalogAddon& c) {
+    if (!host_ || !catalog_fetching_.empty() || addon_offer_busy_) return;
+    DropAddonOffer();  // one card at a time
+    addon_folder_error_.clear();
+    catalog_refusals_.erase(c.id);
+    catalog_fetching_ = c.id;
+    JsonValue req = JsonValue::MakeObject();
+    req.Set("type", JsonValue::MakeStr("addon_install_offer"));
+    req.Set("addon", JsonValue::MakeStr(c.id));
+    req.Set("version", JsonValue::MakeStr(c.version));
+    // Downloading and checking the zip may take minutes. A reply after Cancel or leaving the page
+    // (both bump the sequence) opens nothing, and its staged copy is dropped.
+    host_->RequestAsync(std::move(req), 600000, [this, id = c.id, seq = addon_offer_seq_](std::optional<JsonValue> resp) {
+        if (seq != addon_offer_seq_) {
+            if (resp && Flag(*resp, "ok") && host_) {
+                JsonValue drop = JsonValue::MakeObject();
+                drop.Set("type", JsonValue::MakeStr("addon_install_drop"));
+                drop.Set("token", JsonValue::MakeStr(Narrow(*resp, "token")));
+                host_->RequestAsync(std::move(drop), 3000, [](std::optional<JsonValue>) {});
+            }
+            // Whatever superseded it, its row mustn't keep spinning.
+            if (catalog_fetching_ == id) {
+                catalog_fetching_.clear();
+                RebuildGroupRows(current_dpi_scale_);
+                if (host_) host_->RequestRepaint();
+            }
+            return;
+        }
+        catalog_fetching_.clear();
+        std::wstring error;
+        if (!ReplyOk(resp, &error)) {
+            catalog_refusals_[id] = error;  // under its row, with Try again
+        } else {
+            ApplyAddonOfferReply(&*resp);
+            if (addon_offer_) {
+                addon_offer_->catalog_id = id;
+            } else {  // a reply it couldn't use: say so under the row, not on the other tab
+                catalog_refusals_[id] = addon_folder_error_.empty() ? Tr(L"It couldn't be installed.") : addon_folder_error_;
+                addon_folder_error_.clear();
+            }
+        }
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    });
+    RebuildGroupRows(current_dpi_scale_);
+    if (host_) host_->RequestRepaint();
+}
+
+void SettingsScreen::CancelCatalogFetch() {
+    if (catalog_fetching_.empty()) return;
+    catalog_fetching_.clear();
+    ++addon_offer_seq_;  // its reply, cancelled or not, opens nothing
+    if (!host_) return;
+    JsonValue req = JsonValue::MakeObject();
+    req.Set("type", JsonValue::MakeStr("addon_fetch_cancel"));
+    host_->RequestAsync(std::move(req), 3000, [](std::optional<JsonValue>) {});
+}
+
+namespace {
+
+// Dotted versions, number by number ("1.10.0" > "1.9.2"); a pre-release tag sorts before its
+// release. Only to tell Installed from Update: the engine decides what may install.
+int CompareVersions(const std::wstring& a, const std::wstring& b) {
+    size_t i = 0, j = 0;
+    while (i < a.size() || j < b.size()) {
+        // Digits, then anything up to the next '.' or '-' is skipped ("1.0.0+build", "1.0a"), so
+        // every pass moves on whatever the catalog sends.
+        auto part = [](const std::wstring& v, size_t& k) {
+            unsigned long long n = 0;
+            while (k < v.size() && iswdigit(v[k])) n = (std::min)(n * 10 + (v[k++] - L'0'), 1ull << 40);
+            while (k < v.size() && v[k] != L'.' && v[k] != L'-') ++k;
+            if (k < v.size() && v[k] == L'.') ++k;
+            return n;
+        };
+        if (i < a.size() && a[i] == L'-') return j < b.size() && b[j] == L'-' ? 0 : -1;
+        if (j < b.size() && b[j] == L'-') return 1;
+        const auto x = part(a, i), y = part(b, j);
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
+bool Contains(const std::wstring& text, const std::wstring& lower_query) {
+    std::wstring t = text;
+    for (wchar_t& ch : t) ch = static_cast<wchar_t>(towlower(ch));
+    return t.find(lower_query) != std::wstring::npos;
+}
+
+}  // namespace
+
+void SettingsScreen::BuildAddonsBrowsePage() {
+    if (!catalog_fetched_ && !catalog_pending_) FetchCatalogAsync(true);
+    if (!addons_fetched_ && !addons_pending_) FetchAddonsAsync();  // what is installed already
+    auto refresh = [this] {
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    };
+    GroupSection sec;
+    sec.name = L"Browse";
+
+    // Nothing to list: say why, in a card of its own.
+    if (catalog_.empty()) {
+        auto card = std::make_shared<CardContainer>();
+        auto row = std::make_shared<SettingRow>();
+        if (catalog_pending_ || !catalog_fetched_) {
+            auto info = std::make_shared<InfoLine>();
+            info->text = Tr(L"Looking for add-ons…");
+            card->rows.push_back(info);
+        } else if (catalog_missing_) {
+            row->title = Tr(L"No add-ons yet");
+            row->help = Tr(L"Official add-ons will show here once they're published.");
+            card->rows.push_back(row);
+        } else {
+            row->title = Tr(L"Couldn't get the list of add-ons");
+            row->note = catalog_error_;
+            row->note_tone = SettingRow::Tone::Error;
+            auto again = std::make_shared<ButtonControl>();
+            again->label = Tr(L"Try again");
+            again->in_row = true;
+            again->on_click = [this] { FetchCatalogAsync(true); RebuildGroupRows(current_dpi_scale_); if (host_) host_->RequestRepaint(); };
+            row->controls.push_back(again);
+            card->rows.push_back(row);
+        }
+        sec.AddRow(card);
+        groups_.push_back(std::move(sec));
+        return;
+    }
+
+    // Search across every run; a run with nothing matching hides.
+    auto search = std::make_shared<TextFieldControl>();
+    search->id = "addon-search";
+    search->placeholder = Tr(L"Search add-ons");
+    search->text = catalog_query_;
+    search->width_dip = 360.0f;
+    search->max_length = 64;
+    search->accept_char = [](wchar_t c) { return c >= 0x20 && c != 0x7f; };
+    if (addon_text_edit_ && addon_text_edit_->field_id == search->id) {
+        search->focused = true;
+        search->SetCaret(addon_text_edit_->caret);
+    }
+    addon_text_fields_.push_back(search);
+    search->on_edit = [this, refresh](const std::wstring& q) {
+        catalog_query_ = q;
+        refresh();
+    };
+    sec.items.push_back({search, 12.0f});
+
+    if (!catalog_error_.empty()) {
+        // An older copy lists; say the refresh failed, quietly.
+        auto info = std::make_shared<InfoLine>();
+        info->text = ombra::TrF(L"Couldn't check for newer add-ons: {0}", {catalog_error_});
+        sec.items.push_back({info, 8.0f});
+    }
+
+    std::wstring q = catalog_query_;
+    for (wchar_t& ch : q) ch = static_cast<wchar_t>(towlower(ch));
+    struct Run { const char* group; std::wstring title, note; };
+    const Run runs[] = {
+        {"games", Tr(L"Games"), Tr(L"Clips the moments a game reports")},
+        {"clips", Tr(L"Clips"), Tr(L"Work on what you saved")},
+        {"playing", Tr(L"While you play"), Tr(L"Runs beside the game")},
+        {"", Tr(L"More"), {}},
+    };
+    auto known = [&](const std::string& g) {
+        return std::any_of(std::begin(runs), std::end(runs) - 1, [&](const Run& r) { return g == r.group; });
+    };
+    bool any = false;
+    for (const Run& run : runs) {
+        auto card = std::make_shared<CardContainer>();
+        card->title = run.title;
+        card->help = run.note;
+        for (const CatalogAddon& c : catalog_) {
+            if (run.group[0] ? c.group != run.group : known(c.group)) continue;
+            if (!q.empty() && !Contains(c.name, q) && !Contains(c.description, q) && !Contains(c.author, q)) continue;
+            auto row = std::make_shared<AddonRow>();
+            row->name = c.name;
+            row->tint = AddonTint(c.id);
+            row->official = true;  // the official catalog is the only one so far
+            row->description = c.description;
+            using Tone = AddonRow::Tone;
+            const auto installed = std::find_if(addons_.begin(), addons_.end(), [&](const AddonView& a) { return a.id == c.id && !a.dev; });
+            const std::wstring version = ombra::WideFromUtf8(c.version);
+            const bool newer = installed != addons_.end() && CompareVersions(version, installed->version) > 0;
+            auto button = std::make_shared<ButtonControl>();
+            button->id = "catalog:" + c.id;
+            button->in_row = true;
+            if (catalog_fetching_ == c.id) {
+                row->status = Tr(L"Downloading and checking it…");
+                button->label = Tr(L"Cancel");
+                button->on_click = [this, refresh] { CancelCatalogFetch(); refresh(); };
+            } else if (const auto why = catalog_refusals_.find(c.id); why != catalog_refusals_.end()) {
+                row->status = why->second;
+                row->tone = Tone::Danger;
+                button->label = Tr(L"Try again");
+                button->enabled = catalog_fetching_.empty() && !addon_offer_busy_;
+                button->on_click = [this, c] { InstallFromCatalog(c); };
+            } else if (installed != addons_.end() && !newer) {
+                row->status = Tr(L"Installed");
+                row->tone = Tone::Good;
+                button = nullptr;
+            } else {
+                if (newer) row->status = ombra::TrF(L"{0} installed  ·  {1} is out", {installed->version, version});
+                button->label = newer ? Tr(L"Update") : Tr(L"Install");
+                button->kind = ButtonControl::Kind::Secondary;
+                button->enabled = catalog_fetching_.empty() && !addon_offer_busy_;
+                button->on_click = [this, c] { InstallFromCatalog(c); };
+            }
+            const bool offered = addon_offer_ && addon_offer_->catalog_id == c.id;  // its card answers instead
+            if (button && !offered) row->controls.push_back(button);
+            card->rows.push_back(row);
+            // The access card opens under the add-on it is for.
+            if (addon_offer_ && addon_offer_->catalog_id == c.id) card->rows.push_back(MakeAddonAccessCard());
+        }
+        if (card->rows.empty()) continue;
+        any = true;
+        sec.AddRow(card);
+    }
+    if (!any) {
+        auto info = std::make_shared<InfoLine>();
+        info->text = ombra::TrF(L"No add-ons match “{0}”.", {catalog_query_});
+        sec.AddRow(info);
+    }
+    groups_.push_back(std::move(sec));
+}
+
 // --- Fixtures -----------------------------------------------------------------------------------
 
 bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
@@ -1057,6 +1339,74 @@ void SettingsScreen::SeedAddonsForSnapshot() {
     ApplyAddonsReply(&resp);
     current_config_.Set("developer.addons", JsonValue::MakeBool(true));
     RebuildGroupRows(current_dpi_scale_);
+}
+
+bool SettingsScreen::SeedCatalogForSnapshot(const std::string& state) {
+    static const char* const kStates[] = {"list", "loading", "missing", "offline", "stale", "downloading", "refused", "offer"};
+    if (std::find_if(std::begin(kStates), std::end(kStates), [&](const char* k) { return state == k; }) == std::end(kStates)) return false;
+    ShowPage(kRailAddons, 1);  // first: changing tabs drops a folder offer
+    ++catalog_generation_;  // a fetch the page started has no say
+    catalog_pending_ = false;
+    catalog_fetched_ = true;
+    catalog_.clear();
+    catalog_missing_ = false;
+    catalog_error_.clear();
+    catalog_fetching_.clear();
+    catalog_refusals_.clear();
+    if (state == "loading") {
+        catalog_fetched_ = false;
+        catalog_pending_ = true;
+    } else if (state == "missing") {
+        catalog_missing_ = true;
+    } else if (state == "offline") {
+        catalog_error_ = L"Couldn't reach github.com: the computer looks offline.";
+    } else {
+        JsonValue r = JsonValue::MakeObject();
+        r.Set("ok", JsonValue::MakeBool(true));
+        JsonValue list = JsonValue::MakeArray();
+        auto entry = [&](const char* id, const char* version, const char* group, const char* name, const char* description) {
+            JsonValue e = JsonValue::MakeObject();
+            e.Set("addon", JsonValue::MakeStr(id));
+            e.Set("version", JsonValue::MakeStr(version));
+            if (group[0]) e.Set("group", JsonValue::MakeStr(group));
+            e.Set("name", JsonValue::MakeStr(name));
+            e.Set("author", JsonValue::MakeStr("Ombra"));
+            e.Set("description", JsonValue::MakeStr(description));
+            list.arr.push_back(std::move(e));
+        };
+        entry("lol-events", "1.0.0", "games", "League of Legends events", "Saves a clip on a multi-kill, an objective steal or an ace.");
+        entry("cs2-events", "1.2.0", "games", "Counter-Strike 2 events", "Saves a clip on a clutch, an ace or a knife kill, from the game's own state feed.");
+        entry("clip-uploader", "1.1.0", "clips", "Clip uploader", "Uploads a clip and copies its link, from the clip's menu.");
+        entry("callout-captions", "0.3.1", "clips", "Callout captions", "Writes what was said in a clip as captions you can burn in.");
+        entry("motion-blur", "1.0.0", "playing", "Motion blur", "Smooths fast pans in saved clips.");
+        entry("session-notes", "0.2.0", "", "Session notes", "A note per play session, kept beside its clips.");
+        r.Set("addons", std::move(list));
+        if (state == "stale") r.Set("fetch_error", JsonValue::MakeStr("the computer looks offline"));
+        ApplyCatalogReply(&r);
+        if (state == "downloading") catalog_fetching_ = "cs2-events";
+        if (state == "refused") catalog_refusals_["cs2-events"] = L"The download didn't match the catalog's checksum, so it wasn't installed.";
+        if (state == "offer") {
+            JsonValue o = JsonValue::MakeObject();
+            o.Set("ok", JsonValue::MakeBool(true));
+            o.Set("token", JsonValue::MakeStr("sample"));
+            o.Set("addon", JsonValue::MakeStr("callout-captions"));
+            o.Set("name", JsonValue::MakeStr("Callout captions"));
+            o.Set("author", JsonValue::MakeStr("Ombra"));
+            o.Set("version", JsonValue::MakeStr("0.3.1"));
+            o.Set("access", JsonValue::MakeStr("confined"));
+            JsonValue scopes = JsonValue::MakeArray();
+            for (const char* s : {"clip_read", "clip_write", "progress"}) scopes.arr.push_back(JsonValue::MakeStr(s));
+            o.Set("scopes", std::move(scopes));
+            JsonValue actions = JsonValue::MakeArray();
+            actions.arr.push_back(JsonValue::MakeStr("Make captions"));
+            o.Set("clip_actions", std::move(actions));
+            o.Set("games", JsonValue::MakeArray());
+            ApplyAddonOfferReply(&o);
+            if (addon_offer_) addon_offer_->catalog_id = "callout-captions";
+        }
+    }
+    RebuildGroupRows(current_dpi_scale_);
+    return true;
 }
 
 }  // namespace ombra_ui

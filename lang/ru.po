@@ -396,6 +396,10 @@ msgid "not checked by Ombra"
 msgstr "не проверено Ombra"
 
 #: src/ombra-ui/addons_page.cpp
+msgid "From Ombra's add-on catalog, checked against its checksum"
+msgstr "Из каталога дополнений Ombra, проверено по контрольной сумме"
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Full access to your files and network"
 msgstr "Полный доступ к вашим файлам и сети"
 
@@ -564,6 +568,81 @@ msgstr "Оно удаляется вместе с настройками и вс
 msgid "Uninstalling…"
 msgstr "Удаление…"
 
+#: src/ombra-ui/addons_page.cpp
+msgid "It couldn't be installed."
+msgstr "Не удалось установить."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "No add-ons yet"
+msgstr "Дополнений пока нет"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Official add-ons will show here once they're published."
+msgstr "Официальные дополнения появятся здесь, когда их опубликуют."
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't get the list of add-ons"
+msgstr "Не удалось получить список дополнений"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Try again"
+msgstr "Повторить"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Search add-ons"
+msgstr "Поиск дополнений"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't check for newer add-ons: {0}"
+msgstr "Не удалось проверить новые версии дополнений: {0}"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Games"
+msgstr "Игры"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Clips the moments a game reports"
+msgstr "Сохраняет моменты, о которых сообщает игра"
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Clips"
+msgstr "Клипы"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Work on what you saved"
+msgstr "Работают с тем, что вы сохранили"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "While you play"
+msgstr "Пока вы играете"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs beside the game"
+msgstr "Работают рядом с игрой"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Downloading and checking it…"
+msgstr "Скачивается и проверяется…"
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Installed"
+msgstr "Установлено"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} installed  ·  {1} is out"
+msgstr "Установлена {0}  ·  вышла {1}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "No add-ons match “{0}”."
+msgstr "Нет дополнений по запросу «{0}»."
+
 #: src/ombra-ui/clip_player.cpp
 msgid "Playback stopped with an error"
 msgstr "Воспроизведение прервалось с ошибкой"
@@ -581,12 +660,6 @@ msgstr "{0} ГБ"
 #: src/ombra-ui/ui/widget.cpp
 msgid "{0} MB"
 msgstr "{0} МБ"
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/screens.cpp
-#: src/ombra-ui/setup_screen.cpp
-msgid "Clips"
-msgstr "Клипы"
 
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
@@ -1031,10 +1104,6 @@ msgid "Output"
 msgstr "Файлы"
 
 #: src/ombra-ui/screens.cpp
-msgid "Games"
-msgstr "Игры"
-
-#: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
 msgid "Appearance"
 msgstr "Оформление"
@@ -1063,6 +1132,11 @@ msgstr "Кодировщик"
 #: src/ombra-ui/screens.cpp
 msgid "Diagnostics"
 msgstr "Диагностика"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/ui/controls.cpp
+msgid "Browse"
+msgstr "Обзор"
 
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
@@ -3527,6 +3601,10 @@ msgid "The GPU stopped responding"
 msgstr "GPU перестал отвечать"
 
 #: src/ombra-ui/ui/containers.cpp
+msgid "Official"
+msgstr "Официальное"
+
+#: src/ombra-ui/ui/containers.cpp
 msgid "Click to stop"
 msgstr "Остановить"
 
@@ -3620,10 +3698,6 @@ msgstr "Подтвердить"
 #: src/ombra-ui/ui/controls.cpp
 msgid "Reset"
 msgstr "Сбросить"
-
-#: src/ombra-ui/ui/controls.cpp
-msgid "Browse"
-msgstr "Обзор"
 
 #: src/ombra-ui/ui/controls.cpp
 msgid "Ombra can't bind that key. Use a letter, digit, F-key or navigation key."

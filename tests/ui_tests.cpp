@@ -6508,6 +6508,84 @@ TEST_CASE("ui: Add-ons install asks with the access card and uninstall asks in p
     CHECK_FALSE(ask());
 }
 
+TEST_CASE("ui: Browse lists the catalog by group and opens the access card under its row") {
+    struct CatalogHost : FakeScreenHost {
+        std::vector<JsonValue> sent;  // addon_install_offer, addon_fetch_cancel
+        int catalogs = 0;
+        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+            const JsonValue* t = req.Find("type");
+            if (t && t->str == "addon_install_offer") {
+                sent.push_back(req);
+                if (cb) cb(ombra::ParseJson(R"({"ok":true,"token":"t1","addon":"cap","name":"Captions","version":"0.3.1",
+                    "access":"confined","scopes":["clip_read"],"clip_actions":[],"games":[]})"));
+                return;
+            }
+            if (t && t->str == "addon_fetch_cancel") { sent.push_back(req); return; }
+            if (t && t->str == "addon_catalog") { ++catalogs; return; }
+            if (t && t->str == "addon_list") return;
+            FakeScreenHost::RequestAsync(std::move(req), timeout, std::move(cb));
+        }
+    } host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    screen.InitSchema(RealSpecs(), &config);
+    // A version with a build suffix still compares (and doesn't hang the comparison).
+    const JsonValue installed = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"blur","state":"ready","name":"Blur","version":"1.0.0+build","settings":[]},
+        {"addon":"up","state":"ready","name":"Uploader","version":"1.0.0","settings":[]}]})");
+    screen.ApplyAddonsReply(&installed);
+    const JsonValue catalog = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"blur","version":"1.0.0","group":"playing","name":"Blur"},
+        {"addon":"up","version":"1.10.0","group":"clips","name":"Uploader"},
+        {"addon":"cap","version":"0.3.1","group":"clips","name":"Captions"},
+        {"addon":"odd","version":"2.0","group":"someday","name":"Odd one"}]})");
+    screen.ApplyCatalogReply(&catalog);
+    screen.SetActiveRail(kRailAddons);
+    screen.SetActiveSubTab(1);
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    CHECK(host.catalogs == 0);  // a reply already applied: Browse doesn't ask again
+
+    auto row = [&](const wchar_t* card, const wchar_t* name) -> std::shared_ptr<AddonRow> {
+        auto c = PageCard(screen, card);
+        if (!c) return nullptr;
+        for (const auto& r : c->rows)
+            if (auto a = std::dynamic_pointer_cast<AddonRow>(r); a && a->name == name) return a;
+        return nullptr;
+    };
+    auto button = [](const std::shared_ptr<AddonRow>& r) {
+        return r && !r->controls.empty() ? std::dynamic_pointer_cast<ButtonControl>(r->controls.back()) : nullptr;
+    };
+    REQUIRE(row(L"While you play", L"Blur"));
+    CHECK(row(L"While you play", L"Blur")->controls.empty());  // installed, same version
+    CHECK(row(L"More", L"Odd one"));                             // an unknown group lists under More
+    REQUIRE(button(row(L"Clips", L"Uploader")));
+    CHECK(button(row(L"Clips", L"Uploader"))->label == L"Update");  // 1.10.0 > 1.0.0, number by number
+    auto install = button(row(L"Clips", L"Captions"));
+    REQUIRE(install);
+    CHECK(install->label == L"Install");
+
+    install->on_click();
+    REQUIRE(host.sent.size() == 1);
+    CHECK(host.sent[0].Find("addon")->str == "cap");
+    CHECK(host.sent[0].Find("version")->str == "0.3.1");
+    auto access_in = [&](const wchar_t* title) {
+        auto c = PageCard(screen, title);
+        if (!c) return false;
+        return std::any_of(c->rows.begin(), c->rows.end(), [](const auto& r) { return std::dynamic_pointer_cast<AccessCard>(r) != nullptr; });
+    };
+    CHECK(access_in(L"Clips"));
+    CHECK(row(L"Clips", L"Captions")->controls.empty());  // its card answers, not a second Install
+
+    // Peeking at the installed list keeps the card; it waits on Browse, not on Add-ons.
+    screen.SetActiveSubTab(0);
+    CHECK_FALSE(access_in(L"Add-ons"));
+    screen.SetActiveSubTab(1);
+    CHECK(access_in(L"Clips"));
+    // Leaving Add-ons drops it.
+    screen.SetActiveRail(kRailCapture);
+    CHECK_FALSE(screen.AddonOfferOpenForTest());
+}
+
 TEST_CASE("ui: an end-aligned menu ends at its anchor's right edge") {
     HeadlessDraw h;
     REQUIRE(h.ok);

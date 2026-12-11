@@ -118,7 +118,7 @@ const SettingsPage kSettingsPages[kRailCount] = {
     {IconType::Palette,  N_(L"Appearance"), {N_(L"Look"), N_(L"Layout"), N_(L"Notifications")}},
     {IconType::Keyboard, N_(L"Shortcuts"),  {}},
     {IconType::Sliders,  N_(L"Advanced"),   {N_(L"Encoder"), N_(L"Diagnostics")}},
-    {IconType::Puzzle,   N_(L"Add-ons"),    {}},
+    {IconType::Puzzle,   N_(L"Add-ons"),    {N_(L"Add-ons"), N_(L"Browse")}},
 };
 
 // Between the Settings panel and the memory card beside it.
@@ -1321,9 +1321,13 @@ void SettingsScreen::ShowPage(int rail, int subtab) {
     if (rail < 0 || rail >= kRailCount) return;
     const auto& tabs = kSettingsPages[rail].tabs;
     if (rail != rail_.selected || subtab != subtab_[static_cast<size_t>(rail)]) theme_gallery_open_ = false;
-    if (rail != rail_.selected) {
+    const bool left_rail = rail != rail_.selected;
+    if (left_rail || (rail == kRailAddons && subtab != subtab_[static_cast<size_t>(rail)])) {
         addon_page_.clear();
-        DropAddonOffer();  // an access card left open isn't an answer
+        // An access card left open isn't an answer. Between Add-ons' own tabs a catalog download
+        // and the card it opens stay: they wait on Browse, under their row.
+        if (left_rail || (addon_offer_ && addon_offer_->catalog_id.empty())) DropAddonOffer();
+        if (left_rail) CancelCatalogFetch();
         addon_folder_error_.clear();
         addon_uninstall_ask_.clear();
         addon_uninstall_error_.clear();
@@ -1649,6 +1653,11 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
     addon_uninstall_error_.clear();
     addon_uninstall_busy_ = false;  // nor does an uninstall sent from it, and if it does it's ignored
     ++addon_uninstall_seq_;
+    CancelCatalogFetch();  // a download from the last open has no row to answer to
+    catalog_fetched_ = catalog_pending_ = false;  // Browse asks for a fresh list each open
+    ++catalog_generation_;
+    catalog_query_.clear();
+    catalog_refusals_.clear();
     // A fetch from the last open never answers (its window is gone). Loaded icons stay; failures
     // are tried again, in case the file has turned up since.
     game_icons_pending_ = false;
@@ -1895,7 +1904,11 @@ void SettingsScreen::RebuildGroupRows(float dpi_scale) {
             break;
         case kRailShortcuts:  BuildShortcutsPage(); break;
         case kRailAdvanced:   sub == 0 ? BuildAdvancedEncoderPage() : BuildAdvancedSystemPage(); break;
-        case kRailAddons:     BuildAddonsPage(); break;
+        case kRailAddons:
+            // An add-on's own page drops the tab row: its back link is the way out.
+            tabs_.tabs = addon_page_.empty() ? SettingsTabNames(kRailAddons) : std::vector<std::wstring>{};
+            sub == 1 && addon_page_.empty() ? BuildAddonsBrowsePage() : BuildAddonsPage();
+            break;
         default: break;
     }
 

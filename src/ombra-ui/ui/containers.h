@@ -158,6 +158,7 @@ public:
     std::wstring name, by, description, tag, status;
     Tone tone = Tone::Neutral;
     bool on = true;
+    bool official = false;       // an "Official" tag in the accent, before `tag`
     bool divider_above = false;  // set by CardContainer between rows
     std::vector<std::shared_ptr<Widget>> controls;  // left to right, at the trailing edge
 
