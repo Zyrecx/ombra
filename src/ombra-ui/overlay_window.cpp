@@ -2045,6 +2045,8 @@ void OverlayHost::ApplyEngineState(const std::optional<ombra::JsonValue>& schema
 
 // The shown overlay, for OnForegroundChanged (a WINEVENTPROC carries no user data). UI thread only.
 static OverlayHost* g_foreground_host = nullptr;
+// How long after the show a foreground change can still be the game's minimize handoff.
+constexpr ULONGLONG kRetakeWindowMs = 1000;
 
 bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     client_ = client;
@@ -2096,6 +2098,7 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     // Installed after this window took the foreground, so its own change isn't reported; other
     // windows of this process (the folder picker) are skipped.
     first_foreground_change_ = true;
+    shown_at_ms_ = GetTickCount64();
     g_foreground_host = this;
     if (foreground_hook_) UnhookWinEvent(foreground_hook_);
     foreground_hook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
@@ -2229,7 +2232,8 @@ void OverlayHost::RunModalLoop() {
 // foreground back: the user chose where to go. The first-run setup stays, as it does on Esc:
 // closing it would throw away its picks. Out-of-context events reach this thread through its
 // message loop, so one queued before the unhook can still arrive: hence the host checks.
-void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD) {
+void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD,
+                                               DWORD event_ms) {
     OverlayHost* host = g_foreground_host;
     if (!host || !host->hwnd_ || !hwnd || hwnd == host->hwnd_) return;
     if (host->active_screen_ == ActiveScreen::Setup) return;
@@ -2243,11 +2247,19 @@ void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, 
     // Decided in the posted call, not here: by then the game's minimize has settled. Posted with
     // the window it was meant for: Alt+Tab reports two changes (switcher, then the app), and a
     // close still queued must not touch a hidden overlay.
-    host->UiPoster()([host, shown = host->hwnd_, pid, cls = std::wstring(cls)] {
+    host->UiPoster()([host, shown = host->hwnd_, pid, event_ms, cls = std::wstring(cls)] {
         if (host->hwnd_ != shown) return;
         const HWND game = host->prev_foreground_;
         const bool game_minimized = game && IsWindow(game) && IsIconic(game);
-        const bool retake = host->first_foreground_change_ && game_minimized;
+        // Unless the game itself came back (just switched to, still restoring): taking it from
+        // the game would push it out again.
+        DWORD game_pid = 0;
+        if (game && IsWindow(game)) GetWindowThreadProcessId(game, &game_pid);
+        // And only right after the show: Windows hands the foreground on within a few hundred
+        // ms; a later first change (Alt+Tab with the game's own handoff unreported) is the user's.
+        // Timed by when the change happened (GetTickCount), not when this posted call runs.
+        const bool soon = static_cast<DWORD>(event_ms - static_cast<DWORD>(host->shown_at_ms_)) < kRetakeWindowMs;
+        const bool retake = host->first_foreground_change_ && soon && game_minimized && pid != game_pid;
         host->first_foreground_change_ = false;
         ombra::Log::Info("OverlayHost: another app took the foreground (pid %lu, class %ls, game minimized %d); %s",
                          pid, cls.c_str(), game_minimized ? 1 : 0, retake ? "taking it back" : "closing");

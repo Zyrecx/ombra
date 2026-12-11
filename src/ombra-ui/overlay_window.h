@@ -304,6 +304,7 @@ private:
     // Windows activates the next window: the first change after Show, with prev_foreground_ now
     // minimized, is taken back once instead of closing (OnForegroundChanged).
     bool first_foreground_change_ = false;
+    ULONGLONG shown_at_ms_ = 0;  // GetTickCount64 at Show, for that take-back's time limit
     // Makes hwnd_ the foreground window (attaching to the current one's input); true if it is.
     bool TakeForeground();
     RECT bounds_{};
