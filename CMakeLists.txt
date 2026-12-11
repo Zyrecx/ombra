@@ -156,6 +156,7 @@ add_library(ombra_core STATIC
     src/ombra/clip.cpp
     src/ombra/recording.cpp
     src/ombra/open_recording.cpp
+    src/ombra/http.cpp
     src/ombra/update.cpp
     src/ombra/cli.cpp
     src/ombra/addon_manifest.cpp
