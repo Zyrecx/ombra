@@ -51,7 +51,7 @@ TEST_CASE("addon catalog: UTC timestamps") {
 
 TEST_CASE("addon catalog: reads entries, leaves out bad ones") {
     const std::string extra =
-        ",\"published\":\"2026-12-20T12:00:00Z\",\"name\":\"Motion blur\",\"author\":\"Ombra\","
+        ",\"published\":\"2026-12-20T12:00:00Z\",\"group\":\"playing\",\"name\":\"Motion blur\",\"author\":\"Ombra\","
         "\"description\":\"Blends frames.\",\"l10n\":{\"pt-BR\":{\"name\":\"Desfoque\"}}";
     const auto c = Parse(Catalog(Entry("motion-blur", "1.0.0", extra) + "," +
                                  Entry("Bad Id", "1.0.0") + "," +
@@ -69,6 +69,7 @@ TEST_CASE("addon catalog: reads entries, leaves out bad ones") {
     CHECK(e.size == 1000);
     CHECK(e.sha256 == kHash);
     CHECK(e.published_unix == *ParseUtcTimestamp("2026-12-20T12:00:00Z"));
+    CHECK(e.group == "playing");
     CHECK(e.name == "Motion blur");
     CHECK(e.author == "Ombra");
     CHECK(e.l10n.at("pt-BR").name == "Desfoque");
@@ -111,6 +112,11 @@ TEST_CASE("addon catalog: entry fields are checked") {
     CHECK(bad(with("\"api\":1", "\"api\":0")));
     CHECK(bad(with("}", ",\"name\":\"\"}")));
     CHECK(bad(with("}", ",\"l10n\":{\"-x\":{}}}")));
+    // A malformed group isn't worth hiding the add-on: it lists under More.
+    const auto odd = Parse(Catalog(with("}", ",\"group\":\"Not A Group\"}")));
+    REQUIRE(odd);
+    REQUIRE(odd->entries.size() == 1);
+    CHECK(odd->entries[0].group.empty());
     // Uppercase hex is taken, lowercased.
     std::string upper = kHash;
     for (char& ch : upper) ch = 'A';

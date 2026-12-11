@@ -312,7 +312,7 @@
 //                      last run's log and copy; its sandbox and settings stay. Refused while it runs.
 //   addon_catalog   -> {"refresh"?:bool}
 //                   <- {"ok":true, "addons":[{"addon", "version", "name", "author", "description",
-//                       "size", "published"?}], "fetched"?:number, "fetch_error"?:string,
+//                       "group"?, "size", "published"?}], "fetched"?:number, "fetch_error"?:string,
 //                       "missing"?:true} | {"ok":false, "error":string}
 //                      The cached catalog's newest runnable version of each add-on, text in
 //                      ui.language; "refresh" fetches it first (a child; seconds). "missing": the

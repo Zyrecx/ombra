@@ -1915,6 +1915,7 @@ JsonValue PipeRequest::OnAddonCatalog() {
             item.Set("name", JsonValue::MakeStr(text.name.empty() ? newest->id : text.name));
             item.Set("author", JsonValue::MakeStr(newest->author));
             item.Set("description", JsonValue::MakeStr(text.description));
+            if (!newest->group.empty()) item.Set("group", JsonValue::MakeStr(newest->group));
             item.Set("size", JsonValue::MakeNum(static_cast<double>(newest->size)));
             if (newest->published_unix)
                 item.Set("published", JsonValue::MakeNum(static_cast<double>(newest->published_unix)));

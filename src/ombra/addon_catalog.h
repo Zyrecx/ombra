@@ -6,7 +6,7 @@
 //
 //   {"catalog": 1, "addons": [{"id": "motion-blur", "version": "1.0.0", "api": 1, "type": "addon",
 //     "url": "https://github.com/.../motion-blur-1.0.0.zip", "size": 123456, "sha256": "<hex>",
-//     "published": "2026-12-20T12:00:00Z", "name": "Motion blur", "author": "Ombra",
+//     "published": "2026-12-20T12:00:00Z", "group": "playing", "name": "Motion blur", "author": "Ombra",
 //     "description": "...", "l10n": {"pt-BR": {"name": "...", "description": "..."}}}]}
 //
 // Name, author, description and l10n are only for browsing; the manifest inside the zip is what
@@ -49,6 +49,7 @@ struct AddonCatalogEntry {
     uint64_t     size = 0;
     std::string  sha256;  // lowercase hex
     int64_t      published_unix = 0;
+    std::string  group;  // games | clips | playing (Browse's runs); "" or unknown: More
     std::string  name, author, description;
     std::map<std::string, AddonCatalogText> l10n;
 };

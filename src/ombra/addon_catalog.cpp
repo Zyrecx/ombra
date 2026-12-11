@@ -122,6 +122,9 @@ std::optional<AddonCatalogEntry> ParseEntry(const JsonValue& v, std::string& why
         }
         e.published_unix = *t;
     }
+    // Browse's run; a group this Ombra doesn't know (or a malformed one) lists under More.
+    if (const JsonValue* group = Member(v, "group", JsonValue::Type::String); group && ValidAddonId(group->str))
+        e.group = group->str;
     if (!ShownText(v, "name", kAppNameMaxBytes, e.name) || !ShownText(v, "author", kAppNameMaxBytes, e.author) ||
         !ShownText(v, "description", kDescriptionMaxBytes, e.description)) {
         why = "has a \"name\", \"author\" or \"description\" that isn't valid text";
