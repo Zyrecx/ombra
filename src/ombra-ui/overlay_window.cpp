@@ -2315,6 +2315,13 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
 
+        case WM_SYSCOMMAND:
+            // Alt released on its own (still held from the Alt+Z that opened this, which the
+            // poll backend sees before the key comes up) or F10: DefWindowProc enters menu mode,
+            // and the overlay has no menu, so the next Esc went to leaving that mode instead.
+            if ((wp & 0xFFF0) == SC_KEYMENU) return 0;
+            break;
+
         case WM_SYSKEYDOWN:
             // Shift+F10 (F10 is a system key): opened here, not by DefWindowProc's WM_CONTEXTMENU
             // on the release, which would first put the window in menu mode.
