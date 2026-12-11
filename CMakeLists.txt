@@ -157,6 +157,7 @@ add_library(ombra_core STATIC
     src/ombra/recording.cpp
     src/ombra/open_recording.cpp
     src/ombra/http.cpp
+    src/ombra/zip_reader.cpp
     src/ombra/update.cpp
     src/ombra/cli.cpp
     src/ombra/addon_manifest.cpp
@@ -171,9 +172,11 @@ add_dependencies(ombra_core ombra_build_info)
 # The CPU encoder (x264_encoder.cpp). Static: its code pages are file-backed and only paged in
 # when CPU mode runs, so it adds disk size, not resident memory.
 add_subdirectory(third_party/x264)
+add_subdirectory(third_party/puff)
 target_link_libraries(ombra_core PUBLIC
     ombra_common
     x264
+    puff
     d3d11 dxgi windowsapp user32 ole32 mfplat mfuuid mfreadwrite shell32 pdh winmm version windowscodecs
     advapi32 gdi32 dwmapi mmdevapi shcore winhttp bcrypt userenv)
 
@@ -285,6 +288,7 @@ add_executable(ombra-tests
     tests/flight_recorder_tests.cpp
     tests/crash_upload_tests.cpp
     tests/diagnostics_tests.cpp
+    tests/zip_reader_tests.cpp
     tests/gpu_encode_tests.cpp
     tests/pipeline_gpu_tests.cpp
     tests/av1_mux_tests.cpp
