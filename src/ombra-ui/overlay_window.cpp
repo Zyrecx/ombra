@@ -2122,7 +2122,15 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
 }
 
 bool OverlayHost::TakeForeground() {
-    // Plain SetForegroundWindow from a freshly spawned process is exactly the case Windows'
+    // Plain first, when the engine's grant stands: the attach below leaves the two threads'
+    // activation shared, and a game in exclusive fullscreen that minimizes meanwhile can hand it
+    // to the next app's thread, leaving no foreground window at all (keys reached nothing until a
+    // click).
+    if (SetForegroundWindow(hwnd_) && GetForegroundWindow() == hwnd_) {
+        SetFocus(hwnd_);
+        return true;
+    }
+    // Refused: plain SetForegroundWindow from a freshly spawned process is exactly the case Windows'
     // foreground lock exists to deny — tray.cpp's AllowSetForegroundWindow() covers the
     // RegisterHotKey/WH_KEYBOARD_LL trigger paths (which count as this process's parent having
     // just received a real input message), but hotkeys.backend=poll's GetAsyncKeyState trigger
@@ -2135,6 +2143,7 @@ bool OverlayHost::TakeForeground() {
     // SendInput" workaround — injects no input event, so it carries none of the "did this process
     // just inject a keystroke" signal that anti-cheat software has been observed to watch
     // for on titles this overlay may be opened over.
+    ombra::Log::Info("OverlayHost: foreground refused; taking it through the current window's input");
     const HWND prior_foreground = GetForegroundWindow();
     DWORD foreground_thread = 0;
     const bool attach_input =
