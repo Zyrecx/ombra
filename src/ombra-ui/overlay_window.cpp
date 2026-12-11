@@ -2214,6 +2214,21 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
     }
     switch (msg) {
+        case WM_ACTIVATEAPP:
+            // Another app took the foreground (Alt+Tab, a click on the taskbar, Explorer or a
+            // browser this overlay opened). Left open, this topmost window would cover the app
+            // the user switched to, a fullscreen game included, and keep its cursor away. So it
+            // closes, as Esc does, without handing the foreground back: the user chose where to
+            // go. Ombra's own dialogs (the folder picker) are this app, so they don't count. The
+            // first-run setup stays, as it does on Esc: closing it would throw away its picks.
+            if (!wp && hwnd_ && active_screen_ != ActiveScreen::Setup) {
+                ombra::Log::Info("OverlayHost: another app took the foreground; closing");
+                prev_foreground_ = nullptr;
+                // Posted: not destroying the window inside its own activation message.
+                UiPoster()([this] { CloseOverlay(); });
+            }
+            break;
+
         case WM_KILLFOCUS:
             // Alt+Tab mid-recording: the keys stop coming, so stop listening (and resume the engine's).
             if (settings_screen_ && settings_screen_->IsRecordingShortcut()) {
