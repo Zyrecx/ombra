@@ -2579,6 +2579,13 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 RequestRepaint();
             return 0;
 
+        case WM_CLOSE:
+            // The engine's overlay hotkey on an open overlay (Tray::ToggleOverlay). Through Hide,
+            // as Esc: DefWindowProc's DestroyWindow skipped it, so the foreground stayed wherever
+            // Windows put it instead of returning to the game.
+            CloseOverlay();
+            return 0;
+
         case WM_DESTROY:
             hwnd_ = nullptr;
             return 0;
