@@ -147,6 +147,8 @@ public:
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static void CALLBACK OnForegroundChanged(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG id_object,
+                                             LONG id_child, DWORD thread, DWORD time_ms);
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     bool CreateHostWindow(const RECT& monitor_rect);
@@ -296,6 +298,8 @@ private:
 
     HWND hwnd_ = nullptr;
     HWND prev_foreground_ = nullptr;
+    // EVENT_SYSTEM_FOREGROUND while the overlay is shown (Show to CleanupWindowResources).
+    HWINEVENTHOOK foreground_hook_ = nullptr;
     RECT bounds_{};
     int dpi_ = 96;
     float dpi_scale_ = 1.0f;

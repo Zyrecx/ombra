@@ -2043,6 +2043,9 @@ void OverlayHost::ApplyEngineState(const std::optional<ombra::JsonValue>& schema
     }
 }
 
+// The shown overlay, for OnForegroundChanged (a WINEVENTPROC carries no user data). UI thread only.
+static OverlayHost* g_foreground_host = nullptr;
+
 bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     client_ = client;
     first_screen_ = first_screen;
@@ -2111,6 +2114,19 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
 
     if (attach_input) AttachThreadInput(GetCurrentThreadId(), foreground_thread, FALSE);
 
+    // Closes the overlay when another app takes the foreground (OnForegroundChanged). Not
+    // WM_ACTIVATEAPP: after the attach above, Alt+Tab moves the foreground without ever sending
+    // this thread a deactivation, so the overlay stayed on top of the app the user switched to.
+    // The system-wide foreground event doesn't depend on that per-thread activation state.
+    // Installed after this window took the foreground, so its own change isn't reported; other
+    // windows of this process (the folder picker) are skipped.
+    g_foreground_host = this;
+    if (foreground_hook_) UnhookWinEvent(foreground_hook_);
+    foreground_hook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                                       &OverlayHost::OnForegroundChanged, 0, 0,
+                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    if (!foreground_hook_) ombra::Log::Warn("OverlayHost: SetWinEventHook failed (%lu)", GetLastError());
+
     ShowPendingAutotuneModal();
     ShowCrashAsk();
 
@@ -2153,6 +2169,12 @@ void OverlayHost::CleanupWindowResources() {
     dcomp_target_.Reset();
     swapchain_.Reset();
 
+    if (foreground_hook_) {
+        UnhookWinEvent(foreground_hook_);
+        foreground_hook_ = nullptr;
+    }
+    if (g_foreground_host == this) g_foreground_host = nullptr;
+
     if (hwnd_) {
         HWND h = hwnd_;
         hwnd_ = nullptr;
@@ -2166,6 +2188,30 @@ void OverlayHost::RunModalLoop() {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+}
+
+// Another app took the foreground (Alt+Tab and its switcher, the taskbar, Start, a game stealing
+// it back). Left open, this topmost window would cover the app the user switched to, a fullscreen
+// game included, and keep its cursor away. So it closes, as Esc does, without handing the
+// foreground back: the user chose where to go. The first-run setup stays, as it does on Esc:
+// closing it would throw away its picks. Out-of-context events reach this thread through its
+// message loop, so one queued before the unhook can still arrive: hence the host checks.
+void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD) {
+    OverlayHost* host = g_foreground_host;
+    if (!host || !host->hwnd_ || !hwnd || hwnd == host->hwnd_) return;
+    if (host->active_screen_ == ActiveScreen::Setup) return;
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, static_cast<int>(std::size(cls)));
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    ombra::Log::Info("OverlayHost: another app took the foreground (pid %lu, class %ls); closing", pid, cls);
+    // Posted with the window it was meant for: Alt+Tab reports two changes (switcher, then the
+    // app), and a close still queued must not touch a hidden overlay or a reopened one.
+    host->UiPoster()([host, shown = host->hwnd_] {
+        if (host->hwnd_ != shown) return;
+        host->prev_foreground_ = nullptr;
+        host->CloseOverlay();
+    });
 }
 
 LRESULT CALLBACK OverlayHost::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -2214,21 +2260,6 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
     }
     switch (msg) {
-        case WM_ACTIVATEAPP:
-            // Another app took the foreground (Alt+Tab, a click on the taskbar, Explorer or a
-            // browser this overlay opened). Left open, this topmost window would cover the app
-            // the user switched to, a fullscreen game included, and keep its cursor away. So it
-            // closes, as Esc does, without handing the foreground back: the user chose where to
-            // go. Ombra's own dialogs (the folder picker) are this app, so they don't count. The
-            // first-run setup stays, as it does on Esc: closing it would throw away its picks.
-            if (!wp && hwnd_ && active_screen_ != ActiveScreen::Setup) {
-                ombra::Log::Info("OverlayHost: another app took the foreground; closing");
-                prev_foreground_ = nullptr;
-                // Posted: not destroying the window inside its own activation message.
-                UiPoster()([this] { CloseOverlay(); });
-            }
-            break;
-
         case WM_KILLFOCUS:
             // Alt+Tab mid-recording: the keys stop coming, so stop listening (and resume the engine's).
             if (settings_screen_ && settings_screen_->IsRecordingShortcut()) {
