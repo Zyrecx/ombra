@@ -1,18 +1,18 @@
 // Hotkey backends.
 //
-// RegisterHotKey is the default — it's simple and it works. Its failure mode
-// is not "the API call returns FALSE" in the case that actually matters: a game holding exclusive
-// input via certain DirectInput modes can prevent WM_HOTKEY from ever being delivered while the
-// registration itself succeeds. What *does* fail loudly is the ShadowPlay case — Alt+F10 is
-// ShadowPlay's own default save hotkey too (config.h's hotkeys.save_replay tradeoff string), and
-// two processes can't RegisterHotKey the same combo. WH_KEYBOARD_LL is the fallback essentially
-// every capture tool ends up on for exactly this reason: it sees the raw keystroke stream before
-// any single window claims it, so it still fires under both failure modes above.
+// RegisterHotKey is preferred: it costs nothing until a key is pressed, never misses a short tap,
+// and a delivered WM_HOTKEY counts as this process's input, so the engine may hand the foreground
+// to the overlay (tray.cpp's AllowSetForegroundWindow). A posted WM_HOTKEY from the poll thread
+// carries no such right, and the overlay then has to borrow the foreground, which a fullscreen
+// game minimizing mid-borrow can leave with no window at all. What fails loudly is a combo another
+// process already holds: Alt+F10 is ShadowPlay's save hotkey, Alt+Z the NVIDIA overlay's, and two
+// processes can't RegisterHotKey the same combo.
 //
 // config's hotkeys.backend picks the policy:
-//   auto            - RegisterHotKey first; a registration failure (including
-//                      ERROR_HOTKEY_ALREADY_REGISTERED) falls that one binding back to the LL
-//                      hook, not the whole process to a fatal exit.
+//   auto            - the default. RegisterHotKey first; a registration failure (including
+//                      ERROR_HOTKEY_ALREADY_REGISTERED) falls that one binding back to polling,
+//                      not the whole process to a fatal exit. Not to the LL hook: that puts this
+//                      process's pump thread in the path of every keystroke the game receives.
 //   register_hotkey - RegisterHotKey only; a failure is reported to the caller, not silently
 //                      downgraded. Explicit user choice, fail loudly.
 //   ll_hook         - the LL hook only, skipping RegisterHotKey entirely.
@@ -20,14 +20,13 @@
 //                      bound key (same mechanism OBS uses — libobs/obs-windows.c's vk_down(),
 //                      polled by a generic hotkey thread — rather than RegisterHotKey's
 //                      window-message delivery or WH_KEYBOARD_LL's hook callback). Exists because
-//                      some titles' anti-cheat has been observed to let RegisterHotKey succeed
+//                      some titles' anti-cheat is reported to let RegisterHotKey succeed
 //                      (the call returns TRUE) while still never delivering WM_HOTKEY, which is
 //                      silent and gives auto/register_hotkey nothing to fall back from. A plain state query claims no
 //                      combo and installs no hook/message registration, so there's nothing for
-//                      that class of interference to intercept. The default:
-//                      a dead save key in a game is the worst failure a replay tool can have, and
-//                      auto can't detect it. It costs a dedicated thread (at most ~0.4% of one
-//                      core, measured) and a tap shorter than a poll interval can be missed.
+//                      that class of interference to intercept. It costs a dedicated thread (at
+//                      most ~0.4% of one core, measured), a tap shorter than a poll interval can be
+//                      missed, and the overlay key loses the foreground right (above).
 //
 // Every binding's outcome is logged once at Register() time ("the log must say which
 // path is live").
@@ -119,6 +118,7 @@ private:
     void OnLowLevelKeyEvent(UINT vk, bool down);
 
     bool EnsurePollingStarted();
+    RegisterResult RegisterPolled(int id, HotkeyBinding binding);
     void PollLoop();
 
     HotkeyPolicy                  policy_;
@@ -135,7 +135,7 @@ private:
     static HotkeyManager* s_active_for_hook_;
 };
 
-// "auto|register_hotkey|ll_hook|poll" (config's hotkeys.backend). Unknown -> kPolling, *known = false.
+// "auto|register_hotkey|ll_hook|poll" (config's hotkeys.backend). Unknown -> kAuto, *known = false.
 HotkeyPolicy ParseHotkeyPolicy(const std::string& name, bool* known = nullptr);
 const char*  HotkeyPolicyName(HotkeyPolicy policy);
 
@@ -177,7 +177,7 @@ public:
     static constexpr DWORD    kSuspendLeaseMs  = 10000;
 
     explicit HotkeyRegistry(std::vector<HotkeyActionSpec> actions,
-                            HotkeyPolicy initial_policy = HotkeyPolicy::kPolling);
+                            HotkeyPolicy initial_policy = HotkeyPolicy::kAuto);
     ~HotkeyRegistry();
 
     HotkeyRegistry(const HotkeyRegistry&)            = delete;
@@ -204,7 +204,7 @@ public:
 
 private:
     struct Wanted {
-        HotkeyPolicy                       policy = HotkeyPolicy::kPolling;
+        HotkeyPolicy                       policy = HotkeyPolicy::kAuto;
         std::map<std::string, std::string> specs;
         bool operator==(const Wanted&) const = default;
     };

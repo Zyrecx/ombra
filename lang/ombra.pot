@@ -2718,7 +2718,7 @@ msgid "Shared"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
-msgid "Another app registered this shortcut first. Ombra still hears it through a keyboard hook."
+msgid "Another app registered this shortcut first. Ombra still hears it by polling the keys."
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
@@ -2736,7 +2736,7 @@ msgid "Reset to {0}"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
-msgid "Polling, the default, reads the keys itself, so it works in games that block the other methods; an app sharing a shortcut still reacts to it. Automatic registers each shortcut with Windows and falls back to a keyboard hook when another app already holds it."
+msgid "Automatic, the default, registers each shortcut with Windows and falls back to polling when another app already holds it. Polling reads the keys itself; an app sharing a shortcut still reacts to it."
 msgstr ""
 
 #: src/ombra-ui/screens.cpp

@@ -367,7 +367,7 @@ void RenderSnapshots(const std::function<void(bool, const char*)>& check) {
                       s.SeedHotkeyStatusForSnapshot("register_hotkey", "hotkeys.overlay");
                   } },
                 { L"out\\snapshots\\settings_hotkeys_recording.png", ombra_ui::kRailShortcuts, 0, [](ombra_ui::SettingsScreen& s) {
-                      s.SeedHotkeyStatusForSnapshot("ll_hook");
+                      s.SeedHotkeyStatusForSnapshot("poll");
                       s.SeedShortcutRecordingForSnapshot("hotkeys.save_replay", MOD_CONTROL | MOD_SHIFT, L"");
                   } },
                 { L"out\\snapshots\\settings_hotkeys_conflict.png", ombra_ui::kRailShortcuts, 0, [](ombra_ui::SettingsScreen& s) {

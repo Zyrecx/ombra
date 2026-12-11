@@ -334,12 +334,12 @@ struct SettingMeta {
       "Overlap policy", \
       "truncate starts a fresh segment on every save; overlap lets quick re-saves share footage.", \
       "") \
-    X(hotkeys_backend, "hotkeys.backend", "poll", "auto|register_hotkey|ll_hook|poll", Tier::Advanced, \
+    X(hotkeys_backend, "hotkeys.backend", "auto", "auto|register_hotkey|ll_hook|poll", Tier::Advanced, \
       "Hotkeys", "auto|register_hotkey|ll_hook|poll", "", ApplyTier::Free, true, \
-      "Hotkey method", "poll reads key state directly (GetAsyncKeyState, same approach OBS uses) " \
-      "instead of registering or hooking anything, so it works in games that block the others; " \
-      "an app sharing the shortcut still reacts to it. auto uses RegisterHotKey and falls back " \
-      "to a low-level keyboard hook if that fails to register.", "") \
+      "Hotkey method", "auto uses RegisterHotKey and falls back to polling for a shortcut another " \
+      "app already holds. poll reads key state directly (GetAsyncKeyState) instead of registering " \
+      "anything; an app sharing the shortcut still reacts to it. ll_hook installs a low-level " \
+      "keyboard hook.", "") \
     X(ui_theme, "ui.theme", "dark", "dark|light|black|slate|ember|forest|mocha|latte|nord|dracula|gruvbox|rosepine|system|user<n>", \
       Tier::Common, "Appearance", "dark|light|black|slate|ember|forest|mocha|latte|nord|dracula|gruvbox|rosepine|system", \
       "", ApplyTier::Free, true, \

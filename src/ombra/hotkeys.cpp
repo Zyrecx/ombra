@@ -36,30 +36,32 @@ bool HeldNow(const HotkeyBinding& b) {
 
 void HotkeyManager::SetKeyStateForTest(KeyStateFn fn) { g_key_state_for_test.store(fn); }
 
+HotkeyManager::RegisterResult HotkeyManager::RegisterPolled(int id, HotkeyBinding binding) {
+    RegisterResult result;
+    if (!EnsurePollingStarted()) {
+        Log::Error("hotkey %s: could not start the polling thread", binding.name.c_str());
+        return result;
+    }
+    Log::Info("hotkey %s -> GetAsyncKeyState polling", binding.name.c_str());
+    RegisteredHotkey rh;
+    rh.id          = id;
+    rh.binding     = std::move(binding);
+    rh.via_polling = true;
+    rh.pressed     = HeldNow(rh.binding);
+    {
+        std::lock_guard<std::mutex> lock(bindings_mutex_);
+        bindings_.push_back(std::move(rh));
+    }
+    result.ok          = true;
+    result.via_polling = true;
+    return result;
+}
+
 HotkeyManager::RegisterResult HotkeyManager::Register(int id, HotkeyBinding binding) {
     RegisterResult result;
     const std::string name = binding.name;
 
-    if (policy_ == HotkeyPolicy::kPolling) {
-        if (!EnsurePollingStarted()) {
-            Log::Error("hotkey %s: could not start the polling thread", name.c_str());
-            result.ok = false;
-            return result;
-        }
-        Log::Info("hotkey %s -> GetAsyncKeyState polling", name.c_str());
-        RegisteredHotkey rh;
-        rh.id          = id;
-        rh.binding     = std::move(binding);
-        rh.via_polling = true;
-        rh.pressed     = HeldNow(rh.binding);
-        {
-            std::lock_guard<std::mutex> lock(bindings_mutex_);
-            bindings_.push_back(std::move(rh));
-        }
-        result.ok         = true;
-        result.via_polling = true;
-        return result;
-    }
+    if (policy_ == HotkeyPolicy::kPolling) return RegisterPolled(id, std::move(binding));
 
     if (policy_ != HotkeyPolicy::kLowLevelHook) {
         if (RegisterHotKey(target_, id, binding.mods | MOD_NOREPEAT, binding.vk)) {
@@ -84,11 +86,12 @@ HotkeyManager::RegisterResult HotkeyManager::Register(int id, HotkeyBinding bind
             result.ok = false;
             return result;
         }
-        // auto: including ERROR_HOTKEY_ALREADY_REGISTERED (the ShadowPlay case, config.h's own
-        // tradeoff string for hotkeys.save_replay) — that is precisely when the hook is the right
-        // answer, since it still sees the keystroke regardless of who else registered the combo.
-        Log::Warn("hotkey %s: RegisterHotKey failed (err=%lu) — falling back to WH_KEYBOARD_LL",
+        // auto: including ERROR_HOTKEY_ALREADY_REGISTERED (ShadowPlay holds Alt+F10, the NVIDIA
+        // overlay Alt+Z). Polling still sees the keys whoever registered the combo, and unlike the
+        // LL hook it puts nothing in the path of every keystroke the game receives.
+        Log::Warn("hotkey %s: RegisterHotKey failed (err=%lu) — falling back to polling",
                   name.c_str(), err);
+        return RegisterPolled(id, std::move(binding));
     }
 
     if (!EnsureHookInstalled()) {
@@ -255,7 +258,7 @@ HotkeyPolicy ParseHotkeyPolicy(const std::string& name, bool* known) {
     if (name == "poll")            return HotkeyPolicy::kPolling;
     if (name == "auto")            return HotkeyPolicy::kAuto;
     if (known) *known = false;
-    return HotkeyPolicy::kPolling;
+    return HotkeyPolicy::kAuto;
 }
 
 const char* HotkeyPolicyName(HotkeyPolicy policy) {

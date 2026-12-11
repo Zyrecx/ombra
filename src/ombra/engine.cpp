@@ -1717,13 +1717,13 @@ int RunEngine(int argc, wchar_t** argv) {
     // and suspend them live (hotkeys.h). An unknown backend or an unparseable spec falls back to
     // the default with a warning: a config typo shouldn't take down an always-resident recorder.
     // Alt+F10 is also ShadowPlay's save hotkey and Alt+Z the NVIDIA overlay's, so under auto
-    // RegisterHotKey losing those combos and the binding falling back to the LL hook is the common
+    // RegisterHotKey losing those combos and the binding falling back to polling is the common
     // case, not a failure. A binding that registers under no backend is logged and reported in
     // get_status ("hotkeys"), never fatal: the recorder still works without it.
     bool backend_known = true;
     const HotkeyPolicy backend_policy = ParseHotkeyPolicy(cfg.hotkeys_backend, &backend_known);
     if (!backend_known) {
-        Log::Warn("config hotkeys.backend: unknown value \"%s\" — falling back to poll",
+        Log::Warn("config hotkeys.backend: unknown value \"%s\" — falling back to auto",
                   cfg.hotkeys_backend.c_str());
     }
     // One press saves every monitor's buffer (N entries, N files).

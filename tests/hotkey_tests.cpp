@@ -158,7 +158,7 @@ TEST_CASE("migration: a config from before Record's default keeps its keys; a cu
     CHECK(sparse_cfg.hotkeys_toggle_record.empty());
 
     // A file that has the Record key (written since it existed), even empty, stays as it is.
-    JsonValue cur_root = ParseJson(R"({"hotkeys": {"toggle_buffer": "Alt+F9", "toggle_record": ""}})");
+    JsonValue cur_root = ParseJson(R"({"config_version": 1, "hotkeys": {"toggle_buffer": "Alt+F9", "toggle_record": ""}})");
     CHECK_FALSE(MigrateLegacyConfig(cur_root));
     Config cur_cfg;
     CHECK(ApplyConfigPatch(cur_cfg, cur_root).rejected.empty());
@@ -169,6 +169,37 @@ TEST_CASE("migration: a config from before Record's default keeps its keys; a cu
     const Config fresh;
     CHECK(fresh.hotkeys_toggle_record == "Alt+F9");
     CHECK(fresh.hotkeys_toggle_buffer.empty());
+}
+
+TEST_CASE("migration: the old poll default becomes auto once; a later choice of poll stays") {
+    JsonValue old_root = ParseJson(R"({"hotkeys": {"backend": "poll", "toggle_record": ""}})");
+    CHECK(MigrateLegacyConfig(old_root));
+    Config old_cfg;
+    CHECK(ApplyConfigPatch(old_cfg, old_root).rejected.empty());  // config_version is no unknown key
+    CHECK(old_cfg.hotkeys_backend == "auto");
+
+    // A migrated (or new) file, with the user picking poll afterwards: left alone.
+    JsonValue chosen_root =
+        ParseJson(R"({"config_version": 1, "hotkeys": {"backend": "poll", "toggle_record": ""}})");
+    CHECK_FALSE(MigrateLegacyConfig(chosen_root));
+    Config chosen_cfg;
+    CHECK(ApplyConfigPatch(chosen_cfg, chosen_root).rejected.empty());
+    CHECK(chosen_cfg.hotkeys_backend == "poll");
+
+    // A hand-broken version counts as current: repaired, the user's poll kept.
+    JsonValue broken_root =
+        ParseJson(R"({"config_version": "1", "hotkeys": {"backend": "poll", "toggle_record": ""}})");
+    CHECK(MigrateLegacyConfig(broken_root));
+    Config broken_cfg;
+    CHECK(ApplyConfigPatch(broken_cfg, broken_root).rejected.empty());
+    CHECK(broken_cfg.hotkeys_backend == "poll");
+
+    // An old file on another method keeps it.
+    JsonValue ll_root = ParseJson(R"({"hotkeys": {"backend": "ll_hook", "toggle_record": ""}})");
+    CHECK(MigrateLegacyConfig(ll_root));
+    Config ll_cfg;
+    CHECK(ApplyConfigPatch(ll_cfg, ll_root).rejected.empty());
+    CHECK(ll_cfg.hotkeys_backend == "ll_hook");
 }
 
 TEST_CASE("hotkey registry: an action with no shortcut is neither bound nor reported") {
@@ -418,13 +449,33 @@ TEST_CASE("hotkey manager: a polled press runs on the pump thread, once per pres
     HotkeyManager::SetKeyStateForTest(nullptr);
 }
 
-TEST_CASE("hotkey registry: an unknown method falls back to the default, polling") {
+// ShadowPlay holding Alt+F10 is the common case: under auto the binding must still work, by polling.
+TEST_CASE("hotkey manager: under auto a combo another registration holds falls back to polling") {
+    MSG unused;
+    PeekMessageW(&unused, nullptr, 0, 0, PM_NOREMOVE);
+    const UINT mods = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+    REQUIRE(RegisterHotKey(nullptr, 0x7001, mods | MOD_NOREPEAT, VK_F21));  // the "other app"
+    {
+        HotkeyManager manager(HotkeyPolicy::kAuto);
+        const auto result = manager.Register(7, HotkeyBinding{"test", mods, VK_F21, [] {}});
+        CHECK(result.ok);
+        CHECK(result.via_polling);
+        CHECK_FALSE(result.via_ll_hook);
+        manager.UnregisterAll();
+
+        HotkeyManager strict(HotkeyPolicy::kRegisterHotKey);
+        CHECK_FALSE(strict.Register(8, HotkeyBinding{"test", mods, VK_F21, [] {}}).ok);
+    }
+    UnregisterHotKey(nullptr, 0x7001);
+}
+
+TEST_CASE("hotkey registry: an unknown method falls back to the default, auto") {
     bool known = true;
-    CHECK(ParseHotkeyPolicy("nonsense", &known) == HotkeyPolicy::kPolling);
+    CHECK(ParseHotkeyPolicy("nonsense", &known) == HotkeyPolicy::kAuto);
     CHECK_FALSE(known);
-    CHECK(ParseHotkeyPolicy(Config{}.hotkeys_backend, &known) == HotkeyPolicy::kPolling);
+    CHECK(ParseHotkeyPolicy(Config{}.hotkeys_backend, &known) == HotkeyPolicy::kAuto);
     CHECK(known);
-    CHECK(ParseHotkeyPolicy("auto", &known) == HotkeyPolicy::kAuto);
+    CHECK(ParseHotkeyPolicy("poll", &known) == HotkeyPolicy::kPolling);
     CHECK(known);
 }
 

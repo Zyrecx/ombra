@@ -413,6 +413,13 @@ void InsertNested(JsonValue& root, const std::string& dotted_key, JsonValue valu
     }
 }
 
+// Which of MigrateLegacyConfig's one-time steps a file has had; absent means 0. A step that changes
+// a value the user can still choose (rather than a deleted key) must run once only, or it would undo
+// that choice on every start.
+//   1: hotkeys.backend "poll" -> "auto" (the default moved; the default config wrote every key).
+constexpr const char* kConfigVersionKey = "config_version";
+constexpr int         kConfigVersion    = 1;
+
 // Keys this build deleted. Old config.json files still carry them (the default config wrote
 // every key): validation skips them quietly and SaveConfig drops them from the file.
 const std::set<std::string> kRetiredKeys = {
@@ -1148,7 +1155,7 @@ ConfigPatchResult ApplyConfigPatch(Config& cfg, const JsonValue& flat_json) {
     ValidateHotkeyFields(cfg, hotkeys_before, flat, issues);
 
     for (const auto& [key, value] : flat) {
-        if (visited.count(key) || kRetiredKeys.count(key)) continue;
+        if (visited.count(key) || kRetiredKeys.count(key) || key == kConfigVersionKey) continue;
         (void)value;
         issues.push_back({key, "unknown key — ignored"});
     }
@@ -1347,7 +1354,9 @@ bool WriteConfigFileAtomic(const std::wstring& path, const JsonValue& root) {
 }
 
 bool WriteConfigFile(const std::wstring& path, const Config& cfg) {
-    return WriteConfigFileAtomic(path, SerializeConfig(cfg));
+    JsonValue root = SerializeConfig(cfg);
+    InsertNested(root, kConfigVersionKey, JsonValue::MakeNum(kConfigVersion));
+    return WriteConfigFileAtomic(path, root);
 }
 
 // A key as config.json holds it: nested ({"engine": {"exclusions": ...}}) or, in a hand-made flat
@@ -1415,6 +1424,27 @@ bool MigrateLegacyConfig(JsonValue& root) {
         InsertNested(root, "hotkeys.toggle_record", JsonValue::MakeStr(""));
         if (!FindConfigKey(root, "hotkeys.toggle_buffer"))
             InsertNested(root, "hotkeys.toggle_buffer", JsonValue::MakeStr("Alt+F9"));
+        changed = true;
+    }
+
+    // Absent: a file from before versions. Present but not a number (hand-edited): treated as
+    // current and repaired, so a one-time step can't rerun over the user's later choices.
+    const JsonValue* version_json = FindConfigKey(root, kConfigVersionKey);
+    const int version = !version_json ? 0
+                        : version_json->type == JsonValue::Type::Number ? static_cast<int>(version_json->num)
+                                                                         : kConfigVersion;
+    const bool version_malformed = version_json && version_json->type != JsonValue::Type::Number;
+    if (version < 1) {
+        if (JsonValue* backend = FindConfigKey(root, "hotkeys.backend");
+            backend && backend->type == JsonValue::Type::String && backend->str == "poll") {
+            backend->str = "auto";
+            Log::Info("config  hotkeys.backend poll -> auto: the default changed, and a file from "
+                      "before it can't tell a chosen poll from the old default");
+        }
+    }
+    if (version < kConfigVersion || version_malformed) {
+        EraseConfigKey(root, kConfigVersionKey);
+        InsertNested(root, kConfigVersionKey, JsonValue::MakeNum(kConfigVersion));
         changed = true;
     }
     return changed;
@@ -1526,6 +1556,10 @@ bool SaveConfig(const Config& cfg) {
 
     for (const std::string& key : kRetiredKeys) EraseNested(root, key);
     MergeConfigInto(root, cfg);
+    // `cfg` came through LoadConfig's migration, so a file this rebuilds from nothing (it went
+    // missing or unreadable mid-run) is current, not one for the next start to migrate.
+    if (!FindConfigKey(root, kConfigVersionKey))
+        InsertNested(root, kConfigVersionKey, JsonValue::MakeNum(kConfigVersion));
     return WriteConfigFileAtomic(path, root);
 }
 

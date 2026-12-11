@@ -4634,7 +4634,7 @@ void SettingsScreen::SeedHotkeyStatusForSnapshot(const char* backend, const char
     hotkey_status_ = {};
     hotkey_status_.valid = true;
     const auto* policy = EffectiveConfigValue("hotkeys.backend");
-    hotkey_status_.policy = (policy && policy->type == ombra::JsonValue::Type::String) ? policy->str : "poll";
+    hotkey_status_.policy = (policy && policy->type == ombra::JsonValue::Type::String) ? policy->str : "auto";
     for (const auto& d : kShortcutDefs) {
         const auto* v = EffectiveConfigValue(d.key);
         const std::string spec = (v && v->type == ombra::JsonValue::Type::String) ? v->str : "";
@@ -4714,7 +4714,7 @@ void SettingsScreen::BuildShortcutsPage() {
     };
 
     bool all_shared = !hotkey_status_.bindings.empty();
-    for (const auto& b : hotkey_status_.bindings) all_shared &= b.ok && b.backend == "ll_hook";
+    for (const auto& b : hotkey_status_.bindings) all_shared &= b.ok && b.backend == "poll";
 
     auto card = std::make_shared<CardContainer>();
     card->title = ombra::Tr(L"Shortcuts");
@@ -4753,10 +4753,10 @@ void SettingsScreen::BuildShortcutsPage() {
         }
         // NVIDIA's and Game Bar's defaults overlap ours. A combo another app actually holds says
         // so, unless every one
-        // does: then the method's status line ("via keyboard hook") already says it once.
-        if (live && live->ok && live->backend == "ll_hook" && hotkey_status_.policy == "auto" && !all_shared) {
+        // does: then the method's status line ("via polling") already says it once.
+        if (live && live->ok && live->backend == "poll" && hotkey_status_.policy == "auto" && !all_shared) {
             row->tag = ombra::Tr(L"Shared");
-            row->tag_tooltip = ombra::Tr(L"Another app registered this shortcut first. " OMBRA_PRODUCT_NAME " still hears it through a keyboard hook.");
+            row->tag_tooltip = ombra::Tr(L"Another app registered this shortcut first. " OMBRA_PRODUCT_NAME " still hears it by polling the keys.");
         }
 
         auto capture = std::make_shared<KeyCaptureControl>();
@@ -4825,9 +4825,9 @@ void SettingsScreen::BuildShortcutsPage() {
 
     auto trouble = std::make_shared<CardContainer>();
     trouble->title = ombra::Tr(L"Troubleshooting");
-    trouble->help = ombra::Tr(L"Polling, the default, reads the keys itself, so it works in games that block the other methods; "
-                              L"an app sharing a shortcut still reacts to it. Automatic registers each shortcut with Windows and "
-                              L"falls back to a keyboard hook when another app already holds it.");
+    trouble->help = ombra::Tr(L"Automatic, the default, registers each shortcut with Windows and falls back to polling when "
+                              L"another app already holds it. Polling reads the keys itself; an app sharing a shortcut still "
+                              L"reacts to it.");
     auto method = std::make_shared<SettingRow>();
     method->title = ombra::Tr(L"Hotkey method");
     if (const FieldSpec* spec = FindSpecIn(specs_, "hotkeys.backend")) {
