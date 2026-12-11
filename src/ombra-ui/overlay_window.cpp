@@ -2087,7 +2087,41 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     if (first_screen != ActiveScreen::Home) SwitchScreen(first_screen);
 
     ShowWindow(hwnd_, SW_SHOW);
+    const bool took_foreground = TakeForeground();
 
+    // Closes the overlay when another app takes the foreground (OnForegroundChanged). Not
+    // WM_ACTIVATEAPP: after TakeForeground's attach, Alt+Tab moves the foreground without ever
+    // sending this thread a deactivation, so the overlay stayed on top of the app the user switched
+    // to. The system-wide foreground event doesn't depend on that per-thread activation state.
+    // Installed after this window took the foreground, so its own change isn't reported; other
+    // windows of this process (the folder picker) are skipped.
+    first_foreground_change_ = true;
+    g_foreground_host = this;
+    if (foreground_hook_) UnhookWinEvent(foreground_hook_);
+    foreground_hook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                                       &OverlayHost::OnForegroundChanged, 0, 0,
+                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    if (!foreground_hook_) ombra::Log::Warn("OverlayHost: SetWinEventHook failed (%lu)", GetLastError());
+    // The game can minimize, and Windows activate the next window, before the hook above exists:
+    // the overlay would sit there without the keyboard. That is the one take-back.
+    bool took_back = false;
+    if (!took_foreground && prev_foreground_ && IsWindow(prev_foreground_) &&
+        IsIconic(prev_foreground_)) {
+        first_foreground_change_ = false;
+        took_back = TakeForeground();
+    }
+
+    ShowPendingAutotuneModal();
+    ShowCrashAsk();
+
+    RenderFrame();
+    ombra::Log::Info("OverlayHost: overlay shown on monitor (%d,%d - %dx%d), foreground %s",
+                     mi.rcMonitor.left, mi.rcMonitor.top, width, height,
+                     took_foreground ? "taken" : took_back ? "taken back from the minimized game" : "NOT taken");
+    return true;
+}
+
+bool OverlayHost::TakeForeground() {
     // Plain SetForegroundWindow from a freshly spawned process is exactly the case Windows'
     // foreground lock exists to deny — tray.cpp's AllowSetForegroundWindow() covers the
     // RegisterHotKey/WH_KEYBOARD_LL trigger paths (which count as this process's parent having
@@ -2113,27 +2147,7 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     SetFocus(hwnd_);
 
     if (attach_input) AttachThreadInput(GetCurrentThreadId(), foreground_thread, FALSE);
-
-    // Closes the overlay when another app takes the foreground (OnForegroundChanged). Not
-    // WM_ACTIVATEAPP: after the attach above, Alt+Tab moves the foreground without ever sending
-    // this thread a deactivation, so the overlay stayed on top of the app the user switched to.
-    // The system-wide foreground event doesn't depend on that per-thread activation state.
-    // Installed after this window took the foreground, so its own change isn't reported; other
-    // windows of this process (the folder picker) are skipped.
-    g_foreground_host = this;
-    if (foreground_hook_) UnhookWinEvent(foreground_hook_);
-    foreground_hook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
-                                       &OverlayHost::OnForegroundChanged, 0, 0,
-                                       WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-    if (!foreground_hook_) ombra::Log::Warn("OverlayHost: SetWinEventHook failed (%lu)", GetLastError());
-
-    ShowPendingAutotuneModal();
-    ShowCrashAsk();
-
-    RenderFrame();
-    ombra::Log::Info("OverlayHost: overlay shown on monitor (%d,%d - %dx%d)",
-                     mi.rcMonitor.left, mi.rcMonitor.top, width, height);
-    return true;
+    return GetForegroundWindow() == hwnd_;
 }
 
 void OverlayHost::Hide() {
@@ -2151,11 +2165,21 @@ void OverlayHost::Hide() {
     if (home_screen_) home_screen_->OnOverlayHidden();
     if (hwnd_) {
         ombra::Log::Info("OverlayHost: dismissing and destroying overlay window");
-        CleanupWindowResources();
+        // Handed back while this window still holds the foreground: once it's destroyed, Windows
+        // refuses this process unless the close came from its own input (Esc, not the hotkey).
+        // The change this makes is no other app's: OnForegroundChanged stops listening first.
+        if (g_foreground_host == this) g_foreground_host = nullptr;
         if (prev_foreground_ && IsWindow(prev_foreground_)) {
-            SetForegroundWindow(prev_foreground_);
+            // A game in exclusive fullscreen minimized itself when the overlay opened; the
+            // foreground alone doesn't restore it. Async: a hung game can't block this close.
+            const bool restore = IsIconic(prev_foreground_);
+            if (restore) ShowWindowAsync(prev_foreground_, SW_RESTORE);
+            const bool handed = SetForegroundWindow(prev_foreground_);
+            ombra::Log::Info("OverlayHost: foreground back to the previous window (%s%s)",
+                             handed ? "done" : "refused", restore ? ", restored from minimized" : "");
             prev_foreground_ = nullptr;
         }
+        CleanupWindowResources();
     }
 }
 
@@ -2204,11 +2228,30 @@ void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, 
     GetClassNameW(hwnd, cls, static_cast<int>(std::size(cls)));
     DWORD pid = 0;
     GetWindowThreadProcessId(hwnd, &pid);
-    ombra::Log::Info("OverlayHost: another app took the foreground (pid %lu, class %ls); closing", pid, cls);
-    // Posted with the window it was meant for: Alt+Tab reports two changes (switcher, then the
-    // app), and a close still queued must not touch a hidden overlay or a reopened one.
-    host->UiPoster()([host, shown = host->hwnd_] {
+    // A game in exclusive fullscreen minimizes itself once the overlay takes the foreground, and
+    // Windows hands it to the next window in line: not a switch the user made. Taken back once,
+    // on the first change only, so a later Alt+Tab still closes.
+    // Decided in the posted call, not here: by then the game's minimize has settled. Posted with
+    // the window it was meant for: Alt+Tab reports two changes (switcher, then the app), and a
+    // close still queued must not touch a hidden overlay.
+    host->UiPoster()([host, shown = host->hwnd_, pid, cls = std::wstring(cls)] {
         if (host->hwnd_ != shown) return;
+        const HWND game = host->prev_foreground_;
+        const bool game_minimized = game && IsWindow(game) && IsIconic(game);
+        const bool retake = host->first_foreground_change_ && game_minimized;
+        host->first_foreground_change_ = false;
+        ombra::Log::Info("OverlayHost: another app took the foreground (pid %lu, class %ls, game minimized %d); %s",
+                         pid, cls.c_str(), game_minimized ? 1 : 0, retake ? "taking it back" : "closing");
+        if (retake) {
+            if (host->TakeForeground()) {
+                ombra::Log::Info("OverlayHost: foreground taken back");
+                return;
+            }
+            // Windows picked that app, not the user: Hide still restores the game.
+            ombra::Log::Info("OverlayHost: couldn't take the foreground back; closing");
+            host->CloseOverlay();
+            return;
+        }
         host->prev_foreground_ = nullptr;
         host->CloseOverlay();
     });
@@ -2583,6 +2626,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             // The engine's overlay hotkey on an open overlay (Tray::ToggleOverlay). Through Hide,
             // as Esc: DefWindowProc's DestroyWindow skipped it, so the foreground stayed wherever
             // Windows put it instead of returning to the game.
+            ombra::Log::Info("OverlayHost: closed by the overlay hotkey");
             CloseOverlay();
             return 0;
 

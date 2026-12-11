@@ -300,6 +300,12 @@ private:
     HWND prev_foreground_ = nullptr;
     // EVENT_SYSTEM_FOREGROUND while the overlay is shown (Show to CleanupWindowResources).
     HWINEVENTHOOK foreground_hook_ = nullptr;
+    // A game in exclusive fullscreen minimizes itself when the overlay takes the foreground, and
+    // Windows activates the next window: the first change after Show, with prev_foreground_ now
+    // minimized, is taken back once instead of closing (OnForegroundChanged).
+    bool first_foreground_change_ = false;
+    // Makes hwnd_ the foreground window (attaching to the current one's input); true if it is.
+    bool TakeForeground();
     RECT bounds_{};
     int dpi_ = 96;
     float dpi_scale_ = 1.0f;
