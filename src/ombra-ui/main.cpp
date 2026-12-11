@@ -1122,6 +1122,7 @@ int RunUi() {
     if (argv && argc > 1 && std::wstring(argv[1]) == L"--snapshots") {
         int fails = 0;
         ombra_ui::SetSoftwareRendering(true);
+        ombra_ui::SetAddonsPageShown(true);  // review renders cover the hidden page, as --drive does
         RenderSnapshots([&](bool ok, const char* what) {
             std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
             if (!ok) ++fails;

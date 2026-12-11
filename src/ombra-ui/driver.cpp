@@ -1585,6 +1585,7 @@ int RunDrive(int argc, wchar_t** argv) {
     // No engine, no GPU: WARP, like --snapshots. --gpu draws on the hardware adapter instead, which
     // the Clips preview needs (WARP has no video decode).
     if (!opt.engine && !opt.gpu) SetSoftwareRendering(true);
+    SetAddonsPageShown(true);
     int rc;
     {
         Driver d(opt);

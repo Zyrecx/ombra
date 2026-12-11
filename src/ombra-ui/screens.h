@@ -108,6 +108,10 @@ enum SettingsRail : int {
 };
 // A page's rail label ("Capture"), and a page by a prefix of it in any case ("rep"); -1 if none.
 const wchar_t* SettingsRailLabel(int rail);
+// Whether Settings lists the Add-ons page. Off until add-ons ship; `--drive` and tests turn it on.
+// Read when a SettingsScreen is built.
+void SetAddonsPageShown(bool on);
+bool AddonsPageShown();
 int SettingsRailByName(const std::wstring& prefix);
 
 // The value's type, as the engine's schema reports it.

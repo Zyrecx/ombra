@@ -5152,6 +5152,18 @@ std::vector<std::pair<int, int>> AllPages(SettingsScreen& screen) {
 }
 }  // namespace
 
+TEST_CASE("ui: Settings leaves Add-ons off the rail until add-ons ship") {
+    struct Restore { ~Restore() { SetAddonsPageShown(true); } } restore;
+    SetAddonsPageShown(false);
+    DrawnSettings d;
+    REQUIRE(d.h.ok);
+    d.Frame();
+    CHECK(d.screen.RailForTest().items.size() == kRailAddons);
+    const int before = d.screen.RailForTest().selected;
+    d.screen.SetActiveRail(kRailAddons);
+    CHECK(d.screen.RailForTest().selected == before);
+}
+
 TEST_CASE("ui: Settings routes a real click to every rail tile and every sub-tab after Draw") {
     DrawnSettings d;
     REQUIRE(d.h.ok);

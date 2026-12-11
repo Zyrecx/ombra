@@ -1277,6 +1277,13 @@ bool HomeScreen::OnKeyDown(UINT vk) {
 // payload (ParseSchema above). No setting row is a literal in this file.
 // =================================================================================================
 
+namespace {
+bool g_addons_page_shown = false;
+}  // namespace
+
+void SetAddonsPageShown(bool on) { g_addons_page_shown = on; }
+bool AddonsPageShown() { return g_addons_page_shown; }
+
 const wchar_t* SettingsRailLabel(int rail) {
     return rail >= 0 && rail < kRailCount ? kSettingsPages[rail].label : L"";
 }
@@ -1302,7 +1309,10 @@ std::vector<std::wstring> SettingsTabNames(int rail) {
 }  // namespace
 
 SettingsScreen::SettingsScreen(ScreenHost* host) : host_(host) {
-    for (const SettingsPage& page : kSettingsPages) rail_.items.push_back({page.icon, ombra::Tr(page.label)});
+    // Add-ons is the rail's last page, so leaving it out shifts no other page's index.
+    static_assert(kRailAddons == kRailCount - 1);
+    const int pages = AddonsPageShown() ? kRailCount : kRailAddons;
+    for (int i = 0; i < pages; ++i) rail_.items.push_back({kSettingsPages[i].icon, ombra::Tr(kSettingsPages[i].label)});
     rail_.on_change = [this](int i) {
         ShowPage(i, subtab_[static_cast<size_t>(i)]);
         if (host_) host_->RequestRepaint();
@@ -1687,7 +1697,8 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
 }
 
 void SettingsScreen::SetActiveRail(int index) {
-    if (index < 0 || index >= kRailCount || index == rail_.selected) return;
+    // The rail's own items, not kRailCount: a hidden page (AddonsPageShown) isn't reachable.
+    if (index < 0 || index >= static_cast<int>(rail_.items.size()) || index == rail_.selected) return;
     ShowPage(index, subtab_[static_cast<size_t>(index)]);
 }
 
