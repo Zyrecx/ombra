@@ -2761,7 +2761,7 @@ msgstr "错误报告"
 
 #: src/ombra-ui/screens.cpp
 msgid "+ Usage"
-msgstr "+ 使用情况"
+msgstr "错误报告＋使用情况"
 
 #: src/ombra-ui/screens.cpp
 msgid "Nothing is sent."
