@@ -389,7 +389,7 @@ msgstr "读取所选中的片段"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Save a new clip made from it, beside it in Clips"
-msgstr "用它生成新片段并保存到片段库中旁边"
+msgstr "用它生成新片段，保存在片段库中该片段旁边"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Show its progress while it works"
@@ -877,7 +877,7 @@ msgstr "保存但不包含 {0}"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Save without {0} track"
 msgid_plural "Save without {0} tracks"
-msgstr[0] "保存但不包含 {0} 音轨"
+msgstr[0] "保存但不包含 {0} 条音轨"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Copy edited"
@@ -1092,12 +1092,12 @@ msgstr "游戏"
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/notifications_panel.cpp
 msgid "{0}: the {1} sent {2} of {3} fps; Ombra dropped none"
-msgstr "{0}：{1} 送来 {3} fps 中的 {2} fps；Ombra 未丢弃帧"
+msgstr "{0}：{1}只输出了 {3} fps 中的 {2} fps；Ombra 未丢帧"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/notifications_panel.cpp
 msgid "{0}: the {1} sent {2} of {3} fps"
-msgstr "{0}：{1} 送来 {3} fps 中的 {2} fps"
+msgstr "{0}：{1}只输出了 {3} fps 中的 {2} fps"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/notifications_panel.cpp
@@ -1170,7 +1170,7 @@ msgstr "更早"
 
 #: src/ombra-ui/notifications_panel.cpp
 msgid "Nothing earlier"
-msgstr "更早没有记录"
+msgstr "没有更早的记录"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/overlay_window.cpp
@@ -1607,7 +1607,7 @@ msgstr "尚无已缓冲内容，因此从现在开始录制"
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp
 msgid "Starts {0} s back"
-msgstr "向前 {0} 秒起"
+msgstr "从 {0} 秒前开始"
 
 #: src/ombra-ui/screens.cpp
 msgid "Click to start"
@@ -1661,7 +1661,7 @@ msgstr "缓冲：{0}%  •  内存：{1} MB  •  编码器：{2}"
 
 #: src/ombra-ui/screens.cpp
 msgid "Paused for this game"
-msgstr "对此游戏暂停"
+msgstr "已为此游戏暂停"
 
 #: src/ombra-ui/screens.cpp
 msgid "Waiting for the window"
@@ -1964,7 +1964,7 @@ msgstr "预设"
 
 #: src/ombra-ui/screens.cpp
 msgid "System follows Windows' light or dark mode."
-msgstr "跟随系统：跟随 Windows 的浅色或深色模式。"
+msgstr "跟随系统：随 Windows 的浅色或深色模式切换。"
 
 #: src/ombra-ui/screens.cpp
 msgid "Your themes"
@@ -2268,7 +2268,7 @@ msgstr "，非驱动当前显示器的 GPU"
 
 #: src/ombra-ui/screens.cpp
 msgid "Chosen on Advanced > Encoder"
-msgstr "在 高级 > 编码器 中选择"
+msgstr "在“高级 > 编码器”中选择"
 
 #: src/ombra-ui/screens.cpp
 msgid "Change"
@@ -2416,7 +2416,7 @@ msgstr "x264 · CPU 占用高"
 
 #: src/ombra-ui/screens.cpp
 msgid "Recording now"
-msgstr "当前录制方式"
+msgstr "正在录制"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp
@@ -2609,7 +2609,7 @@ msgstr "随 Windows 启动"
 
 #: src/ombra-ui/screens.cpp
 msgid "Ombra starts in the background when you sign in, so the replay buffer is ready before your first game."
-msgstr "登录 Windows 时 Ombra 会在后台启动，让你的第一款游戏开始前回放缓冲就已就绪。"
+msgstr "登录 Windows 时 Ombra 会在后台启动，这样在第一款游戏开始前，回放缓冲就已就绪。"
 
 #: src/ombra-ui/screens.cpp
 msgid "Updates"
@@ -2703,12 +2703,12 @@ msgstr "最近 3 天的日志和跟踪文件、崩溃报告、设置和系统信
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp
 msgid "Sent as {0}. Open an issue to say what went wrong."
-msgstr "已以 {0} 发送。请提交 Issue 说明出了什么问题。"
+msgstr "已发送（编号 {0}）。请提交 Issue 说明出了什么问题。"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp
 msgid "Still sending {0}. It shows under What was sent when done."
-msgstr "仍在发送 {0}。完成后会在“已发送内容”中显示。"
+msgstr "仍在发送 {0}。完成后会显示在“从本机发送的记录”中。"
 
 #: src/ombra-ui/screens.cpp
 msgid "Couldn't send. Save the zip for a GitHub issue instead."
@@ -2781,7 +2781,7 @@ msgstr "会发送崩溃和录制失败信息。"
 
 #: src/ombra-ui/screens.cpp
 msgid "With your GPU, settings and recent log lines, paths and window titles removed. A crash snapshot may still hold one. No ID."
-msgstr "包含显卡、设置和最近的日志片段，已去除路径和窗口标题。崩溃快照中仍可能残留一项。不带标识 ID。"
+msgstr "包含显卡、设置和最近的日志片段，已去除路径和窗口标题。崩溃快照中仍可能残留其中一项。不含任何 ID。"
 
 #: src/ombra-ui/screens.cpp
 msgid "Crashes and failed recordings."
@@ -2841,7 +2841,7 @@ msgstr "错误报告"
 
 #: src/ombra-ui/screens.cpp
 msgid "Daily health"
-msgstr "每日健康"
+msgstr "每日运行状况"
 
 #: src/ombra-ui/screens.cpp
 msgid "Game sessions"
@@ -3034,7 +3034,7 @@ msgstr "游戏打开时开始"
 
 #: src/ombra-ui/screens.cpp
 msgid "Open now"
-msgstr "打开时"
+msgstr "当前已打开"
 
 #: src/ombra-ui/screens.cpp
 msgid "One program's window, while it's open."
@@ -3372,11 +3372,11 @@ msgstr "实时"
 
 #: src/ombra-ui/screens.cpp
 msgid "Quiet"
-msgstr "安静"
+msgstr "无声"
 
 #: src/ombra-ui/screens.cpp
 msgid "Can't capture"
-msgstr "无法采集"
+msgstr "无法捕获"
 
 #: src/ombra-ui/screens.cpp
 msgid "Paused"
@@ -3641,7 +3641,7 @@ msgstr "打造你的风格"
 
 #: src/ombra-ui/setup_screen.cpp
 msgid "Changes show right away. There's more in Settings > Appearance."
-msgstr "更改会立即生效。更多选项见 设置 > 外观。"
+msgstr "更改会立即生效。更多选项见“设置 > 外观”。"
 
 #: src/ombra-ui/setup_screen.cpp
 msgid "Rounds the screen's corners while the overlay is open."
@@ -3729,7 +3729,7 @@ msgstr "新片段已保存"
 
 #: src/ombra-ui/toast_window.cpp
 msgid "Add-on finished"
-msgstr "插件已完成"
+msgstr "插件运行完成"
 
 #: src/ombra-ui/toast_window.cpp
 msgid "Add-on failed"
@@ -3773,7 +3773,7 @@ msgstr "没有可录制的内容"
 
 #: src/ombra-ui/toast_window.cpp
 msgid "Disk nearly full"
-msgstr "磁盘空间不足"
+msgstr "磁盘即将写满"
 
 #: src/ombra-ui/toast_window.cpp
 msgid "Recording cut short"
@@ -3920,7 +3920,7 @@ msgstr "显存"
 
 #: src/ombra-ui/ui/containers.cpp
 msgid "Capture and encoder surfaces"
-msgstr "采集与编码表面"
+msgstr "捕获与编码表面"
 
 #: src/ombra-ui/ui/containers.h
 msgid "Confirm"
@@ -4031,7 +4031,7 @@ msgstr "默认文件夹 · {0}"
 
 #: src/ombra-ui/ui/navigation.cpp
 msgid "Discard"
-msgstr "放弃"
+msgstr "放弃更改"
 
 #: src/ombra-ui/ui/navigation.cpp
 msgid "Save"
