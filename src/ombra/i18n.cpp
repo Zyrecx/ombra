@@ -93,7 +93,23 @@ bool EqualsNoCase(std::string_view a, std::string_view b) {
     return a.size() == b.size() && _strnicmp(a.data(), b.data(), a.size()) == 0;
 }
 
-std::string_view BaseLanguage(std::string_view code) { return code.substr(0, code.find('-')); }
+// What two codes must share for one to stand in for the other: the base language, except that
+// Simplified and Traditional Chinese are different written languages, so Chinese also keeps its
+// script (an explicit Hans/Hant subtag, else Traditional for Taiwan, Hong Kong and Macau).
+std::string FallbackKey(std::string_view code) {
+    std::string key(code.substr(0, code.find('-')));
+    if (!EqualsNoCase(key, "zh")) return key;
+    bool traditional = false;
+    for (size_t at = code.find('-'); at != std::string_view::npos;) {
+        const size_t next = code.find('-', at + 1);
+        const std::string_view sub = code.substr(at + 1, next == std::string_view::npos ? next : next - at - 1);
+        if (EqualsNoCase(sub, "Hant") || EqualsNoCase(sub, "CHT")) traditional = true;
+        else if (EqualsNoCase(sub, "Hans") || EqualsNoCase(sub, "CHS")) { traditional = false; break; }
+        else if (EqualsNoCase(sub, "TW") || EqualsNoCase(sub, "HK") || EqualsNoCase(sub, "MO")) traditional = true;
+        at = next;
+    }
+    return key + (traditional ? "-Hant" : "-Hans");
+}
 
 // --- .po parsing --------------------------------------------------------------------------------
 
@@ -359,7 +375,7 @@ std::string ResolveLanguage(std::string_view setting, const std::vector<std::str
     for (const std::string& want : preferred) {
         if (const std::string* a = find_exact(want)) return *a;
         for (const std::string& a : available)
-            if (EqualsNoCase(BaseLanguage(a), BaseLanguage(want))) return a;
+            if (EqualsNoCase(FallbackKey(a), FallbackKey(want))) return a;
     }
     return "en";
 }

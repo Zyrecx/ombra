@@ -162,6 +162,23 @@ TEST_CASE("i18n: Auto walks Windows' languages, exact match before base language
     CHECK(ResolveLanguage("qps-ploc", {}, avail) == "qps-ploc");
 }
 
+TEST_CASE("i18n: Auto keeps Simplified and Traditional Chinese apart") {
+    const std::vector<std::string> avail{"en", "zh-CN"};
+    CHECK(ResolveLanguage("auto", {"zh-CN"}, avail) == "zh-CN");
+    CHECK(ResolveLanguage("auto", {"zh-SG"}, avail) == "zh-CN");
+    CHECK(ResolveLanguage("auto", {"zh-Hans-HK"}, avail) == "zh-CN");
+    CHECK(ResolveLanguage("auto", {"zh-TW"}, avail) == "en");
+    CHECK(ResolveLanguage("auto", {"zh-HK"}, avail) == "en");
+    CHECK(ResolveLanguage("auto", {"zh-Hant-SG"}, avail) == "en");
+    CHECK(ResolveLanguage("auto", {"zh-MO", "zh-CN"}, avail) == "zh-CN");  // the next language still counts
+    CHECK(ResolveLanguage("auto", {"zh-CHT"}, avail) == "en");
+    const std::vector<std::string> both{"en", "zh-CN", "zh-TW"};
+    CHECK(ResolveLanguage("auto", {"zh-HK"}, both) == "zh-TW");
+    CHECK(ResolveLanguage("auto", {"zh-Hant-MO"}, both) == "zh-TW");
+    CHECK(ResolveLanguage("auto", {"zh-SG"}, both) == "zh-CN");
+    CHECK(ResolveLanguage("auto", {"zh-TW"}, {"en", "zh-CN"}) == "en");
+}
+
 TEST_CASE("i18n: Fmt fills placeholders in the template's order and leaves other braces") {
     CHECK(Fmt(L"На {1} в папку {0}", {L"Clips", L"D:"}) == L"На D: в папку Clips");
     CHECK(Fmt(L"{0}{0}", {L"ab"}) == L"abab");
