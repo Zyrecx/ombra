@@ -84,6 +84,7 @@ const std::vector<Language> kLanguages = {
     {"tr", L"Türkçe", 2, PluralNotOne},
     {"uk", L"Українська", 3, PluralEastSlavic},
     {"vi", L"Tiếng Việt", 1, PluralOne},
+    {"zh-CN", L"简体中文", 1, PluralOne},
 };
 
 constexpr const char* kPseudo = "qps-ploc";
