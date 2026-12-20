@@ -18,6 +18,7 @@
 #include "ombra/config.h"
 #include "ombra/encode_target.h"
 #include "ombra/encoder.h"
+#include "ombra/encoder_health.h"
 #include "ombra/hevc.h"
 #include "ombra/mux.h"
 #include "ombra/nvenc.h"
@@ -1191,8 +1192,9 @@ bool HangGpu(ID3D11Device* device, std::string& error) {
 
 // The crash this guards against, for real: AMF records on the AMD GPU, another device hangs that GPU,
 // the encoder stops returning frames while the device still says S_OK, Close must not Terminate it,
-// then the OS resets the GPU and a new encoder records again. Hangs the GPU until a TDR (TdrDelay
-// seconds, 2 by default): opt-in only, `ombra-tests --gpu --no-skip -tc="gpu-hang*"`.
+// then the OS resets the GPU and a new encoder records again; the hang gate's encprobe child runs
+// during and after the hang. Hangs the GPU until a TDR (TdrDelay seconds, 2 by default): opt-in
+// only, `ombra-tests --gpu --no-skip -tc="gpu-hang*"`.
 TEST_CASE("gpu-hang: AMF survives a real GPU hang and the reset after it" * doctest::test_suite("gpu") *
           doctest::skip()) {
     const auto amd = AmdAdapter();
@@ -1260,6 +1262,22 @@ TEST_CASE("gpu-hang: AMF survives a real GPU hang and the reset after it" * doct
     MESSAGE("Close took " << ms_since(close_at) << " ms, leaked " << EncodersLeaked() - leaked_before
                           << ", device hr=0x" << std::hex << live.device->GetDeviceRemovedReason() << std::dec);
 
+    // The hang gate's first probe runs at once after the leak, likely while the GPU is still hung:
+    // the child must come back (any verdict but a pass while hung), never strand the parent.
+    EncoderHealthRequest probe;
+    probe.backend = EncoderBackend::Amf;
+    probe.luid    = amd->luid;
+    probe.width   = kW;
+    probe.height  = kH;
+    probe.fps     = kFps;
+    probe.kbps    = 24000;
+    const bool hung_at_probe = hang_device->GetDeviceRemovedReason() == S_OK;
+    const auto first         = CheckEncoderHealth(probe, nullptr);
+    MESSAGE("probe during the hang (" << std::string(hung_at_probe ? "still hung" : "already reset") << "): "
+                                      << std::string(HealthVerdictName(first.verdict)) << " in " << first.elapsed_ms
+                                      << " ms, lingering=" << first.lingering << ", " << first.detail);
+    CHECK(first.elapsed_ms < 25000);
+
     // The reset: the hanging device is removed within TdrDelay.
     while (hang_device->GetDeviceRemovedReason() == S_OK && ms_since(hung_at) < 60000) Sleep(100);
     MESSAGE("hang device removed " << ms_since(hung_at) << " ms after the hang, hr=0x" << std::hex
@@ -1267,6 +1285,13 @@ TEST_CASE("gpu-hang: AMF survives a real GPU hang and the reset after it" * doct
     REQUIRE_MESSAGE(hang_device->GetDeviceRemovedReason() != S_OK, "no reset within 60 s (TDR off?)");
     // The leaked session's driver threads live through the reset: a late crash in them lands here.
     Sleep(5000);
+
+    // The gate's next probe, after the reset, passes: the gate opens without x264 in between.
+    const auto after = CheckEncoderHealth(probe, nullptr);
+    MESSAGE("probe after the reset: " << std::string(HealthVerdictName(after.verdict)) << " in " << after.elapsed_ms
+                                      << " ms, lingering=" << after.lingering << ", " << after.detail);
+    CHECK(after.verdict == HealthVerdict::kPassed);
+    CHECK_FALSE(after.lingering);
 
     // What a rebuild after the reset does: a new device and encoder record again.
     Session next;
