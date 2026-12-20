@@ -817,8 +817,8 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
 const char* AddonAutoUpdateRefusal(const AddonApproval& approval, bool updates_on, const AddonCatalogEntry& entry,
                                    int64_t now_unix) {
     if (approval.dev || approval.source != NarrowUtf8(AddonCatalogSource())) return "it isn't from the catalog";
-    if (approval.updates == AddonUpdates::kOff) return "its automatic updates are off";
-    if (approval.updates == AddonUpdates::kDefault && !updates_on) return "automatic updates are off";
+    if (!updates_on) return "automatic updates are off";
+    if (!approval.updates) return "its automatic updates are off";
     // A bad update would have the user's full rights; a crashed one's update is the user's to try.
     if (approval.access != AddonAccess::kConfined) return "it has full access";
     if (approval.disabled) return "it was turned off after crashing";

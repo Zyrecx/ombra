@@ -316,6 +316,26 @@ msgstr ""
 msgid "Ombra's engine didn't answer."
 msgstr ""
 
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} to {1}"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Updated {0}."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Updated {0}, but couldn't look for the rest: {1}"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Couldn't look for updates: {0}"
+msgstr ""
+
 #: src/ombra-ui/addons_page.cpp
 msgid "From a folder"
 msgstr ""
@@ -559,6 +579,10 @@ msgid "More"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Update by itself"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Uninstall"
 msgstr ""
 
@@ -572,6 +596,45 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 msgid "No add-ons installed yet."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Updates"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Check now"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Update add-ons automatically"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Add-ons from Ombra's catalog update when Ombra looks for its own updates. One that asks for more access waits for you."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Looking for Ombra's updates is off (Advanced), so they update only from Check now."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Looking for updates…"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Every add-on is up to date."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "An update waits for you above."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} updates wait for you above."
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
@@ -2622,10 +2685,6 @@ msgid "Ombra starts in the background when you sign in, so the replay buffer is 
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
-msgid "Updates"
-msgstr ""
-
-#: src/ombra-ui/screens.cpp
 msgid "Install now"
 msgstr ""
 
@@ -2635,10 +2694,6 @@ msgstr ""
 
 #: src/ombra-ui/screens.cpp
 msgid "Checking…"
-msgstr ""
-
-#: src/ombra-ui/screens.cpp
-msgid "Check now"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp

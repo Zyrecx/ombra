@@ -517,7 +517,7 @@ struct AddonView {
     std::wstring link;   // installed from a link: its repo
     std::wstring newer;  // a newer version waiting: its repo's latest release, or the catalog's
     bool         catalog = false;  // installed from the catalog
-    std::string  updates;          // catalog: default | on | off (whether it updates by itself)
+    bool         updates = true;   // catalog: whether it updates by itself while updates.addons is on
     bool         full_access = false;
     std::vector<std::wstring> clip_actions, games;
     std::vector<Setting> settings;
@@ -611,6 +611,7 @@ public:
     void OpenAddonPage(const std::string& id);
     const std::string& OpenAddonPageForTest() const { return addon_page_; }
     const std::map<std::string, bool>& StagedAddonSwitchesForTest() const { return addon_switches_; }
+    const std::map<std::string, bool>& StagedAddonUpdatesForTest() const { return addon_updates_; }
     // set_config's "addons" patch for `staged`: only the add-ons whose object differs from the
     // saved one, null for one put back to its defaults.
     ombra::JsonValue AddonsPatchForTest(const ombra::JsonValue& staged) const { return AddonsPatch(staged); }
@@ -956,7 +957,8 @@ private:
     // it declares settings), then Developer: its switch and each linked folder with Unlink. An
     // add-on's own page: a back link, its row, and the settings its manifest declares, staged
     // under the raw "addons" key. Switches are staged apart (addon_switches_) and sent as
-    // addon_set_enabled on Save.
+    // addon_set_enabled on Save; so is each catalog add-on's "Update by itself" (addon_updates_,
+    // addon_set_updates).
     void BuildAddonsPage();
     void BuildAddonSettingsPage(const AddonView& a);
     void FetchAddonsAsync();
@@ -967,6 +969,14 @@ private:
     ombra::JsonValue AddonsPatch(const ombra::JsonValue& staged) const;
     void StageAddonSwitch(const AddonView& a, bool on);
     void SendAddonSwitches(std::map<std::string, bool> sent);
+    void StageAddonUpdates(const AddonView& a, bool on);
+    void SendAddonUpdates(std::map<std::string, bool> sent);
+    // Sends `type` {"addon", field: bool} for each of `sent`; an answered one leaves `staged`
+    // unless it changed since, a refused one stays for the next Save. Relists once all are in.
+    void SendAddonFlags(const char* type, const char* field, std::map<std::string, bool> SettingsScreen::*staged,
+                        std::map<std::string, bool> sent);
+    // The Updates card's Check now: addon_check_updates, then the list again.
+    void CheckAddonUpdates();
     void UnlinkAddon(const std::string& id);
     // Install from a folder: the folder picker, then addon_install_offer; the offer opens the
     // access card, whose Install sends addon_install and Cancel addon_install_drop.
@@ -1046,7 +1056,16 @@ private:
     uint64_t addons_generation_ = 0;
     std::string addon_page_;                   // "" the list, else an add-on's own page
     std::map<std::string, bool> addon_switches_;  // staged: id -> on
+    std::map<std::string, bool> addon_updates_;   // staged: id -> updates by itself
     std::wstring addon_action_error_;          // an Unlink the engine refused
+    // Check now: busy until addon_check_updates answers (seconds to minutes: it downloads), then
+    // done: what it installed (the note), or why it couldn't (failed). With nothing installed the
+    // page says what waits on the rows. A reply from before the overlay last opened is dropped.
+    bool         addon_check_busy_ = false;
+    bool         addon_check_done_ = false;
+    std::wstring addon_check_note_;
+    bool         addon_check_failed_ = false;
+    uint32_t     addon_check_seq_ = 0;
     // Declared text settings: keys reach whichever is focused. Every key restages and rebuilds the
     // page, so the focused field (by id) and its caret carry over to its successor.
     std::vector<std::weak_ptr<TextFieldControl>> addon_text_fields_;
@@ -1151,7 +1170,7 @@ private:
     // staged, not-yet-saved edit -- the one condition the Save bar's visibility and Layout()'s
     // space reservation for it both key off.
     bool HasPendingChanges() const {
-        return !pending_changes_.empty() || audio_sources_dirty_ || !addon_switches_.empty();
+        return !pending_changes_.empty() || audio_sources_dirty_ || !addon_switches_.empty() || !addon_updates_.empty();
     }
     // pending_worst_apply_ from scratch over pending_changes_: an edit can also leave staging.
     void RecomputePendingWorstApply();

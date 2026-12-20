@@ -6790,6 +6790,152 @@ TEST_CASE("ui: Add-ons stage settings as a per-add-on diff and switches as addon
     CHECK(screen.AddonsPatchForTest(staged2).obj.empty());
 }
 
+TEST_CASE("ui: a catalog add-on's Update by itself stages as addon_set_updates, and Check now reports") {
+    struct AddonHost : FakeScreenHost {
+        std::vector<JsonValue> sent;  // addon_set_updates, addon_check_updates, addon_fetch_cancel
+        std::function<void(std::optional<JsonValue>)> check_cb;
+        std::optional<JsonValue> list_reply;  // what addon_list answers, once set
+        int lists = 0;
+        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+            const JsonValue* t = req.Find("type");
+            if (t && t->str == "addon_check_updates") {  // answered by the test
+                sent.push_back(req);
+                check_cb = std::move(cb);
+                return;
+            }
+            if (t && (t->str == "addon_set_updates" || t->str == "addon_fetch_cancel")) {
+                sent.push_back(req);
+                if (cb) cb(ombra::ParseJson(R"({"ok":true})"));
+                return;
+            }
+            if (t && t->str == "addon_list") {
+                ++lists;
+                if (list_reply && cb) cb(*list_reply);
+                return;
+            }
+            FakeScreenHost::RequestAsync(std::move(req), timeout, std::move(cb));
+        }
+    } host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"blur","state":"ready","name":"Blur","catalog":true,"updates":false,"settings":[]},
+        {"addon":"mine","state":"ready","name":"Mine","settings":[]}]})");
+    host.list_reply = reply;
+    screen.ApplyAddonsReply(&reply);
+    REQUIRE(screen.AddonsForTest().size() == 2);
+    CHECK_FALSE(screen.AddonsForTest()[0].updates);
+    CHECK(screen.AddonsForTest()[1].updates);  // absent: on
+    screen.SetActiveRail(kRailAddons);
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+
+    auto more = [&](const wchar_t* name) -> std::shared_ptr<IconButtonControl> {
+        auto card = PageCard(screen, L"Add-ons");
+        REQUIRE(card);
+        for (const auto& r : card->rows)
+            if (auto row = std::dynamic_pointer_cast<AddonRow>(r); row && row->name == name)
+                for (const auto& c : row->controls)
+                    if (auto b = std::dynamic_pointer_cast<IconButtonControl>(c)) return b;
+        return nullptr;
+    };
+    // Only a catalog add-on has the item; unticked here, as the list says.
+    REQUIRE(more(L"Mine"));
+    more(L"Mine")->on_click();
+    REQUIRE(host.menu_items.size() == 1);
+    CHECK(host.menu_items[0].label == L"Uninstall");
+    REQUIRE(more(L"Blur"));
+    more(L"Blur")->on_click();
+    REQUIRE(host.menu_items.size() == 2);
+    CHECK(host.menu_items[0].label == L"Update by itself");
+    CHECK(host.menu_items[0].icon == IconType::None);
+    CHECK(host.menu_items[0].enabled);
+
+    // Picking it stages the tick; picking again puts it back and unstages.
+    host.menu_pick(0, -1);
+    CHECK(screen.StagedAddonUpdatesForTest().at("blur"));
+    CHECK(screen.HasPendingChangesForTest());
+    more(L"Blur")->on_click();
+    CHECK(host.menu_items[0].icon == IconType::Check);
+    host.menu_pick(0, -1);
+    CHECK(screen.StagedAddonUpdatesForTest().empty());
+
+    // With Update add-ons automatically staged off, the item is greyed.
+    screen.ApplySettingChangeForTest("updates.addons", JsonValue::MakeBool(false));
+    more(L"Blur")->on_click();
+    CHECK_FALSE(host.menu_items[0].enabled);
+    screen.DiscardAllForTest();
+
+    // Save sends it and clears it once the engine takes it; Discard drops it.
+    more(L"Blur")->on_click();
+    host.menu_pick(0, -1);
+    screen.DiscardAllForTest();
+    CHECK(screen.StagedAddonUpdatesForTest().empty());
+    more(L"Blur")->on_click();
+    host.menu_pick(0, -1);
+    screen.SaveAllForTest();
+    REQUIRE(host.sent.size() == 1);
+    CHECK(host.sent[0].Find("type")->str == "addon_set_updates");
+    CHECK(host.sent[0].Find("addon")->str == "blur");
+    CHECK(host.sent[0].Find("updates")->b);
+    CHECK(screen.StagedAddonUpdatesForTest().empty());
+    CHECK_FALSE(screen.HasPendingChangesForTest());
+
+    // Check now: busy (Cancel), then what it installed, by name.
+    auto updates_card = [&] { return PageCard(screen, L"Updates"); };
+    auto check = [&] {
+        auto card = updates_card();
+        REQUIRE(card);
+        REQUIRE(card->actions.size() == 1);
+        return std::dynamic_pointer_cast<ButtonControl>(card->actions[0]);
+    };
+    auto note = [&] {
+        auto card = updates_card();
+        REQUIRE(card);
+        auto row = std::dynamic_pointer_cast<SettingRow>(card->rows.at(0));
+        REQUIRE(row);
+        return row->note;
+    };
+    REQUIRE(check());
+    CHECK(check()->label == L"Check now");
+    CHECK(check()->enabled);
+    // It checks with the saved switches: an unsaved one holds it.
+    screen.ApplySettingChangeForTest("updates.addons", JsonValue::MakeBool(false));
+    CHECK_FALSE(check()->enabled);
+    screen.DiscardAllForTest();
+    CHECK(check()->enabled);
+    check()->on_click();
+    REQUIRE(host.sent.size() == 2);
+    CHECK(host.sent[1].Find("type")->str == "addon_check_updates");
+    CHECK(check()->label == L"Cancel");
+    CHECK(note() == L"Looking for updates\u2026");
+    const int lists = host.lists;
+    host.check_cb(ombra::ParseJson(R"({"ok":true,"installed":["blur 1.1.0"]})"));
+    CHECK(note() == L"Updated Blur to 1.1.0.");
+    CHECK(check()->label == L"Check now");
+    CHECK(host.lists == lists + 1);
+
+    // Nothing installed and nothing waiting: up to date. An error says so.
+    check()->on_click();
+    host.check_cb(ombra::ParseJson(R"({"ok":true,"installed":[]})"));
+    CHECK(note() == L"Every add-on is up to date.");
+    check()->on_click();
+    host.check_cb(ombra::ParseJson(R"({"ok":true,"installed":[],"fetch_error":"the computer looks offline"})"));
+    CHECK(note() == L"Couldn't look for updates: the computer looks offline");
+    check()->on_click();
+    host.check_cb(ombra::ParseJson(R"({"ok":true,"installed":["blur 1.1.0"],"fetch_error":"GitHub didn't answer"})"));
+    CHECK(note() == L"Updated Blur to 1.1.0, but couldn't look for the rest: GitHub didn't answer");
+
+    // Cancel: addon_fetch_cancel, and the late reply says nothing.
+    check()->on_click();
+    auto late = host.check_cb;
+    check()->on_click();
+    CHECK(host.sent.back().Find("type")->str == "addon_fetch_cancel");
+    CHECK(check()->label == L"Check now");
+    late(ombra::ParseJson(R"({"ok":true,"installed":["blur 1.2.0"]})"));
+    CHECK(note() != L"Updated Blur to 1.2.0.");
+}
+
 TEST_CASE("ui: Add-ons install asks with the access card and uninstall asks in place") {
     struct AddonHost : FakeScreenHost {
         std::vector<JsonValue> sent;  // addon_install, addon_install_drop, addon_uninstall

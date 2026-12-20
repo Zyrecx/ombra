@@ -98,7 +98,8 @@ std::vector<AddonApproval> LoadLocked() {
         a.disabled                = disabled && disabled->type == JsonValue::Type::Bool && disabled->b;
         const JsonValue* off      = entry.Find("off");
         a.off                     = off && off->type == JsonValue::Type::Bool && off->b;
-        a.updates                 = ParseAddonUpdates(StringOf(entry, "updates")).value_or(AddonUpdates::kDefault);
+        const JsonValue* updates  = entry.Find("updates");
+        a.updates                 = !(updates && updates->type == JsonValue::Type::Bool && !updates->b);
         out.push_back(std::move(a));
     }
     return out;
@@ -119,7 +120,7 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
         if (a.dev) entry.Set("dev", JsonValue::MakeBool(true));
         if (!a.source.empty()) entry.Set("source", JsonValue::MakeStr(a.source));
         if (!a.link.empty()) entry.Set("link", JsonValue::MakeStr(a.link));
-        if (a.updates != AddonUpdates::kDefault) entry.Set("updates", JsonValue::MakeStr(AddonUpdatesName(a.updates)));
+        if (!a.updates) entry.Set("updates", JsonValue::MakeBool(false));
         list.arr.push_back(std::move(entry));
     }
     JsonValue root = JsonValue::MakeObject();
@@ -139,22 +140,6 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
 }
 
 }  // namespace
-
-const char* AddonUpdatesName(AddonUpdates mode) {
-    switch (mode) {
-        case AddonUpdates::kOn: return "on";
-        case AddonUpdates::kOff: return "off";
-        case AddonUpdates::kDefault: break;
-    }
-    return "default";
-}
-
-std::optional<AddonUpdates> ParseAddonUpdates(const std::string& name) {
-    if (name == "default") return AddonUpdates::kDefault;
-    if (name == "on") return AddonUpdates::kOn;
-    if (name == "off") return AddonUpdates::kOff;
-    return std::nullopt;
-}
 
 std::wstring AddonApprovalsPath() {
     const std::wstring root = AddonsRoot();
@@ -694,7 +679,7 @@ bool AddonHost::SetEnabled(const std::string& id, bool enabled, std::string& err
     return true;
 }
 
-bool AddonHost::SetUpdates(const std::string& id, AddonUpdates mode, std::string& error) {
+bool AddonHost::SetUpdates(const std::string& id, bool on, std::string& error) {
     if (IsDevLinked(id) || !ManifestOf(id)) {  // a developer's add-on has no source to update from
         error = "that add-on isn't installed";
         return false;
@@ -706,13 +691,13 @@ bool AddonHost::SetUpdates(const std::string& id, AddonUpdates mode, std::string
         error = "this add-on hasn't been allowed yet";
         return false;
     }
-    if (it->updates == mode) return true;
-    it->updates = mode;
+    if (it->updates == on) return true;
+    it->updates = on;
     if (!SaveLocked(approvals)) {
         error = "couldn't save the add-on's update choice";
         return false;
     }
-    Log::Info("addons: %s updates: %s", id.c_str(), AddonUpdatesName(mode));
+    Log::Info("addons: %s updates by itself: %s", id.c_str(), on ? "on" : "off");
     return true;
 }
 

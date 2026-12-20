@@ -168,7 +168,7 @@ struct SettingMeta {
       "", "", ApplyTier::Free, true, \
       "Update add-ons automatically", \
       "Installs a catalog add-on's new version 3 days after it's out, when it asks for no more access. " \
-      "Others wait for Update.", \
+      "Others wait for Update, as does an add-on whose Update by itself is off.", \
       "Add-ons are checked along with " OMBRA_PRODUCT_NAME "'s own updates, so this needs Check for updates on.") \
     X(developer_addons, "developer.addons", false, Tier::Advanced, "Add-ons", \
       "", "", ApplyTier::Free, true, \

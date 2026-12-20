@@ -1877,7 +1877,7 @@ JsonValue PipeRequest::OnAddonList() {
             } else if (!a.dev && !a.source.empty() && a.source == NarrowUtf8(AddonCatalogSource())) {
                 // From the catalog: it may update by itself ("updates"), else waits on Update.
                 entry.Set("catalog", JsonValue::MakeBool(true));
-                entry.Set("updates", JsonValue::MakeStr(AddonUpdatesName(a.updates)));
+                entry.Set("updates", JsonValue::MakeBool(a.updates));
                 const std::string newer = api->addon_catalog ? api->addon_catalog->NewerInCatalog(m.id, m.version) : "";
                 if (!newer.empty()) entry.Set("newer", JsonValue::MakeStr(newer));
             }
@@ -1914,12 +1914,10 @@ JsonValue PipeRequest::OnAddonSetUpdates() {
     if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
     const JsonValue* addon   = req.Find("addon");
     const JsonValue* updates = req.Find("updates");
-    const std::optional<AddonUpdates> mode =
-        updates && updates->type == JsonValue::Type::String ? ParseAddonUpdates(updates->str) : std::nullopt;
-    if (!addon || addon->type != JsonValue::Type::String || !mode)
-        return InternalResult(false, "expected {\"addon\":string, \"updates\":\"default\"|\"on\"|\"off\"}");
+    if (!addon || addon->type != JsonValue::Type::String || !updates || updates->type != JsonValue::Type::Bool)
+        return InternalResult(false, "expected {\"addon\":string, \"updates\":bool}");
     std::string error;
-    const bool  ok = api->addons->SetUpdates(addon->str, *mode, error);
+    const bool  ok = api->addons->SetUpdates(addon->str, updates->b, error);
     return InternalResult(ok, ok ? nullptr : error.c_str());
 }
 

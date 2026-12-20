@@ -319,7 +319,7 @@ const FieldFormEntry kFieldForms[] = {
     { "save.overlap_policy",       FieldForm::Hidden },
     { "record.start_back",         FieldForm::Hidden },    // the Record card's Now / N s ago picker, on Home
     { "developer.addons",          FieldForm::Custom },    // Add-ons > Developer
-    { "updates.addons",            FieldForm::Hidden },    // config.json only until its row is placed
+    { "updates.addons",            FieldForm::Custom },    // Add-ons page's Updates card (BuildAddonsPage)
 };
 
 }  // namespace
@@ -1753,7 +1753,13 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
     addons_.clear();
     addon_page_.clear();
     addon_switches_.clear();
+    addon_updates_.clear();
     addon_action_error_.clear();
+    addon_check_busy_ = false;  // a Check now sent from the last open is ignored
+    addon_check_done_ = false;
+    addon_check_note_.clear();
+    addon_check_failed_ = false;
+    ++addon_check_seq_;
     DropAddonOffer();  // the last open's card: its copy waits in the engine's staging folder
     addon_folder_error_.clear();
     addon_uninstall_ask_.clear();
@@ -6587,12 +6593,16 @@ void SettingsScreen::SaveAll() {
             for (auto& a : addons_) {
                 if (const auto it = addon_switches_.find(a.id); it != addon_switches_.end())
                     a.state = it->second ? (a.state == "off" || a.state == "crashed" ? "ready" : a.state) : "off";
+                if (const auto it = addon_updates_.find(a.id); it != addon_updates_.end()) a.updates = it->second;
             }
             addon_switches_.clear();
+            addon_updates_.clear();
             return;
         }
 
         save_error_.clear();
+        // An add-on's "Update by itself" depends on no setting: it goes now.
+        SendAddonUpdates(addon_updates_);
         // Add-on switches go after the settings they may depend on (a required one filled in), and
         // only once those are taken; each stays staged until the engine confirms it.
         const std::map<std::string, bool> switches = addon_switches_;
@@ -6730,6 +6740,7 @@ void SettingsScreen::DiscardAll() {
     pending_worst_apply_ = ApplyKind::Free;
     replay_length_custom_ = false;
     addon_switches_.clear();
+    addon_updates_.clear();
     addon_text_edit_.reset();
     SyncUiTheme();  // staged appearance edits were being previewed live; put them back
     if (audio_sources_dirty_) DiscardAudioSources();

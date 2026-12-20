@@ -67,6 +67,9 @@ public:
     IconType icon = IconType::None;
     Kind kind = Kind::Secondary;
     bool in_row = false;  // control_sm tall, like the Selects and steppers in a setting row
+    // The other faces it takes (Check now -> Cancel while it runs): it is as wide as the widest,
+    // so a change of face doesn't move it or its neighbours.
+    std::vector<std::pair<std::wstring, IconType>> also;
     std::function<void()> on_click;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;

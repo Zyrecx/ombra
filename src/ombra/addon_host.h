@@ -56,11 +56,6 @@ inline constexpr size_t kAddonDevLogLines     = 2000;
 // a byte) it stays under kMaxApiMessageBytes, the most a pipe reply may be.
 inline constexpr size_t kAddonDevStatusBytes  = 8 * 1024;
 
-// Whether an add-on from the catalog updates by itself (Firefox's model):
-// kDefault follows `updates.addons`.
-enum class AddonUpdates { kDefault, kOn, kOff };
-const char*                 AddonUpdatesName(AddonUpdates mode);  // "default" | "on" | "off"
-std::optional<AddonUpdates> ParseAddonUpdates(const std::string& name);
 
 struct AddonApproval {
     std::string id;
@@ -77,7 +72,9 @@ struct AddonApproval {
     // The GitHub repo its releases come from ("github.com/owner/repo"), installed from a link or a
     // list naming a release asset; empty otherwise. Updates by hand from there (addon_catalog.h).
     std::string link;
-    AddonUpdates updates = AddonUpdates::kDefault;  // the user's pick; an update keeps it
+    // From the catalog: whether it updates by itself while `updates.addons` is on (off leaves it
+    // out; the global switch off stops them all). An update keeps it.
+    bool updates = true;
 };
 
 // <add-ons root>\approvals.json.
@@ -169,7 +166,7 @@ struct AddonListing {
     std::string    error;            // kBroken: why (one sentence)
     std::string    link;             // AddonApproval::link
     std::string    source;           // AddonApproval::source
-    AddonUpdates   updates = AddonUpdates::kDefault;
+    bool           updates = true;   // AddonApproval::updates
 };
 
 // An add-on's clip actions as the clip menu lists them, its text in Ombra's language.
@@ -282,9 +279,9 @@ public:
     // `error` (one sentence) when `id` isn't installed or linked, or has no approval. By id: a
     // kBroken listing has no switch (its id may be an installed add-on's).
     bool SetEnabled(const std::string& id, bool enabled, std::string& error);
-    // Whether installed add-on `id` updates by itself from the catalog. False with `error` (one
-    // sentence) when it isn't installed or has no approval.
-    bool SetUpdates(const std::string& id, AddonUpdates mode, std::string& error);
+    // Whether installed add-on `id` updates by itself from the catalog while `updates.addons` is
+    // on. False with `error` (one sentence) when it isn't installed or has no approval.
+    bool SetUpdates(const std::string& id, bool on, std::string& error);
     // Whether add-on `id` is starting or running (Install refuses it then).
     bool Busy(const std::string& id) const;
 

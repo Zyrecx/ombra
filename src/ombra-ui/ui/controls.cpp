@@ -92,8 +92,13 @@ D2D1_SIZE_F ButtonControl::Measure(const LayoutConstraints&, const LayoutContext
         const float d = (in_row ? t.size.control_sm() : t.size.control()) * ctx.dpi_scale;
         return D2D1::SizeF(d, d);
     }
-    float tw = t.MeasureText(t.Font(TypeRole::Label), label).width;
-    if (icon != IconType::None) tw += (t.size.icon() + t.size.space_sm()) * ctx.dpi_scale;
+    const auto face = [&](const std::wstring& text, IconType with) {
+        float w = t.MeasureText(t.Font(TypeRole::Label), text).width;
+        if (with != IconType::None) w += (t.size.icon() + t.size.space_sm()) * ctx.dpi_scale;
+        return w;
+    };
+    float tw = face(label, icon);
+    for (const auto& [text, with] : also) tw = std::max(tw, face(text, with));
     return D2D1::SizeF(tw + 2 * t.size.space_lg() * ctx.dpi_scale,
                        (in_row ? t.size.control_sm() : t.size.control()) * ctx.dpi_scale);
 }

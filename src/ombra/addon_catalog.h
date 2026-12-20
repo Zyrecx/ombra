@@ -154,7 +154,7 @@ AddonFetchResult FetchAddonPackage(const AddonCatalogEntry& entry, const std::ws
 // it isn't running. Anything else waits for the user's Update, which shows what is new.
 inline constexpr int64_t kAddonAutoUpdateAgeS = 3 * 24 * 3600;
 // Why installed add-on `approval`'s update to `entry` may not install by itself, before it is
-// downloaded (for the log); null when it may. `updates_on`: `updates.addons`, for kDefault.
+// downloaded (for the log); null when it may. `updates_on`: `updates.addons`.
 const char* AddonAutoUpdateRefusal(const AddonApproval& approval, bool updates_on, const AddonCatalogEntry& entry,
                                    int64_t now_unix);
 // The same for the downloaded update as its offer reads it.

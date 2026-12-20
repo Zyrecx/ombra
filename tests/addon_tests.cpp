@@ -1736,13 +1736,12 @@ TEST_CASE("addons updates: only a confined catalog add-on's old enough update in
     CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "the catalog doesn't say when it was published");
     e.published_unix = now - kAddonAutoUpdateAgeS;
 
-    // The add-on's own pick wins over the global switch either way.
+    // The global switch off stops every add-on; on, an add-on's own off leaves it out.
     CHECK(std::string(AddonAutoUpdateRefusal(a, false, e, now)) == "automatic updates are off");
-    a.updates = AddonUpdates::kOn;
-    CHECK(AddonAutoUpdateRefusal(a, false, e, now) == nullptr);
-    a.updates = AddonUpdates::kOff;
+    a.updates = false;
     CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "its automatic updates are off");
-    a.updates = AddonUpdates::kDefault;
+    CHECK(std::string(AddonAutoUpdateRefusal(a, false, e, now)) == "automatic updates are off");
+    a.updates = true;
 
     a.access = AddonAccess::kFull;
     CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "it has full access");
@@ -1755,11 +1754,6 @@ TEST_CASE("addons updates: only a confined catalog add-on's old enough update in
     a.source = NarrowUtf8(AddonCatalogSource());
     a.dev    = true;
     CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "it isn't from the catalog");
-
-    CHECK(ParseAddonUpdates("on") == AddonUpdates::kOn);
-    CHECK(ParseAddonUpdates("default") == AddonUpdates::kDefault);
-    CHECK_FALSE(ParseAddonUpdates("yes"));
-    CHECK(std::string(AddonUpdatesName(AddonUpdates::kOff)) == "off");
 }
 
 TEST_CASE("addons updates: the check installs what may, waits while it runs and leaves more access to the user") {
@@ -1847,7 +1841,7 @@ TEST_CASE("addons updates: the check installs what may, waits while it runs and 
     INFO(error);
     REQUIRE(offer);
     REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
-    CHECK_FALSE(rig.host.SetUpdates("nobody", AddonUpdates::kOn, error));
+    CHECK_FALSE(rig.host.SetUpdates("nobody", true, error));
     CHECK(error == "that add-on isn't installed");
 
     // Out a day: listed as newer, not installed.
@@ -1859,36 +1853,36 @@ TEST_CASE("addons updates: the check installs what may, waits while it runs and 
     CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.1.0")) == "0.2.0");
     CHECK(installed_version() == "0.1.0");
 
-    // Out 4 days, but the add-on's own Off, then Default with the switch off, keep it waiting.
+    // Out 4 days, but the add-on's own off, then the global switch off, keep it waiting.
     releases.pop_back();
     publish("0.2.0", days_ago(4));
-    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", AddonUpdates::kOff, error), error);
+    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", false, error), error);
+    CHECK_FALSE(LoadAddonApprovals().at(0).updates);
     CHECK(catalogs.CheckUpdates(true).installed.empty());
-    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", AddonUpdates::kDefault, error), error);
+    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", true, error), error);
     CHECK(catalogs.CheckUpdates(false).installed.empty());
     CHECK(installed_version() == "0.1.0");
 
     // Running: not even downloaded; the next check installs it, keeping the switch and the pick.
-    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", AddonUpdates::kOn, error), error);
     REQUIRE_MESSAGE(rig.host.RunClipAction("stub-upd", "blur", clip, error), error);
-    CHECK(catalogs.CheckUpdates(false).installed.empty());
+    CHECK(catalogs.CheckUpdates(true).installed.empty());
     CHECK(staging_empty());
     REQUIRE(rig.host.Cancel("stub-upd"));
     REQUIRE(rig.End(0));
     REQUIRE_MESSAGE(rig.host.SetEnabled("stub-upd", false, error), error);
-    check = catalogs.CheckUpdates(false);
+    check = catalogs.CheckUpdates(true);
     REQUIRE(check.installed.size() == 1);
     CHECK(check.installed[0] == "stub-upd 0.2.0");
     CHECK(installed_version() == "0.2.0");
     std::vector<AddonApproval> approvals = LoadAddonApprovals();
     REQUIRE(approvals.size() == 1);
     CHECK(approvals[0].off);
-    CHECK(approvals[0].updates == AddonUpdates::kOn);
+    CHECK(approvals[0].updates);
     CHECK(approvals[0].source == NarrowUtf8(source));
     const std::vector<AddonListing> listed = rig.host.List();
     const auto mine = std::find_if(listed.begin(), listed.end(), [](const AddonListing& l) { return l.manifest.id == "stub-upd"; });
     REQUIRE(mine != listed.end());
-    CHECK(mine->updates == AddonUpdates::kOn);
+    CHECK(mine->updates);
     CHECK(mine->source == NarrowUtf8(source));
 
     // Asking for more access waits for the user, leaving nothing downloaded; the user's Update installs it.
