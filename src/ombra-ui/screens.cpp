@@ -319,6 +319,7 @@ const FieldFormEntry kFieldForms[] = {
     { "save.overlap_policy",       FieldForm::Hidden },
     { "record.start_back",         FieldForm::Hidden },    // the Record card's Now / N s ago picker, on Home
     { "developer.addons",          FieldForm::Custom },    // Add-ons > Developer
+    { "updates.addons",            FieldForm::Hidden },    // config.json only until its row is placed
 };
 
 }  // namespace

@@ -541,6 +541,14 @@ msgstr ""
 msgid "Its settings"
 msgstr ""
 
+#: src/ombra-ui/addons_page.cpp
+msgid "Downloading and checking it…"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Try again"
+msgstr ""
+
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "Looking at {0}…"
@@ -659,10 +667,6 @@ msgstr ""
 msgid "Couldn't get the list of add-ons"
 msgstr ""
 
-#: src/ombra-ui/addons_page.cpp
-msgid "Try again"
-msgstr ""
-
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "Couldn't check for newer add-ons: {0}"
@@ -694,10 +698,6 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Runs beside the game"
-msgstr ""
-
-#: src/ombra-ui/addons_page.cpp
-msgid "Downloading and checking it…"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp

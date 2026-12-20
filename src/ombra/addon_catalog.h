@@ -17,7 +17,7 @@
 // per address), and a shared list in the catalog format (plus optional top-level "name" and
 // "author") is kept beside the catalog (`addon-lists.json`, copies in `addon-lists\`). Neither is
 // checked by Ombra: the access card and the sandbox stand between them and the user. A link add-on
-// updates only when the user presses Update.
+// updates only when the user presses Update; one from the catalog may update by itself (CheckUpdates).
 //
 // The network runs in a child (`ombra.exe addon-fetch`, http.h). Nothing is fetched from an
 // isolated instance (OMBRA_HOME) or before the first-run setup has finished, unless
@@ -38,6 +38,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -147,6 +148,18 @@ struct AddonFetchResult {
 AddonFetchResult FetchAddonCatalog(HANDLE stop);
 AddonFetchResult FetchAddonPackage(const AddonCatalogEntry& entry, const std::wstring& folder, HANDLE stop);
 
+// Automatic updates: only an add-on installed from the catalog, confined,
+// not turned off after crashing, whose update is at least kAddonAutoUpdateAgeS old by the entry's
+// `published` (hijacked releases are usually pulled within hours) and asks for nothing new, while
+// it isn't running. Anything else waits for the user's Update, which shows what is new.
+inline constexpr int64_t kAddonAutoUpdateAgeS = 3 * 24 * 3600;
+// Why installed add-on `approval`'s update to `entry` may not install by itself, before it is
+// downloaded (for the log); null when it may. `updates_on`: `updates.addons`, for kDefault.
+const char* AddonAutoUpdateRefusal(const AddonApproval& approval, bool updates_on, const AddonCatalogEntry& entry,
+                                   int64_t now_unix);
+// The same for the downloaded update as its offer reads it.
+const char* AddonAutoUpdateOfferRefusal(const AddonInstallOffer& offer);
+
 // A shared list the user added, as kept.
 struct AddonSharedList {
     std::string  id;   // names it in requests: the start of its URL's SHA-256
@@ -198,6 +211,18 @@ public:
     void CheckLinkReleasesInBackground(int64_t unless_within_s);
     // The version out for link add-on `link` beyond `installed`, as last looked up; "" when none.
     std::string NewerRelease(const std::string& link, const AddonVersion& installed);
+    // The newest version the cached catalog lists of `id` beyond `installed`; "" when none.
+    std::string NewerInCatalog(const std::string& id, const AddonVersion& installed);
+
+    struct UpdateCheck {
+        AddonFetchResult         fetch;      // of the catalog; ok when nothing needed it
+        std::vector<std::string> installed;  // "id version", installed by themselves
+    };
+    // With an add-on installed from the catalog: fetches the catalog and installs the updates
+    // AddonAutoUpdateRefusal and AddonAutoUpdateOfferRefusal allow (Ombra's scheduled update
+    // check, and the Add-ons page's "Check for updates"). The others show as `newer` on their rows.
+    // `updates_on`: `updates.addons`. Blocks for the downloads.
+    UpdateCheck CheckUpdates(bool updates_on);
     // Ends every fetch in flight ("stopped"); Stop also refuses new ones (engine exit).
     void Cancel();
     void Stop();
@@ -216,6 +241,11 @@ private:
     std::mutex          refresh_mutex_;   // one catalog fetch at a time: they share the cache file
     std::mutex          lists_mutex_;     // addon-lists.json and its copies
     std::mutex          releases_mutex_;  // addon-link-releases.json
+    std::mutex          updates_mutex_;   // one CheckUpdates at a time, and waits_for_user_
+    // "id version sha256" of downloaded updates that asked for more: not fetched again each check.
+    std::set<std::string> waits_for_user_;
+    // The same key -> when its download or install last failed: tried again a day later.
+    std::map<std::string, int64_t> failed_unix_;
     std::atomic<int64_t> releases_checked_unix_{0};
     std::mutex           releases_thread_mutex_;
     std::thread          releases_thread_;

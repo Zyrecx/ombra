@@ -514,6 +514,8 @@ struct PipeRequest {
     JsonValue OnAddonList();
     JsonValue OnAddonSetEnabled();
     JsonValue OnAddonUnlink();
+    JsonValue OnAddonSetUpdates();
+    JsonValue OnAddonCheckUpdates();
     JsonValue OnAddonInstallOffer();
     JsonValue OnAddonInstall();
     JsonValue OnAddonInstallDrop();
@@ -1872,6 +1874,12 @@ JsonValue PipeRequest::OnAddonList() {
                 entry.Set("link", JsonValue::MakeStr(a.link));
                 const std::string newer = api->addon_catalog ? api->addon_catalog->NewerRelease(a.link, m.version) : "";
                 if (!newer.empty()) entry.Set("newer", JsonValue::MakeStr(newer));
+            } else if (!a.dev && !a.source.empty() && a.source == NarrowUtf8(AddonCatalogSource())) {
+                // From the catalog: it may update by itself ("updates"), else waits on Update.
+                entry.Set("catalog", JsonValue::MakeBool(true));
+                entry.Set("updates", JsonValue::MakeStr(AddonUpdatesName(a.updates)));
+                const std::string newer = api->addon_catalog ? api->addon_catalog->NewerInCatalog(m.id, m.version) : "";
+                if (!newer.empty()) entry.Set("newer", JsonValue::MakeStr(newer));
             }
             JsonValue actions = JsonValue::MakeArray();
             for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
@@ -1900,6 +1908,33 @@ JsonValue PipeRequest::OnAddonSetEnabled() {
     std::string error;
     const bool  ok = api->addons->SetEnabled(addon->str, enabled->b, error);
     return InternalResult(ok, ok ? nullptr : error.c_str());
+}
+
+JsonValue PipeRequest::OnAddonSetUpdates() {
+    if (!api || !api->addons) return InternalResult(false, "this engine runs no add-ons");
+    const JsonValue* addon   = req.Find("addon");
+    const JsonValue* updates = req.Find("updates");
+    const std::optional<AddonUpdates> mode =
+        updates && updates->type == JsonValue::Type::String ? ParseAddonUpdates(updates->str) : std::nullopt;
+    if (!addon || addon->type != JsonValue::Type::String || !mode)
+        return InternalResult(false, "expected {\"addon\":string, \"updates\":\"default\"|\"on\"|\"off\"}");
+    std::string error;
+    const bool  ok = api->addons->SetUpdates(addon->str, *mode, error);
+    return InternalResult(ok, ok ? nullptr : error.c_str());
+}
+
+// The Add-ons page's "Check for updates": what the scheduled check does, now.
+JsonValue PipeRequest::OnAddonCheckUpdates() {
+    if (!api || !api->addons || !api->addon_catalog) return InternalResult(false, "this engine has no add-on catalog");
+    const bool updates_on = ReadLiveConfig(cfg, [](const Config& c) { return c.updates_addons; });
+    const AddonCatalogService::UpdateCheck check = api->addon_catalog->CheckUpdates(updates_on);
+    api->addon_catalog->CheckLinkReleases();
+    JsonValue resp = InternalResult(true);
+    if (!check.fetch.ok) resp.Set("fetch_error", JsonValue::MakeStr(check.fetch.error));
+    JsonValue installed = JsonValue::MakeArray();
+    for (const std::string& s : check.installed) installed.arr.push_back(JsonValue::MakeStr(s));
+    resp.Set("installed", std::move(installed));
+    return resp;
 }
 
 JsonValue PipeRequest::OnAddonUnlink() {
@@ -2703,6 +2738,8 @@ constexpr PipeCommand kPipeCommands[] = {
     {"addon_list",                false, &PipeRequest::OnAddonList},
     {"addon_set_enabled",         false, &PipeRequest::OnAddonSetEnabled},
     {"addon_unlink",              false, &PipeRequest::OnAddonUnlink},
+    {"addon_set_updates",         false, &PipeRequest::OnAddonSetUpdates},
+    {"addon_check_updates",       false, &PipeRequest::OnAddonCheckUpdates},  // downloads: runs children
     {"addon_install_offer",       false, &PipeRequest::OnAddonInstallOffer},
     {"addon_install",             false, &PipeRequest::OnAddonInstall},
     {"addon_install_drop",        false, &PipeRequest::OnAddonInstallDrop},

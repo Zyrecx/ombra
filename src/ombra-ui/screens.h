@@ -506,7 +506,10 @@ struct AddonView {
     bool         dev = false;
     std::wstring folder, error;  // a developer's link; error: a broken one's reason
     std::wstring name, author, version, description, missing_setting;
-    std::wstring link, newer;  // installed from a link: its repo, and a newer release waiting there
+    std::wstring link;   // installed from a link: its repo
+    std::wstring newer;  // a newer version waiting: its repo's latest release, or the catalog's
+    bool         catalog = false;  // installed from the catalog
+    std::string  updates;          // catalog: default | on | off (whether it updates by itself)
     bool         full_access = false;
     std::vector<std::wstring> clip_actions, games;
     std::vector<Setting> settings;
@@ -984,7 +987,7 @@ private:
     };
     void BuildAddonsBrowsePage();
     void FetchCatalogAsync(bool refresh);
-    void InstallFromCatalog(const CatalogAddon& c);
+    void InstallFromCatalog(const CatalogAddon& c, bool on_installed = false);
     void CancelCatalogFetch();
     // Add from a link: an add-on's GitHub page opens its access card; a list becomes a run.
     void AddFromLink();
@@ -1008,7 +1011,8 @@ private:
     std::map<std::string, std::wstring> catalog_refusals_;  // id -> why its download was refused
     struct AddonOffer {
         std::string token, id;
-        std::string catalog_id;  // from Browse: the card opens under that add-on's row there
+        std::string catalog_id;  // from the catalog: the card opens under that add-on's row on Browse,
+        bool        on_installed = false;  // or on Installed when its Update was pressed there
         std::wstring name, author, version, folder, replaces;
         std::wstring link, release;  // from a link: the repo and the release it was taken from
         bool full_access = false, new_full_access = false;

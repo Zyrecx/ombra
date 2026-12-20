@@ -237,7 +237,7 @@ inline constexpr const char* kUsageSettingsSent[] = {
     "ui.toast_on_save", "ui.toast_on_buffer_toggle", "ui.toast_on_record", "ui.toast_on_screenshot",
     "ui.toast_on_bookmark", "ui.toast_on_problem", "ui.toast_sound_on_save", "ui.toast_sound_on_record",
     "ui.toast_sound_on_screenshot", "ui.toast_sound_on_bookmark", "ui.toast_sound_on_buffer_toggle", "ui.toast_sound_on_problem", "ui.screen_frame", "ui.memory_card", "ui.card_borders",
-    "audio.full_mix_track", "audio.per_app_mode", "updates.check", "updates.auto_install", "engine.telemetry", "record.start_back",
+    "audio.full_mix_track", "audio.per_app_mode", "updates.check", "updates.auto_install", "updates.addons", "engine.telemetry", "record.start_back",
     "capture.framerate", "encode.bitrate_kbps", "encode.max_bitrate_kbps", "encode.cq", "encode.keyframe_sec",
     "buffer.max_bytes", "audio.bitrate_kbps", "log.max_bytes", "ui.screen_frame_radius",
     "ui.screen_frame_thickness", "buffer.seconds", "encode.preset", "encode.quality_preset", "capture.mode",

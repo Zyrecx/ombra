@@ -28,6 +28,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -1716,6 +1717,196 @@ TEST_CASE("addons install: from the catalog, only the zip its hash names and onl
     CHECK(catalogs.List(true).fetch.error == "stopped");
 
     REQUIRE_MESSAGE(rig.host.Uninstall("stub-cat", error), error);
+    fs::remove_all(src);
+    fs::remove(AddonCatalogCachePath());
+}
+
+TEST_CASE("addons updates: only a confined catalog add-on's old enough update installs by itself") {
+    AddonApproval a;
+    a.id     = "x";
+    a.source = NarrowUtf8(AddonCatalogSource());
+    a.access = AddonAccess::kConfined;
+    AddonCatalogEntry e;
+    const int64_t now  = 2'000'000'000;
+    e.published_unix   = now - kAddonAutoUpdateAgeS;
+    CHECK(AddonAutoUpdateRefusal(a, true, e, now) == nullptr);
+    e.published_unix = now - kAddonAutoUpdateAgeS + 60;
+    CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "it was published less than 3 days ago");
+    e.published_unix = 0;
+    CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "the catalog doesn't say when it was published");
+    e.published_unix = now - kAddonAutoUpdateAgeS;
+
+    // The add-on's own pick wins over the global switch either way.
+    CHECK(std::string(AddonAutoUpdateRefusal(a, false, e, now)) == "automatic updates are off");
+    a.updates = AddonUpdates::kOn;
+    CHECK(AddonAutoUpdateRefusal(a, false, e, now) == nullptr);
+    a.updates = AddonUpdates::kOff;
+    CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "its automatic updates are off");
+    a.updates = AddonUpdates::kDefault;
+
+    a.access = AddonAccess::kFull;
+    CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "it has full access");
+    a.access   = AddonAccess::kConfined;
+    a.disabled = true;
+    CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "it was turned off after crashing");
+    a.disabled = false;
+    a.source   = "C:\\somewhere";  // a folder install
+    CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "it isn't from the catalog");
+    a.source = NarrowUtf8(AddonCatalogSource());
+    a.dev    = true;
+    CHECK(std::string(AddonAutoUpdateRefusal(a, true, e, now)) == "it isn't from the catalog");
+
+    CHECK(ParseAddonUpdates("on") == AddonUpdates::kOn);
+    CHECK(ParseAddonUpdates("default") == AddonUpdates::kDefault);
+    CHECK_FALSE(ParseAddonUpdates("yes"));
+    CHECK(std::string(AddonUpdatesName(AddonUpdates::kOff)) == "off");
+}
+
+TEST_CASE("addons updates: the check installs what may, waits while it runs and leaves more access to the user") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-upd"};
+    const std::wstring     clip   = AClip(L"addons-updates.mp4");
+    const fs::path         folder = DevFolder("stub-upd", "wait\n");
+    const fs::path         id_dir = fs::path(AddonsRoot()) / "stub-upd";
+    const fs::path         src    = fs::path(Instance().data_dir) / "catalog-upd";
+    fs::remove_all(id_dir);
+    fs::remove_all(src);
+    fs::remove(AddonCatalogCachePath());
+    fs::create_directories(src);
+
+    struct Release {
+        std::string version, published, sha;
+        uint64_t    size = 0;
+    };
+    std::vector<Release> releases;
+    // Zips the folder as it is now as `version`, and lists every release so far.
+    const auto publish = [&](const std::string& version, const std::string& published) {
+        ZipWriter zip;
+        for (const fs::directory_entry& e : fs::recursive_directory_iterator(folder)) {
+            if (!e.is_regular_file()) continue;
+            std::ifstream     in(e.path(), std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            zip.Add("stub-upd/" + fs::relative(e.path(), folder).generic_string(), bytes);
+        }
+        zip.Finish();
+        REQUIRE(zip.Write((src / (version + ".zip")).wstring()));
+        releases.push_back({version, published, Sha256Hex(zip.Bytes()), zip.Bytes().size()});
+        JsonValue list = JsonValue::MakeArray();
+        for (const Release& r : releases) {
+            JsonValue e = JsonValue::MakeObject();
+            e.Set("id", JsonValue::MakeStr("stub-upd"));
+            e.Set("version", JsonValue::MakeStr(r.version));
+            e.Set("api", JsonValue::MakeNum(1));
+            e.Set("type", JsonValue::MakeStr("addon"));
+            e.Set("url", JsonValue::MakeStr(NarrowUtf8((src / (r.version + ".zip")).wstring())));
+            e.Set("size", JsonValue::MakeNum(static_cast<double>(r.size)));
+            e.Set("sha256", JsonValue::MakeStr(r.sha));
+            if (!r.published.empty()) e.Set("published", JsonValue::MakeStr(r.published));
+            list.arr.push_back(std::move(e));
+        }
+        JsonValue catalog = JsonValue::MakeObject();
+        catalog.Set("catalog", JsonValue::MakeNum(1));
+        catalog.Set("addons", std::move(list));
+        std::ofstream out(src / "catalog.json", std::ios::binary);
+        WriteJson(out, catalog);
+    };
+    const auto days_ago = [](int days) {
+        const std::time_t t = std::time(nullptr) - static_cast<std::time_t>(days) * 24 * 3600;
+        std::tm           utc{};
+        gmtime_s(&utc, &t);
+        char text[32];
+        std::strftime(text, sizeof text, "%Y-%m-%dT%H:%M:%SZ", &utc);
+        return std::string(text);
+    };
+    const auto installed_version = [&] {
+        std::string v;
+        for (const fs::directory_entry& e : fs::directory_iterator(id_dir))
+            if (e.is_directory()) v = e.path().filename().string();
+        return v;
+    };
+    const auto staging_empty = [] { return !fs::exists(AddonStagingRoot()) || fs::is_empty(AddonStagingRoot()); };
+
+    publish("0.1.0", days_ago(30));
+    const std::wstring source = (src / "catalog.json").wstring();
+    SetEnvironmentVariableW(L"OMBRA_ADDON_CATALOG", source.c_str());
+    struct EnvReset {
+        ~EnvReset() { SetEnvironmentVariableW(L"OMBRA_ADDON_CATALOG", nullptr); }
+    } env_reset;
+
+    DevRig rig;
+    rig.host.Scan();
+    AddonCatalogService catalogs(rig.host);
+    // Nothing from the catalog installed: nothing is fetched.
+    AddonCatalogService::UpdateCheck check = catalogs.CheckUpdates(true);
+    CHECK(check.fetch.ok);
+    CHECK_FALSE(fs::exists(AddonCatalogCachePath()));
+
+    std::string error, id;
+    REQUIRE(catalogs.List(true).fetch.ok);
+    std::optional<AddonInstallOffer> offer = catalogs.Offer("stub-upd", "0.1.0", {}, error);
+    INFO(error);
+    REQUIRE(offer);
+    REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
+    CHECK_FALSE(rig.host.SetUpdates("nobody", AddonUpdates::kOn, error));
+    CHECK(error == "that add-on isn't installed");
+
+    // Out a day: listed as newer, not installed.
+    RewriteFile(folder / "addon.json", R"("version":"0.1.0")", R"("version":"0.2.0")");
+    publish("0.2.0", days_ago(1));
+    check = catalogs.CheckUpdates(true);
+    CHECK(check.fetch.ok);
+    CHECK(check.installed.empty());
+    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.1.0")) == "0.2.0");
+    CHECK(installed_version() == "0.1.0");
+
+    // Out 4 days, but the add-on's own Off, then Default with the switch off, keep it waiting.
+    releases.pop_back();
+    publish("0.2.0", days_ago(4));
+    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", AddonUpdates::kOff, error), error);
+    CHECK(catalogs.CheckUpdates(true).installed.empty());
+    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", AddonUpdates::kDefault, error), error);
+    CHECK(catalogs.CheckUpdates(false).installed.empty());
+    CHECK(installed_version() == "0.1.0");
+
+    // Running: not even downloaded; the next check installs it, keeping the switch and the pick.
+    REQUIRE_MESSAGE(rig.host.SetUpdates("stub-upd", AddonUpdates::kOn, error), error);
+    REQUIRE_MESSAGE(rig.host.RunClipAction("stub-upd", "blur", clip, error), error);
+    CHECK(catalogs.CheckUpdates(false).installed.empty());
+    CHECK(staging_empty());
+    REQUIRE(rig.host.Cancel("stub-upd"));
+    REQUIRE(rig.End(0));
+    REQUIRE_MESSAGE(rig.host.SetEnabled("stub-upd", false, error), error);
+    check = catalogs.CheckUpdates(false);
+    REQUIRE(check.installed.size() == 1);
+    CHECK(check.installed[0] == "stub-upd 0.2.0");
+    CHECK(installed_version() == "0.2.0");
+    std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    REQUIRE(approvals.size() == 1);
+    CHECK(approvals[0].off);
+    CHECK(approvals[0].updates == AddonUpdates::kOn);
+    CHECK(approvals[0].source == NarrowUtf8(source));
+    const std::vector<AddonListing> listed = rig.host.List();
+    const auto mine = std::find_if(listed.begin(), listed.end(), [](const AddonListing& l) { return l.manifest.id == "stub-upd"; });
+    REQUIRE(mine != listed.end());
+    CHECK(mine->updates == AddonUpdates::kOn);
+    CHECK(mine->source == NarrowUtf8(source));
+
+    // Asking for more access waits for the user, leaving nothing downloaded; the user's Update installs it.
+    RewriteFile(folder / "addon.json", R"("version":"0.2.0")", R"("version":"0.3.0")");
+    RewriteFile(folder / "addon.json", R"("progress"])", R"("progress","control"])");
+    publish("0.3.0", days_ago(5));
+    CHECK(catalogs.CheckUpdates(true).installed.empty());
+    CHECK(staging_empty());
+    CHECK(installed_version() == "0.2.0");
+    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.2.0")) == "0.3.0");
+    offer = catalogs.Offer("stub-upd", "0.3.0", {}, error);
+    REQUIRE(offer);
+    CHECK(offer->new_scopes == static_cast<AddonScopes>(AddonScope::kControl));
+    REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
+    CHECK(installed_version() == "0.3.0");
+    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.3.0")).empty());
+
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-upd", error), error);
     fs::remove_all(src);
     fs::remove(AddonCatalogCachePath());
 }

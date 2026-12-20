@@ -308,8 +308,10 @@
 //                   <- {"ok":true, "addons":[{"addon", "state", "dev":bool, "folder" (dev),
 //                       "name", "author", "version", "description", "access":"confined"|"full",
 //                       "missing_setting" (needs_setting: its title), "link"? (the GitHub repo
-//                       it updates from, "github.com/owner/repo"), "newer"? (that repo's latest
-//                       release, when newer than the installed version), "clip_actions":[title],
+//                       it updates from, "github.com/owner/repo"), "catalog"?:true (installed from
+//                       the catalog) with "updates":"default"|"on"|"off" (whether it updates by
+//                       itself), "newer"? (the repo's latest release, or the catalog's newest
+//                       version, when newer than the installed one), "clip_actions":[title],
 //                       "games":[string], "settings":[{"id", "type", "title", "description"?,
 //                       "default", "min"/"max"/"step" | "options":[{"value", "title"}] |
 //                       "max_length"/"required"}]}]}
@@ -322,6 +324,16 @@
 //   addon_set_enabled -> {"addon":string, "enabled":bool}
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      An allowed add-on's switch; on also undoes "crashed". Allows nothing.
+//   addon_set_updates -> {"addon":string, "updates":"default"|"on"|"off"}
+//                   <- {"ok":true} | {"ok":false, "error":string}
+//                      Whether an installed add-on updates by itself; "default" follows
+//                      updates.addons. Only catalog add-ons ever do (addon_catalog.h CheckUpdates).
+//   addon_check_updates -> {}
+//                   <- {"ok":true, "installed":["<id> <version>"], "fetch_error"?:string}
+//                      Fetches the catalog (with a catalog add-on installed) and installs the
+//                      updates allowed to install by themselves; looks up link add-ons' releases.
+//                      Seconds to minutes (downloads); addon_fetch_cancel ends them. addon_list
+//                      shows what waits ("newer").
 //   addon_unlink    -> {"addon":string}
 //                   <- {"ok":true} | {"ok":false, "error":string}
 //                      Ends a developer's link (a "broken" one too): the link, its permission, its

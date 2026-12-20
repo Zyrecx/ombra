@@ -123,6 +123,8 @@ void SettingsScreen::ApplyAddonsReply(const JsonValue* resp) {
             a.missing_setting = Wide(o, "missing_setting");
             a.link = Wide(o, "link");
             a.newer = Wide(o, "newer");
+            a.catalog = Flag(o, "catalog");
+            a.updates = Narrow(o, "updates");
             a.full_access = Narrow(o, "access") == "full";
             a.clip_actions = Strings(o, "clip_actions");
             a.games = Strings(o, "games");
@@ -667,7 +669,37 @@ void SettingsScreen::BuildAddonsPage() {
                 link->on_click = [this, id = a.id] { OpenAddonPage(id); };
                 row->controls.push_back(link);
             }
-            if (!a.newer.empty()) {  // from a link: a new release waits for the user
+            if (!a.newer.empty() && a.catalog) {  // the catalog's newer version: as Browse's Update
+                const bool fetching = catalog_fetching_ == a.id;
+                const auto refused  = catalog_refusals_.find(a.id);
+                auto update = std::make_shared<ButtonControl>();
+                update->id = "addon-update:" + a.id;
+                update->in_row = true;
+                if (fetching) {
+                    row->status = Tr(L"Downloading and checking it…");
+                    update->label = Tr(L"Cancel");
+                    update->on_click = [this] {
+                        CancelCatalogFetch();
+                        RebuildGroupRows(current_dpi_scale_);
+                        if (host_) host_->RequestRepaint();
+                    };
+                } else {
+                    if (refused != catalog_refusals_.end()) {
+                        row->status = refused->second;
+                        row->tone = AddonRow::Tone::Danger;
+                    }
+                    update->label = refused != catalog_refusals_.end() ? Tr(L"Try again") : Tr(L"Update");
+                    update->enabled = catalog_fetching_.empty() && !addon_offer_busy_;
+                    update->on_click = [this, id = a.id, version = ombra::NarrowUtf8(a.newer)] {
+                        CatalogAddon c;
+                        c.id = id;
+                        c.version = version;
+                        InstallFromCatalog(c, true);
+                    };
+                }
+                const bool offered = addon_offer_ && addon_offer_->id == a.id && addon_offer_->on_installed;
+                if (!offered) row->controls.push_back(update);
+            } else if (!a.newer.empty()) {  // from a link: a new release waits for the user
                 auto update = std::make_shared<ButtonControl>();
                 update->id = "addon-update:" + a.id;
                 update->label = Tr(L"Update");
@@ -711,8 +743,10 @@ void SettingsScreen::BuildAddonsPage() {
             };
             row->controls.push_back(more);
             card->rows.push_back(row);
-            // An update from its repo: the card opens under the add-on it replaces.
-            if (addon_offer_ && !addon_offer_->link.empty() && addon_offer_->id == a.id) card->rows.push_back(MakeAddonAccessCard());
+            // An update from its repo, or one pressed here from the catalog: the card opens under
+            // the add-on it replaces.
+            if (addon_offer_ && addon_offer_->id == a.id && (!addon_offer_->link.empty() || addon_offer_->on_installed))
+                card->rows.push_back(MakeAddonAccessCard());
             if (addon_uninstall_ask_ == a.id) card->rows.push_back(MakeUninstallAsk(a));
         }
         if (n == 0) {
@@ -999,7 +1033,7 @@ void SettingsScreen::FetchCatalogAsync(bool refresh) {
     });
 }
 
-void SettingsScreen::InstallFromCatalog(const CatalogAddon& c) {
+void SettingsScreen::InstallFromCatalog(const CatalogAddon& c, bool on_installed) {
     if (!host_ || !catalog_fetching_.empty() || addon_offer_busy_) return;
     DropAddonOffer();  // one card at a time
     addon_folder_error_.clear();
@@ -1012,7 +1046,7 @@ void SettingsScreen::InstallFromCatalog(const CatalogAddon& c) {
     if (!c.source.empty()) req.Set("source", JsonValue::MakeStr(c.source));
     // Downloading and checking the zip may take minutes. A reply after Cancel or leaving the page
     // (both bump the sequence) opens nothing, and its staged copy is dropped.
-    host_->RequestAsync(std::move(req), 600000, [this, id = c.id, seq = addon_offer_seq_](std::optional<JsonValue> resp) {
+    host_->RequestAsync(std::move(req), 600000, [this, id = c.id, on_installed, seq = addon_offer_seq_](std::optional<JsonValue> resp) {
         if (seq != addon_offer_seq_) {
             if (resp && Flag(*resp, "ok") && host_) {
                 JsonValue drop = JsonValue::MakeObject();
@@ -1036,6 +1070,7 @@ void SettingsScreen::InstallFromCatalog(const CatalogAddon& c) {
             ApplyAddonOfferReply(&*resp);
             if (addon_offer_) {
                 addon_offer_->catalog_id = id;
+                addon_offer_->on_installed = on_installed;
             } else {  // a reply it couldn't use: say so under the row, not on the other tab
                 catalog_refusals_[id] = addon_folder_error_.empty() ? Tr(L"It couldn't be installed.") : addon_folder_error_;
                 addon_folder_error_.clear();
@@ -1392,7 +1427,8 @@ void SettingsScreen::BuildAddonsBrowsePage() {
                 button->enabled = catalog_fetching_.empty() && !addon_offer_busy_;
                 button->on_click = [this, c] { InstallFromCatalog(c); };
             }
-            const bool offered = addon_offer_ && addon_offer_->catalog_id == c.id;  // its card answers instead
+            // Its card answers instead (under its row on Installed when its Update was pressed there).
+            const bool offered = addon_offer_ && addon_offer_->catalog_id == c.id && !addon_offer_->on_installed;
             if (button && !offered) row->controls.push_back(button);
             card.rows.push_back(row);
             // The access card opens under the add-on it is for.
@@ -1508,6 +1544,15 @@ bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
         r.Set("new_scopes", strs({"clips"}));
         r.Set("clip_actions", strs({"Upload"}));
         folder = L"C:\\Users\\you\\Downloads\\clip-uploader-1.1.0";
+    } else if (kind == "catalogupdate") {  // Update pressed on Installed: Motion blur from the catalog
+        r.Set("addon", JsonValue::MakeStr("motion-blur"));
+        r.Set("name", JsonValue::MakeStr("Motion blur"));
+        r.Set("author", JsonValue::MakeStr("Ombra"));
+        r.Set("version", JsonValue::MakeStr("1.1.0"));
+        r.Set("replaces", JsonValue::MakeStr("1.0.0"));
+        r.Set("scopes", strs({"clip_read", "clip_write", "progress", "control"}));
+        r.Set("new_scopes", strs({"control"}));
+        r.Set("clip_actions", strs({"Add motion blur"}));
     } else if (kind == "refused") {
         r = JsonValue::MakeObject();
         r.Set("ok", JsonValue::MakeBool(false));
@@ -1517,6 +1562,10 @@ bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
     }
     ApplyAddonOfferReply(&r);
     if (addon_offer_) addon_offer_->folder = folder;
+    if (addon_offer_ && kind == "catalogupdate") {
+        addon_offer_->catalog_id = "motion-blur";
+        addon_offer_->on_installed = true;
+    }
     if (kind == "updaterunning") addon_offer_error_ = L"Clip uploader is running: try again once it finishes.";
     RebuildGroupRows(current_dpi_scale_);
     return true;
@@ -1557,6 +1606,9 @@ void SettingsScreen::SeedAddonsForSnapshot() {
     JsonValue blur = addon("motion-blur", "ready", "Motion blur", "Ombra",
                            "Blends each frame with the frames around it, like a camera's shutter, and saves the clip at 60 fps.");
     blur.Set("clip_actions", strs({"Add motion blur"}));
+    blur.Set("catalog", JsonValue::MakeBool(true));
+    blur.Set("updates", JsonValue::MakeStr("default"));
+    blur.Set("newer", JsonValue::MakeStr("1.1.0"));  // as Browse lists it
     {
         JsonValue sets = JsonValue::MakeArray();
         JsonValue amount = setting("amount", "number", "Amount", "How much of each frame's time the blur covers: 1 is the whole frame.");
@@ -1702,7 +1754,7 @@ bool SettingsScreen::SeedCatalogForSnapshot(const std::string& state) {
         entry("cs2-events", "1.2.0", "games", "Counter-Strike 2 events", "Saves a clip on a clutch, an ace or a knife kill, from the game's own state feed.");
         entry("clip-uploader", "1.1.0", "clips", "Clip uploader", "Uploads a clip and copies its link, from the clip's menu.");
         entry("callout-captions", "0.3.1", "clips", "Callout captions", "Writes what was said in a clip as captions you can burn in.");
-        entry("motion-blur", "1.0.0", "playing", "Motion blur", "Smooths fast pans in saved clips.");
+        entry("motion-blur", "1.1.0", "playing", "Motion blur", "Smooths fast pans in saved clips.");
         entry("session-notes", "0.2.0", "", "Session notes", "A note per play session, kept beside its clips.");
         if (state.rfind("listed", 0) == 0) {
             entry("valorant-rounds", "1.0.0", "", "VALORANT round markers", "Marks each round's start and result on the clip timeline.");

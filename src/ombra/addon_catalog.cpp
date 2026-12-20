@@ -812,6 +812,112 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
     return offer;
 }
 
+// ---- Updates from the catalog ----
+
+const char* AddonAutoUpdateRefusal(const AddonApproval& approval, bool updates_on, const AddonCatalogEntry& entry,
+                                   int64_t now_unix) {
+    if (approval.dev || approval.source != NarrowUtf8(AddonCatalogSource())) return "it isn't from the catalog";
+    if (approval.updates == AddonUpdates::kOff) return "its automatic updates are off";
+    if (approval.updates == AddonUpdates::kDefault && !updates_on) return "automatic updates are off";
+    // A bad update would have the user's full rights; a crashed one's update is the user's to try.
+    if (approval.access != AddonAccess::kConfined) return "it has full access";
+    if (approval.disabled) return "it was turned off after crashing";
+    if (entry.published_unix == 0) return "the catalog doesn't say when it was published";
+    if (now_unix - entry.published_unix < kAddonAutoUpdateAgeS) return "it was published less than 3 days ago";
+    return nullptr;
+}
+
+const char* AddonAutoUpdateOfferRefusal(const AddonInstallOffer& offer) {
+    if (!offer.replaces) return "it isn't installed";
+    if (offer.new_full_access || offer.manifest.access != AddonAccess::kConfined) return "it asks for full access";
+    if (offer.new_scopes) return "it asks for more access";
+    return nullptr;
+}
+
+std::string AddonCatalogService::NewerInCatalog(const std::string& id, const AddonVersion& installed) {
+    const std::optional<AddonCatalog> catalog = LoadCachedAddonCatalog(nullptr);
+    const AddonCatalogEntry*          newest  = catalog ? NewestAddonEntry(*catalog, id, kApiVersionMax) : nullptr;
+    return newest && installed < newest->version ? AddonVersionText(newest->version) : std::string();
+}
+
+AddonCatalogService::UpdateCheck AddonCatalogService::CheckUpdates(bool updates_on) {
+    UpdateCheck out;
+    out.fetch.ok = true;
+    const std::string source = NarrowUtf8(AddonCatalogSource());
+    std::vector<AddonApproval> from_catalog;
+    for (const AddonApproval& a : LoadAddonApprovals())
+        if (!a.dev && a.source == source) from_catalog.push_back(a);
+    // Nothing is fetched without an add-on from the catalog (a user without add-ons never asks).
+    if (from_catalog.empty() || !AddonCatalogAllowed()) return out;
+    std::lock_guard<std::mutex> one_at_a_time(updates_mutex_);
+    HANDLE stop = Begin();
+    if (!stop) {
+        out.fetch = {false, false, "stopped", {}};
+        return out;
+    }
+    {
+        std::lock_guard<std::mutex> lock(refresh_mutex_);
+        out.fetch = FetchAddonCatalog(stop);
+    }
+    End(stop);
+    if (!out.fetch.ok) {
+        Log::Warn("addons: updates: %s", out.fetch.error.c_str());
+        return out;
+    }
+    const std::optional<AddonCatalog> catalog = LoadCachedAddonCatalog(nullptr);
+    if (!catalog) return out;
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    for (const AddonApproval& approval : from_catalog) {
+        std::optional<AddonVersion> installed;
+        for (const InstalledAddon& a : host_.Installed())
+            if (a.manifest.id == approval.id) installed = a.manifest.version;
+        const AddonCatalogEntry* entry = NewestAddonEntry(*catalog, approval.id, kApiVersionMax);
+        if (!installed || !entry || !(*installed < entry->version)) continue;
+        const std::string what = approval.id + " " + AddonVersionText(entry->version);
+        if (const char* why = AddonAutoUpdateRefusal(approval, updates_on, *entry, now)) {
+            Log::Info("addons: updates: %s waits for the user: %s", what.c_str(), why);
+            continue;
+        }
+        const std::string seen = what + " " + entry->sha256;
+        if (waits_for_user_.count(seen)) continue;  // logged when it was downloaded
+        if (const auto f = failed_unix_.find(seen); f != failed_unix_.end() && now - f->second < 24 * 3600) continue;
+        if (host_.Busy(approval.id)) {  // not downloaded to be refused: the next check tries again
+            Log::Info("addons: updates: %s waits: it's running", what.c_str());
+            continue;
+        }
+        std::string                            error, id;
+        const std::optional<AddonInstallOffer> offer = Offer(approval.id, AddonVersionText(entry->version), {}, error);
+        if (!offer) {  // Offer logged why
+            failed_unix_[seen] = now;
+            continue;
+        }
+        // No `hooks_games` in the manifest yet; once there, it waits for the user here too.
+        if (const char* why = AddonAutoUpdateOfferRefusal(*offer)) {
+            Log::Info("addons: updates: %s waits for the user: %s", what.c_str(), why);
+            host_.DropOffer(offer->token);
+            waits_for_user_.insert(seen);
+            continue;
+        }
+        // The user may have turned its updates off or uninstalled it during the download.
+        const std::vector<AddonApproval> now_approvals = LoadAddonApprovals();
+        const auto current = std::find_if(now_approvals.begin(), now_approvals.end(),
+                                          [&](const AddonApproval& a) { return a.id == approval.id && !a.dev; });
+        if (current == now_approvals.end() || AddonAutoUpdateRefusal(*current, updates_on, *entry, now)) {
+            host_.DropOffer(offer->token);
+            continue;
+        }
+        if (!host_.Install(offer->token, id, error)) {
+            Log::Warn("addons: updates: %s: %s", what.c_str(), error.c_str());
+            host_.DropOffer(offer->token);  // refused while it runs: the offer stays otherwise
+            failed_unix_[seen] = now;
+            continue;
+        }
+        Log::Info("addons: updates: installed %s by itself", what.c_str());
+        out.installed.push_back(what);
+    }
+    return out;
+}
+
 // ---- Links and shared lists ----
 
 namespace {

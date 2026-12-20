@@ -163,6 +163,13 @@ struct SettingMeta {
       "Installs a downloaded update while you're away from the PC and no game is running. " \
       "Off waits for Install now.", \
       "Installing restarts " OMBRA_PRODUCT_NAME ", which empties the replay buffer.") \
+    /* addon_catalog.h CheckUpdates: rides on the update check above. */ \
+    X(updates_addons, "updates.addons", true, Tier::Advanced, "Add-ons", \
+      "", "", ApplyTier::Free, true, \
+      "Update add-ons automatically", \
+      "Installs a catalog add-on's new version 3 days after it's out, when it asks for no more access. " \
+      "Others wait for Update.", \
+      "Add-ons are checked along with " OMBRA_PRODUCT_NAME "'s own updates, so this needs Check for updates on.") \
     X(developer_addons, "developer.addons", false, Tier::Advanced, "Add-ons", \
       "", "", ApplyTier::Free, true, \
       "Developer", \

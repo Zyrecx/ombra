@@ -53,6 +53,7 @@
 //     refused | offer) over the installed add-ons of `fixture addons`;
 //   fixture addons [OFFER]: add-ons in each state (a crash, a missing setting, not allowed), two developer links;
 //     OFFER opens the access card for a sample install: confined | full | fullanon (no author) | update |
+//     catalogupdate (from the catalog, pressed on Installed) |
 //     updaterunning (the install refused) | refused (the folder refused)
 //   fixture home [on|off|waiting] [SECONDS] [game:NAME|window:NAME|displays:N] [frames:S,N,R,D]: Home
 //     with an engine's status and config (hotkeys, folder, stats), recording that subject ("game:A B"
@@ -623,10 +624,10 @@ private:
                 s->SeedGamesForSnapshot();
                 return Settle();
             }
-            if (arg(1) == "addons") {  // fixture addons [confined|full|fullanon|update|updaterunning|refused]
+            if (arg(1) == "addons") {  // fixture addons [confined|full|fullanon|update|catalogupdate|updaterunning|refused]
                 s->SeedAddonsForSnapshot();
                 if (!arg(2).empty() && !s->SeedAddonOfferForSnapshot(arg(2)))
-                    return Fail("fixture addons: confined | full | fullanon | update | updaterunning | refused");
+                    return Fail("fixture addons: confined | full | fullanon | update | catalogupdate | updaterunning | refused");
                 return Settle();
             }
             if (arg(1) == "catalog") {  // fixture catalog STATE: Browse, over the add-ons fixture's installed list

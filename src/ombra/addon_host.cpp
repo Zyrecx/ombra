@@ -98,6 +98,7 @@ std::vector<AddonApproval> LoadLocked() {
         a.disabled                = disabled && disabled->type == JsonValue::Type::Bool && disabled->b;
         const JsonValue* off      = entry.Find("off");
         a.off                     = off && off->type == JsonValue::Type::Bool && off->b;
+        a.updates                 = ParseAddonUpdates(StringOf(entry, "updates")).value_or(AddonUpdates::kDefault);
         out.push_back(std::move(a));
     }
     return out;
@@ -118,6 +119,7 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
         if (a.dev) entry.Set("dev", JsonValue::MakeBool(true));
         if (!a.source.empty()) entry.Set("source", JsonValue::MakeStr(a.source));
         if (!a.link.empty()) entry.Set("link", JsonValue::MakeStr(a.link));
+        if (a.updates != AddonUpdates::kDefault) entry.Set("updates", JsonValue::MakeStr(AddonUpdatesName(a.updates)));
         list.arr.push_back(std::move(entry));
     }
     JsonValue root = JsonValue::MakeObject();
@@ -137,6 +139,22 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
 }
 
 }  // namespace
+
+const char* AddonUpdatesName(AddonUpdates mode) {
+    switch (mode) {
+        case AddonUpdates::kOn: return "on";
+        case AddonUpdates::kOff: return "off";
+        case AddonUpdates::kDefault: break;
+    }
+    return "default";
+}
+
+std::optional<AddonUpdates> ParseAddonUpdates(const std::string& name) {
+    if (name == "default") return AddonUpdates::kDefault;
+    if (name == "on") return AddonUpdates::kOn;
+    if (name == "off") return AddonUpdates::kOff;
+    return std::nullopt;
+}
 
 std::wstring AddonApprovalsPath() {
     const std::wstring root = AddonsRoot();
@@ -606,7 +624,11 @@ std::vector<AddonListing> AddonHost::List() const {
         const AddonManifest  shown   = LocalizedAddonManifest(m, language);
         const AddonSetting*  missing = MissingRequiredSetting(m, AddonSettingValues(m, stored.Find(m.id)));
         // AddonApprovalProblem's order, so the row says what a start would.
-        if (approval && !approval->dev) entry.link = approval->link;
+        if (approval && !approval->dev) {
+            entry.link    = approval->link;
+            entry.source  = approval->source;
+            entry.updates = approval->updates;
+        }
         if (!approval || approval->dev != entry.dev)
             entry.state = AddonListState::kNotAllowed;
         else if (approval->disabled)
@@ -670,6 +692,33 @@ bool AddonHost::SetEnabled(const std::string& id, bool enabled, std::string& err
     }
     Log::Info("addons: %s turned %s", id.c_str(), enabled ? "on" : "off");
     return true;
+}
+
+bool AddonHost::SetUpdates(const std::string& id, AddonUpdates mode, std::string& error) {
+    if (IsDevLinked(id) || !ManifestOf(id)) {  // a developer's add-on has no source to update from
+        error = "that add-on isn't installed";
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_approvals_mutex);
+    std::vector<AddonApproval>  approvals = LoadLocked();
+    const auto it = std::find_if(approvals.begin(), approvals.end(), [&](const AddonApproval& a) { return a.id == id && !a.dev; });
+    if (it == approvals.end()) {
+        error = "this add-on hasn't been allowed yet";
+        return false;
+    }
+    if (it->updates == mode) return true;
+    it->updates = mode;
+    if (!SaveLocked(approvals)) {
+        error = "couldn't save the add-on's update choice";
+        return false;
+    }
+    Log::Info("addons: %s updates: %s", id.c_str(), AddonUpdatesName(mode));
+    return true;
+}
+
+bool AddonHost::Busy(const std::string& id) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return BusyLocked(id);
 }
 
 bool AddonHost::BusyLocked(const std::string& id) const {
@@ -830,7 +879,8 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
             }
         }
         if (!refused) {
-            // The user's switch carries over to the new version; a turn-off after crashing doesn't.
+            // The user's switch and update pick carry over to the new version; a turn-off after
+            // crashing doesn't.
             AddonApproval a;
             a.id           = m.id;
             a.entry_sha256 = offer.entry_sha256;
@@ -839,7 +889,10 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
             a.scopes       = m.scopes;
             a.access       = m.access;
             for (const AddonApproval& old : LoadAddonApprovals())
-                if (old.id == m.id && !old.dev) a.off = old.off;
+                if (old.id == m.id && !old.dev) {
+                    a.off     = old.off;
+                    a.updates = old.updates;
+                }
             if (!SaveApproval(std::move(a), error)) {
                 // Not left installed without its permission: back where it waited, then gone.
                 if (!MoveFileExW(target.c_str(), offer.dir.c_str(), 0)) remove.push_back(target);

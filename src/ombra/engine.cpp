@@ -1962,8 +1962,13 @@ int RunEngine(int argc, wchar_t** argv) {
             const DWORD tid = g_pump_thread_id_for_ctrl_handler.load();
             if (!tid || !PostThreadMessageW(tid, WM_QUIT, 0, 0)) PostMessageW(hwnd, WM_CLOSE, 0, 0);
         };
-        // Link add-ons' latest releases (the Add-ons tab's "Update"), only as often as Ombra's own.
-        if (AddonCatalogService* catalog = addon_catalog.get()) hooks.after_check = [catalog] { catalog->CheckLinkReleases(); };
+        // Add-on updates, only as often as Ombra's own: catalog add-ons that may update by
+        // themselves do, and link add-ons' latest releases are looked up (the Add-ons tab's "Update").
+        if (AddonCatalogService* catalog = addon_catalog.get())
+            hooks.after_check = [catalog, &cfg] {
+                catalog->CheckUpdates(ReadLiveConfig(cfg, [](const Config& c) { return c.updates_addons; }));
+                catalog->CheckLinkReleases();
+            };
         updater = std::make_unique<Updater>(std::move(hooks));
         g_updater_for_engine = updater.get();
         updater->Start();
