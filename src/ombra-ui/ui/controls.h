@@ -543,6 +543,11 @@ private:
     void Changed();
 };
 
+// A path too long for its place: the drive, "…", then as many of the last folders as `fits` accepts
+// (the folder a path ends in is the part that tells two apart). The path itself if it fits or if no
+// shorter form does.
+std::wstring ShortenPath(const std::wstring& path, const std::function<bool(const std::wstring&)>& fits);
+
 // Folder: the path (mono; too long, it keeps the drive and the last folders, the whole path in the
 // tooltip) and Browse.
 class PathControl : public Control {

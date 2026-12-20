@@ -38,10 +38,10 @@
 //     recorded display is 1920x1080, not 2560x1440)
 //   fixture windows [SAVED]: eight fake windows and One window, SAVED the saved one (chrome.exe)
 //   fixture audio [perapp]: Desktop, Mic (off), three app tracks (two mixed), three apps playing
-//   fixture setup [folder:REASON] [instead:PATH|none|unchecked]: the setup screen with fixed sample facts
-//     (a dGPU and an iGPU, 1080p 120 Hz, 15.3 GB); folder: as if check_folder refused the clip folder
+//   fixture setup [folder:REASON] [instead:PATH|none|unchecked] [cfa]: the setup screen with fixed sample
+//     facts (a dGPU and an iGPU, 1080p 120 Hz, 15.3 GB); folder: as if check_folder refused the clip folder
 //     (blocked | full | missing | read_only), clips going to D:\Ombra unless instead: says otherwise
-//     (unchecked: the engine ran out of time looking)
+//     (unchecked: the engine ran out of time looking); cfa: Controlled Folder Access is what blocks it
 //   fixture update STATE [KIND]: the Updates card (Advanced > Diagnostics) in one update_status state
 //   fixture monitors [plain] [IMAGE...]: three displays laid out as a desktop (one portrait, one left
 //     of the primary), with synthetic captures unless `plain`; each IMAGE (Primary, DISPLAY2,
@@ -571,8 +571,10 @@ private:
                     } else if (a.rfind("instead:", 0) == 0) {
                         instead = a == "instead:none" || a == "instead:unchecked" ? std::string() : a.substr(8);
                         folder.instead_known = a != "instead:unchecked";
+                    } else if (a == "cfa") {
+                        folder.cfa = true;
                     } else {
-                        return Fail("fixture setup: [folder:REASON] [instead:PATH|none|unchecked]");
+                        return Fail("fixture setup: [folder:REASON] [instead:PATH|none|unchecked] [cfa]");
                     }
                 }
                 if (!folder.writable) folder.instead = ombra::WideFromUtf8(instead);

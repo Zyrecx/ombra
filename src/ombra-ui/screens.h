@@ -220,6 +220,14 @@ public:
     // Owner for native modal dialogs (folder picker). The overlay is WS_EX_TOPMOST, so an
     // unowned dialog opens behind it; an owned one stays above its owner.
     virtual HWND OwnerWindow() const { return nullptr; }
+    // Opens another app's window for the user (Windows Security) above the overlay: `open` launches
+    // it (false if it couldn't) with the overlay out of the topmost band. Once the user has gone
+    // there and comes back (activates, clicks or types in the overlay), it is topmost again and
+    // `on_return` runs. A host without a window only calls `open`.
+    virtual void OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) {
+        (void)on_return;
+        open();
+    }
     // Settings is recording a new shortcut: the engine's own hotkeys must neither fire nor swallow
     // the keys meanwhile (hotkeys_suspend). The host renews the engine's lease while this is true.
     virtual void SetHotkeysSuspended(bool suspended) { (void)suspended; }

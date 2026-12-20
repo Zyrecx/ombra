@@ -510,10 +510,32 @@ TEST_CASE("ui: setup asks the engine about the clip folder and keeps its answer"
     setup.Open(nullptr, nullptr);
     CHECK(setup.FolderState().instead.empty());
     CHECK_FALSE(setup.FolderState().instead_known);  // the warning can't say nowhere takes clips
+    CHECK_FALSE(setup.FolderState().cfa);
+    // Controlled Folder Access: block mode plus the error it gives a blocked create.
+    refused.Set("reason", JsonValue::MakeStr("blocked"));
+    refused.Set("controlled_folder_access", JsonValue::MakeStr("block"));
+    refused.Set("error_code", JsonValue::MakeNum(2));
+    host.pipe.canned["check_folder"] = refused;
+    setup.Open(nullptr, nullptr);
+    CHECK(setup.FolderState().cfa);
+    refused.Set("error_code", JsonValue::MakeNum(5));  // denied by something else while CFA is on
+    host.pipe.canned["check_folder"] = refused;
+    setup.Open(nullptr, nullptr);
+    CHECK_FALSE(setup.FolderState().cfa);
     // Opening again starts from no answer: a refusal isn't kept past the request that found it.
     host.pipe.canned["check_folder"] = JsonValue::MakeObject();
     setup.Open(nullptr, nullptr);
     CHECK(setup.FolderState().writable);
+}
+
+TEST_CASE("ui: a long path keeps its drive and as many of its last folders as fit") {
+    const std::wstring path = L"C:\\Users\\Someone\\Videos\\Ombra";
+    const auto upto = [](size_t n) { return [n](const std::wstring& s) { return s.size() <= n; }; };
+    CHECK(ShortenPath(path, upto(100)) == path);
+    CHECK(ShortenPath(path, upto(20)) == L"C:\\\x2026\\Videos\\Ombra");
+    CHECK(ShortenPath(path, upto(10)) == L"C:\\\x2026\\Ombra");
+    CHECK(ShortenPath(path, upto(3)) == path);  // nothing shorter fits: the caller's ellipsis cuts it
+    CHECK(ShortenPath(L"Ombra", upto(2)) == L"Ombra");
 }
 
 TEST_CASE("ui: an unfinished setup keeps coming back, until its last appearance") {
@@ -6340,6 +6362,40 @@ TEST_CASE("overlay: Esc on a one-button modal acknowledges it") {
     host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(confirmed == 0);
     CHECK(cancelled == 1);
+}
+
+TEST_CASE("overlay: back from an external window it is topmost again and checks once") {
+    OverlayHost host;
+    REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
+    host.RenderForDriver();
+    const auto topmost = [&] { return (GetWindowLongW(host.OwnerWindow(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
+    const bool was_topmost = topmost();
+    const LPARAM empty = MAKELPARAM(5, 700);
+    int back = 0;
+    host.OpenExternalWindow([] { return true; }, [&] { ++back; });
+    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);  // nothing took the foreground yet: not back
+    CHECK(back == 0);
+    host.ForegroundElsewhereForTest();
+    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, empty);
+    host.DispatchForDriver(WM_LBUTTONUP, 0, empty);
+    CHECK(back == 1);
+    CHECK(topmost() == was_topmost);
+    host.ForegroundElsewhereForTest();
+    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);
+    CHECK(back == 1);  // once per open
+
+    // It didn't open: nothing to come back from, so no check later.
+    host.OpenExternalWindow([] { return false; }, [&] { ++back; });
+    CHECK(topmost() == was_topmost);
+    host.ForegroundElsewhereForTest();
+    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);
+    CHECK(back == 1);
+
+    // Closed while away: nothing runs after the window is gone.
+    host.OpenExternalWindow([] { return true; }, [&] { ++back; });
+    host.ForegroundElsewhereForTest();
+    host.CloseOverlay();
+    CHECK(back == 1);
 }
 
 TEST_CASE("overlay: a lost graphics device closes the overlay") {

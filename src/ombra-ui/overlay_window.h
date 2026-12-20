@@ -80,6 +80,7 @@ public:
     void RenderForDriver() { RenderFrame(); }
     void ForceRenderResultForTest(HRESULT hr) { forced_render_hr_ = hr; }
     bool MousePressedForTest() const { return mouse_pressed_; }
+    void ForegroundElsewhereForTest() { NoteForegroundElsewhere(); }  // what the foreground hook sees
     // Driver fixtures: applies a get_status reply as the poll would, and stops the poll so the
     // fixture stays.
     void ApplyStatusForTest(const ombra::JsonValue& status);
@@ -96,6 +97,7 @@ public:
     // ScreenHost implementation
     void RequestRepaint() override;
     HWND OwnerWindow() const override { return hwnd_; }
+    void OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) override;
     void SwitchScreen(ActiveScreen screen) override;
     void RefreshStatusNow() override;
     void ShowModal(const std::wstring& title, const std::wstring& msg,
@@ -323,6 +325,13 @@ private:
     bool has_own_input_ = false;
     DWORD own_input_ms_ = 0;
     int foreground_retakes_ = 0;  // apps' steals taken back since Show (capped: kMaxForegroundRetakes)
+    // OpenExternalWindow: runs when the user is back, once another app had the foreground.
+    std::function<void()> on_external_return_;
+    bool external_left_ = false;  // another app took the foreground since the overlay was lowered
+    void ReturnFromExternalWindow();
+    void NoteForegroundElsewhere() {
+        if (on_external_return_) external_left_ = true;
+    }
     // Makes hwnd_ the foreground window (attaching to the current one's input); true if it is.
     bool TakeForeground();
     RECT bounds_{};

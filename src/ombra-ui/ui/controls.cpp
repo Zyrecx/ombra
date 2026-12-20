@@ -1780,27 +1780,25 @@ void PathControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     const float is = z.icon() * s;
     DrawIcon(dc, t, IconType::Folder, r.left + px + is * 0.5f, Cy(r), is, icon.Get());
     const auto text_box = D2D1::RectF(r.left + px + is + z.space_sm() * s, r.top, b.left - z.space_sm() * s, r.bottom);
-    // Too long: the drive, "…", then as many of the last folders as fit; the folder a path ends in is
-    // the part that tells two apart. The whole path is the tooltip.
-    std::wstring shown = path;
+    // Too long: shortened, the whole path in the tooltip.
     const float room = text_box.right - text_box.left;
-    if (p.TextW(path, TypeRole::Mono) > room) {
-        const size_t head_end = path.find_first_of(L"\\/");
-        if (head_end != std::wstring::npos) {
-            const std::wstring head = path.substr(0, head_end + 1) + L"\x2026";
-            for (size_t cut = path.find_first_of(L"\\/", head_end + 1); cut != std::wstring::npos;
-                 cut = path.find_first_of(L"\\/", cut + 1)) {
-                const std::wstring candidate = head + path.substr(cut);
-                if (p.TextW(candidate, TypeRole::Mono) <= room) {
-                    shown = candidate;
-                    break;
-                }
-            }
-        }
-    }
+    const std::wstring shown = ShortenPath(path, [&](const std::wstring& t) { return p.TextW(t, TypeRole::Mono) <= room; });
     tooltip = shown == path ? std::wstring() : path;
     p.Text(shown, TypeRole::Mono, text_box, c.text, {TextAlign::Leading, false, true});
     if (focus_visible) p.Focus(r, rad);
+}
+
+std::wstring ShortenPath(const std::wstring& path, const std::function<bool(const std::wstring&)>& fits) {
+    if (fits(path)) return path;
+    const size_t head_end = path.find_first_of(L"\\/");
+    if (head_end == std::wstring::npos) return path;
+    const std::wstring head = path.substr(0, head_end + 1) + L"\x2026";
+    for (size_t cut = path.find_first_of(L"\\/", head_end + 1); cut != std::wstring::npos;
+         cut = path.find_first_of(L"\\/", cut + 1)) {
+        std::wstring candidate = head + path.substr(cut);
+        if (fits(candidate)) return candidate;
+    }
+    return path;
 }
 
 void PathControl::Press(D2D1_POINT_2F) {

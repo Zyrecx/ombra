@@ -1629,6 +1629,28 @@ void OverlayHost::CloseOverlay() {
     Hide();
 }
 
+void OverlayHost::OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) {
+    if (!hwnd_) {
+        open();
+        return;
+    }
+    on_external_return_ = std::move(on_return);
+    external_left_ = false;
+    SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (open()) return;
+    // Nothing opened, so nothing will take the foreground to come back from: topmost again now.
+    on_external_return_ = nullptr;
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void OverlayHost::ReturnFromExternalWindow() {
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    external_left_ = false;
+    const std::function<void()> fn = std::move(on_external_return_);
+    on_external_return_ = nullptr;
+    if (fn) fn();
+}
+
 PipeClient& OverlayHost::GetPipeClient() {
     return client_ ? *client_ : fallback_client_;
 }
@@ -2344,6 +2366,8 @@ void OverlayHost::Hide() {
     if (settings_screen_) settings_screen_->StopMeters();
     if (setup_screen_) setup_screen_->CancelShortcutRecording();
     if (clips_screen_) clips_screen_->Leave();
+    on_external_return_ = nullptr;  // the next window is created topmost anyway
+    external_left_ = false;
     // Replies still in flight are dropped with the window; the next open starts clean.
     events_.Stop();
     ++status_generation_;
@@ -2461,6 +2485,7 @@ void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, 
                                                DWORD event_ms) {
     OverlayHost* host = g_foreground_host;
     if (!host || !host->hwnd_ || !hwnd || hwnd == host->hwnd_) return;
+    host->NoteForegroundElsewhere();
     if (host->active_screen_ == ActiveScreen::Setup) return;
     wchar_t cls[64] = {};
     GetClassNameW(hwnd, cls, static_cast<int>(std::size(cls)));
@@ -2564,6 +2589,12 @@ LRESULT CALLBACK OverlayHost::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 }
 LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     NoteInput(msg, wp, lp);  // for UserMovedForeground, before any handler below returns early
+    // Back from the window OpenExternalWindow made room for. Input counts as well as activation:
+    // after TakeForeground's attach, activation messages may not come.
+    if (on_external_return_ && external_left_ &&
+        ((msg == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN ||
+         msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
+        ReturnFromExternalWindow();
     // A shortcut row is recording: every key goes to it, before Esc-closes-overlay and before
     // DefWindowProc turns Alt/F10 into menu activation or Alt+F4 into a close. Alt combos arrive as
     // WM_SYSKEYDOWN, never WM_KEYDOWN.

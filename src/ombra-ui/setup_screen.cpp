@@ -8,6 +8,7 @@
 #include "ombra/paths.h"
 
 #include <windows.h>
+#include <shellapi.h>
 #include <winioctl.h>
 
 #include <algorithm>
@@ -372,6 +373,9 @@ void SetupScreen::CheckFolderAsync(bool keep_shown) {
             folder_.reason = StrOf(&*resp, "reason", "blocked");
             folder_.instead = Wide(StrOf(&*resp, "instead", ""));
             folder_.instead_known = !BoolOf(&*resp, "instead_unchecked", false);
+            const JsonValue* code = resp->Find("error_code");
+            folder_.cfa = !folder_.writable && StrOf(&*resp, "controlled_folder_access", "") == "block" && code &&
+                          code->type == JsonValue::Type::Number && code->num == 2;
         }
         host_->RequestRepaint();
     });
@@ -936,15 +940,23 @@ void SetupScreen::DrawNotifyPicture(float x, float y, float w, float h) {
 
 namespace {
 
-std::wstring FolderWarnTitle(const std::string& reason) {
+std::wstring FolderWarnTitle(const SetupScreen::FolderCheck& check) {
+    const std::string& reason = check.reason;
+    if (check.cfa) return Tr(L"Windows Security blocks Ombra here");
     if (reason == "full") return Tr(L"This drive is full");
     if (reason == "missing") return Tr(L"Ombra can't create this folder");
     if (reason == "read_only") return Tr(L"This folder is read-only");
     return Tr(L"Saving here is blocked");
 }
 
-std::wstring FolderWarnBody(const SetupScreen::FolderCheck& check) {
-    if (!check.instead.empty()) return TrF(L"Clips will go to {0} instead.", {check.instead});
+// `fits`: the line has room for this text; a long fallback path is shortened in the middle, so its
+// last folders stay readable wherever the translation puts it.
+std::wstring FolderWarnBody(const SetupScreen::FolderCheck& check, const std::function<bool(const std::wstring&)>& fits) {
+    if (!check.instead.empty()) {
+        const auto say = [](const std::wstring& path) { return TrF(L"Clips will go to {0} instead.", {path}); };
+        return say(ShortenPath(check.instead, [&](const std::wstring& path) { return fits(say(path)); }));
+    }
+    if (check.cfa) return Tr(L"Allow Ombra, or pick another folder.");  // beside the Allow Ombra button
     return check.instead_known ? Tr(L"No other folder takes clips either. Pick another one.")
                                : Tr(L"Pick another folder.");
 }
@@ -955,6 +967,21 @@ std::wstring FolderWarnBody(const SetupScreen::FolderCheck& check) {
 float SetupScreen::FolderWarnHeight() const {
     if (folder_.writable) return 0.0f;
     return kWarnPad + LineHeight(TypeRole::Label) + 2 + LineHeight(TypeRole::Body) + kWarnPad + kWarnPad;
+}
+
+// Controlled Folder Access has no page of its own to link: Ransomware protection holds "Allow an
+// app through Controlled folder access", whose Recently blocked apps lists ombra.exe after the
+// check. The folder is tested again when the user comes back, since only a write can tell.
+void SetupScreen::OpenWindowsSecurity() {
+    if (NativeWindowBlocked(L"Windows Security (Ransomware protection)")) return;
+    host_->OpenExternalWindow(
+        [] {
+            const auto r = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"windowsdefender://ransomwareprotection/",
+                                                                   nullptr, nullptr, SW_SHOWNORMAL));
+            if (r <= 32) ombra::Log::Warn("setup: Windows Security didn't open (%lld)", static_cast<long long>(r));
+            return r > 32;
+        },
+        [this] { CheckFolderAsync(true); });
 }
 
 // Why the folder refuses and where clips go instead; the text lines up with the row's label.
@@ -969,10 +996,19 @@ void SetupScreen::DrawFolderWarn(float x, float y, float w) {
     auto warn = p.B(c.warning);
     const auto mid = R(x + kWarnPad + ic * 0.5f, y + kWarnPad + lh_label * 0.5f, 0, 0);
     DrawIcon(dc_, *theme_, IconType::Alert, mid.left, mid.top, ic * s_, warn.Get());
-    const float tx = x + kWarnPad + ic + gap, tw = w - kWarnPad - ic - gap - kWarnPad;
+    const float tx = x + kWarnPad + ic + gap;
+    float tw = w - kWarnPad - ic - gap - kWarnPad;
     const TextOpts one_line{TextAlign::Leading, false, true};
-    p.Text(FolderWarnTitle(folder_.reason), TypeRole::Label, R(tx, y + kWarnPad, tw, lh_label), c.warning, one_line);
-    p.Text(FolderWarnBody(folder_), TypeRole::Body, R(tx, y + kWarnPad + lh_label + 2, tw, lh_body), c.text2, one_line);
+    if (folder_.cfa) {  // the way out is Windows Security's, so the strip offers it
+        auto& b = Button("cfa_allow", Tr(L"Allow Ombra"), ButtonControl::Kind::Secondary, [this] { OpenWindowsSecurity(); });
+        b.in_row = true;
+        const float bw = b.Measure(LayoutConstraints{}, LayoutContext{s_, theme_}).width / s_;
+        Put(b, x + w - kWarnPad - bw, y + kWarnPad + (lh_label + 2 + lh_body - theme_->size.control_sm()) * 0.5f);
+        tw -= bw + gap;
+    }
+    p.Text(FolderWarnTitle(folder_), TypeRole::Label, R(tx, y + kWarnPad, tw, lh_label), c.warning, one_line);
+    const auto fits = [&](const std::wstring& text) { return p.TextW(text, TypeRole::Body) <= tw * s_; };
+    p.Text(FolderWarnBody(folder_, fits), TypeRole::Body, R(tx, y + kWarnPad + lh_label + 2, tw, lh_body), c.text2, one_line);
 }
 
 void SetupScreen::DrawClips() {
