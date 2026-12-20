@@ -25,6 +25,7 @@
 #include "ombra/encode_target.h"
 #include "ombra/exit_watchdog.h"
 #include "ombra/encoder.h"
+#include "ombra/encoder_health.h"
 #include "ombra/gputopo.h"
 #include "ombra/hotkeys.h"
 #include "ombra/i18n.h"
@@ -189,6 +190,17 @@ void WaitForSelfRestartPredecessor() {
                   static_cast<long long>((QpcNow() - start) * 1000 / QpcFrequency()));
     }
     CloseHandle(predecessor);
+}
+
+// A leak restart's successor continues the hang schedule (encoder_health.h) where it left off.
+int g_inherited_hang_strikes = 0;
+void TakeInheritedHangStrikes() {
+    wchar_t value[16]{};
+    if (GetEnvironmentVariableW(kHangStrikesEnv, value, DWORD(std::size(value))) == 0) return;
+    SetEnvironmentVariableW(kHangStrikesEnv, nullptr);
+    g_inherited_hang_strikes = static_cast<int>((std::min)(wcstoul(value, nullptr, 10), 100ul));
+    Log::Info("engine            restarted after encoder hangs (strike %d) -- probes keep their spacing",
+              g_inherited_hang_strikes);
 }
 
 // A real (not message-only) hidden top-level window on the pump thread. Needed
@@ -735,6 +747,11 @@ int RunEngine(int argc, wchar_t** argv) {
     // alongside a starting engine and must touch nothing of the engine's.
     if (argc > 1 && std::wstring(argv[1]) == L"amfprobe") return RunAmfProbeChild();
     if (argc > 1 && std::wstring(argv[1]) == L"qsvprobe") return RunQsvProbeChild();  // qsv_probe.h, likewise
+    if (argc > 1 && std::wstring(argv[1]) == L"encprobe") {  // encoder_health.h, likewise
+        std::wstring args;
+        for (int i = 2; i < argc; ++i) args.append(i > 2 ? L" " : L"").append(argv[i]);
+        return RunEncoderHealthChild(args);
+    }
     // The update check (update.h): same reasons, it runs beside the engine and owns nothing of it.
     if (argc > 1 && std::wstring(argv[1]) == L"update-check") return RunUpdateCheckChild(argc, argv);
     if (argc > 1 && std::wstring(argv[1]) == L"addon-fetch") return RunAddonFetchChild(argc, argv);
@@ -817,6 +834,7 @@ int RunEngine(int argc, wchar_t** argv) {
         // however long its shutdown takes (running saves finish, a hung encoder is closed). The
         // retry covers any other engine that is just exiting.
         WaitForSelfRestartPredecessor();
+        TakeInheritedHangStrikes();
         for (int attempt = 0; !instance_lock && attempt < 20; ++attempt) {
             instance_lock = AcquireEngineInstanceLock();
             if (!instance_lock) Sleep(250);
@@ -1244,6 +1262,7 @@ int RunEngine(int argc, wchar_t** argv) {
             cfg.capture_capture_cursor, capture_target);
         mp.supervisor->SetGameLibrary(&games);
         mp.supervisor->SetCaptureResolution(cfg.capture_resolution);
+        mp.supervisor->InheritHangStrikes(g_inherited_hang_strikes);
 
         mp.save_ctx.ring             = &mp.ring;
         mp.save_ctx.audio            = &audio_hub;
@@ -1365,11 +1384,18 @@ int RunEngine(int argc, wchar_t** argv) {
             });
             mp->supervisor->SetRingStorageLostCallback([problem] { problem(L"buffer_storage_lost"); });
             // Quick and non-blocking (spawn, then WM_QUIT to the pump), so the watchdog can call it.
-            mp->supervisor->SetEncoderLeakCallback([problem](uint32_t leaked) {
+            mp->supervisor->SetEncoderLeakCallback([problem](uint32_t leaked, int strikes) {
                 Log::Warn("engine            %u encoder sessions leaked after GPU hangs: restarting to free them", leaked);
+                // The successor's copy of the environment (EngineSelfRestart) carries the schedule.
+                SetEnvironmentVariableW(kHangStrikesEnv, std::to_wstring(strikes).c_str());
                 // Only for the restart that happens: not again on a later leak while this engine
                 // shuts down, nor when no successor started. Its own process: outlives this engine.
-                if (EngineSelfRestart("encoder_leaks")) problem(L"engine_restart_gpu_hang");
+                if (!EngineSelfRestart("encoder_leaks")) {
+                    SetEnvironmentVariableW(kHangStrikesEnv, nullptr);  // no later child or restart inherits it
+                    return false;
+                }
+                problem(L"engine_restart_gpu_hang");
+                return true;
             });
         }
         // Rare (a preset change, a verdict held for windows), so the watchdog may raise it.

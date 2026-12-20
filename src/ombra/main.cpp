@@ -19,6 +19,8 @@
 //          probe the engine spawns, amf_probe.h)
 //        build\Release\ombra.exe qsvprobe                            (the same for Intel Quick
 //          Sync, qsv_probe.h)
+//        build\Release\ombra.exe encprobe backend=1 luid=... size=...  (the test encode that
+//          lets a GPU encode again after a hang, encoder_health.h)
 //        build\Release\ombra.exe --help                              (every config key)
 // Tests live in ombra-tests.exe (tests/).
 

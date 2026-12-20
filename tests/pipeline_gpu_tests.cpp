@@ -1758,30 +1758,73 @@ private:
 };
 }  // namespace
 
-// Encoders that leak on every fault (a GPU that keeps hanging) ask the engine to restart once the
-// process holds kLeakedEncodersBeforeRestart leaks, on the fault teardown that leaked; never on Stop.
-TEST_CASE("gpu: repeated encoder leaks ask for an engine restart, never on Stop" * doctest::test_suite("gpu")) {
-    const uint32_t threshold = PipelineSupervisor::kLeakedEncodersBeforeRestart;
-    const uint32_t before    = EncodersLeaked();  // other tests in this process may have leaked
-    const uint32_t need      = before >= threshold ? before + 1 : threshold;
-    const uint32_t hanging   = need - before;  // generations that fault and leak; the next one records
+// A leak closes the hang gate: no encoder opens on that GPU until the test encode passes, and a
+// failed one waits for the next on the schedule (5 s after the first failure). At
+// kLeakedEncodersBeforeRestart leaks the restart is asked for only after a pass; never on Stop.
+TEST_CASE("gpu: after a leak, nothing opens until a test encode passes; the restart waits for it" *
+          doctest::test_suite("gpu")) {
+    bool restarts = false;
+    SUBCASE("the restart starts") { restarts = true; }
+    SUBCASE("the restart can't start") {}
+
+    // The process-wide count (other tests may have leaked): one more leak reaches the threshold.
+    while (EncodersLeaked() + 1 < PipelineSupervisor::kLeakedEncodersBeforeRestart) NoteEncoderLeaked();
+    const uint32_t need = EncodersLeaked() + 1;
     // Declared before the rig: its destructor joins the watchdog that calls the lambdas reading them.
-    std::atomic<uint32_t> made{0}, calls{0}, first_arg{0};
-    PipelineRig rig(L"encoder-leak-restart");
+    std::atomic<uint32_t> made{0}, probes{0}, made_at_probe2{0}, calls{0}, probes_at_call{0}, leaked_arg{0};
+    std::atomic<int>      strikes_arg{-1};
+    std::mutex            req_mutex;
+    EncoderHealthRequest  probed;
+    PipelineRig rig(L"encoder-leak-gate");
     rig.supervisor.SetEncoderFactory([&](EncoderBackend) -> std::unique_ptr<IVideoEncoder> {
-        return std::make_unique<LeakingEncoder>(++made <= hanging);
+        return std::make_unique<LeakingEncoder>(++made == 1);  // the first one hangs
     });
-    rig.supervisor.SetEncoderLeakCallback([&](uint32_t leaked) {
-        if (calls++ == 0) first_arg = leaked;
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest& req, HANDLE) {
+        {
+            std::lock_guard<std::mutex> lock(req_mutex);
+            probed = req;
+        }
+        EncoderHealthResult r;
+        if (++probes == 2) made_at_probe2 = made.load();
+        r.verdict = probes.load() == 1 ? HealthVerdict::kHung : HealthVerdict::kPassed;
+        return r;
+    });
+    rig.supervisor.SetEncoderLeakCallback([&](uint32_t leaked, int strikes) {
+        if (calls++ == 0) leaked_arg = leaked, strikes_arg = strikes, probes_at_call = probes.load();
+        return restarts;
     });
     rig.Start();
-    REQUIRE(WaitFor([&] { return calls.load() > 0; }, 30000ms));
-    CHECK(first_arg.load() == need);  // not on an earlier leak
-    REQUIRE(WaitFor([&] { return made.load() > hanging && !rig.supervisor.Rebuilding(); }, 30000ms));
-    std::this_thread::sleep_for(500ms);  // the healthy generation records
+    const EncodeAdapter adapter = rig.supervisor.CurrentEncodeAdapter();
+    if (adapter.backend == EncoderBackend::X264) {
+        MESSAGE("no hardware encode adapter (x264 never leaks): skipped");
+        return;
+    }
+    REQUIRE(WaitFor([&] { return probes.load() == 1; }, 10000ms));
+    CHECK(rig.supervisor.HangGated());
+    REQUIRE(WaitFor([&] { return probes.load() == 2; }, 10000ms));
+    CHECK(made_at_probe2.load() == 1);  // nothing opened while the gate was closed
+    {
+        std::lock_guard<std::mutex> lock(req_mutex);
+        CHECK(probed.backend == adapter.backend);
+        CHECK(SameLuid(probed.luid, adapter.luid));
+        CHECK(probed.width > 0);
+        CHECK(probed.fps > 0);
+    }
+    REQUIRE(WaitFor([&] { return calls.load() > 0; }, 5000ms));
+    CHECK(probes_at_call.load() == 2);  // after the pass, not at the leak
+    CHECK(leaked_arg.load() == need);
+    CHECK(strikes_arg.load() == 1);  // one failed probe: the successor continues from there
+    CHECK_FALSE(rig.supervisor.HangGated());
+    if (restarts) {
+        std::this_thread::sleep_for(1500ms);
+        CHECK(made.load() == 1);  // the engine is exiting: no rebuild
+    } else {
+        REQUIRE(WaitFor([&] { return made.load() == 2 && !rig.supervisor.Rebuilding(); }, 10000ms));
+        CHECK(rig.supervisor.CurrentEncodeAdapter().backend == adapter.backend);  // probes never reach x264
+        std::this_thread::sleep_for(500ms);  // the healthy generation records
+    }
     rig.supervisor.Stop();
-    CHECK(EncodersLeaked() == need + 1);  // Stop closed (and leaked) the healthy one...
-    CHECK(calls.load() == 1);             // ...without asking
+    CHECK(calls.load() == 1);  // Stop's teardown (which leaks the healthy one) never asks
 }
 
 }  // namespace ombra::test

@@ -132,6 +132,7 @@ add_library(ombra_core STATIC
     src/ombra/amf_probe.cpp
     src/ombra/qsv_probe.cpp
     src/ombra/child_process.cpp
+    src/ombra/encoder_health.cpp
     src/ombra/exit_watchdog.cpp
     src/ombra/probe_cache.cpp
     src/ombra/gputopo.cpp
@@ -337,6 +338,7 @@ add_executable(ombra-tests
     tests/amf_encoder_tests.cpp
     tests/qsv_encoder_tests.cpp
     tests/qsv_probe_tests.cpp
+    tests/encoder_health_tests.cpp
     tests/pacer_tests.cpp
     tests/encode_static_bench.cpp
     tests/reconfig_tests.cpp

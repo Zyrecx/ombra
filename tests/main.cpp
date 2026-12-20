@@ -12,6 +12,7 @@
 #include "support/test_env.h"
 #include "support/watchdog.h"
 
+#include "ombra/encoder_health.h"
 #include "ombra/log.h"
 #include "ombra/mux.h"
 #include "ombra/util.h"
@@ -47,6 +48,14 @@ int main(int argc, char** argv) {
         int       wargc = 0;
         wchar_t** wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
         return wargv ? ombra::RunAddonFetchChild(wargc, wargv) : 1;
+    }
+    // The encoder health child (encoder_health.h), likewise.
+    if (argc > 1 && std::strcmp(argv[1], "encprobe") == 0) {
+        int       wargc = 0;
+        wchar_t** wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+        std::wstring rest;
+        for (int i = 2; wargv && i < wargc; ++i) rest.append(i > 2 ? L" " : L"").append(wargv[i]);
+        return ombra::RunEncoderHealthChild(rest);
     }
     if (argc > 3 && std::strcmp(argv[1], "--dump-stuck") == 0) {
         int       wargc = 0;

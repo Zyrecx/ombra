@@ -14,6 +14,7 @@ struct ChildRun {
     std::string error;              // why the child never ran; empty when it did
     bool        timed_out = false;  // ended by us
     bool        stopped   = false;  // likewise, for `stop`
+    bool        lingering = false;  // still alive 5 s after TerminateProcess (stuck in a driver call)
     DWORD       exit_code = 0;
     DWORD       elapsed_ms = 0;
 };

@@ -2,6 +2,7 @@
 
 #include "ombra/util.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
@@ -55,13 +56,15 @@ ChildRun RunThisExe(const std::wstring& args, HANDLE stop, DWORD timeout_ms, DWO
     // Read while the child runs: its output can pass the pipe's buffer, and a child blocked on a
     // full pipe would never exit. The read ends when the child's end closes (it exited or was
     // terminated); the output is capped, past which the rest is drained and dropped.
+    std::atomic<bool> give_up{false}, read_done{false};
     std::thread reader([&] {
-        for (;;) {
+        while (!give_up.load()) {
             char  buf[4096];
             DWORD got = 0;
             if (!ReadFile(read_end, buf, sizeof(buf), &got, nullptr) || got == 0) break;
             if (run.output.size() < (256u << 10)) run.output.append(buf, got);
         }
+        read_done = true;
     });
     HANDLE      waits[2] = {pi.hProcess, stop};
     const DWORD w        = WaitForMultipleObjects(stop ? 2 : 1, waits, FALSE, timeout_ms);
@@ -69,11 +72,20 @@ ChildRun RunThisExe(const std::wstring& args, HANDLE stop, DWORD timeout_ms, DWO
         run.stopped   = w == WAIT_OBJECT_0 + 1;
         run.timed_out = !run.stopped;
         TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, 5000);
+        run.lingering = WaitForSingleObject(pi.hProcess, 5000) != WAIT_OBJECT_0;
     }
     GetExitCodeProcess(pi.hProcess, &run.exit_code);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+    if (run.lingering) {
+        // A process stuck in a driver call keeps its end of the pipe open, so the read would never
+        // end: cancel it rather than block the caller (a supervisor's watchdog) with it.
+        give_up = true;
+        while (!read_done.load()) {
+            CancelSynchronousIo(reader.native_handle());
+            Sleep(10);
+        }
+    }
     reader.join();
     CloseHandle(read_end);
     run.elapsed_ms = GetTickCount() - started;

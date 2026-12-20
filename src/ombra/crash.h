@@ -13,7 +13,8 @@
 // WER, past every in-process handler.
 //
 // Not installed under a debugger, under ASan (it has its own reports), in ombra-tests' own process
-// (doctest has its handlers) or in the amfprobe child (its parent handles its crashes). Without
+// (doctest has its handlers) or in the probe children (amfprobe, qsvprobe, encprobe: their parent
+// handles their crashes). Without
 // Install(), Fatal() keeps the old behaviour: log, then exit(1).
 #pragma once
 

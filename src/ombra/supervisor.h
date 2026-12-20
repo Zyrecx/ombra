@@ -31,6 +31,7 @@
 #include "ombra/capture_source.h"
 #include "ombra/config.h"
 #include "ombra/encoder.h"
+#include "ombra/encoder_health.h"
 #include "ombra/game_library.h"
 #include "ombra/flight_recorder.h"
 #include "ombra/pacer.h"
@@ -137,13 +138,26 @@ public:
     // tries the hardware encoder again first (a fault, an arm, a settings change). Exposed for tests.
     static constexpr int kHwOpenFailuresBeforeCpu = 3;
 
-    // Called on the watchdog thread when a teardown's encoder Close() brings EncodersLeaked()
-    // (encoder.h) to kLeakedEncodersBeforeRestart or past it: each leak holds ~50 MB RAM and
-    // ~30 MB VRAM (AMF, 1080p) until exit, and a GPU that keeps hanging keeps leaking. The engine
-    // restarts itself. Set before Start().
+    // An encoder Close() that leaked (EncodersLeaked(), encoder.h: the GPU hung or was removed)
+    // closes the hang gate on that GPU and backend: no encoder opens there in this process until
+    // the health probe (encoder_health.h) encoded frames in a child. Once EncodersLeaked() reaches
+    // kLeakedEncodersBeforeRestart (each holds ~50 MB RAM and ~30 MB VRAM, AMF 1080p, until exit),
+    // the next passing probe calls this instead of rebuilding, on the watchdog thread, with the
+    // gate's HangGate::Strikes for the successor. It returns whether the engine is restarting;
+    // false rebuilds here. Set before Start().
     static constexpr uint32_t kLeakedEncodersBeforeRestart = 3;
-    using EncoderLeakCallback = std::function<void(uint32_t leaked)>;
+    using EncoderLeakCallback = std::function<bool(uint32_t leaked, int strikes)>;
     void SetEncoderLeakCallback(EncoderLeakCallback cb) { encoder_leak_cb_ = std::move(cb); }
+    // The health probe: unset is CheckEncoderHealth. Tests stand in for a GPU that stays hung or
+    // comes back. Called on the watchdog thread with an event set on Stop, disarm and reconfigure.
+    using HealthProbe = std::function<EncoderHealthResult(const EncoderHealthRequest&, HANDLE stop)>;
+    void SetHealthProbe(HealthProbe probe) { health_probe_ = std::move(probe); }
+    // A leak restart's successor: continue the predecessor's probe schedule. Call before Start().
+    void InheritHangStrikes(int strikes) {
+        if (strikes > 0) hang_gate_.Inherit(strikes, std::chrono::steady_clock::now());
+    }
+    // Whether the gate holds builds back now. Any thread.
+    bool HangGated() const { return hang_gated_.load(std::memory_order_acquire); }
 
     // The Games list "The game" target (capture.target "game") records from; shared by every
     // pipeline, owned by the caller. Read on every window resolve, so a list change needs no
@@ -461,6 +475,25 @@ private:
     RingStorageLostCallback  ring_storage_lost_cb_;
     EncoderStateCallback     encoder_state_cb_;
     EncoderLeakCallback      encoder_leak_cb_;
+    HealthProbe              health_probe_;  // see SetHealthProbe(); unset = CheckEncoderHealth
+    // Watchdog thread only (and Start/Stop before and after it): see SetEncoderLeakCallback.
+    HangGate                 hang_gate_;
+    std::atomic<bool>        hang_gated_{false};  // hang_gate_.IsClosed(), for other threads
+    bool                     restarting_ = false;  // the leak restart began: build nothing more
+    bool                     reported_lingering_ = false;
+    // What the last encoder opened with: the probe's request when it leaks. Watchdog thread only.
+    EncoderHealthRequest     last_open_;
+    // Manual-reset; set by Stop, SetArmed(false) and RequestReconfigure so a running probe ends.
+    HANDLE                   probe_interrupt_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    // Why the last BuildGeneration failed when the hang gate held it: RebuildWithBackoff polls each
+    // second (the gate's schedule decides when a probe runs) instead of backing off.
+    bool                     last_build_gated_ = false;
+    // This pipeline's encoder leaked in a teardown: closes the gate (and asks for the restart at
+    // the threshold).
+    void NoteLeak();
+    // BuildGeneration's gate check for `adapter`: true when it may open an encoder there. Runs the
+    // probe when one is due. False also when the leak restart began.
+    bool PassHangGate(const EncodeAdapter& adapter);
     int                      hw_open_failures_ = 0;  // watchdog thread only; see kHwOpenFailuresBeforeCpu
     bool                     on_cpu_fallback_  = false;  // watchdog thread only
 

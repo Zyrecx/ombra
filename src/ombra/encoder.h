@@ -200,8 +200,11 @@ bool IsAnnexB(const std::vector<uint8_t>& bytes);
 
 // Encoder sessions Close() left un-terminated in this process because tearing them down could crash
 // the driver (a stuck encode, a removed device). Each holds its session, device and driver threads
-// until exit. NoteEncoderLeaked returns the new total.
+// until exit. NoteEncoderLeaked returns the new total. Close() notes its leak on the calling thread,
+// so EncodersLeakedOnThisThread() around a Close() tells whether that one leaked, whatever other
+// pipelines do meanwhile.
 uint32_t NoteEncoderLeaked();
 uint32_t EncodersLeaked();
+uint32_t EncodersLeakedOnThisThread();
 
 }  // namespace ombra
