@@ -937,6 +937,11 @@ TEST_CASE("engine pipe: check_folder tests a folder and removes the folders it m
     CHECK((code && code->type == JsonValue::Type::Number && code->num == ERROR_PATH_NOT_FOUND));
     CHECK(refused.Find("controlled_folder_access"));
     CHECK(there(file));
+    // Where a save would go instead: the default folder takes it here.
+    const JsonValue* instead = refused.Find("instead");
+    CHECK((instead && instead->type == JsonValue::Type::String &&
+           _wcsicmp(WideFromUtf8(instead->str).c_str(), FallbackClipsDir().c_str()) == 0));
+    CHECK_FALSE(made.Find("instead"));
     std::filesystem::remove_all(base);
 }
 

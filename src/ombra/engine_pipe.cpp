@@ -22,6 +22,7 @@
 #include "ombra/gputopo.h"
 #include "ombra/hotkeys.h"
 #include "ombra/json.h"
+#include "ombra/last_resort.h"
 #include "ombra/log.h"
 #include "ombra/mux.h"
 #include "ombra/pacer.h"
@@ -2574,20 +2575,11 @@ JsonValue PipeRequest::OnUntickFullscreenFlag() {
     return resp;
 }
 
-// Whether this process can write clips under `root`, written as output.root holds it, asked by
-// the setup before it settles on a folder. Here and not in the UI: Controlled Folder Access and
-// anti-ransomware tools allow or block per executable, and ombra.exe is the one that writes.
-// The folders the check had to create are removed again while they are empty.
-JsonValue PipeRequest::OnCheckFolder() {
-    const JsonValue* raw  = req.Find("root");
-    JsonValue        resp = JsonValue::MakeObject();
-    if (!raw || raw->type != JsonValue::Type::String) {
-        resp.Set("ok", JsonValue::MakeBool(false));
-        resp.Set("error", JsonValue::MakeStr("expected {\"root\":string}"));
-        return resp;
-    }
-    std::wstring root = ResolveOutputRoot(raw->str);
-    while (root.size() > 3 && (root.back() == L'\\' || root.back() == L'/')) root.pop_back();
+namespace {
+
+// Writes and deletes a file in `root` (a resolved path without a trailing slash), creating the
+// folders it needs and removing the ones it made while they are empty.
+FolderCheck ProbeFolder(const std::wstring& root) {
     std::vector<std::wstring> missing;  // deepest first
     for (std::wstring dir = root;;) {
         const size_t first = FirstCreatableDirOffset(dir);
@@ -2604,15 +2596,61 @@ JsonValue PipeRequest::OnCheckFolder() {
     const std::wstring probe = root + (slash ? L"" : L"\\") + OMBRA_PRODUCT_NAME L"-check-" + std::to_wstring(++checks);
     const FolderCheck  check = CheckFolder(probe, 0);
     for (const std::wstring& dir : missing) RemoveDirectoryW(dir.c_str());  // only an empty folder goes
+    return check;
+}
+
+std::wstring TrimSlashes(std::wstring path) {
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.pop_back();
+    return path;
+}
+
+}  // namespace
+
+// Whether this process can write clips under `root`, written as output.root holds it, asked by
+// the setup before it settles on a folder. Here and not in the UI: Controlled Folder Access and
+// anti-ransomware tools allow or block per executable, and ombra.exe is the one that writes.
+// The folders the check had to create are removed again while they are empty. A refused root
+// also answers `instead`: where a save would go, in the order the save path tries (the default
+// folder, then a drive's last-resort folder); absent when none of them takes a file either.
+// Those are tried for a few seconds at most (a sleeping disk wakes slowly, and the setup waits
+// for this answer); `instead_unchecked` says the time ran out before one took a file.
+JsonValue PipeRequest::OnCheckFolder() {
+    const ULONGLONG  until = GetTickCount64() + 3000;
+    const JsonValue* raw  = req.Find("root");
+    JsonValue        resp = JsonValue::MakeObject();
+    if (!raw || raw->type != JsonValue::Type::String) {
+        resp.Set("ok", JsonValue::MakeBool(false));
+        resp.Set("error", JsonValue::MakeStr("expected {\"root\":string}"));
+        return resp;
+    }
+    const std::wstring root  = TrimSlashes(ResolveOutputRoot(raw->str));
+    const FolderCheck  check = ProbeFolder(root);
     resp.Set("ok", JsonValue::MakeBool(true));
     resp.Set("writable", JsonValue::MakeBool(check.refusal.empty()));
-    if (!check.refusal.empty()) {
-        resp.Set("reason", JsonValue::MakeStr(RefusalName(RefusalOf(check))));
-        resp.Set("error_code", JsonValue::MakeNum(static_cast<double>(check.error)));
-        resp.Set("controlled_folder_access", JsonValue::MakeStr(ControlledFolderAccessMode()));
-        Log::Warn("check_folder: \"%ls\" refused (%s %lu, volume read-only %d)", root.c_str(), check.refusal.c_str(),
-                  check.error, check.volume_read_only);
-    }
+    if (check.refusal.empty()) return resp;
+    resp.Set("reason", JsonValue::MakeStr(RefusalName(RefusalOf(check))));
+    resp.Set("error_code", JsonValue::MakeNum(static_cast<double>(check.error)));
+    resp.Set("controlled_folder_access", JsonValue::MakeStr(ControlledFolderAccessMode()));
+    Log::Warn("check_folder: \"%ls\" refused (%s %lu, volume read-only %d)", root.c_str(), check.refusal.c_str(),
+              check.error, check.volume_read_only);
+    std::vector<std::wstring> tried = {root};
+    bool                      late  = false;
+    const auto take = [&](const std::wstring& dir) {
+        for (const std::wstring& t : tried)
+            if (_wcsicmp(t.c_str(), dir.c_str()) == 0) return false;  // it has just refused
+        if (GetTickCount64() >= until) {
+            late = true;
+            return true;  // stop looking
+        }
+        tried.push_back(dir);
+        if (!ProbeFolder(dir).refusal.empty()) return false;
+        resp.Set("instead", JsonValue::MakeStr(NarrowUtf8(dir)));
+        return true;
+    };
+    if (!take(TrimSlashes(FallbackClipsDir())))
+        for (const std::wstring& dir : LastResortClipsDirs(0))
+            if (take(TrimSlashes(dir))) break;
+    if (late) resp.Set("instead_unchecked", JsonValue::MakeBool(true));
     return resp;
 }
 
