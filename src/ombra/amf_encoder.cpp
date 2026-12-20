@@ -779,9 +779,13 @@ void AmfEncoder::Close() {
             const uint32_t total = NoteEncoderLeaked();
             Log::Warn("amf encoder       %s (hr=0x%08lX, %u frame(s) in flight): leaking the encoder instead of terminating it  leaked=%u",
                       why, static_cast<unsigned long>(removed), lost, total);
+            char hr[16];
+            std::snprintf(hr, sizeof hr, "0x%08lX", static_cast<unsigned long>(removed));
             crash_upload::ReportError(crash_upload::ErrorKind::Encoder, std::string("leaked:") + why, "AMF",
                                       "encoder leaked instead of terminated", std::nullopt,
-                                      {{"leaked_sessions", std::to_string(total)}});
+                                      {{"leaked_sessions", std::to_string(total)},
+                                       {"removed_reason", hr},
+                                       {"frames_in_flight", std::to_string(lost)}});
             last_output_.Detach();
             encoder_.Detach();
             context_.Detach();

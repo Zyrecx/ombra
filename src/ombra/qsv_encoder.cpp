@@ -637,9 +637,11 @@ void QsvEncoder::Close() {
             const uint32_t total = NoteEncoderLeaked();
             Log::Warn("quick sync        %s (hr=0x%08lX): leaking the encoder instead of closing it  leaked=%u", why,
                       static_cast<unsigned long>(removed), total);
+            char hr[16];
+            std::snprintf(hr, sizeof hr, "0x%08lX", static_cast<unsigned long>(removed));
             crash_upload::ReportError(crash_upload::ErrorKind::Encoder, std::string("leaked:") + why, "Quick Sync",
                                       "encoder leaked instead of terminated", std::nullopt,
-                                      {{"leaked_sessions", std::to_string(total)}});
+                                      {{"leaked_sessions", std::to_string(total)}, {"removed_reason", hr}});
             (void)s_.release();
         }
         s_.reset();
