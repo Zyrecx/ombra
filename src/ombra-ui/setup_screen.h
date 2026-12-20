@@ -67,11 +67,25 @@ public:
     // --drive and tests: this machine's facts without an engine.
     void SetFactsForTest(const ombra::SetupFacts& facts, std::vector<GpuInfo> gpus, const std::wstring& display_owner, double ram_gb);
 
+    // The engine's check_folder answer for the clip folder. Until one arrives, and when none does
+    // (no engine, a timeout), the folder is taken as fine: no warning on a guess.
+    struct FolderCheck {
+        bool writable = true;
+        std::string reason;   // blocked | full | missing | read_only, when refused
+        std::wstring instead; // where a save would go; empty when nowhere takes it
+        bool instead_known = true;  // false: the engine ran out of time before finding one
+    };
+    const FolderCheck& FolderState() const { return folder_; }
+    // --drive and tests: an answer as if the engine gave it (cancels one on its way).
+    void SetFolderCheckForTest(const FolderCheck& check);
 private:
     struct Zone { D2D1_RECT_F rect; std::function<void()> fn; };
 
     void Recommend(bool keep_preferences);
     void Finish();
+    void CheckFolderAsync(bool keep_shown = false);  // keep_shown: the old answer stays until the new one
+    float FolderWarnHeight() const;
+    void DrawFolderWarn(float x, float y, float w);
     void SetStorage(const std::string& storage);
     void ApplyThemePreview();
 
@@ -124,6 +138,9 @@ private:
     double ram_gb_ = 0.0;
     std::string output_root_raw_;  // as the config holds it (%USERPROFILE%...), sent back unchanged
     std::wstring output_root_shown_, output_free_, disk_note_;
+    FolderCheck folder_;
+    uint64_t folder_gen_ = 0;  // a newer check wins over one still on its way
+    bool folder_pending_ = false;  // a check is on its way: "Use recommended" stops on Clips
     ombra::JsonValue existing_sources_;
     bool has_existing_sources_ = false;
     ombra::JsonValue ui_config_;  // ui.* for the live preview

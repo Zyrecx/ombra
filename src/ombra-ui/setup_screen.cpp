@@ -348,6 +348,39 @@ void SetupScreen::Open(const JsonValue* status, const JsonValue* config) {
     Recommend(true);
     output_root_shown_ = ombra::ResolveOutputRoot(output_root_raw_);
     output_free_ = FreeOn(output_root_shown_);
+    CheckFolderAsync();
+}
+
+// The engine tests the folder, not the overlay: Controlled Folder Access and anti-ransomware
+// tools decide per executable, and ombra.exe is the one that writes the clips.
+// After a Browse pick the old answer stays up until the new one replaces it, so the step doesn't
+// rescale twice on the way from one refused folder to another.
+void SetupScreen::CheckFolderAsync(bool keep_shown) {
+    if (!keep_shown) folder_ = {};
+    folder_pending_ = true;
+    const uint64_t gen = ++folder_gen_;
+    JsonValue req = JsonValue::MakeObject();
+    req.Set("type", JsonValue::MakeStr("check_folder"));
+    req.Set("root", JsonValue::MakeStr(plan_.output_root));
+    // 8 s: the engine looks for a fallback folder for at most 3 s after testing this one.
+    host_->RequestAsync(std::move(req), 8000, [this, gen](std::optional<JsonValue> resp) {
+        if (gen != folder_gen_) return;
+        folder_pending_ = false;
+        folder_ = {};
+        if (resp && BoolOf(&*resp, "ok", false)) {
+            folder_.writable = BoolOf(&*resp, "writable", true);
+            folder_.reason = StrOf(&*resp, "reason", "blocked");
+            folder_.instead = Wide(StrOf(&*resp, "instead", ""));
+            folder_.instead_known = !BoolOf(&*resp, "instead_unchecked", false);
+        }
+        host_->RequestRepaint();
+    });
+}
+
+void SetupScreen::SetFolderCheckForTest(const FolderCheck& check) {
+    ++folder_gen_;
+    folder_pending_ = false;
+    folder_ = check;
 }
 
 void SetupScreen::SetFactsForTest(const ombra::SetupFacts& facts, std::vector<GpuInfo> gpus, const std::wstring& display_owner, double ram_gb) {
@@ -523,11 +556,16 @@ void SetupScreen::DrawDisc(float cx, float cy, float r, IconType icon, bool acce
 
 // An icon, a value and one short description; a click opens its controls under it.
 constexpr float kRowH = 56, kOpenH = 48;
+// The clip folder's warning strip: its padding, and the gap below it.
+constexpr float kWarnPad = 12;
+// What the "Keep the replay in" card gives back while the strip shows, so the Clips step still
+// fits a 1080p panel at 100% unscaled (it has 40 DIPs spare, the strip takes 66).
+constexpr float kWarnTrim = 26;
 
 float SetupScreen::FitScale(const Theme& theme, float panel_height, float dpi_scale) const {
     // Each step's lowest card, in DrawRecording/DrawClips/DrawAppearance, then its gap and footer.
     const float content = step_ == 0 ? 102 + 6 * kRowH + (open_row_ >= 0 ? kOpenH : 0.0f)
-                        : step_ == 1 ? 108.0f + 64 + 52 + 12 + 212
+                        : step_ == 1 ? 108.0f + 64 + FolderWarnHeight() + 52 + 12 + 212 - (folder_.writable ? 0.0f : kWarnTrim)
                         : step_ == 2 ? 112.0f + 360
                                      : 112.0f + 208;
     const float needed = content + 16 + theme.size.control() + 24;
@@ -849,7 +887,12 @@ void SetupScreen::DrawRecording() {
     DrawKeysFoot();
     DrawFootButtons(Tr(L"Next"), [this] { step_ = 1; open_row_ = -1; }, false);
     const LayoutContext ctx{s_, theme_};
-    auto& rec = Button("recommended", Tr(L"Use recommended"), ButtonControl::Kind::Secondary, [this] { Recommend(true); step_ = 3; open_row_ = -1; });
+    // A clip folder that refuses files stops it on Clips, where the warning says so.
+    auto& rec = Button("recommended", Tr(L"Use recommended"), ButtonControl::Kind::Secondary, [this] {
+        Recommend(true);
+        step_ = folder_.writable && !folder_pending_ ? 3 : 1;
+        open_row_ = -1;
+    });
     const float ch = theme_->size.control(), by = (bounds_.bottom - bounds_.top) / s_ - 24 - ch;
     const float next_w = Get<ButtonControl>("primary").Measure(LayoutConstraints{}, ctx).width / s_;
     Put(rec, W - 24 - next_w - 8 - rec.Measure(LayoutConstraints{}, ctx).width / s_, by);
@@ -891,6 +934,47 @@ void SetupScreen::DrawNotifyPicture(float x, float y, float w, float h) {
     }
 }
 
+namespace {
+
+std::wstring FolderWarnTitle(const std::string& reason) {
+    if (reason == "full") return Tr(L"This drive is full");
+    if (reason == "missing") return Tr(L"Ombra can't create this folder");
+    if (reason == "read_only") return Tr(L"This folder is read-only");
+    return Tr(L"Saving here is blocked");
+}
+
+std::wstring FolderWarnBody(const SetupScreen::FolderCheck& check) {
+    if (!check.instead.empty()) return TrF(L"Clips will go to {0} instead.", {check.instead});
+    return check.instead_known ? Tr(L"No other folder takes clips either. Pick another one.")
+                               : Tr(L"Pick another folder.");
+}
+
+}  // namespace
+
+// Under the clip folder's row while the engine says that folder refuses a file; 0 otherwise.
+float SetupScreen::FolderWarnHeight() const {
+    if (folder_.writable) return 0.0f;
+    return kWarnPad + LineHeight(TypeRole::Label) + 2 + LineHeight(TypeRole::Body) + kWarnPad + kWarnPad;
+}
+
+// Why the folder refuses and where clips go instead; the text lines up with the row's label.
+void SetupScreen::DrawFolderWarn(float x, float y, float w) {
+    const paint::Paint p{dc_, *theme_, s_};
+    const auto& c = theme_->color;
+    const float ic = 16, gap = 12, lh_label = LineHeight(TypeRole::Label), lh_body = LineHeight(TypeRole::Body);
+    const auto box = R(x, y, w, FolderWarnHeight() - kWarnPad);
+    const float r = theme_->size.radius_control() * s_;
+    p.Fill(box, r, paint::Faded(c.warning, 0.10f));
+    p.Stroke(box, r, paint::Faded(c.warning, 0.35f));
+    auto warn = p.B(c.warning);
+    const auto mid = R(x + kWarnPad + ic * 0.5f, y + kWarnPad + lh_label * 0.5f, 0, 0);
+    DrawIcon(dc_, *theme_, IconType::Alert, mid.left, mid.top, ic * s_, warn.Get());
+    const float tx = x + kWarnPad + ic + gap, tw = w - kWarnPad - ic - gap - kWarnPad;
+    const TextOpts one_line{TextAlign::Leading, false, true};
+    p.Text(FolderWarnTitle(folder_.reason), TypeRole::Label, R(tx, y + kWarnPad, tw, lh_label), c.warning, one_line);
+    p.Text(FolderWarnBody(folder_), TypeRole::Body, R(tx, y + kWarnPad + lh_label + 2, tw, lh_body), c.text2, one_line);
+}
+
 void SetupScreen::DrawClips() {
     const paint::Paint p{dc_, *theme_, s_};
     const auto& c = theme_->color;
@@ -898,7 +982,7 @@ void SetupScreen::DrawClips() {
     DrawTitle(Tr(L"Your clips"), Tr(L"Where they go, and where the replay waits until you save."), 54);
     const float top = 108;
     const bool disk = plan_.storage == "file";
-    const float folder_h = 64, game_h = 52, h1 = folder_h + game_h;
+    const float folder_h = 64, game_h = 52, warn_h = FolderWarnHeight(), h1 = folder_h + warn_h + game_h;
     DrawCard(24, top, lw, h1);
     DrawDisc(24 + 30, top + folder_h * 0.5f, 16, IconType::Folder);
     p.Text(Tr(L"Clip folder"), TypeRole::Label, R(24 + 56, top + 14, 150, 18), c.text);
@@ -912,17 +996,21 @@ void SetupScreen::DrawClips() {
         output_root_shown_ = picked;
         plan_.output_root = Narrow(picked);
         output_free_ = FreeOn(picked);
+        CheckFolderAsync(true);
     };
     PutMid(folder, 24 + lw - 16 - folder.width_dip, top, folder_h);
+    if (warn_h > 0) DrawFolderWarn(24 + 16, top + folder_h, lw - 32);
+    const float gy = top + folder_h + warn_h;
     {
-        const auto a = R(24 + 16, top + folder_h, lw - 32, 0);
+        const auto a = R(24 + 16, gy, lw - 32, 0);
         p.Line(a.left, a.top, a.right, a.top, c.line, 1.0f);
     }
-    DrawDisc(24 + 30, top + folder_h + game_h * 0.5f, 14, IconType::Gamepad2);
-    p.Text(Tr(L"A folder per game"), TypeRole::Label, R(24 + 56, top + folder_h, 300, game_h), c.text);
-    PutMid(Switch("per_game", plan_.per_game_folders, [this](bool on) { plan_.per_game_folders = on; }), 24 + lw - 16 - 36, top + folder_h, game_h);
+    DrawDisc(24 + 30, gy + game_h * 0.5f, 14, IconType::Gamepad2);
+    p.Text(Tr(L"A folder per game"), TypeRole::Label, R(24 + 56, gy, 300, game_h), c.text);
+    PutMid(Switch("per_game", plan_.per_game_folders, [this](bool on) { plan_.per_game_folders = on; }), 24 + lw - 16 - 36, gy, game_h);
 
-    const float sy = top + h1 + gap, sh = 212.0f, th = disk ? 116.0f : 156.0f, ty = sy + 40;
+    const float trim = warn_h > 0 ? kWarnTrim : 0.0f;
+    const float sy = top + h1 + gap, sh = 212.0f - trim, th = (disk ? 116.0f : 156.0f) - trim, ty = sy + 40;
     DrawCard(24, sy, lw, sh);
     p.Text(Tr(L"Keep the replay in"), TypeRole::Label, R(24 + 16, sy + 14, lw - 32, 18), c.text);
     const float tw = (lw - 32 - 8) * 0.5f;

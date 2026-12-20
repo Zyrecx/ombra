@@ -72,11 +72,15 @@ public:
     bool        set_config_ok = true;
     bool        set_config_no_answer = false;
     std::string set_config_error;
+    std::map<std::string, JsonValue> canned;  // a test's own answer for a type, before the ones below
+    std::map<std::string, JsonValue> last;    // the latest request of each type
 
     std::optional<JsonValue> Request(JsonValue req, DWORD /*timeout_ms*/) override {
         const auto* type_v = req.Find("type");
         const std::string type = (type_v && type_v->type == JsonValue::Type::String) ? type_v->str : "";
         ++counts[type];
+        last[type] = req;
+        if (const auto it = canned.find(type); it != canned.end()) return it->second;
 
         if (type == "preview_config") {
             JsonValue resp = JsonValue::MakeObject();
@@ -474,6 +478,42 @@ TEST_CASE("ui: setup finishes with one set_config of the recommendation, and mar
     CHECK(patch->Find("audio.sources")->arr.size() == 2);
     CHECK(FirstRunComplete());
     DeleteFileW(FirstRunMarkerPath().c_str());
+}
+
+// The engine tests the clip folder; the setup warns only on its answer, never on a guess.
+TEST_CASE("ui: setup asks the engine about the clip folder and keeps its answer") {
+    FakeScreenHost host;
+    {
+        SetupScreen setup(&host);
+        setup.Open(nullptr, nullptr);  // the fake has no answer for check_folder
+        CHECK(host.pipe.counts["check_folder"] == 1);
+        const JsonValue* root = host.pipe.last["check_folder"].Find("root");
+        REQUIRE(root);
+        CHECK(root->str == ombra::Config{}.output_root);  // as the config holds it, unresolved
+        CHECK(setup.FolderState().writable);
+    }
+    JsonValue refused = JsonValue::MakeObject();
+    refused.Set("ok", JsonValue::MakeBool(true));
+    refused.Set("writable", JsonValue::MakeBool(false));
+    refused.Set("reason", JsonValue::MakeStr("read_only"));
+    refused.Set("instead", JsonValue::MakeStr("D:\\Ombra"));
+    host.pipe.canned["check_folder"] = refused;
+    SetupScreen setup(&host);
+    setup.Open(nullptr, nullptr);
+    CHECK_FALSE(setup.FolderState().writable);
+    CHECK(setup.FolderState().reason == "read_only");
+    CHECK(setup.FolderState().instead == L"D:\\Ombra");
+    CHECK(setup.FolderState().instead_known);
+    refused.Set("instead", JsonValue::MakeStr(""));
+    refused.Set("instead_unchecked", JsonValue::MakeBool(true));
+    host.pipe.canned["check_folder"] = refused;
+    setup.Open(nullptr, nullptr);
+    CHECK(setup.FolderState().instead.empty());
+    CHECK_FALSE(setup.FolderState().instead_known);  // the warning can't say nowhere takes clips
+    // Opening again starts from no answer: a refusal isn't kept past the request that found it.
+    host.pipe.canned["check_folder"] = JsonValue::MakeObject();
+    setup.Open(nullptr, nullptr);
+    CHECK(setup.FolderState().writable);
 }
 
 TEST_CASE("ui: an unfinished setup keeps coming back, until its last appearance") {

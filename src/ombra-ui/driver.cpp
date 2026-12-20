@@ -38,7 +38,10 @@
 //     recorded display is 1920x1080, not 2560x1440)
 //   fixture windows [SAVED]: eight fake windows and One window, SAVED the saved one (chrome.exe)
 //   fixture audio [perapp]: Desktop, Mic (off), three app tracks (two mixed), three apps playing
-//   fixture setup: the setup screen with fixed sample facts (a dGPU and an iGPU, 1080p 120 Hz, 15.3 GB)
+//   fixture setup [folder:REASON] [instead:PATH|none|unchecked]: the setup screen with fixed sample facts
+//     (a dGPU and an iGPU, 1080p 120 Hz, 15.3 GB); folder: as if check_folder refused the clip folder
+//     (blocked | full | missing | read_only), clips going to D:\Ombra unless instead: says otherwise
+//     (unchecked: the engine ran out of time looking)
 //   fixture update STATE [KIND]: the Updates card (Advanced > Diagnostics) in one update_status state
 //   fixture monitors [plain] [IMAGE...]: three displays laid out as a desktop (one portrait, one left
 //     of the primary), with synthetic captures unless `plain`; each IMAGE (Primary, DISPLAY2,
@@ -557,6 +560,22 @@ private:
                      {"amd", L"AMD Radeon 780M Graphics", true, 64, 16},
                      {"cpu", L"CPU (x264)", false, 1, 1}},
                     L"NVIDIA GeForce RTX 5060 Laptop GPU", 15.3);
+                SetupScreen::FolderCheck folder;
+                std::string instead = "D:\\Ombra";
+                for (size_t i = 2; !arg(i).empty(); ++i) {
+                    const std::string a = arg(i);
+                    if (a.rfind("folder:", 0) == 0) {
+                        folder.writable = false;
+                        folder.reason = a.substr(7);
+                    } else if (a.rfind("instead:", 0) == 0) {
+                        instead = a == "instead:none" || a == "instead:unchecked" ? std::string() : a.substr(8);
+                        folder.instead_known = a != "instead:unchecked";
+                    } else {
+                        return Fail("fixture setup: [folder:REASON] [instead:PATH|none|unchecked]");
+                    }
+                }
+                if (!folder.writable) folder.instead = ombra::WideFromUtf8(instead);
+                host_.GetSetupScreen()->SetFolderCheckForTest(folder);
                 return Settle();
             }
             if (arg(1) == "meters") {  // fixture meters: fixed levels for the next Audio page

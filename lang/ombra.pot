@@ -3614,6 +3614,35 @@ msgid "Use recommended"
 msgstr ""
 
 #: src/ombra-ui/setup_screen.cpp
+msgid "This drive is full"
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Ombra can't create this folder"
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "This folder is read-only"
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Saving here is blocked"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/setup_screen.cpp
+msgid "Clips will go to {0} instead."
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "No other folder takes clips either. Pick another one."
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "Pick another folder."
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
 msgid "Your clips"
 msgstr ""
 
