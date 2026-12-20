@@ -2,7 +2,7 @@
 # Build with: powershell -ExecutionPolicy Bypass -File build.ps1
 
 cmake_minimum_required(VERSION 3.24)
-project(ombra VERSION 0.3.2 LANGUAGES CXX)
+project(ombra VERSION 0.3.3 LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "Ombra is Windows-only: WGC + NVENC + WASAPI.")

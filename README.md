@@ -117,7 +117,7 @@ bar. Each event, from a saved clip to a problem, has its own popup and sound swi
 - The `ombra` command line: clips, recordings, markers, status, live events, `--json` output
 
 **Languages**
-- English, Português (Brasil) and Русский; Auto follows Windows. [Add yours](CONTRIBUTING.md#translating)
+- English, Português (Brasil), Русский and 简体中文; Auto follows Windows. [Add yours](CONTRIBUTING.md#translating)
 
 ## Command line
 
