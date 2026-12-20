@@ -506,6 +506,7 @@ struct PipeRequest {
     JsonValue OnUpdateStatus();
     JsonValue OnUpdateCheck();
     JsonValue OnUploadSoon();
+    JsonValue OnCheckFolder();
     JsonValue OnAddonRun();
     JsonValue OnAddonRuns();
     JsonValue OnAddonClipActions();
@@ -2573,6 +2574,48 @@ JsonValue PipeRequest::OnUntickFullscreenFlag() {
     return resp;
 }
 
+// Whether this process can write clips under `root`, written as output.root holds it, asked by
+// the setup before it settles on a folder. Here and not in the UI: Controlled Folder Access and
+// anti-ransomware tools allow or block per executable, and ombra.exe is the one that writes.
+// The folders the check had to create are removed again while they are empty.
+JsonValue PipeRequest::OnCheckFolder() {
+    const JsonValue* raw  = req.Find("root");
+    JsonValue        resp = JsonValue::MakeObject();
+    if (!raw || raw->type != JsonValue::Type::String) {
+        resp.Set("ok", JsonValue::MakeBool(false));
+        resp.Set("error", JsonValue::MakeStr("expected {\"root\":string}"));
+        return resp;
+    }
+    std::wstring root = ResolveOutputRoot(raw->str);
+    while (root.size() > 3 && (root.back() == L'\\' || root.back() == L'/')) root.pop_back();
+    std::vector<std::wstring> missing;  // deepest first
+    for (std::wstring dir = root;;) {
+        const size_t first = FirstCreatableDirOffset(dir);
+        if (first == std::wstring::npos || dir.size() <= first + 1) break;
+        if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) break;
+        missing.push_back(dir);
+        const size_t slash = dir.find_last_of(L"\\/");
+        if (slash == std::wstring::npos || slash <= first) break;
+        dir.resize(slash);
+    }
+    // Each check its own probe name: two at once mustn't refuse each other's file.
+    static std::atomic<uint32_t> checks{0};
+    const bool         slash = !root.empty() && (root.back() == L'\\' || root.back() == L'/');
+    const std::wstring probe = root + (slash ? L"" : L"\\") + OMBRA_PRODUCT_NAME L"-check-" + std::to_wstring(++checks);
+    const FolderCheck  check = CheckFolder(probe, 0);
+    for (const std::wstring& dir : missing) RemoveDirectoryW(dir.c_str());  // only an empty folder goes
+    resp.Set("ok", JsonValue::MakeBool(true));
+    resp.Set("writable", JsonValue::MakeBool(check.refusal.empty()));
+    if (!check.refusal.empty()) {
+        resp.Set("reason", JsonValue::MakeStr(RefusalName(RefusalOf(check))));
+        resp.Set("error_code", JsonValue::MakeNum(static_cast<double>(check.error)));
+        resp.Set("controlled_folder_access", JsonValue::MakeStr(ControlledFolderAccessMode()));
+        Log::Warn("check_folder: \"%ls\" refused (%s %lu, volume read-only %d)", root.c_str(), check.refusal.c_str(),
+                  check.error, check.volume_read_only);
+    }
+    return resp;
+}
+
 JsonValue PipeRequest::OnUploadSoon() {
     crash_upload::UploadSoon();
     JsonValue resp = JsonValue::MakeObject();
@@ -2615,6 +2658,7 @@ constexpr PipeCommand kPipeCommands[] = {
     {"update_install",            false, &PipeRequest::OnUpdateInstall},
     {"untick_fullscreen_flag",    false, &PipeRequest::OnUntickFullscreenFlag},
     {"upload_soon",               false, &PipeRequest::OnUploadSoon},
+    {"check_folder",              false, &PipeRequest::OnCheckFolder},  // a dead share stalls only this caller
     {"addon_run",                 false, &PipeRequest::OnAddonRun},  // a launch: hashes the entry
     {"addon_runs",                false, &PipeRequest::OnAddonRuns},
     {"addon_clip_actions",        false, &PipeRequest::OnAddonClipActions},

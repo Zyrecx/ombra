@@ -315,7 +315,8 @@ TEST_CASE("engine pipe api: status answers, internal commands don't exist there"
     CHECK(status.Find("buffer_seconds"));
     CHECK_FALSE(status.Find("rss_ws_mb"));
 
-    for (const char* internal : {"get_status", "set_config", "shutdown", "update_install", "untick_fullscreen_flag"}) {
+    for (const char* internal :
+         {"get_status", "set_config", "shutdown", "update_install", "untick_fullscreen_flag", "check_folder"}) {
         const JsonValue resp = rig.ApiRequest(internal);
         CHECK(IsBool(resp.Find("ok"), false));
         const JsonValue* error = resp.Find("error");
@@ -894,6 +895,49 @@ TEST_CASE("engine pipe: a failed Auto-Tune run cannot reuse an earlier recommend
     CHECK(ctx.state.load() == (success ? AutotuneContext::State::Done : AutotuneContext::State::Failed));
     CHECK((ctx.last_result.Find("recommended_preset") != nullptr) == success);
     DeleteFileW(AutotuneResultFilePath().c_str());
+}
+
+// The setup's folder test: answered for the folder as output.root holds it, leaving nothing behind.
+TEST_CASE("engine pipe: check_folder tests a folder and removes the folders it made") {
+    HandlerRig rig;
+    const auto check = [&](const std::wstring& root) {
+        JsonValue fields = JsonValue::MakeObject();
+        fields.Set("root", JsonValue::MakeStr(NarrowUtf8(root)));
+        return rig.Request("check_folder", std::move(fields));
+    };
+    const auto there = [](const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; };
+    CHECK(ErrorOf(rig.Request("check_folder")) == "expected {\"root\":string}");
+
+    const std::wstring base = TestOutputPath(L"check-folder");
+    std::filesystem::remove_all(base);
+    const std::wstring existing = base + L"\\existing";
+    std::filesystem::create_directories(existing);
+    const JsonValue kept = check(existing + L"\\");
+    CHECK(ErrorOf(kept).empty());
+    CHECK(IsBool(kept.Find("writable"), true));
+    CHECK_FALSE(kept.Find("reason"));
+    CHECK(there(existing));
+    CHECK(std::filesystem::is_empty(existing));
+
+    // Two levels that weren't there: made for the test, then gone again.
+    const JsonValue made = check(base + L"\\new\\clips");
+    CHECK(IsBool(made.Find("writable"), true));
+    CHECK_FALSE(there(base + L"\\new"));
+    CHECK(there(base));
+
+    // A file where a folder should be: refused, with the reason and the error.
+    const std::wstring file = base + L"\\file";
+    std::ofstream(file) << "a file, not a folder";
+    const JsonValue refused = check(file + L"\\clips");
+    CHECK(ErrorOf(refused).empty());
+    CHECK(IsBool(refused.Find("writable"), false));
+    const JsonValue* reason = refused.Find("reason");
+    CHECK((reason && reason->type == JsonValue::Type::String && reason->str == "missing"));
+    const JsonValue* code = refused.Find("error_code");
+    CHECK((code && code->type == JsonValue::Type::Number && code->num == ERROR_PATH_NOT_FOUND));
+    CHECK(refused.Find("controlled_folder_access"));
+    CHECK(there(file));
+    std::filesystem::remove_all(base);
 }
 
 TEST_CASE("engine pipe: an unknown request type answers ok:false") {
