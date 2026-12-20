@@ -273,8 +273,16 @@ TEST_CASE("save: a recording's toast names its length, in hours past one") {
     CHECK(RefusalOf(check) == FolderRefusal::kBlocked);
     check.error = ERROR_PATH_NOT_FOUND;
     CHECK(RefusalOf(check) == FolderRefusal::kMissing);
+    // Write-protected on a volume that says it is writable: something blocks the folder.
     check.error = ERROR_WRITE_PROTECT;
+    CHECK(RefusalOf(check) == FolderRefusal::kReadOnly);  // volume unknown
+    check.volume_read_only = 0;
+    CHECK(RefusalOf(check) == FolderRefusal::kBlocked);
+    check.volume_read_only = 1;
     CHECK(RefusalOf(check) == FolderRefusal::kReadOnly);
+    check.volume_read_only = -1;
+    check.error = ERROR_FILE_NOT_FOUND;  // what Controlled Folder Access gives
+    CHECK(RefusalOf(check) == FolderRefusal::kBlocked);
     SetToastLastResort(elsewhere, {L"D:\\Ombra", FolderRefusal::kFull});
     REQUIRE(LastResortText(L"record_saved", ToastLastResort(elsewhere), &text));
     CHECK(text.title == L"Recording saved to D:\\Ombra");
@@ -1071,9 +1079,31 @@ TEST_CASE("FolderRefusalContext: places the refused folder without naming a path
     refused.refusal    = "no_folder";
     refused.failed_dir = L"Z:\\nowhere";
     const auto context = FolderRefusalContext(refused);
-    REQUIRE(context.size() == 4);
+    REQUIRE(context.size() == 5);
     CHECK(context[0] == std::pair<std::string, std::string>{"failed_dir", "elsewhere"});
+    CHECK(context[4] == std::pair<std::string, std::string>{"volume_read_only", "unknown"});
     for (const auto& [key, value] : context) CHECK(value.find('\\') == std::string::npos);  // never a path
+    refused.refusal          = "not_writable";  // a folder that exists but refuses the file: same context
+    refused.volume_read_only = 0;
+    const auto not_writable = FolderRefusalContext(refused);
+    REQUIRE(not_writable.size() == 5);
+    CHECK(not_writable[4].second == "0");
+    refused.refusal = "full";
+    CHECK(FolderRefusalContext(refused).empty());
+}
+
+TEST_CASE("CheckFolder: asks the volume only for a write-protect refusal") {
+    // A file in place of the folder to create: refused with another error, so the volume isn't asked.
+    const std::wstring blocker = TestOutputPath(L"checkfolder-volume\\blocker");
+    REQUIRE(EnsureParentDir(blocker));
+    HANDLE h = CreateFileW(blocker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CloseHandle(h);
+    const FolderCheck check = CheckFolder(blocker + L"\\sub\\clip.mp4", 1);
+    CHECK(check.refusal == "no_folder");
+    CHECK(check.error != ERROR_WRITE_PROTECT);
+    CHECK(check.volume_read_only == -1);
+    CHECK(CheckFolder(TestOutputPath(L"checkfolder-volume\\ok\\clip.mp4"), 1).refusal.empty());
 }
 
 TEST_CASE("save: an output folder that can't take the clip writes it to the fallback and says so") {

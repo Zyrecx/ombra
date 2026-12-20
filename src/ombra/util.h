@@ -31,7 +31,12 @@ struct FolderCheck {
     std::string refusal;                  // "" when it takes the file, else "no_folder", "no_volume", "full", "not_writable"
     uint64_t    free_bytes = UINT64_MAX;  // the volume's room; UINT64_MAX when it couldn't be read
     DWORD       error      = 0;           // GetLastError of the call that refused; 0 for "full"
-    std::wstring failed_dir;              // "no_folder": the folder that couldn't be created
+    std::wstring failed_dir;              // "no_folder": the folder that couldn't be created;
+                                          // "not_writable": the folder that refused the file
+    // Whether the refusing folder's volume says it is read-only (FILE_READ_ONLY_VOLUME): 1 yes,
+    // 0 no, -1 unreadable or not asked (asked only for ERROR_WRITE_PROTECT, which alone doesn't
+    // say it: a filter driver can return it for a folder on a writable volume).
+    int8_t      volume_read_only = -1;
 };
 FolderCheck CheckFolder(const std::wstring& path, uint64_t bytes);
 

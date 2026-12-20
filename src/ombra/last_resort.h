@@ -16,6 +16,9 @@ struct FolderCheck;  // util.h
 // denied, Controlled folder access) or gave an error none of the others explains.
 enum class FolderRefusal : uint8_t { kBlocked, kFull, kMissing, kReadOnly };
 FolderRefusal RefusalOf(const FolderCheck& check);
+// "blocked", "full", "missing", "read_only": the names the notice log and the pipe use.
+const char*   RefusalName(FolderRefusal r);
+FolderRefusal RefusalFromName(const std::string& s);  // an unknown name is "blocked"
 
 // Where a folder that couldn't be created sits against the Videos folder, for a report that
 // carries no paths: "videos" (Videos itself), "in_videos" (below it), "above_videos" (one of its
@@ -30,8 +33,9 @@ const char* VideosPlace(const std::wstring& videos, const std::wstring& profile,
 // registry can't be read.
 std::string ControlledFolderAccessMode();
 // Why a folder refused, past its error code, as path-free key/value pairs for an error report:
-// where the folder that couldn't be created sits, whether Videos is there, where it lives, and
-// Controlled folder access. Empty unless `check` refused for "no_folder".
+// where the refusing folder sits, whether Videos is there, where it lives, Controlled folder
+// access and whether the volume is read-only. Empty unless `check` refused for "no_folder" or
+// "not_writable".
 std::vector<std::pair<std::string, std::string>> FolderRefusalContext(const FolderCheck& check);
 
 // The folder a file went to, empty when no last resort was needed, and why the output folder

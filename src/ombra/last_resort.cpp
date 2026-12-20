@@ -21,7 +21,11 @@ FolderRefusal RefusalOf(const FolderCheck& check) {
     switch (check.error) {
         case ERROR_DISK_FULL:
         case ERROR_HANDLE_DISK_FULL: return FolderRefusal::kFull;
-        case ERROR_WRITE_PROTECT:    return FolderRefusal::kReadOnly;
+        // Blocked when the volume says it is writable: a filter driver (an anti-ransomware tool)
+        // can return it for one folder. Defender's Controlled Folder Access gives
+        // ERROR_FILE_NOT_FOUND instead.
+        case ERROR_WRITE_PROTECT:
+            return check.volume_read_only == 0 ? FolderRefusal::kBlocked : FolderRefusal::kReadOnly;
         // The drive or share isn't there. Not ERROR_FILE_NOT_FOUND: a blocked folder can give it.
         case ERROR_PATH_NOT_FOUND:
         case ERROR_INVALID_DRIVE:
@@ -32,6 +36,22 @@ FolderRefusal RefusalOf(const FolderCheck& check) {
         case ERROR_DEVICE_NOT_CONNECTED: return FolderRefusal::kMissing;
         default: return FolderRefusal::kBlocked;
     }
+}
+
+const char* RefusalName(FolderRefusal r) {
+    switch (r) {
+        case FolderRefusal::kFull:     return "full";
+        case FolderRefusal::kMissing:  return "missing";
+        case FolderRefusal::kReadOnly: return "read_only";
+        default:                       return "blocked";
+    }
+}
+
+FolderRefusal RefusalFromName(const std::string& s) {
+    if (s == "full") return FolderRefusal::kFull;
+    if (s == "missing") return FolderRefusal::kMissing;
+    if (s == "read_only") return FolderRefusal::kReadOnly;
+    return FolderRefusal::kBlocked;
 }
 
 namespace {
@@ -119,7 +139,7 @@ std::string ControlledFolderAccessMode() {
 }
 
 std::vector<std::pair<std::string, std::string>> FolderRefusalContext(const FolderCheck& check) {
-    if (check.refusal != "no_folder") return {};
+    if (check.refusal != "no_folder" && check.refusal != "not_writable") return {};
     const std::wstring videos = KnownFolder(FOLDERID_Videos);
     std::vector<std::wstring> onedrive_roots;
     for (const wchar_t* name : {L"OneDrive", L"OneDriveConsumer", L"OneDriveCommercial"}) {
@@ -132,7 +152,8 @@ std::vector<std::pair<std::string, std::string>> FolderRefusalContext(const Fold
     return {{"failed_dir", FailedDirPlace(check.failed_dir, videos)},
             {"videos_exists", videos_there ? "1" : "0"},
             {"videos_place", VideosPlace(videos, KnownFolder(FOLDERID_Profile), onedrive_roots)},
-            {"controlled_folder_access", ControlledFolderAccessMode()}};
+            {"controlled_folder_access", ControlledFolderAccessMode()},
+            {"volume_read_only", check.volume_read_only < 0 ? "unknown" : check.volume_read_only ? "1" : "0"}};
 }
 
 std::vector<std::wstring> LastResortClipsDirs(uint64_t bytes) {

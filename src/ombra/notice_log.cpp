@@ -101,22 +101,6 @@ bool WriteFileLocked(const std::wstring& path, const NoticeFile& f) {
     return true;
 }
 
-const char* RefusalName(FolderRefusal r) {
-    switch (r) {
-        case FolderRefusal::kFull:     return "full";
-        case FolderRefusal::kMissing:  return "missing";
-        case FolderRefusal::kReadOnly: return "read_only";
-        default:                       return "blocked";
-    }
-}
-
-FolderRefusal RefusalFromName(const std::string& s) {
-    if (s == "full") return FolderRefusal::kFull;
-    if (s == "missing") return FolderRefusal::kMissing;
-    if (s == "read_only") return FolderRefusal::kReadOnly;
-    return FolderRefusal::kBlocked;
-}
-
 }  // namespace
 
 JsonValue NoticesToJson(const std::vector<Notice>& notices) {
