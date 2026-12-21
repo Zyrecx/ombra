@@ -1157,9 +1157,10 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
             for (const AddonListing& a : host_.List()) {
                 const AddonVersion& have = a.manifest.version;
                 if (a.dev || a.manifest.id != held->id || have >= *tagged || held->version > have) continue;
+                Log::Info("addons: link: %s: release %s holds version %s, installed %s", where.c_str(),
+                          out.release.c_str(), AddonVersionText(held->version).c_str(), AddonVersionText(have).c_str());
                 // Short: it shows on one line of the add-on's row.
-                error = "release " + out.release + " holds version " + AddonVersionText(held->version) +
-                        ", no newer than yours: its author has to fix it";
+                error = "Can't update: the author uploaded the old version by mistake.";
             }
         }
         if (out.offer && !update.empty() && out.offer->manifest.id != update) {

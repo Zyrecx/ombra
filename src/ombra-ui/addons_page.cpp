@@ -1665,7 +1665,7 @@ bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
             if (a.link.empty()) continue;
             a.newer.clear();
             link_update_ = a.id;
-            link_update_error_ = L"release v0.5.0 holds version " + a.version + L", no newer than yours: its author has to fix it";
+            link_update_error_ = L"Can't update: the author uploaded the old version by mistake.";
         }
         RebuildGroupRows(current_dpi_scale_);
         return true;
