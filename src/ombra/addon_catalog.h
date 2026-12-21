@@ -209,8 +209,9 @@ public:
     void CheckLinkReleases(int64_t unless_within_s = 0);
     // The same on a thread of its own, for a reply that shouldn't wait on GitHub; at most one runs.
     void CheckLinkReleasesInBackground(int64_t unless_within_s);
-    // The version out for link add-on `link` beyond `installed`, as last looked up; "" when none.
-    std::string NewerRelease(const std::string& link, const AddonVersion& installed);
+    // The version of `id` out at `link` beyond `installed`, as last looked up; "" when none. The
+    // release's tag says which, until a download has shown what its zip really holds.
+    std::string NewerRelease(const std::string& link, const std::string& id, const AddonVersion& installed);
     // The newest version the cached catalog lists of `id` beyond `installed`; "" when none.
     std::string NewerInCatalog(const std::string& id, const AddonVersion& installed);
 
@@ -232,7 +233,15 @@ private:
     HANDLE Begin();
     void   End(HANDLE stop);
     void   RefreshLists(HANDLE stop);
-    void   RememberReleases(const std::vector<std::pair<std::string, std::string>>& link_tags);
+    struct LinkRelease {
+        std::string              link, tag;
+        std::vector<std::string> assets;  // its files' SHA-256s, where GitHub lists them
+        // Once downloaded: the add-on its zip holds, whatever the tag says ("" before).
+        std::string  held_id;
+        AddonVersion held_version;
+        std::string  held_sha256;  // the zip's
+    };
+    void RememberReleases(const std::vector<LinkRelease>& releases);
 
     AddonHost&          host_;
     std::mutex          mutex_;

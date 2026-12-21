@@ -290,6 +290,8 @@ void SettingsScreen::CheckAddonUpdates() {
     addon_check_done_ = false;
     addon_check_failed_ = false;
     addon_check_note_.clear();
+    link_update_.clear();  // an Update that failed: this look may find it a new release
+    link_update_error_.clear();
     const uint32_t seq = ++addon_check_seq_;
     JsonValue req = JsonValue::MakeObject();
     req.Set("type", JsonValue::MakeStr("addon_check_updates"));
@@ -779,10 +781,11 @@ void SettingsScreen::BuildAddonsPage() {
                 const bool offered = addon_offer_ && addon_offer_->id == a.id;  // its card answers instead
                 if (!offered) row->controls.push_back(update);
                 if (link_update_ == a.id && link_update_busy_) row->status = ombra::TrF(L"Looking at {0}…", {a.link});
-                if (link_update_ == a.id && !link_update_error_.empty()) {
-                    row->status = link_update_error_;
-                    row->tone = AddonRow::Tone::Danger;
-                }
+            }
+            // Outlives the button: a release found to hold nothing newer is no longer offered.
+            if (link_update_ == a.id && !link_update_error_.empty()) {
+                row->status = link_update_error_;
+                row->tone = AddonRow::Tone::Danger;
             }
             switch_for(a, *row);
             // Uninstall: from the row's menu, then a question in place under the row.
@@ -1359,6 +1362,7 @@ void SettingsScreen::RequestLinkOffer(const std::wstring& link, const std::strin
             std::wstring error;
             if (!ReplyOk(resp, &error)) {
                 (update_id.empty() ? link_error_ : link_update_error_) = error;
+                if (!update_id.empty()) FetchAddonsAsync();  // the download may have shown there is no update
             } else if (!update_id.empty()) {
                 if (offer) {
                     ApplyAddonOfferReply(&*resp);
@@ -1656,6 +1660,16 @@ void SettingsScreen::BuildAddonsBrowsePage() {
 // --- Fixtures -----------------------------------------------------------------------------------
 
 bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
+    if (kind == "linkbehind") {  // Update pressed: the release holds no newer version, so none is offered
+        for (AddonView& a : addons_) {
+            if (a.link.empty()) continue;
+            a.newer.clear();
+            link_update_ = a.id;
+            link_update_error_ = L"release v0.5.0 holds version " + a.version + L", no newer than yours: its author has to fix it";
+        }
+        RebuildGroupRows(current_dpi_scale_);
+        return true;
+    }
     auto strs = [](std::initializer_list<const char*> items) {
         JsonValue arr = JsonValue::MakeArray();
         for (const char* s : items) arr.arr.push_back(JsonValue::MakeStr(s));

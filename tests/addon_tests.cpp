@@ -1987,15 +1987,19 @@ TEST_CASE("addons links: a repo's latest release installs, remembers its repo, a
     fs::create_directories(gh / "alice" / "stub-link");
     fs::create_directories(gh / "bob");
 
-    ZipWriter zip;
-    for (const fs::directory_entry& e : fs::recursive_directory_iterator(folder)) {
-        if (!e.is_regular_file()) continue;
-        std::ifstream in(e.path(), std::ios::binary);
-        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        zip.Add("stub-link/" + fs::relative(e.path(), folder).generic_string(), bytes);
-    }
-    zip.Finish();
-    REQUIRE(zip.Write((gh / "alice" / "stub-link" / "stub-link.zip").wstring()));
+    ZipWriter  zip;
+    const auto pack = [&] {
+        zip = ZipWriter();
+        for (const fs::directory_entry& e : fs::recursive_directory_iterator(folder)) {
+            if (!e.is_regular_file()) continue;
+            std::ifstream in(e.path(), std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            zip.Add("stub-link/" + fs::relative(e.path(), folder).generic_string(), bytes);
+        }
+        zip.Finish();
+        REQUIRE(zip.Write((gh / "alice" / "stub-link" / "stub-link.zip").wstring()));
+    };
+    pack();
     const auto release = [&](const std::string& tag) {
         WriteText(gh / "alice" / "stub-link.json",
                   R"({"tag_name":")" + tag + R"(","assets":[{"name":"stub-link.zip","size":)" +
@@ -2036,18 +2040,44 @@ TEST_CASE("addons links: a repo's latest release installs, remembers its repo, a
     for (const AddonListing& a : rig.host.List())
         if (a.manifest.id == "stub-link") listed = a.link == "github.com/Alice/stub-link";
     CHECK(listed);
-    CHECK(catalogs.NewerRelease("github.com/Alice/stub-link", *ParseAddonVersion("0.1.0")).empty());
+    const auto newer = [&](const char* installed, const char* of = "stub-link") {
+        return catalogs.NewerRelease("github.com/alice/STUB-link", of, *ParseAddonVersion(installed));
+    };
+    CHECK(newer("0.1.0").empty());
 
     // A newer release is noticed by the release check, and offered only for the add-on it updates.
     release("v0.2.0");
     catalogs.CheckLinkReleases();
-    CHECK(catalogs.NewerRelease("github.com/Alice/stub-link", *ParseAddonVersion("0.1.0")) == "0.2.0");
-    CHECK(catalogs.NewerRelease("github.com/alice/STUB-link", *ParseAddonVersion("0.2.0")).empty());
+    CHECK(newer("0.1.0") == "0.2.0");
+    CHECK(newer("0.2.0").empty());
     CHECK_FALSE(catalogs.Link("github.com/bob/stub-link", "stub-link", error));
     CHECK(error == "stub-link didn't come from github.com/bob/stub-link");
     CHECK_FALSE(catalogs.Link("github.com/alice/stub-link", "stub-link", error));  // the zip is still 0.1.0
-    CHECK_FALSE(error.empty());
+    CHECK(error == "release v0.2.0 holds version 0.1.0, no newer than yours: its author has to fix it");
     CHECK((!fs::exists(AddonStagingRoot()) || fs::is_empty(AddonStagingRoot())));
+
+    // What that zip held is remembered, past another check; the repo's other add-ons aren't judged by it.
+    CHECK(newer("0.1.0").empty());
+    catalogs.CheckLinkReleases();
+    CHECK(newer("0.1.0").empty());
+    CHECK(newer("0.1.0", "another") == "0.2.0");
+
+    // The zip replaced under the same tag is news; still behind its tag, it installs and stays quiet.
+    RewriteFile(folder / "addon.json", R"("version":"0.1.0")", R"("version":"0.1.5")");
+    pack();
+    release("v0.2.0");
+    catalogs.CheckLinkReleases();
+    CHECK(newer("0.1.0") == "0.2.0");
+    linked = catalogs.Link("github.com/alice/stub-link", "stub-link", error);
+    REQUIRE_MESSAGE(linked, error);
+    REQUIRE(linked->offer);
+    REQUIRE_MESSAGE(rig.host.Install(linked->offer->token, id, error), error);
+    CHECK(newer("0.1.5").empty());
+    catalogs.CheckLinkReleases();
+    CHECK(newer("0.1.5").empty());
+    release("v0.3.0");  // so is a new tag
+    catalogs.CheckLinkReleases();
+    CHECK(newer("0.1.5") == "0.3.0");
 
     // A list link keeps the list; removing it forgets it.
     WriteText(gh / "list.json",

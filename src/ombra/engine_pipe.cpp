@@ -1872,7 +1872,7 @@ JsonValue PipeRequest::OnAddonList() {
             if (!a.missing_setting.empty()) entry.Set("missing_setting", JsonValue::MakeStr(a.missing_setting));
             if (!a.link.empty()) {
                 entry.Set("link", JsonValue::MakeStr(a.link));
-                const std::string newer = api->addon_catalog ? api->addon_catalog->NewerRelease(a.link, m.version) : "";
+                const std::string newer = api->addon_catalog ? api->addon_catalog->NewerRelease(a.link, m.id, m.version) : "";
                 if (!newer.empty()) entry.Set("newer", JsonValue::MakeStr(newer));
             } else if (!a.dev && !a.source.empty() && a.source == NarrowUtf8(AddonCatalogSource())) {
                 // From the catalog: it may update by itself ("updates"), else waits on Update.
