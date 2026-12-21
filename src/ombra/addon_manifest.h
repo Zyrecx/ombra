@@ -34,6 +34,17 @@ struct AddonVersion {
 std::optional<AddonVersion> ParseAddonVersion(const std::string& text);
 std::string                 AddonVersionText(const AddonVersion& v);
 
+// What an add-on runs against.
+struct AddonPlatform {
+    int          api_max = 0;  // the newest API version it speaks
+    AddonVersion ombra;
+};
+// This Ombra: protocol.h's API version and version.h's AppVersion.
+const AddonPlatform& ThisAddonPlatform();
+// Why an add-on needing `api` and `min_ombra` is too new for `platform` ("it needs ..."); empty: it isn't.
+std::string AddonTooNew(int api, const std::optional<AddonVersion>& min_ombra,
+                        const AddonPlatform& platform = ThisAddonPlatform());
+
 // Lowercase ASCII letters and digits in parts joined by single dots or hyphens, 1 to
 // kAddonIdMaxChars: "motion-blur", "ombra.league".
 bool ValidAddonId(const std::string& id);
@@ -119,6 +130,7 @@ struct AddonManifest {
     std::string                  author;
     std::string                  description;
     int                          api = 0;      // lowest Ombra API version it needs
+    std::optional<AddonVersion>  min_ombra;    // lowest Ombra it needs, for what came without a new API version
     std::string                  entry;        // the exe, relative to its folder, '\' separated
     AddonScopes                  scopes = 0;
     AddonAccess                  access = AddonAccess::kConfined;
@@ -146,11 +158,14 @@ bool CheckAddonSettingValues(const AddonManifest& m, const JsonValue& values, st
 const AddonSetting* MissingRequiredSetting(const AddonManifest& m, const JsonValue& values);
 
 // Parses addon.json's text. nullopt with `error` set (one plain sentence) when it isn't a valid
-// manifest. Skins (`"type":"skin"`) are refused for now: nothing reads them yet.
-std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::string& error);
+// manifest, or needs a newer Ombra than `platform` (AddonTooNew's text). Skins (`"type":"skin"`) are
+// refused for now: nothing reads them yet.
+std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::string& error,
+                                                const AddonPlatform& platform = ThisAddonPlatform());
 
-// Reads and parses `<dir>\addon.json`, as ParseAddonManifest.
-std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::string& error);
+// Reads and parses `<dir>\addon.json`, as ParseAddonManifest; a mistake in it reads "addon.json: ...".
+std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::string& error,
+                                               const AddonPlatform& platform = ThisAddonPlatform());
 
 struct InstalledAddon {
     AddonManifest manifest;
@@ -161,9 +176,9 @@ struct InstalledAddon {
 
 // The add-ons under `root` (`<root>\<id>\<version>\addon.json`), the highest valid version of
 // each id, sorted by id. A folder whose manifest is invalid, names another id or version than its
-// folders, or needs a newer API than `api_max` is skipped with a log line. A missing root is no
+// folders, or needs a newer Ombra than `platform` is skipped with a log line. A missing root is no
 // add-ons.
-std::vector<InstalledAddon> ScanAddons(const std::wstring& root, int api_max);
+std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlatform& platform = ThisAddonPlatform());
 
 // `<data_dir>\addons`, or empty when data_dir is unresolvable.
 std::wstring AddonsRoot();

@@ -73,6 +73,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -2037,8 +2038,13 @@ JsonValue PipeRequest::OnAddonCatalog() {
         for (const AddonCatalogEntry& e : catalog.entries) {
             if (std::find(seen.begin(), seen.end(), e.id) != seen.end()) continue;
             seen.push_back(e.id);
-            const AddonCatalogEntry* newest = NewestAddonEntry(catalog, e.id, kApiVersionMax);
-            if (!newest) continue;
+            const AddonCatalogEntry* newest = NewestAddonEntry(catalog, e.id);
+            const bool               runs   = newest != nullptr;
+            // Every version is too new: listed all the same, by the one a small Ombra update may reach.
+            if (!runs)
+                for (const AddonCatalogEntry& v : catalog.entries)
+                    if (v.id == e.id && (!newest || std::tie(v.api, v.min_ombra) < std::tie(newest->api, newest->min_ombra)))
+                        newest = &v;
             const AddonCatalogText text = LocalizedCatalogText(*newest, language);
             JsonValue              item = JsonValue::MakeObject();
             if (!source.empty()) item.Set("source", JsonValue::MakeStr(source));
@@ -2052,6 +2058,10 @@ JsonValue PipeRequest::OnAddonCatalog() {
             item.Set("size", JsonValue::MakeNum(static_cast<double>(newest->size)));
             if (newest->published_unix)
                 item.Set("published", JsonValue::MakeNum(static_cast<double>(newest->published_unix)));
+            if (!runs) {
+                const bool known = newest->min_ombra && *newest->min_ombra > ThisAddonPlatform().ombra;
+                item.Set("needs_ombra", JsonValue::MakeStr(known ? AddonVersionText(*newest->min_ombra) : std::string()));
+            }
             list.arr.push_back(std::move(item));
         }
     };

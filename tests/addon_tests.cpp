@@ -143,7 +143,7 @@ TEST_CASE("addons: required fields and their shapes") {
     CHECK_FALSE(Parse("not json", &error));
     CHECK(error.find("JSON") != std::string::npos);
     CHECK_FALSE(Parse("[]"));
-    CHECK_FALSE(Parse(R"({"type":"skin"})", &error));
+    CHECK_FALSE(Parse(R"({"api":1,"type":"skin"})", &error));
     CHECK(error.find("skin") != std::string::npos);
     for (const char* field : {"id", "name", "version", "author", "api", "entry"}) {
         // Drop one field from an otherwise valid manifest by renaming its key.
@@ -260,6 +260,36 @@ TEST_CASE("addons settings: l10n translates what it can and warns about the rest
     CHECK(LocalizedAddonManifest(*m, "en").settings[1].title == "Weighting");
 }
 
+TEST_CASE("addons: one made for a newer Ombra says which, before anything else in it is judged") {
+    const AddonPlatform now{1, {0, 4, 1}};
+    std::string         error;
+    const auto          why = [&](const std::string& text) {
+        CHECK_FALSE(ParseAddonManifest(text, error, now));
+        return error;
+    };
+    const auto fits = ParseAddonManifest(ManifestWith("a", "1.0.0", R"(,"min_ombra":"0.4.1")"), error, now);
+    REQUIRE_MESSAGE(fits, error);
+    CHECK(fits->min_ombra == AddonVersion{0, 4, 1});
+    CHECK(why(ManifestWith("a", "1.0.0", R"(,"min_ombra":"0.4.2")")) == "it needs Ombra 0.4.2 or newer");
+    // A type, an id and a scope this Ombra would refuse.
+    CHECK(why(R"({"api":1,"min_ombra":"0.10.0","type":"theme","id":"A B","scopes":["overlay"]})") ==
+          "it needs Ombra 0.10.0 or newer");
+    CHECK(why(R"({"api":2,"scopes":["overlay"]})") == "it needs a newer Ombra");
+    CHECK(why(R"({"api":2,"min_ombra":"0.5.0"})") == "it needs Ombra 0.5.0 or newer");
+    for (const char* bad : {R"("0.4")", R"("v0.4.2")", "4", "null", R"("")"})
+        CHECK(why(ManifestWith("a", "1.0.0", std::string(R"(,"min_ombra":)") + bad)).find("min_ombra") != std::string::npos);
+
+    // Read from a folder, only a mistake is put down to addon.json.
+    const fs::path dir = fs::path(TestOutputPath(L"addons-too-new"));
+    WriteText(dir / "addon.json", R"({"api":2})");
+    CHECK_FALSE(ReadAddonManifest(dir.wstring(), error, now));
+    CHECK(error == "it needs a newer Ombra");
+    WriteText(dir / "addon.json", R"({"api":1})");
+    CHECK_FALSE(ReadAddonManifest(dir.wstring(), error, now));
+    CHECK(error == "addon.json: \"id\" is missing");
+    CHECK(ThisAddonPlatform().ombra > AddonVersion{0, 0, 0});
+}
+
 TEST_CASE("addons: the scan keeps the highest valid version of each id") {
     const fs::path root = fs::path(TestOutputPath(L"addons-scan"));
     fs::remove_all(root);
@@ -279,7 +309,7 @@ TEST_CASE("addons: the scan keeps the highest valid version of each id") {
     WriteText(root / "watermark" / "0.1.0" / "addon.json", ManifestWith("watermark", "0.1.0"));
     fs::create_directories(root / "empty" / "1.0.0");
 
-    const std::vector<InstalledAddon> found = ScanAddons(root.wstring(), 1);
+    const std::vector<InstalledAddon> found = ScanAddons(root.wstring(), {1, {0, 4, 0}});
     REQUIRE(found.size() == 2);
     CHECK(found[0].manifest.id == "motion-blur");
     CHECK(found[0].manifest.version == AddonVersion{1, 10, 0});
@@ -287,9 +317,9 @@ TEST_CASE("addons: the scan keeps the highest valid version of each id") {
     CHECK(found[0].entry_path == (root / "motion-blur" / "1.10.0").wstring() + L"\\bin\\blur.exe");
     CHECK(found[1].manifest.id == "watermark");
 
-    CHECK(ScanAddons(root.wstring(), 9).size() == 3);  // "future" fits a newer API
-    CHECK(ScanAddons((root / "missing").wstring(), 1).empty());
-    CHECK(ScanAddons(L"", 1).empty());
+    CHECK(ScanAddons(root.wstring(), {9, {0, 4, 0}}).size() == 3);  // "future" fits a newer API
+    CHECK(ScanAddons((root / "missing").wstring()).empty());
+    CHECK(ScanAddons(L"").empty());
 }
 
 TEST_CASE("addons: an isolated instance keeps its add-ons in its own folder") {
@@ -314,7 +344,7 @@ InstalledAddon InstallStub(const std::string& id, const std::string& instruction
     WriteText(dir / "addon.json", R"({"id":")" + id + R"(","name":"Stub","version":"1.0.0","author":"Tests","api":1,)"
                                   R"("entry":"stub.exe",)" + triggers +
                                   (full_access ? R"(,"access":"full")" : "") + "}");
-    for (InstalledAddon& a : ScanAddons(AddonsRoot(), 1))
+    for (InstalledAddon& a : ScanAddons(AddonsRoot()))
         if (a.manifest.id == id) return a;
     FAIL("the stub add-on didn't scan");
     return {};

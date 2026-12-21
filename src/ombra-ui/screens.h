@@ -997,6 +997,7 @@ private:
         std::wstring name, author, description;
         std::string  source;              // "" the official catalog, else the list it came from
         bool         full_access = false; // what the list says; the downloaded manifest decides
+        std::optional<std::wstring> needs_ombra;  // too new for this Ombra: the version it needs, "" unsaid
     };
     // A list of add-ons someone shares, added from a link: its add-ons browse as a run of their own.
     struct CatalogSource {

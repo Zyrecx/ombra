@@ -130,11 +130,18 @@ TEST_CASE("addon catalog: the newest version this Ombra runs") {
     const auto c = Parse(Catalog(Entry("a", "1.2.0") + "," + Entry("a", "1.10.0") + "," + Entry("a", "2.0.0", "", 9) +
                                  "," + Entry("b", "0.1.0")));
     REQUIRE(c);
-    const AddonCatalogEntry* a = NewestAddonEntry(*c, "a", 1);
+    const AddonCatalogEntry* a = NewestAddonEntry(*c, "a", {1, {0, 4, 0}});
     REQUIRE(a);
     CHECK(a->version == AddonVersion{1, 10, 0});
-    CHECK(NewestAddonEntry(*c, "a", 9)->version == AddonVersion{2, 0, 0});
-    CHECK_FALSE(NewestAddonEntry(*c, "c", 9));
+    CHECK(NewestAddonEntry(*c, "a", {9, {0, 4, 0}})->version == AddonVersion{2, 0, 0});
+    CHECK_FALSE(NewestAddonEntry(*c, "c", {9, {0, 4, 0}}));
+
+    const auto later = Parse(Catalog(Entry("a", "1.0.0") + "," + Entry("a", "1.1.0", ",\"min_ombra\":\"0.4.2\"") + "," +
+                                     Entry("a", "1.2.0", ",\"min_ombra\":\"soon\"")));
+    REQUIRE(later);
+    CHECK(later->warnings.size() == 1);
+    CHECK(NewestAddonEntry(*later, "a", {1, {0, 4, 1}})->version == AddonVersion{1, 0, 0});
+    CHECK(NewestAddonEntry(*later, "a", {1, {0, 4, 2}})->version == AddonVersion{1, 1, 0});
 }
 
 TEST_CASE("addon catalog: text in Ombra's language") {

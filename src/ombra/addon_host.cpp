@@ -363,7 +363,7 @@ void AddonHost::Scan() {
         offers_.clear();
     }
     RemoveFolder(AddonStagingRoot());
-    std::vector<InstalledAddon> found = ScanAddons(AddonsRoot(), kApiVersionMax);
+    std::vector<InstalledAddon> found = ScanAddons(AddonsRoot());
     std::vector<AddonDevLink>   links = LoadAddonDevLinks();
     // An installed add-on owns its id: its data folder, its sandbox and its approval.
     std::erase_if(links, [&](const AddonDevLink& l) {
@@ -391,14 +391,7 @@ bool AddonHost::LinkDev(const std::wstring& folder, AddonManifest& manifest, std
     }
     const std::wstring dir = fs::weakly_canonical(folder, ec).wstring();
     std::optional<AddonManifest> m = ReadAddonManifest(dir, error);
-    if (!m) {
-        error = "addon.json: " + error;
-        return false;
-    }
-    if (m->api > kApiVersionMax) {
-        error = "it needs API " + std::to_string(m->api) + "; this Ombra speaks up to " + std::to_string(kApiVersionMax);
-        return false;
-    }
+    if (!m) return false;
     if (GetFileAttributesW((dir + L"\\" + WideFromUtf8(m->entry)).c_str()) == INVALID_FILE_ATTRIBUTES) {
         error = "its entry, " + m->entry + ", isn't in the folder (build it first)";
         return false;
@@ -581,10 +574,6 @@ std::vector<AddonListing> AddonHost::List() const {
         entry.dev_folder = link.folder;
         std::string                  error;
         std::optional<AddonManifest> m = ReadAddonManifest(link.folder, error);
-        if (m && m->api > kApiVersionMax) {
-            error = "it needs a newer Ombra";
-            m.reset();
-        }
         if (m && std::any_of(out.begin(), out.begin() + installed, [&](const AddonListing& e) { return e.manifest.id == m->id; })) {
             error = "an installed add-on has the same id";
             m.reset();
@@ -719,10 +708,7 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
         return std::nullopt;
     }
     // A folder that isn't an add-on isn't copied. The copy is read again: it is what installs.
-    if (!ReadAddonManifest(folder, error)) {
-        error = "addon.json: " + error;
-        return std::nullopt;
-    }
+    if (!ReadAddonManifest(folder, error)) return std::nullopt;
     const std::wstring staging = AddonStagingRoot();
     Offer              offer;
     offer.token = RandomToken();
@@ -745,14 +731,7 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
     }
     if (!CopyAddonFolder(folder, offer.dir, AddonFolderSource::kInstall, error)) return fail();
     std::optional<AddonManifest> m = ReadAddonManifest(offer.dir, error);
-    if (!m) {
-        error = "addon.json: " + error;
-        return fail();
-    }
-    if (m->api > kApiVersionMax) {
-        error = "it needs a newer Ombra";
-        return fail();
-    }
+    if (!m) return fail();
     for (const std::string& w : m->warnings) Log::Warn("addons: install: %s: %s", m->id.c_str(), w.c_str());
     std::error_code    entry_ec;
     const std::wstring entry = offer.dir + L"\\" + WideFromUtf8(m->entry);
@@ -1330,11 +1309,8 @@ bool AddonHost::RunClipAction(const std::string& id, const std::string& asked_ac
         };
         if (!dev_enabled_ || !dev_enabled_()) return refuse(kAddonDevOffError);
         std::optional<AddonManifest> manifest = ReadAddonManifest(dev_folder, error);
-        if (!manifest) return refuse("addon.json: " + error);
+        if (!manifest) return refuse(error);
         if (manifest->id != id) return refuse("its addon.json now says it is \"" + manifest->id + "\": link the folder again");
-        if (manifest->api > kApiVersionMax)
-            return refuse("it needs API " + std::to_string(manifest->api) + "; this Ombra speaks up to " +
-                          std::to_string(kApiVersionMax));
         if (action.empty() && !manifest->clip_actions.empty()) action = manifest->clip_actions.front().id;
         if (!ClipActionOf(*manifest, action)) return refuse("that add-on has no such clip action");
         // Its card and `ombra addon run` show what its manifest lost (an l10n mistake).

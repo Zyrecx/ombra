@@ -340,7 +340,7 @@
 //                      last run's log and copy; its sandbox and settings stay. Refused while it runs.
 //   addon_catalog   -> {"refresh"?:bool}
 //                   <- {"ok":true, "addons":[{"addon", "version", "name", "author", "description",
-//                       "group"?, "size", "published"?, "source"?, "access"?}],
+//                       "group"?, "size", "published"?, "source"?, "access"?, "needs_ombra"?}],
 //                       "sources":[{"id", "name", "author", "url"}], "fetched"?:number,
 //                       "fetch_error"?:string, "missing"?:true} | {"ok":false, "error":string}
 //                      The cached catalog's and the kept lists' newest runnable version of each
@@ -348,6 +348,8 @@
 //                      and looks up link add-ons' latest releases. "missing": the catalog's address
 //                      answers 404 (nothing published there). "source": the kept list it is from
 //                      (none: the catalog); "access": what the list says, the download decides.
+//                      "needs_ombra": every version of it is too new for this Ombra; the version
+//                      it needs, "" when the list doesn't say.
 //   addon_link      -> {"link":string, "addon"?:string}
 //                   <- addon_install_offer's reply plus "release" (the tag) | {"ok":true} (a list
 //                      kept) | {"ok":false, "error":string}

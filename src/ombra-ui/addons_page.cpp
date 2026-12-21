@@ -1150,6 +1150,7 @@ void SettingsScreen::ApplyCatalogReply(const JsonValue* resp) {
             c.description = Wide(o, "description");
             c.source = Narrow(o, "source");
             c.full_access = Narrow(o, "access") == "full";
+            if (o.Find("needs_ombra")) c.needs_ombra = Wide(o, "needs_ombra");
             catalog_.push_back(std::move(c));
         }
     }
@@ -1565,6 +1566,12 @@ void SettingsScreen::BuildAddonsBrowsePage() {
                 row->status = Tr(L"Downloading and checking it…");
                 button->label = Tr(L"Cancel");
                 button->on_click = [this, refresh] { CancelCatalogFetch(); refresh(); };
+            } else if (c.needs_ombra && (installed == addons_.end() || newer)) {
+                row->status = c.needs_ombra->empty()
+                                  ? std::wstring(Tr(L"Needs a newer " OMBRA_PRODUCT_NAME))
+                                  : ombra::TrF(L"Needs " OMBRA_PRODUCT_NAME " {0} or newer", {*c.needs_ombra});
+                row->tone = Tone::Warning;
+                button = nullptr;
             } else if (const auto why = catalog_refusals_.find(c.id); why != catalog_refusals_.end()) {
                 row->status = why->second;
                 row->tone = Tone::Danger;
@@ -1921,6 +1928,8 @@ bool SettingsScreen::SeedCatalogForSnapshot(const std::string& state) {
         entry("callout-captions", "0.3.1", "clips", "Callout captions", "Writes what was said in a clip as captions you can burn in.");
         entry("motion-blur", "1.1.0", "playing", "Motion blur", "Smooths fast pans in saved clips.");
         entry("session-notes", "0.2.0", "", "Session notes", "A note per play session, kept beside its clips.");
+        for (JsonValue& e : list.arr)
+            if (Narrow(e, "addon") == "callout-captions") e.Set("needs_ombra", JsonValue::MakeStr("0.4.2"));
         if (state.rfind("listed", 0) == 0) {
             entry("valorant-rounds", "1.0.0", "", "VALORANT round markers", "Marks each round's start and result on the clip timeline.");
             entry("obs-bridge", "1.0.0", "", "OBS bridge", "Starts an OBS recording when Ombra saves a clip.");

@@ -97,7 +97,14 @@ std::optional<AddonCatalogEntry> ParseEntry(const JsonValue& v, std::string& why
         why = "has no valid \"api\"";
         return std::nullopt;
     }
-    e.api                = static_cast<int>(*api);
+    e.api = static_cast<int>(*api);
+    if (const JsonValue* min_ombra = v.Find("min_ombra")) {
+        if (min_ombra->type == JsonValue::Type::String) e.min_ombra = ParseAddonVersion(min_ombra->str);
+        if (!e.min_ombra) {
+            why = "has a \"min_ombra\" that isn't MAJOR.MINOR.PATCH";
+            return std::nullopt;
+        }
+    }
     const JsonValue* url = Member(v, "url", JsonValue::Type::String);
     if (!url || !ValidUrlText(url->str)) {
         why = "has no valid \"url\"";
@@ -520,10 +527,11 @@ std::optional<AddonCatalog> ParseAddonCatalog(const std::string& text, std::stri
     return catalog;
 }
 
-const AddonCatalogEntry* NewestAddonEntry(const AddonCatalog& catalog, const std::string& id, int api_max) {
+const AddonCatalogEntry* NewestAddonEntry(const AddonCatalog& catalog, const std::string& id, const AddonPlatform& platform) {
     const AddonCatalogEntry* best = nullptr;
     for (const AddonCatalogEntry& e : catalog.entries)
-        if (e.id == id && e.api <= api_max && (!best || e.version > best->version)) best = &e;
+        if (e.id == id && (!best || e.version > best->version) && AddonTooNew(e.api, e.min_ombra, platform).empty())
+            best = &e;
     return best;
 }
 
@@ -761,8 +769,8 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
                              : "that list no longer has that add-on: refresh it";
         return std::nullopt;
     }
-    if (entry->api > kApiVersionMax) {
-        error = "it needs a newer Ombra";
+    if (std::string why = AddonTooNew(entry->api, entry->min_ombra); !why.empty()) {
+        error = std::move(why);
         return std::nullopt;
     }
     if (!AddonCatalogAllowed()) {
@@ -838,7 +846,7 @@ const char* AddonAutoUpdateOfferRefusal(const AddonInstallOffer& offer) {
 
 std::string AddonCatalogService::NewerInCatalog(const std::string& id, const AddonVersion& installed) {
     const std::optional<AddonCatalog> catalog = LoadCachedAddonCatalog(nullptr);
-    const AddonCatalogEntry*          newest  = catalog ? NewestAddonEntry(*catalog, id, kApiVersionMax) : nullptr;
+    const AddonCatalogEntry*          newest  = catalog ? NewestAddonEntry(*catalog, id) : nullptr;
     return newest && installed < newest->version ? AddonVersionText(newest->version) : std::string();
 }
 
@@ -873,7 +881,7 @@ AddonCatalogService::UpdateCheck AddonCatalogService::CheckUpdates(bool updates_
         std::optional<AddonVersion> installed;
         for (const InstalledAddon& a : host_.Installed())
             if (a.manifest.id == approval.id) installed = a.manifest.version;
-        const AddonCatalogEntry* entry = NewestAddonEntry(*catalog, approval.id, kApiVersionMax);
+        const AddonCatalogEntry* entry = NewestAddonEntry(*catalog, approval.id);
         if (!installed || !entry || !(*installed < entry->version)) continue;
         const std::string what = approval.id + " " + AddonVersionText(entry->version);
         if (const char* why = AddonAutoUpdateRefusal(approval, updates_on, *entry, now)) {

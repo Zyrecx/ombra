@@ -6,7 +6,7 @@
 //
 //   {"catalog": 1, "addons": [{"id": "motion-blur", "version": "1.0.0", "api": 1, "type": "addon",
 //     "url": "https://github.com/.../motion-blur-1.0.0.zip", "size": 123456, "sha256": "<hex>",
-//     "published": "2026-12-20T12:00:00Z", "group": "playing", "name": "Motion blur", "author": "Ombra",
+//     "min_ombra": "0.4.2", "published": "2026-12-20T12:00:00Z", "group": "playing", "name": "Motion blur", "author": "Ombra",
 //     "description": "...", "access": "confined", "l10n": {"pt-BR": {"name": "...", "description": "..."}}}]}
 //
 // Name, author, description, access and l10n are only for browsing; the manifest inside the zip is
@@ -59,6 +59,7 @@ struct AddonCatalogEntry {
     std::string  id;
     AddonVersion version;
     int          api = 0;
+    std::optional<AddonVersion> min_ombra;  // with `api`, as the manifest's: checked before downloading
     std::string  url;
     uint64_t     size = 0;
     std::string  sha256;  // lowercase hex
@@ -80,8 +81,9 @@ struct AddonCatalog {
 // nullopt with `error` (one sentence) when the text isn't a catalog this Ombra reads.
 std::optional<AddonCatalog> ParseAddonCatalog(const std::string& text, std::string& error);
 
-// The highest version of `id` that needs no newer API than `api_max`, or null.
-const AddonCatalogEntry* NewestAddonEntry(const AddonCatalog& catalog, const std::string& id, int api_max);
+// The highest version of `id` that isn't too new for `platform`, or null.
+const AddonCatalogEntry* NewestAddonEntry(const AddonCatalog& catalog, const std::string& id,
+                                          const AddonPlatform& platform = ThisAddonPlatform());
 
 // `entry`'s browsing text in `language`: exact code, then its base language, then its own.
 AddonCatalogText LocalizedCatalogText(const AddonCatalogEntry& entry, const std::string& language);

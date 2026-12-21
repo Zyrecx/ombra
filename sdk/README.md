@@ -57,7 +57,8 @@ itself.
 | `name`, `author` | 1-64 bytes of visible UTF-8. |
 | `version` | `MAJOR.MINOR.PATCH`. |
 | `description` | Optional, at most 500 bytes. |
-| `api` | The lowest API version the add-on needs (`ombra::kApiVersion`). An Ombra too old for it skips the add-on. |
+| `api` | The lowest API version the add-on needs (`ombra::kApiVersion`). An Ombra too old for it refuses the add-on. |
+| `min_ombra` | Optional: the lowest Ombra version the add-on needs, as `MAJOR.MINOR.PATCH`. Set it when you use something a later Ombra added without a new API version, such as a new scope: an older Ombra then says which version it needs. |
 | `entry` | The exe, as a path inside the folder. |
 | `scopes` | What it may ask Ombra for (below). |
 | `access` | `"confined"` (default) or `"full"` (below). |

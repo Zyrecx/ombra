@@ -4,7 +4,9 @@
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
+#include "ombra/protocol.h"
 #include "ombra/util.h"
+#include "ombra/version.h"
 
 #include <algorithm>
 #include <cctype>
@@ -392,7 +394,20 @@ const char* AddonScopeName(AddonScope scope) {
     return "?";
 }
 
-std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::string& error) {
+const AddonPlatform& ThisAddonPlatform() {
+    static const AddonPlatform platform{kApiVersionMax, ParseAddonVersion(AppVersion()).value_or(AddonVersion{})};
+    return platform;
+}
+
+std::string AddonTooNew(int api, const std::optional<AddonVersion>& min_ombra, const AddonPlatform& platform) {
+    if (min_ombra && *min_ombra > platform.ombra) return "it needs Ombra " + AddonVersionText(*min_ombra) + " or newer";
+    if (api > platform.api_max) return "it needs a newer Ombra";
+    return {};
+}
+
+// `too_new`: the manifest itself may be fine, for a newer Ombra.
+static std::optional<AddonManifest> ParseManifest(const std::string& text, std::string& error,
+                                                  const AddonPlatform& platform, bool& too_new) {
     JsonValue root;
     try {
         root = ParseJson(text);
@@ -406,6 +421,27 @@ std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::st
     }
 
     AddonManifest m;
+    // First: what a newer Ombra added (a scope, a trigger) would otherwise be refused as a mistake.
+    const JsonValue* api = root.Find("api");
+    if (!api || api->type != JsonValue::Type::Number || !(api->num >= 1 && api->num <= 1e6) ||
+        api->num != static_cast<double>(static_cast<int>(api->num))) {
+        error = "\"api\" must be the lowest Ombra API version the add-on needs, a whole number from 1";
+        return std::nullopt;
+    }
+    m.api = static_cast<int>(api->num);
+    if (const JsonValue* min_ombra = root.Find("min_ombra")) {
+        if (min_ombra->type == JsonValue::Type::String) m.min_ombra = ParseAddonVersion(min_ombra->str);
+        if (!m.min_ombra) {
+            error = "\"min_ombra\" must be the lowest Ombra version the add-on needs, as MAJOR.MINOR.PATCH";
+            return std::nullopt;
+        }
+    }
+    if (std::string why = AddonTooNew(m.api, m.min_ombra, platform); !why.empty()) {
+        error   = std::move(why);
+        too_new = true;
+        return std::nullopt;
+    }
+
     const std::optional<std::string> type = StringOf(root, "type", error, false);
     if (!type) return std::nullopt;
     if (*type == "skin") {
@@ -458,14 +494,6 @@ std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::st
         return std::nullopt;
     }
     m.description = *description;
-
-    const JsonValue* api = root.Find("api");
-    if (!api || api->type != JsonValue::Type::Number || !(api->num >= 1 && api->num <= 1e6) ||
-        api->num != static_cast<double>(static_cast<int>(api->num))) {
-        error = "\"api\" must be the lowest Ombra API version the add-on needs, a whole number from 1";
-        return std::nullopt;
-    }
-    m.api = static_cast<int>(api->num);
 
     const std::optional<std::string> entry = StringOf(root, "entry", error, true);
     if (!entry) return std::nullopt;
@@ -651,17 +679,25 @@ const AddonSetting* MissingRequiredSetting(const AddonManifest& m, const JsonVal
     return nullptr;
 }
 
-std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::string& error) {
+std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::string& error, const AddonPlatform& platform) {
+    bool too_new = false;
+    return ParseManifest(text, error, platform, too_new);
+}
+
+std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::string& error, const AddonPlatform& platform) {
     bool              read_ok = false;
     const std::string text    = ReadSmallFile(dir + L"\\addon.json", read_ok);
     if (!read_ok) {
         error = "addon.json is missing, unreadable or over " + std::to_string(kAddonManifestMaxBytes / 1024) + " KB";
         return std::nullopt;
     }
-    return ParseAddonManifest(text, error);
+    bool                         too_new = false;
+    std::optional<AddonManifest> m       = ParseManifest(text, error, platform, too_new);
+    if (!m && !too_new) error = "addon.json: " + error;
+    return m;
 }
 
-std::vector<InstalledAddon> ScanAddons(const std::wstring& root, int api_max) {
+std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlatform& platform) {
     std::map<std::string, InstalledAddon> best;  // by id: sorted, one each
     std::error_code ec;
     if (root.empty() || !fs::is_directory(root, ec)) return {};
@@ -674,7 +710,7 @@ std::vector<InstalledAddon> ScanAddons(const std::wstring& root, int api_max) {
             const std::wstring manifest = dir + L"\\addon.json";
             if (!fs::is_regular_file(manifest, ec2)) continue;
             std::string                  error;
-            std::optional<AddonManifest> m = ReadAddonManifest(dir, error);
+            std::optional<AddonManifest> m = ReadAddonManifest(dir, error, platform);
             if (!m) {
                 Log::Warn("addons: skipped %ls: %s", dir.c_str(), error.c_str());
                 continue;
@@ -684,11 +720,6 @@ std::vector<InstalledAddon> ScanAddons(const std::wstring& root, int api_max) {
                 WideFromUtf8(AddonVersionText(m->version)) != version_dir.path().filename().wstring()) {
                 Log::Warn("addons: skipped %ls: it says it is %s %s", dir.c_str(), m->id.c_str(),
                           AddonVersionText(m->version).c_str());
-                continue;
-            }
-            if (m->api > api_max) {
-                Log::Warn("addons: skipped %s %s: needs API %d, this Ombra speaks up to %d", m->id.c_str(),
-                          AddonVersionText(m->version).c_str(), m->api, api_max);
                 continue;
             }
             for (const std::string& w : m->warnings) Log::Warn("addons: %ls: %s", dir.c_str(), w.c_str());
