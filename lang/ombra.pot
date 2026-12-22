@@ -409,6 +409,10 @@ msgstr ""
 msgid "In a clip's menu: {0}"
 msgstr ""
 
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs while you play any game"
+msgstr ""
+
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "Runs while you play {0}"
@@ -517,6 +521,10 @@ msgstr ""
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "When you pick “{0}” on a clip"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "While you play any game"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order

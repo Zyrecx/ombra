@@ -415,6 +415,12 @@ public:
         DWORD             wrote = 0;
         return WriteFile(pipe_, data.data(), static_cast<DWORD>(data.size()), &wrote, nullptr) && wrote == data.size();
     }
+    // Whether Receive has something to read; false too when the pipe broke (`broken`).
+    bool Ready(bool& broken) {
+        DWORD waiting = 0;
+        broken        = !pipe_ || !PeekNamedPipe(pipe_, nullptr, 0, nullptr, &waiting, nullptr);
+        return pending_.find('\n') != std::string::npos || waiting > 0;
+    }
     // The next message; false when the pipe broke or sent something that isn't JSON.
     bool Receive(Json& message) {
         if (!pipe_) return false;
@@ -448,9 +454,11 @@ inline HANDLE HandleOf(const Json& value) {
 
 // Why Ombra started the add-on, from the hello's reply.
 struct Run {
-    std::string trigger;  // "clip_action"
-    std::string action;   // the clip action's id from addon.json
-    std::string path;     // the clip (with scope clip_read), for showing; open it with ReadClip
+    std::string trigger;  // "clip_action" or "game"
+    std::string action;   // clip_action: its id from addon.json
+    std::string path;     // clip_action: the clip (with scope clip_read), for showing; open it with ReadClip
+    std::string game;     // game: its exe's name, "cs2.exe"
+    std::string name;     // game: what the user's Games list calls it
 };
 
 // The clip a clip action was started for (ReadClip).
@@ -501,6 +509,8 @@ public:
             run->trigger  = r["trigger"].String();
             run->action   = r["action"].String();
             run->path     = r["path"].String();
+            run->game     = r["game"].String();
+            run->name     = r["name"].String();
         }
         return true;
     }
@@ -539,7 +549,24 @@ public:
     // A reply that isn't a refusal.
     static bool Ok(const Json& reply) { return reply["ok"].Bool(true) && reply.IsObject(); }
 
-    // Blocks for the next event (after a "subscribe" request); false when the connection closed.
+    // The next event if one has arrived, without waiting for it: for an add-on with something of its
+    // own to wait on. False when none has, with ErrorCode() empty, or when the connection closed
+    // ("disconnected"): exit then.
+    bool PollEvent(Json& event) {
+        for (;;) {
+            if (!events_.empty()) return NextEvent(event);
+            bool broken = false;
+            if (!link_.Ready(broken))
+                return broken ? Failed("disconnected", "Ombra closed the connection") : Failed("", "");
+            if (!link_.Receive(event)) return Failed("disconnected", "Ombra closed the connection");
+            if (event["type"].String() != "event") continue;
+            TakeSettings(event);
+            return true;
+        }
+    }
+
+    // Blocks for the next event ("settings", "stopping", and those a "subscribe" request asked for);
+    // false when the connection closed.
     bool NextEvent(Json& event) {
         if (!events_.empty()) {
             event = std::move(events_.front());

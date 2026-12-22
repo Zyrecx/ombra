@@ -843,6 +843,9 @@ JsonValue PipeRequest::OnSetConfig() {
         memory->file_backed = live_res.realloc_file_backed;
     }
 
+    if (api && api->addons && live_res.ok &&
+        std::find(live_res.accepted.begin(), live_res.accepted.end(), "developer.addons") != live_res.accepted.end())
+        api->addons->DevSwitched();
     if (HotkeyRegistry* hk = g_hotkeys_for_engine.load(); hk && live_res.ok &&
         std::any_of(live_res.accepted.begin(), live_res.accepted.end(),
                     [](const std::string& key) { return key.rfind("hotkeys.", 0) == 0; })) {
@@ -2247,13 +2250,17 @@ JsonValue PipeRequest::OnApiAddonDevRun() {
     const JsonValue* addon  = req.Find("addon");
     const JsonValue* path   = req.Find("path");
     const JsonValue* action = req.Find("action");
-    if (!addon || addon->type != JsonValue::Type::String || !path || path->type != JsonValue::Type::String ||
-        (action && action->type != JsonValue::Type::String))
-        return ApiError("bad_request", "expected {\"addon\", \"path\", \"action\"?} strings");
+    const JsonValue* game   = req.Find("game");  // instead of a clip: as that game would start it
+    const auto       text   = [](const JsonValue* v) { return v && v->type == JsonValue::Type::String; };
+    if (!text(addon) || text(path) == text(game) || (action && !text(action)))
+        return ApiError("bad_request", "expected {\"addon\", \"path\", \"action\"?} or {\"addon\", \"game\"} strings");
     if (!api->addons->IsDevLinked(addon->str))
         return ApiError("not_found", "no add-on is linked with that id: link its folder with `addon dev` first");
     std::string error;
-    if (!api->addons->RunClipAction(addon->str, action ? action->str : std::string(), WideFromUtf8(path->str), error))
+    const bool  started =
+        game ? api->addons->RunForGame(addon->str, game->str, error)
+             : api->addons->RunClipAction(addon->str, action ? action->str : std::string(), WideFromUtf8(path->str), error);
+    if (!started)
         return ApiError(ReadLiveConfig(cfg, [](const Config& c) { return c.developer_addons; }) ? "failed" : "not_allowed",
                         error);
     return JsonValue::MakeObject();

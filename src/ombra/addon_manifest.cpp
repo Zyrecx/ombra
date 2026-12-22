@@ -595,8 +595,10 @@ static std::optional<AddonManifest> ParseManifest(const std::string& text, std::
             return std::nullopt;
         }
         for (const JsonValue& g : games->arr) {
-            if (g.type != JsonValue::Type::String || g.str.empty() || g.str.size() > kGameMaxChars) {
-                error = "each game must be a non-empty string";
+            // The exe's name alone: where a game is installed is the Games list's to know.
+            if (g.type != JsonValue::Type::String || g.str.empty() || g.str.size() > kGameMaxChars ||
+                g.str.find_first_of("\\/") != std::string::npos) {
+                error = "each game must be its exe's name, like \"game.exe\", or \"*\" for every game";
                 return std::nullopt;
             }
             m.games.push_back(g.str);

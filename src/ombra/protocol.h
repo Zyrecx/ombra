@@ -133,11 +133,15 @@
 //                      be written within 5 s, is closed (catch up with status after reconnecting).
 //
 // Add-ons (addon_host.h) speak this API over the connection Ombra hands them; their hello reply
-// adds "run":{"trigger":"clip_action", "action":string, "path"?:string (with clip_read)},
+// adds "run":{"trigger":"clip_action", "action":string, "path"?:string (with clip_read)} or
+// {"trigger":"game", "game":string (the exe's name), "name":string (as the Games list shows it)},
 // "settings":{"<setting id>":value} (each setting addon.json declares, the user's value or its
 // default; none for an info) and "language":string (the code Ombra shows, "en", "pt-BR", ...).
 // When the user saves the add-on's settings mid-run it hears, subscribed or not,
 //   {"type":"event", "event":"settings", "settings":{...as in the hello}}
+// and a game run whose game ended, or that is to end for another reason, hears
+//   {"type":"event", "event":"stopping"}
+// and is ended 3 s later. With scope clips an add-on may also send clip and marker (above).
 // The user's values live in config.json's "addons":{"<add-on id>":{"<setting id>":value}};
 // set_config's "addons" patch replaces each named add-on's object (null removes it), checked
 // against its manifest, and never reaches a log or crash report. Each

@@ -32,6 +32,11 @@
 //   frames-hang                     frame_pass, takes the frames, then never answers one
 //   frames-crash                    frame_pass, answers 3 frames, then crashes (as crash)
 //   frames-slow <ms>                as frames, holding its first frame <ms> first (a breakpoint)
+//   game <exe>                      says hello and marks a kill; 3 when the run isn't for that game,
+//                                   5 when the marker is refused, 7 when a clip request isn't.
+//                                   Then polls for events: 0 on "stopping", 6 when closed first
+//   game-deaf                       says hello, then sleeps through "stopping"
+//   game-crash                      says hello, then exits as crash
 //   log <code>                      log "first\r\nsecond\x07line  " and "third", then exits <code>
 // Windows subsystem, so it never opens a console window.
 
@@ -229,6 +234,10 @@ int JsonSelfTest() {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdline, int) {
     if (std::wcsstr(cmdline, L"--json-selftest")) return JsonSelfTest();
+    if (std::wcsstr(cmdline, L"--play")) {  // stands in for a game's process
+        Sleep(60000);
+        return 0;
+    }
     const wchar_t* arg = std::wcsstr(cmdline, L"--ombra-pipe=");
     if (!arg) return 2;
     const HANDLE pipe = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(_wcstoui64(arg + 13, nullptr, 10)));
@@ -258,6 +267,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdline, int) {
     if (!g_ombra.Open()) return 2;
 
     if (mode == L"exit") return 0;
+    if (mode.rfind(L"game", 0) == 0) {
+        ombra::Run run;
+        if (!g_ombra.Hello(&run)) return 4;
+        if (mode == L"game-crash") return kCrashExit;
+        if (mode == L"game-deaf") Sleep(60000);
+        if (run.trigger != "game" || run.game != ombra::Narrow(lines[1]) || run.name != "Test Game") return 3;
+        if (!g_ombra.Mark("kill", "Kill", 1.5)) return 5;
+        if (g_ombra.WriteClip() || g_ombra.ErrorCode() != "not_allowed") return 7;
+        ombra::Json event;
+        for (;;) {
+            if (g_ombra.PollEvent(event)) {
+                if (event["event"].String() == "stopping") return 0;
+            } else if (!g_ombra.ErrorCode().empty()) {
+                return 6;
+            } else {
+                Sleep(20);
+            }
+        }
+    }
     if (mode == L"read" || mode == L"refused" || mode == L"write" || mode == L"junk" || mode == L"abandon" ||
         mode == L"progress" || mode == L"log" || mode == L"fail" || mode == L"long_log" || mode.rfind(L"frames", 0) == 0)
         return ClipMode(mode, lines[1]);

@@ -88,6 +88,9 @@ enum class AddonTrigger : uint32_t {
 using AddonTriggers = uint32_t;
 inline bool HasTrigger(AddonTriggers set, AddonTrigger t) { return (set & static_cast<uint32_t>(t)) != 0; }
 
+// In "games": every game in the user's Games list.
+inline constexpr char kAddonAnyGame[] = "*";
+
 struct AddonClipAction {
     std::string id;     // ValidAddonId's rules
     std::string title;  // what the clip's menu shows
@@ -143,7 +146,7 @@ struct AddonManifest {
     AddonAccess                  access = AddonAccess::kConfined;
     AddonTriggers                triggers = 0;
     std::vector<AddonClipAction> clip_actions;  // non-empty exactly when kClipAction
-    std::vector<std::string>     games;         // non-empty exactly when kGame
+    std::vector<std::string>     games;         // exe names or kAddonAnyGame; non-empty exactly when kGame
     std::vector<AddonSetting>    settings;
     std::map<std::string, AddonText> l10n;      // language code ("pt-BR", "de") -> its text
     // What parsing left out without refusing the manifest (an l10n entry that isn't valid text):

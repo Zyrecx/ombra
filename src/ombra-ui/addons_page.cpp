@@ -65,6 +65,9 @@ D2D1_COLOR_F AddonTint(const std::string& id) {
     return D2D1::ColorF(((v >> 16) & 255) / 255.0f, ((v >> 8) & 255) / 255.0f, (v & 255) / 255.0f, 1.0f);
 }
 
+// addon_manifest.h kAddonAnyGame.
+bool AnyGame(const std::vector<std::wstring>& games) { return std::find(games.begin(), games.end(), L"*") != games.end(); }
+
 std::wstring JoinList(const std::vector<std::wstring>& items) {
     std::wstring out;
     for (size_t i = 0; i < items.size(); ++i) {
@@ -574,7 +577,8 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
         row->status = ombra::TrF(L"In a clip's menu: {0}", {JoinList(a.clip_actions)});
         row->tone = Tone::Good;
     } else if (!a.games.empty()) {
-        row->status = ombra::TrF(L"Runs while you play {0}", {JoinList(a.games)});
+        row->status = AnyGame(a.games) ? std::wstring(Tr(L"Runs while you play any game"))
+                                       : ombra::TrF(L"Runs while you play {0}", {JoinList(a.games)});
         row->tone = Tone::Good;
     } else {
         row->status = Tr(L"On");
@@ -656,7 +660,9 @@ std::shared_ptr<Widget> SettingsScreen::MakeAddonAccessCard() {
     }
     AccessCard::Section runs{Tr(L"WHEN IT RUNS"), {}, false};
     for (const auto& a : o.clip_actions) runs.lines.push_back({IconType::Play, ombra::TrF(L"When you pick “{0}” on a clip", {a})});
-    if (!o.games.empty()) runs.lines.push_back({IconType::Gamepad2, ombra::TrF(L"While you play {0}", {JoinList(o.games)})});
+    if (!o.games.empty())
+        runs.lines.push_back({IconType::Gamepad2, AnyGame(o.games) ? std::wstring(Tr(L"While you play any game"))
+                                                                   : ombra::TrF(L"While you play {0}", {JoinList(o.games)})});
     card->sections.push_back(std::move(runs));
     // Nothing vouches for the next release of a repo or a shared list: whoever controls it ships it.
     // So those never update by themselves (the catalog's pinned hashes are what allow that).

@@ -158,6 +158,11 @@ public:
     // focused (hotkeys.h). Set before Start.
     using ForegroundGameSink = std::function<void(const std::wstring& name)>;
     void SetForegroundGameSink(ForegroundGameSink sink) { foreground_game_sink_ = std::move(sink); }
+    // Called on the worker thread, in every mode, armed or not, when the focus moves: the focused
+    // game's exe (full path), shown name and process, or empties when it isn't a game. The add-ons'
+    // "game" trigger (AddonHost::SetGame). Set before Start.
+    using GameProcessSink = std::function<void(const std::wstring& exe_path, const std::wstring& name, DWORD pid)>;
+    void SetGameProcessSink(GameProcessSink sink) { game_process_sink_ = std::move(sink); }
     // Called once per change, on whichever thread made it: the Instant Replay switch (UserEnabled),
     // and whether footage is being kept (the supervisors' armed state). Set before Start.
     using ChangeSink = std::function<void(bool on)>;
@@ -241,6 +246,7 @@ private:
     ArmState               arm_;
     uint64_t               game_window_ = 0;  // the game window last named
     GameSessionSink        game_sink_;
+    GameProcessSink        game_process_sink_;
     ForegroundGameSink     foreground_game_sink_;
     std::wstring           foreground_game_;  // what foreground_game_sink_ was last told
     bool                   foreground_seen_ = false;  // the first pass looks without an event

@@ -248,6 +248,29 @@ struct ForegroundGameRelay {
     }
 };
 ForegroundGameRelay g_foreground_game;
+
+// The same for the add-ons a game starts (AddonHost::SetGame), which need its process.
+struct AddonGameRelay {
+    std::mutex   mutex;
+    std::wstring exe;
+    std::string  name;
+    DWORD        pid  = 0;
+    AddonHost*   host = nullptr;
+
+    void Publish(const std::wstring& game_exe, const std::string& game_name, DWORD game_pid) {
+        std::lock_guard<std::mutex> lock(mutex);
+        exe  = game_exe;
+        name = game_name;
+        pid  = game_pid;
+        if (host) host->SetGame(exe, name, pid);
+    }
+    void Attach(AddonHost* addons) {
+        std::lock_guard<std::mutex> lock(mutex);
+        host = addons;
+        if (host) host->SetGame(exe, name, pid);
+    }
+};
+AddonGameRelay g_addon_games;
 // {6FE69556-704A-47A0-8F24-C28D936FDA47}; spelled out so this file doesn't need INITGUID.
 constexpr GUID kConsoleDisplayStateGuid = {0x6fe69556, 0x704a, 0x47a0,
                                            {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
@@ -1521,6 +1544,9 @@ int RunEngine(int argc, wchar_t** argv) {
                          crash_upload::GameSessionGroup(entry_key), now, total_saves()};
         });
     controller.SetForegroundGameSink([](const std::wstring& name) { g_foreground_game.Publish(name); });
+    controller.SetGameProcessSink([](const std::wstring& exe, const std::wstring& name, DWORD pid) {
+        g_addon_games.Publish(exe, NarrowUtf8(name), pid);
+    });
     controller.Start();
     // On the pump thread, the one the window procedure runs on, so no change is missed between these.
     controller.SetDisplayOff(g_display_off.load(std::memory_order_relaxed));
@@ -1792,7 +1818,7 @@ int RunEngine(int argc, wchar_t** argv) {
             [&cfg] { return ResolveOutputRoot(ReadLiveConfig(cfg, [](const Config& c) { return c.output_root; })); },
             // The run's end, named after the add-on like an app's toast; a cancel was the user's own.
             [&cfg](const std::string&, const AddonRunEnd& end) {
-                if (end.cancelled) return;
+                if (end.cancelled || (end.game && end.exit_code == 0)) return;
                 const wchar_t* event = !end.written.empty() ? L"addon_saved"
                                        : end.exit_code == 0 ? L"addon_done"
                                                             : L"addon_failed";
@@ -1812,6 +1838,7 @@ int RunEngine(int argc, wchar_t** argv) {
             host->AddHelloFields(caller, resp);
         });
         addon_host->Scan();
+        g_addon_games.Attach(addon_host.get());
         pipe_api.addons = addon_host.get();
         addon_catalog   = std::make_unique<AddonCatalogService>(*addon_host);
         pipe_api.addon_catalog = addon_catalog.get();
@@ -2112,6 +2139,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // Running add-ons before it: their connections are its clients.
     exit_watch->Step("add-ons stop");
     if (addon_catalog) addon_catalog->Stop();  // a download holds its request's connection
+    g_addon_games.Attach(nullptr);
     if (addon_host) addon_host->Stop();
     exit_watch->Step("pipe server stop");
     if (pipe_server) pipe_server->Stop();

@@ -15,6 +15,12 @@
 // confined add-on can't open it by path: clip_read hands it a read-only handle, clip_write a handle
 // to a hidden file beside it (DerivedClip) that becomes a clip only when finished and readable;
 // whatever a run leaves unfinished is deleted. Cancel ends the process (kAddonCancelledExit).
+//
+// A game run (trigger "game") lasts as long as the game it was started for: SetGame says which game
+// has the focus, SyncGames starts and ends the runs to match. The game's process is waited on, so a
+// game that only loses the focus keeps its add-ons and one that exits ends them at once. A crashed
+// one starts again until its strikes turn it off; one that exits by itself stays ended until the
+// game's next start.
 #pragma once
 
 #include "ombra/addon_dev.h"
@@ -39,7 +45,9 @@ namespace ombra {
 
 inline constexpr int       kAddonStrikes        = 3;
 inline constexpr ULONGLONG kAddonStrikeWindowMs = 5 * 60 * 1000;
-inline constexpr size_t    kMaxRunningAddons    = 4;  // at once, one run per add-on
+inline constexpr size_t    kMaxRunningAddons    = 4;  // at once and per trigger, one run per add-on
+// How long an add-on has to exit by itself once its game ended (event "stopping").
+inline constexpr DWORD     kAddonStopGraceMs    = 3000;
 inline constexpr size_t    kAddonLabelMaxBytes  = 32;   // clip_write's "label"
 inline constexpr size_t    kAddonProgressTextMaxBytes = 128;
 // `fail`'s sentence, which the failure toast shows in full (save_toast.h kToastReasonUnits).
@@ -118,7 +126,8 @@ struct AddonRunEnd {
     DWORD exit_code = 0;
     bool  crashed   = false;  // AddonExitIsCrash: a strike
     bool  disabled  = false;  // that strike turned it off
-    bool  cancelled = false;  // the user ended it (Cancel): never a strike
+    bool  cancelled = false;  // the user ended it (Cancel), or its game did: never a strike
+    bool  game      = false;  // a game run: ends without a word unless it failed
     std::wstring written;     // the clip it made (clip_write), if it finished one
     std::string  name;        // the add-on's display name, for the toast
     // Its `fail` sentence, kept only for a run that then exited non-zero, neither crashed nor
@@ -189,6 +198,8 @@ struct AddonInstallOffer {
     // What it asks for beyond what the installed version was allowed (everything when none was).
     AddonScopes                 new_scopes = 0;
     bool                        new_full_access = false;
+    // Whether it starts with a game the installed version doesn't start with.
+    bool                        new_games = false;
 };
 
 // Offers kept at once; a newer one drops the oldest. The card shows one.
@@ -205,7 +216,8 @@ class AddonHost {
 public:
     // Serves a started add-on's connection (PipeServer::ServeAddon); false refuses it.
     using Serve = std::function<bool(HANDLE pipe, PipeCaller caller)>;
-    // A run ended (on a thread-pool thread). Not called for runs ended by Stop.
+    // A run ended (on a thread-pool thread). Not called for runs ended by Stop, nor for a game run
+    // that crashed and starts again.
     using OnEnd = std::function<void(const std::string& id, const AddonRunEnd& end)>;
     // The clips folder (output.root resolved), read at each start: a clip action runs only on a
     // file inside it.
@@ -227,6 +239,8 @@ public:
     // The Developer switch (`developer.addons`), read at each use: off, no developer's add-on is
     // linked or started. Off until set.
     void SetDevEnabled(std::function<bool()> enabled) { dev_enabled_ = std::move(enabled); }
+    // The Developer switch changed: linked add-ons start or end with the game that is running.
+    void DevSwitched();
     // Links the add-on in `folder` (absolute) and allows it with the scopes and access its
     // manifest asks for (the developer's own; asked again only through another link). Replaces a
     // link of the same id or folder. False with `error` (one sentence) when it can't be.
@@ -271,6 +285,13 @@ public:
     bool RunClipAction(const std::string& id, const std::string& action, const std::wstring& clip,
                        std::string& error);
 
+    // Starts add-on `id` as `exe` ("game.exe") would, without that game: for its developer, until it
+    // exits or is cancelled.
+    bool RunForGame(const std::string& id, const std::string& exe, std::string& error);
+    // The game that has the focus now (its exe's full path, its shown name, its process), or an
+    // empty `exe` when what has it is no game. Its add-ons start on a thread-pool thread. Any thread.
+    void SetGame(const std::wstring& exe, const std::string& name, DWORD pid);
+
     // Every installed add-on with a clip action, then the linked developer's ones while the
     // Developer switch is on (their manifests read again), each with the state RunClipAction's own
     // checks would give it. Reads the approvals file.
@@ -281,7 +302,8 @@ public:
     // state a start would meet now. Reads the approvals file.
     std::vector<AddonListing> List() const;
     // The add-on's switch: off, nothing starts it until it is turned on again; on also undoes a
-    // turn-off after crashing. A run in progress keeps going. Never allows anything: false with
+    // turn-off after crashing. A clip action in progress keeps going; its game run starts or ends
+    // with the switch. Never allows anything: false with
     // `error` (one sentence) when `id` isn't installed or linked, or has no approval. By id: a
     // kBroken listing has no switch (its id may be an installed add-on's).
     bool SetEnabled(const std::string& id, bool enabled, std::string& error);
@@ -292,6 +314,7 @@ public:
     bool Busy(const std::string& id) const;
 
     size_t Running() const;
+    // The clip actions in progress; a game run has nothing to show on a clip.
     std::vector<AddonRunInfo> Runs() const;
     // Runs ended since the engine started: a change means a clip may have been made (the overlay
     // relists), even by a run too short for any Runs() to see.
@@ -347,12 +370,43 @@ public:
 private:
     struct Run;
     struct RunState;
+    // A game's process while it has, or last had, the focus.
+    struct Game {
+        std::wstring exe;
+        std::string  name;
+        DWORD        pid     = 0;
+        uint64_t     session = 0;  // counts games: a run belongs to one
+    };
+    // What a run is started for: a clip action on a clip, or a game.
+    struct StartFor {
+        std::string         action;
+        std::wstring        clip;
+        std::optional<Game> game;
+    };
+    bool Start(const std::string& id, const StartFor& what, std::string& error);
+    // Starts and ends game runs so the add-ons running are the ones the game calls for. One at a
+    // time, on a thread-pool thread (QueueSyncLocked).
+    void SyncGames();
+    void QueueSyncLocked();  // under mutex_
+    // Under sync_mutex_, never mutex_ (CloseGame waits for OnGameExit, which takes it). GameAlive:
+    // whether the game's process is still running; it opens it, and its wait, the first time.
+    bool GameAlive(const Game& game);
+    void CloseGame();
+    // Asks a game run to end ("stopping"), and ends it kAddonStopGraceMs later (under mutex_).
+    void EndGameRunLocked(Run& run);
+    void ArmStopTimerLocked();  // for the first run due
+    static constexpr ULONGLONG kStopDone = UINT64_MAX;  // Run::stop_at once its process was ended
+    static void CALLBACK OnSync(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK);
+    static void CALLBACK OnGameExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
+    static void CALLBACK OnStopTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER);
     static void CALLBACK OnProcessExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
     void Exited(Run* run);
     // Counts a crash of `id`; true when that turned it off.
     bool Strike(const std::string& id);
     // Whether `id` is starting or running (under mutex_).
     bool BusyLocked(const std::string& id) const;
+    // Why a busy `id` can't be changed now (under mutex_): what the user can do about it.
+    const char* BusyErrorLocked(const std::string& id) const;
     struct Offer {
         std::string   token;
         std::wstring  dir;           // the copy, under AddonStagingRoot
@@ -376,7 +430,8 @@ private:
     std::condition_variable                       ended_;       // ending_ or starting_ dropped
     int                                           ending_ = 0;  // exits being reported (Exited)
     std::atomic<uint64_t>                         ended_runs_{0};
-    std::vector<std::string>                      starting_;    // ids being launched, unlocked
+    // Ids being launched, unlocked; whether for a game.
+    std::vector<std::pair<std::string, bool>>     starting_;
     bool                                          stopped_ = false;
     std::vector<InstalledAddon>                   installed_;
     std::function<bool()>                         dev_enabled_;
@@ -389,6 +444,19 @@ private:
     JsonValue                                     stored_settings_ = JsonValue::MakeObject();  // config "addons"
     std::function<std::string()>                  language_;
     EventHub*                                     events_ = nullptr;
+
+    std::optional<Game>      game_;            // under mutex_
+    uint64_t                 game_sessions_ = 0;
+    // Add-ons whose run for game_ ended by itself: not started again for it.
+    std::vector<std::string> game_done_;
+    std::mutex               sync_mutex_;      // held across SyncGames; guards the three below
+    HANDLE                   game_process_ = nullptr;  // held only while an add-on covers the game
+    uint64_t                 game_process_session_ = 0;
+    std::atomic<bool>        game_unwatched_ = false;  // it couldn't be opened to wait on
+    PTP_WAIT                 game_wait_  = nullptr;
+    // Thread-pool objects: no thread and no handle of their own until used.
+    PTP_WORK                 sync_work_  = nullptr;
+    PTP_TIMER                stop_timer_ = nullptr;
 };
 
 }  // namespace ombra

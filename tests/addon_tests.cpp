@@ -133,6 +133,8 @@ TEST_CASE("addons: triggers and what they start must agree") {
     CHECK_FALSE(Parse(head + R"("triggers":["clip_saved"],"clip_actions":[{"id":"b","title":"B"}]})"));
     CHECK_FALSE(Parse(head + R"("triggers":["game"]})"));                              // no games
     CHECK(Parse(head + R"("triggers":["game"],"games":["League of Legends.exe"]})"));
+    CHECK(Parse(head + R"("triggers":["game"],"games":["*"]})"));
+    CHECK_FALSE(Parse(head + R"("triggers":["game"],"games":["C:\\Games\\a.exe"]})"));  // a path
     CHECK_FALSE(Parse(head + R"("triggers":["clip_action"],"clip_actions":[{"id":"b","title":"B"},{"id":"b","title":"C"}]})"));
     CHECK_FALSE(Parse(head + R"("triggers":[]})"));
     CHECK_FALSE(Parse(head.substr(0, head.size() - 1) + "}"));                          // no triggers
@@ -613,6 +615,197 @@ TEST_CASE("addons host: an allowed clip action starts confined and hears its cli
     CHECK(error == "that clip can't be found");
     CHECK_FALSE(rig.host.RunClipAction("not-installed", "blur", clip, error));
     CHECK(error == "that add-on isn't installed");
+}
+
+namespace {
+
+constexpr char kGameTriggers[] = R"("triggers":["game"],"games":["ombra-test-game.exe"],"scopes":["clips","clip_write"])";
+
+// A process standing in for a game: the stub under another exe's name, sleeping.
+struct FakeGame {
+    std::wstring        exe;
+    PROCESS_INFORMATION pi{};
+    explicit FakeGame(const wchar_t* name = L"Ombra-Test-Game.exe") {
+        wchar_t self[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        const fs::path dir = fs::path(TestRoot()) / L"game";
+        fs::create_directories(dir);
+        exe = (dir / name).wstring();
+        std::error_code ec;  // still running from the case before: the same file
+        fs::copy_file(fs::path(self).parent_path() / L"ombra-addon-stub.exe", exe, fs::copy_options::overwrite_existing, ec);
+        std::wstring cmd = L"\"" + exe + L"\" --play";
+        STARTUPINFOW si{sizeof(si)};
+        REQUIRE(CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
+    }
+    void Quit() {
+        TerminateProcess(pi.hProcess, 0);
+        WaitForSingleObject(pi.hProcess, 5000);
+    }
+    ~FakeGame() {
+        Quit();
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+};
+
+bool RunningSoon(AddonHost& host, size_t want) {
+    for (int i = 0; i < 1000 && host.Running() != want; ++i) Sleep(10);
+    return host.Running() == want;
+}
+
+}  // namespace
+
+TEST_CASE("addons host: a game add-on runs from its game's focus to its exit") {
+    const ContainerCleanup cleanup{"stub-game"}, other_cleanup{"stub-other"};
+    const InstalledAddon   addon = InstallStub("stub-game", "game\nOmbra-Test-Game.exe\n", false, kGameTriggers);
+    const InstalledAddon   other = InstallStub("stub-other", "game\nother.exe\n", false,
+                                               R"("triggers":["game"],"games":["other.exe"])");
+    HostRig     rig;
+    std::string error;
+    rig.host.Scan();
+    REQUIRE(ApproveAddon(other, error));
+    FakeGame game;
+
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    Sleep(200);
+    CHECK(rig.host.Running() == 0);  // not allowed yet
+    REQUIRE(ApproveAddon(addon, error));
+    REQUIRE(rig.host.SetEnabled("stub-game", false, error));
+    REQUIRE(rig.host.SetEnabled("stub-game", true, error));
+    REQUIRE(RunningSoon(rig.host, 1));
+    CHECK(rig.host.Runs().empty());  // no clip shows it as working on it
+
+    rig.host.SetGame(L"", "", 0);  // Alt+Tab
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    Sleep(200);
+    CHECK(rig.host.Running() == 1);
+    CHECK_FALSE(rig.host.Uninstall("stub-game", error));
+    CHECK(error == "it's running with your game: turn it off first, or close the game");
+
+    game.Quit();
+    const std::optional<AddonRunEnd> end = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->exit_code == 0);  // else the stub's failed step
+    CHECK(end->game);
+    CHECK(end->cancelled);
+    Sleep(100);
+    CHECK(rig.host.Running() == 0);
+    std::lock_guard<std::mutex> lock(rig.mutex);
+    CHECK(rig.ended_ids == std::vector<std::string>{"stub-game"});
+}
+
+TEST_CASE("addons host: turning a game add-on off ends it, and on starts it again") {
+    const ContainerCleanup cleanup{"stub-switch"};
+    const InstalledAddon   addon = InstallStub("stub-switch", "game\nOmbra-Test-Game.exe\n", false,
+                                               R"("triggers":["game"],"games":["*"],"scopes":["clips"])");
+    HostRig     rig;
+    std::string error;
+    rig.host.Scan();
+    REQUIRE(ApproveAddon(addon, error));
+    FakeGame game;
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    REQUIRE(RunningSoon(rig.host, 1));
+    // It says hello and places its marker first, or it would end before it listens.
+    Sleep(500);
+    REQUIRE(rig.host.SetEnabled("stub-switch", false, error));
+    std::optional<AddonRunEnd> end = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->cancelled);
+    REQUIRE(rig.host.SetEnabled("stub-switch", true, error));
+    CHECK(RunningSoon(rig.host, 1));
+    // Another game takes over: its run ends and one for that game starts.
+    FakeGame next(L"ombra-next-game.exe");
+    rig.host.SetGame(next.exe, "Test Game", next.pi.dwProcessId);
+    REQUIRE(rig.End(1));
+    REQUIRE(rig.End(2));  // the stub expects the first game's name: 3
+    CHECK(rig.End(2)->exit_code == 3);
+    Sleep(200);
+    CHECK(rig.host.Running() == 0);  // not again for this game
+}
+
+TEST_CASE("addons host: a game add-on that ignores its game's end is ended") {
+    const ContainerCleanup cleanup{"stub-deaf"};
+    const InstalledAddon   addon = InstallStub("stub-deaf", "game-deaf\n", false, kGameTriggers);
+    HostRig     rig;
+    std::string error;
+    rig.host.Scan();
+    REQUIRE(ApproveAddon(addon, error));
+    FakeGame game;
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    REQUIRE(RunningSoon(rig.host, 1));
+    game.Quit();
+    const ULONGLONG                  quit = GetTickCount64();
+    const std::optional<AddonRunEnd> end  = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->cancelled);
+    CHECK(end->exit_code == kAddonCancelledExit);
+    CHECK(GetTickCount64() - quit >= kAddonStopGraceMs - 100);
+}
+
+TEST_CASE("addons host: ending game add-ons keep their own time and leave their places to the next game's") {
+    std::vector<std::unique_ptr<ContainerCleanup>> cleanups;
+    std::vector<InstalledAddon>                    addons;
+    for (int i = 0; i < 4; ++i) {
+        const std::string id = "stub-deaf" + std::to_string(i);
+        cleanups.push_back(std::make_unique<ContainerCleanup>(id));
+        addons.push_back(InstallStub(id, "game-deaf\n", false, kGameTriggers));
+    }
+    cleanups.push_back(std::make_unique<ContainerCleanup>("stub-next"));
+    addons.push_back(InstallStub("stub-next", "game-deaf\n", false, R"("triggers":["game"],"games":["ombra-next-game.exe"])"));
+    HostRig     rig;
+    std::string error;
+    rig.host.Scan();
+    for (const InstalledAddon& a : addons) REQUIRE(ApproveAddon(a, error));
+    FakeGame game, next(L"ombra-next-game.exe");
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    REQUIRE(RunningSoon(rig.host, 4));
+    const ULONGLONG asked = GetTickCount64();
+    REQUIRE(rig.host.SetEnabled("stub-deaf0", false, error));
+    Sleep(1500);
+    rig.host.SetGame(next.exe, "Next Game", next.pi.dwProcessId);
+    CHECK(RunningSoon(rig.host, 5));  // beside the four still ending
+    const ULONGLONG started = GetTickCount64() - asked;
+    CHECK(started < kAddonStopGraceMs);
+    REQUIRE(rig.End(0));
+    const ULONGLONG first = GetTickCount64() - asked;
+    CHECK(first >= kAddonStopGraceMs - 100);
+    CHECK(first < kAddonStopGraceMs + 1000);  // not put off by the three asked 1.5 s later
+    REQUIRE(rig.End(3));
+    CHECK(rig.host.Running() == 1);
+}
+
+TEST_CASE("addons host: a crashing game add-on starts again until it is turned off") {
+    const ContainerCleanup cleanup{"stub-gcrash"};
+    const InstalledAddon   addon = InstallStub("stub-gcrash", "game-crash\n", false, kGameTriggers);
+    HostRig     rig;
+    std::string error;
+    rig.host.Scan();
+    REQUIRE(ApproveAddon(addon, error));
+    FakeGame game;
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    const std::optional<AddonRunEnd> end = rig.End(0);  // told once, at the strike that turned it off
+    REQUIRE(end);
+    CHECK(end->crashed);
+    CHECK(end->disabled);
+    Sleep(200);
+    CHECK(rig.host.Running() == 0);
+    std::lock_guard<std::mutex> lock(rig.mutex);
+    CHECK(rig.ends.size() == 1);
+}
+
+TEST_CASE("addons host: no add-on starts for a game that is already gone") {
+    const ContainerCleanup cleanup{"stub-gone"};
+    const InstalledAddon   addon = InstallStub("stub-gone", "game\nOmbra-Test-Game.exe\n", false, kGameTriggers);
+    HostRig     rig;
+    std::string error;
+    rig.host.Scan();
+    REQUIRE(ApproveAddon(addon, error));
+    FakeGame game;
+    game.Quit();
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    rig.host.SetGame(game.exe, "Test Game", GetCurrentProcessId());  // its id is another program's now
+    Sleep(300);
+    CHECK(rig.host.Running() == 0);
 }
 
 // A running add-on hears its settings and Ombra's language in the hello, and new values when they
@@ -1361,6 +1554,29 @@ TEST_CASE("addons dev: a linked folder runs confined from a fresh copy, read aga
     CHECK(error == "no add-on is linked with that id");
 }
 
+TEST_CASE("addons dev: a game add-on runs without its game until it is cancelled") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-dev-game"};
+    const fs::path         folder = DevFolder("stub-dev-game", "game\nTest Game.exe\n",
+                                              R"("triggers":["game"],"games":["Test Game.exe"],"scopes":["clips"])");
+    DevRig        rig;
+    std::string   error;
+    AddonManifest m;
+    REQUIRE_MESSAGE(rig.host.LinkDev(folder.wstring(), m, error), error);
+    CHECK_FALSE(rig.host.RunForGame("stub-dev-game", "other.exe", error));
+    CHECK(error == "that add-on isn't for that game");
+    REQUIRE_MESSAGE(rig.host.RunForGame("stub-dev-game", "Test Game.exe", error), error);
+    Sleep(500);
+    CHECK(rig.host.Running() == 1);  // else its exit code says why
+    CHECK_FALSE(rig.host.RunForGame("stub-dev-game", "Test Game.exe", error));
+    rig.host.SetGame(L"", "", 0);
+    Sleep(100);
+    CHECK(rig.host.Running() == 1);
+    REQUIRE(rig.host.Cancel("stub-dev-game"));
+    const AddonDevRecord rec = WaitDevEnd(rig.host, "stub-dev-game");
+    CHECK(rec.cancelled);
+}
+
 TEST_CASE("addons dev: crashes are no strikes, and links outlive the host unless an installed add-on takes the id") {
     const DevCleanup       dev;
     const ContainerCleanup cleanup{"stub-dev-crashy"};
@@ -1981,6 +2197,15 @@ TEST_CASE("addons updates: the check installs what may, waits while it runs and 
     REQUIRE(mine != listed.end());
     CHECK(mine->updates);
     CHECK(mine->source == NarrowUtf8(source));
+
+    // So does one that would start by itself with a game.
+    RewriteFile(folder / "addon.json", R"("version":"0.2.0")", R"("version":"0.2.5")");
+    RewriteFile(folder / "addon.json", R"("triggers":["clip_action"])", R"("triggers":["clip_action","game"],"games":["*"])");
+    publish("0.2.5", days_ago(5));
+    CHECK(catalogs.CheckUpdates(true).installed.empty());
+    CHECK(installed_version() == "0.2.0");
+    RewriteFile(folder / "addon.json", R"("triggers":["clip_action","game"],"games":["*"])", R"("triggers":["clip_action"])");
+    RewriteFile(folder / "addon.json", R"("version":"0.2.5")", R"("version":"0.2.0")");
 
     // Asking for more access waits for the user, leaving nothing downloaded; the user's Update installs it.
     RewriteFile(folder / "addon.json", R"("version":"0.2.0")", R"("version":"0.3.0")");

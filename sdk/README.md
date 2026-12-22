@@ -5,7 +5,8 @@
 > [Trying your add-on](#trying-your-add-on)).
 
 An add-on is a program Ombra starts to do one job, for example "Motion blur..." on a clip. It
-runs only when the user asks. Installed but idle, it costs nothing: no process, no thread. It
+runs only when the user asks, or while a game it is for runs. Installed but idle, it costs nothing:
+no process, no thread. It
 talks to Ombra through a connection Ombra hands it, and it can do only what its manifest asked
 for and the user approved at install.
 
@@ -62,9 +63,9 @@ itself.
 | `entry` | The exe, as a path inside the folder. |
 | `scopes` | What it may ask Ombra for (below). |
 | `access` | `"confined"` (default) or `"full"` (below). |
-| `triggers` | What starts it. Today only `"clip_action"` does. |
+| `triggers` | What starts it: `"clip_action"` (the user picks its item on a clip) or `"game"` (a game starts, [below](#a-game-run)). |
 | `clip_actions` | With the `clip_action` trigger: the clip menu items, each an `id` and a `title`. |
-
+| `games` | With the `game` trigger: 1-32 games by their exe's name, like `"cs2.exe"`, or `"*"` for every game in the user's Games list. |
 | `settings` | Optional: what the user can set for it (below). |
 | `l10n` | Optional: its text in other languages (below). |
 
@@ -159,6 +160,37 @@ text, at most 120 bytes; a later call replaces it. Exiting 0, a cancel or a cras
 
 A run that crashes fails and isn't retried. Three crashes within a few minutes disable the
 add-on until the user turns it back on.
+
+### A game run
+
+With the `game` trigger, Ombra starts your add-on when one of its `games` gets the focus, whether
+or not Instant Replay is on. The hello's run names the exe and the game's name in the user's Games
+list. The run lasts as long as the game: losing the focus doesn't end it.
+
+When the game exits, the user turns your add-on off or another game takes over, a `stopping` event
+arrives. Exit within 3 seconds; Ombra ends your process then. Exit 0 before that if there is
+nothing for you to do: Ombra starts you again at the game's next start, or when the
+user comes back to it from another game. A crash starts you again at
+once, until three within a few minutes disable the add-on.
+
+```cpp
+ombra::Connection ombra;
+ombra::Run run;
+if (!ombra.Open() || !ombra.Hello(&run)) return 1;
+ombra::Json event;
+for (;;) {
+    if (ombra.PollEvent(event)) {                  // never waits
+        if (event["event"].String() == "stopping") return 0;
+        continue;
+    }
+    if (!ombra.ErrorCode().empty()) return 0;      // Ombra closed
+    if (WaitForSingleObject(something_of_yours, 500) == WAIT_OBJECT_0)
+        ombra.Mark("kill", "Ace", 0, true);
+}
+```
+
+One add-on has one run at a time. `Mark` and `SaveClip` fail with `replay_off` while Instant Replay
+is off or nothing is being recorded; that is no reason to exit.
 
 ## C++ with `ombra.h`
 
@@ -258,6 +290,9 @@ lines with `"type":"event"` while you wait for a reply.
     "settings":{"amount":1,"weighting":"equal"},"language":"en"}
 ```
 
+For a game run, `run` is `{"trigger":"game","game":"cs2.exe","name":"Counter-Strike 2"}`, and
+`{"type":"event","event":"stopping"}` arrives when it should end.
+
 `settings` has every setting your manifest declares except `info`: the user's value or the
 default. When the user saves new values during a run, this arrives, whether you subscribed or not:
 
@@ -321,6 +356,8 @@ the command line:
 3. `ombra addon run <id> <clip> [--action <action id>]` runs a clip action (default: the first)
    on a clip in Ombra's clips folder. Your `Log` lines print as they come, then the path of the
    clip you made. Ctrl+C cancels the run. The exit code is 0 when your add-on exited 0.
+   `ombra addon run <id> --game <exe>` starts a game run without the game, until you cancel it.
+   A linked add-on also starts with its games.
 
 Each run starts from a fresh copy of the folder, so rebuild freely between runs, even while one
 runs: there's no need to link again. Linking again is needed only when `addon.json` asks for

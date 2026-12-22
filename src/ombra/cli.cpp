@@ -844,15 +844,19 @@ BOOL WINAPI AddonRunCtrlHandler(DWORD event) {
     return TRUE;
 }
 
-// Runs a linked add-on's clip action on a clip and follows it to its end: its `log` lines on
-// stderr as they come, the clip it made on stdout.
+// Runs a linked add-on's clip action on a clip, or its game run as if a game had started it, and
+// follows it to its end: its `log` lines on stderr as they come, the clip it made on stdout.
 int RunAddonRun(const Args& args) {
-    if (args.positional.size() != 3) return UsageError(L"addon run takes the add-on's id and a clip");
+    const std::wstring* game = args.Value(L"--game");
+    if (game && args.Value(L"--action")) return UsageError(L"--action is for a clip, --game for none");
+    if (args.positional.size() != (game ? 2u : 3u))
+        return UsageError(L"addon run takes the add-on's id, and a clip or --game");
     const bool        json = args.Has(L"--json");
     const std::string id   = Utf8(args.positional[1]);
     JsonValue req = Request("addon_dev_run");
     req.Set("addon", JsonValue::MakeStr(id));
-    req.Set("path", JsonValue::MakeStr(Utf8(FullPath(args.positional[2]))));
+    if (game) req.Set("game", JsonValue::MakeStr(Utf8(*game)));
+    else req.Set("path", JsonValue::MakeStr(Utf8(FullPath(args.positional[2]))));
     if (const std::wstring* action = args.Value(L"--action")) req.Set("action", JsonValue::MakeStr(Utf8(*action)));
 
     Pipe pipe;
@@ -936,12 +940,12 @@ int RunAddonRun(const Args& args) {
 
 int RunAddon(int argc, wchar_t** argv) {
     int code = kExitOk;
-    const auto args = ParseArgs(argc, argv, {L"--action"}, {}, &code);
+    const auto args = ParseArgs(argc, argv, {L"--action", L"--game"}, {}, &code);
     if (!args) return code;
     const std::wstring action = args->positional.empty() ? std::wstring() : args->positional[0];
     if (action == L"run") return RunAddonRun(*args);
     if (action != L"dev") return UsageError(L"addon takes dev or run");
-    if (args->Value(L"--action")) return UsageError(L"--action is for addon run");
+    if (args->Value(L"--action") || args->Value(L"--game")) return UsageError(L"--action and --game are for addon run");
     return RunAddonDev(*args);
 }
 
@@ -985,6 +989,8 @@ int PrintCliUsage(bool error) {
         L"  addon dev FOLDER\n"
         L"        Link the add-on you are making in FOLDER and allow what its addon.json asks for.\n"
         L"        Needs \"developer.addons\": true in " OMBRA_PRODUCT_NAME "'s config.json.\n"
+        L"  addon run ID --game EXE\n"
+        L"        Run a linked add-on as if that game had started. Ctrl+C ends it.\n"
         L"  addon run ID CLIP [--action A]\n"
         L"        Run a linked add-on's clip action (default: its first) on CLIP from a fresh copy\n"
         L"        of its folder, print its log lines as they come and the clip it made. Ctrl+C\n"
