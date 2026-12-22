@@ -55,7 +55,8 @@
 //     OFFER opens the access card for a sample install: confined | full | fullanon (no author) | update |
 //     catalogupdate (from the catalog, pressed on Installed) |
 //     updaterunning (the install refused) | refused (the folder refused); linkbehind: no card, an
-//     Update from a link whose release turned out to hold nothing newer
+//     Update from a link whose release turned out to hold nothing newer; blocked: no card, the
+//     updates that wait need a newer Ombra
 //   fixture home [on|off|waiting] [SECONDS] [game:NAME|window:NAME|displays:N] [frames:S,N,R,D]: Home
 //     with an engine's status and config (hotkeys, folder, stats), recording that subject ("game:A B"
 //     for spaces); frames: the save window held S s, N frames, R repeated, D dropped, at 60 fps
@@ -627,10 +628,10 @@ private:
                 s->SeedGamesForSnapshot();
                 return Settle();
             }
-            if (arg(1) == "addons") {  // fixture addons [confined|full|fullanon|update|catalogupdate|updaterunning|refused|linkbehind]
+            if (arg(1) == "addons") {  // fixture addons [confined|full|fullanon|update|catalogupdate|updaterunning|refused|linkbehind|blocked]
                 s->SeedAddonsForSnapshot();
                 if (!arg(2).empty() && !s->SeedAddonOfferForSnapshot(arg(2)))
-                    return Fail("fixture addons: confined | full | fullanon | update | catalogupdate | updaterunning | refused | linkbehind");
+                    return Fail("fixture addons: confined | full | fullanon | update | catalogupdate | updaterunning | refused | linkbehind | blocked");
                 return Settle();
             }
             if (arg(1) == "catalog") {  // fixture catalog STATE: Browse, over the add-ons fixture's installed list

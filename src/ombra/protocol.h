@@ -311,7 +311,9 @@
 //                       it updates from, "github.com/owner/repo"), "catalog"?:true (installed from
 //                       the catalog) with "updates":bool (whether it updates by itself while
 //                       updates.addons is on), "newer"? (the repo's latest release, or the catalog's newest
-//                       version, when newer than the installed one), "clip_actions":[title],
+//                       version, when newer than the installed one), "blocked"? (instead of "newer":
+//                       one that needs a newer Ombra) with "needs_ombra" (which; "" when unsaid),
+//                       "clip_actions":[title],
 //                       "games":[string], "settings":[{"id", "type", "title", "description"?,
 //                       "default", "min"/"max"/"step" | "options":[{"value", "title"}] |
 //                       "max_length"/"required"}]}]}
@@ -346,10 +348,11 @@
 //                       "sources":[{"id", "name", "author", "url"}], "fetched"?:number,
 //                       "fetch_error"?:string, "missing"?:true} | {"ok":false, "error":string}
 //                      The cached catalog's and the kept lists' newest runnable version of each
-//                      add-on, text in ui.language; "refresh" fetches them first (a child; seconds)
-//                      and looks up link add-ons' latest releases. "missing": the catalog's address
-//                      answers 404 (nothing published there). "source": the kept list it is from
-//                      (none: the catalog); "access": what the list says, the download decides.
+//                      add-on, else one with why it can't run, text in ui.language; "refresh"
+//                      fetches them first (a child; seconds) and looks up link add-ons' latest
+//                      releases. "missing": the catalog's address answers 404 (nothing published
+//                      there). "source": the kept list it is from (none: the catalog); "access":
+//                      what the list says, the download decides.
 //                      "needs_ombra": every version of it is too new for this Ombra; the version
 //                      it needs, "" when the list doesn't say. "outdated": this Ombra runs none of
 //                      them and only its author's update helps (an API version no longer spoken).

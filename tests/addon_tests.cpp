@@ -1947,7 +1947,7 @@ TEST_CASE("addons updates: the check installs what may, waits while it runs and 
     check = catalogs.CheckUpdates(true);
     CHECK(check.fetch.ok);
     CHECK(check.installed.empty());
-    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.1.0")) == "0.2.0");
+    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.1.0")).version == "0.2.0");
     CHECK(installed_version() == "0.1.0");
 
     // Out 4 days, but the add-on's own off, then the global switch off, keep it waiting.
@@ -1989,13 +1989,23 @@ TEST_CASE("addons updates: the check installs what may, waits while it runs and 
     CHECK(catalogs.CheckUpdates(true).installed.empty());
     CHECK(staging_empty());
     CHECK(installed_version() == "0.2.0");
-    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.2.0")) == "0.3.0");
+    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.2.0")).version == "0.3.0");
+    // For an Ombra too old to run it, it is only named.
+    AddonPlatform older = ThisAddonPlatform();
+    older.api_max       = 0;
+    rig.host.SetPlatform(older);
+    const AddonNewer waits = catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.2.0"));
+    CHECK(waits.version.empty());
+    CHECK(waits.blocked == "0.3.0");
+    CHECK(waits.needs_ombra.empty());
+    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.3.0")).blocked.empty());
+    rig.host.SetPlatform(ThisAddonPlatform());
     offer = catalogs.Offer("stub-upd", "0.3.0", {}, error);
     REQUIRE(offer);
     CHECK(offer->new_scopes == static_cast<AddonScopes>(AddonScope::kControl));
     REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
     CHECK(installed_version() == "0.3.0");
-    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.3.0")).empty());
+    CHECK(catalogs.NewerInCatalog("stub-upd", *ParseAddonVersion("0.3.0")).version.empty());
 
     REQUIRE_MESSAGE(rig.host.Uninstall("stub-upd", error), error);
     fs::remove_all(src);
@@ -2138,8 +2148,9 @@ TEST_CASE("addons links: a repo's latest release installs, remembers its repo, a
         if (a.manifest.id == "stub-link") listed = a.link == "github.com/Alice/stub-link";
     CHECK(listed);
     const auto newer = [&](const char* installed, const char* of = "stub-link") {
-        return catalogs.NewerRelease("github.com/alice/STUB-link", of, *ParseAddonVersion(installed));
+        return catalogs.NewerRelease("github.com/alice/STUB-link", of, *ParseAddonVersion(installed)).version;
     };
+    const auto blocked = [&] { return catalogs.NewerRelease("github.com/alice/stub-link", "stub-link", *ParseAddonVersion("0.1.5")); };
     CHECK(newer("0.1.0").empty());
 
     // A newer release is noticed by the release check, and offered only for the add-on it updates.
@@ -2174,6 +2185,50 @@ TEST_CASE("addons links: a repo's latest release installs, remembers its repo, a
     CHECK(newer("0.1.5").empty());
     release("v0.3.0");  // so is a new tag
     catalogs.CheckLinkReleases();
+    CHECK(newer("0.1.5") == "0.3.0");
+
+    // One this Ombra can't run is offered until its download says so, then once Ombra can. Its
+    // manifest may hold what only a newer Ombra reads.
+    const AddonPlatform now = ThisAddonPlatform();
+    const auto refused = [&](const std::string& why) {
+        pack();
+        release("v0.3.0");
+        catalogs.CheckLinkReleases();
+        CHECK(newer("0.1.5") == "0.3.0");
+        CHECK_FALSE(catalogs.Link("github.com/alice/stub-link", "stub-link", error));
+        CHECK(error == why);
+        CHECK(newer("0.1.5").empty());
+        catalogs.CheckLinkReleases();
+        CHECK(newer("0.1.5").empty());
+    };
+    RewriteFile(folder / "addon.json", R"("version":"0.1.5")", R"("version":"0.3.0","min_ombra":"99.0.0")");
+    RewriteFile(folder / "addon.json", R"("progress"])", R"("progress","from-the-future"])");
+    refused("it needs Ombra 99.0.0 or newer");
+    CHECK(blocked().blocked == "0.3.0");
+    CHECK(blocked().needs_ombra == "99.0.0");
+    AddonPlatform later = now;
+    later.ombra = {99, 0, 0};
+    rig.host.SetPlatform(later);
+    CHECK(newer("0.1.5") == "0.3.0");
+    rig.host.SetPlatform(now);
+
+    RewriteFile(folder / "addon.json", R"(,"min_ombra":"99.0.0")", "");
+    RewriteFile(folder / "addon.json", R"("api":1)", R"("api":2000)");
+    refused("it needs a newer Ombra");
+    CHECK(blocked().blocked == "0.3.0");
+    CHECK(blocked().needs_ombra.empty());
+    later = now;
+    later.api_max = 2000;
+    rig.host.SetPlatform(later);
+    CHECK(newer("0.1.5") == "0.3.0");
+
+    RewriteFile(folder / "addon.json", R"("api":2000)", R"("api":1)");
+    RewriteFile(folder / "addon.json", R"(,"from-the-future"])", "]");
+    later.api_max = later.api_min = 2;
+    rig.host.SetPlatform(later);
+    refused(kAddonOutdatedError);
+    CHECK(blocked().blocked.empty());  // a newer Ombra wouldn't help
+    rig.host.SetPlatform(now);
     CHECK(newer("0.1.5") == "0.3.0");
 
     // A list link keeps the list; removing it forgets it.

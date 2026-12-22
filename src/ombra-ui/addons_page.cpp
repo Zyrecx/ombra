@@ -74,6 +74,12 @@ std::wstring JoinList(const std::vector<std::wstring>& items) {
     return out;
 }
 
+// What an add-on too new for this Ombra needs; `version` empty when it doesn't say.
+std::wstring NeedsOmbraText(const std::wstring& version) {
+    return version.empty() ? std::wstring(Tr(L"Needs a newer " OMBRA_PRODUCT_NAME))
+                           : ombra::TrF(L"Needs " OMBRA_PRODUCT_NAME " {0} or newer", {version});
+}
+
 // What a declared setting holds: the stored value when it fits the type, else the default.
 const JsonValue* ValueOf(const JsonValue& values, const AddonView::Setting& s) {
     if (const auto* v = values.Find(s.id)) {
@@ -123,6 +129,8 @@ void SettingsScreen::ApplyAddonsReply(const JsonValue* resp) {
             a.missing_setting = Wide(o, "missing_setting");
             a.link = Wide(o, "link");
             a.newer = Wide(o, "newer");
+            a.blocked = Wide(o, "blocked");
+            a.needs_ombra = Wide(o, "needs_ombra");
             a.catalog = Flag(o, "catalog");
             const JsonValue* updates = o.Find("updates");
             a.updates = !(updates && updates->type == JsonValue::Type::Bool && !updates->b);
@@ -542,9 +550,10 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
         row->status = Tr(L"Not allowed yet");
         row->tone = Tone::Warning;
     } else if (a.state == "outdated") {
-        row->status = !a.error.empty()  ? a.error  // its developer's: the API version to move to
-                      : a.newer.empty() ? Tr(L"Needs an update from its author")
-                                        : ombra::TrF(L"Update to {0} to use it", {a.newer});
+        row->status = !a.error.empty()    ? a.error  // its developer's: the API version to move to
+                      : !a.newer.empty()   ? ombra::TrF(L"Update to {0} to use it", {a.newer})
+                      : !a.blocked.empty() ? NeedsOmbraText(a.needs_ombra)
+                                           : Tr(L"Needs an update from its author");
         row->tone = Tone::Warning;
     } else if (a.state == "crashed" && !on) {
         row->status = Tr(L"Turned off: it crashed 3 times in 5 minutes");
@@ -554,6 +563,11 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
         row->tone = Tone::Warning;
     } else if (!a.newer.empty()) {
         row->status = ombra::TrF(L"{0} installed  ·  {1} is out", {a.version, a.newer});
+    } else if (!a.blocked.empty()) {
+        row->status = a.needs_ombra.empty()
+                          ? ombra::TrF(L"{0} installed  ·  {1} needs a newer " OMBRA_PRODUCT_NAME, {a.version, a.blocked})
+                          : ombra::TrF(L"{0} installed  ·  {1} needs " OMBRA_PRODUCT_NAME " {2} or newer",
+                                       {a.version, a.blocked, a.needs_ombra});
     } else if (!on) {
         row->status = Tr(L"Off");
     } else if (!a.clip_actions.empty()) {
@@ -787,8 +801,9 @@ void SettingsScreen::BuildAddonsPage() {
                 if (!offered) row->controls.push_back(update);
                 if (link_update_ == a.id && link_update_busy_) row->status = ombra::TrF(L"Looking at {0}…", {a.link});
             }
-            // Outlives the button: a release found to hold nothing newer is no longer offered.
-            if (link_update_ == a.id && !link_update_error_.empty()) {
+            // Outlives the button: a release found to hold nothing newer is no longer offered. One
+            // that needs a newer Ombra already says so in the row's status.
+            if (link_update_ == a.id && !link_update_error_.empty() && a.blocked.empty()) {
                 row->status = link_update_error_;
                 row->tone = AddonRow::Tone::Danger;
             }
@@ -909,13 +924,15 @@ void SettingsScreen::BuildAddonsPage() {
             row->note_tone = SettingRow::Tone::Good;
         } else if (addon_check_done_ && !addons_pending_) {
             const auto waiting = std::count_if(addons_.begin(), addons_.end(), [](const AddonView& a) { return !a.newer.empty(); });
-            // An outdated add-on with no update yet isn't up to date: its row says what it waits for.
-            const bool outdated = std::any_of(addons_.begin(), addons_.end(), [](const AddonView& a) { return a.state == "outdated"; });
+            // An outdated add-on with no update yet, or one whose update needs a newer Ombra, isn't up
+            // to date: its row says what it waits for.
+            const bool behind = std::any_of(addons_.begin(), addons_.end(),
+                                            [](const AddonView& a) { return a.state == "outdated" || !a.blocked.empty(); });
             if (waiting == 1) {
                 row->note = Tr(L"An update waits for you above.");
             } else if (waiting > 1) {
                 row->note = ombra::TrF(L"{0} updates wait for you above.", {std::to_wstring(waiting)});
-            } else if (!outdated) {
+            } else if (!behind) {
                 row->note = Tr(L"Every add-on is up to date.");
                 row->note_tone = SettingRow::Tone::Good;
             }
@@ -1579,9 +1596,7 @@ void SettingsScreen::BuildAddonsBrowsePage() {
                 button->label = Tr(L"Cancel");
                 button->on_click = [this, refresh] { CancelCatalogFetch(); refresh(); };
             } else if (c.needs_ombra && (installed == addons_.end() || newer)) {
-                row->status = c.needs_ombra->empty()
-                                  ? std::wstring(Tr(L"Needs a newer " OMBRA_PRODUCT_NAME))
-                                  : ombra::TrF(L"Needs " OMBRA_PRODUCT_NAME " {0} or newer", {*c.needs_ombra});
+                row->status = NeedsOmbraText(*c.needs_ombra);
                 row->tone = Tone::Warning;
                 button = nullptr;
             } else if (c.outdated && (installed == addons_.end() || newer || installed->state == "outdated")) {
@@ -1683,6 +1698,16 @@ void SettingsScreen::BuildAddonsBrowsePage() {
 // --- Fixtures -----------------------------------------------------------------------------------
 
 bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
+    if (kind == "blocked") {  // the updates that waited turned out to need a newer Ombra
+        for (AddonView& a : addons_) {
+            if (a.newer.empty()) continue;
+            a.blocked = std::move(a.newer);
+            a.newer.clear();
+            if (!a.catalog) a.needs_ombra = L"0.6.0";  // the catalog's says only its API
+        }
+        RebuildGroupRows(current_dpi_scale_);
+        return true;
+    }
     if (kind == "linkbehind") {  // Update pressed: the release holds no newer version, so none is offered
         for (AddonView& a : addons_) {
             if (a.link.empty()) continue;

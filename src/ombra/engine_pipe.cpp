@@ -1852,7 +1852,13 @@ JsonValue AddonSettingJson(const AddonSetting& s) {
 
 // The Add-ons page: every add-on, what it declares and where it stands. Values are config's.
 JsonValue PipeRequest::OnAddonList() {
-    JsonValue list = JsonValue::MakeArray();
+    JsonValue  list      = JsonValue::MakeArray();
+    const auto set_newer = [](JsonValue& entry, const AddonNewer& newer) {
+        if (!newer.version.empty()) entry.Set("newer", JsonValue::MakeStr(newer.version));
+        if (newer.blocked.empty()) return;
+        entry.Set("blocked", JsonValue::MakeStr(newer.blocked));
+        entry.Set("needs_ombra", JsonValue::MakeStr(newer.needs_ombra));
+    };
     if (api && api->addons) {
         for (const AddonListing& a : api->addons->List()) {
             const AddonManifest& m     = a.manifest;
@@ -1874,14 +1880,12 @@ JsonValue PipeRequest::OnAddonList() {
             if (!a.missing_setting.empty()) entry.Set("missing_setting", JsonValue::MakeStr(a.missing_setting));
             if (!a.link.empty()) {
                 entry.Set("link", JsonValue::MakeStr(a.link));
-                const std::string newer = api->addon_catalog ? api->addon_catalog->NewerRelease(a.link, m.id, m.version) : "";
-                if (!newer.empty()) entry.Set("newer", JsonValue::MakeStr(newer));
+                if (api->addon_catalog) set_newer(entry, api->addon_catalog->NewerRelease(a.link, m.id, m.version));
             } else if (!a.dev && !a.source.empty() && a.source == NarrowUtf8(AddonCatalogSource())) {
                 // From the catalog: it may update by itself ("updates"), else waits on Update.
                 entry.Set("catalog", JsonValue::MakeBool(true));
                 entry.Set("updates", JsonValue::MakeBool(a.updates));
-                const std::string newer = api->addon_catalog ? api->addon_catalog->NewerInCatalog(m.id, m.version) : "";
-                if (!newer.empty()) entry.Set("newer", JsonValue::MakeStr(newer));
+                if (api->addon_catalog) set_newer(entry, api->addon_catalog->NewerInCatalog(m.id, m.version));
             }
             JsonValue actions = JsonValue::MakeArray();
             for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
@@ -2056,8 +2060,7 @@ JsonValue PipeRequest::OnAddonCatalog() {
                 item.Set("published", JsonValue::MakeNum(static_cast<double>(newest->published_unix)));
             if (fit == AddonFit::kOutdated) item.Set("outdated", JsonValue::MakeBool(true));
             if (fit == AddonFit::kTooNew) {
-                const bool known = newest->min_ombra && *newest->min_ombra > ThisAddonPlatform().ombra;
-                item.Set("needs_ombra", JsonValue::MakeStr(known ? AddonVersionText(*newest->min_ombra) : std::string()));
+                item.Set("needs_ombra", JsonValue::MakeStr(AddonNeedsOmbra(newest->min_ombra)));
             }
             list.arr.push_back(std::move(item));
         }

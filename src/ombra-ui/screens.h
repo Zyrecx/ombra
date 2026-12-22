@@ -516,6 +516,7 @@ struct AddonView {
     std::wstring name, author, version, description, missing_setting;
     std::wstring link;   // installed from a link: its repo
     std::wstring newer;  // a newer version waiting: its repo's latest release, or the catalog's
+    std::wstring blocked, needs_ombra;  // instead: one too new for this Ombra, and what it needs ("" unsaid)
     bool         catalog = false;  // installed from the catalog
     bool         updates = true;   // catalog: whether it updates by itself while updates.addons is on
     bool         full_access = false;

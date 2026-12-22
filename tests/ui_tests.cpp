@@ -6919,6 +6919,30 @@ TEST_CASE("ui: a catalog add-on's Update by itself stages as addon_set_updates, 
     check()->on_click();
     host.check_cb(ombra::ParseJson(R"({"ok":true,"installed":[]})"));
     CHECK(note() == L"Every add-on is up to date.");
+    // An update this Ombra can't run isn't "up to date": the row says what it needs, without Update.
+    auto blur_status = [&](const char* state, const char* needs) {
+        const JsonValue blocked = ombra::ParseJson(
+            std::string(R"({"ok":true,"addons":[{"addon":"blur","name":"Blur","version":"1.0.0","catalog":true,"settings":[],)") +
+            R"("blocked":"1.1.0","needs_ombra":")" + needs + R"(","state":")" + state + R"("}]})");
+        host.list_reply = blocked;
+        check()->on_click();
+        host.check_cb(ombra::ParseJson(R"({"ok":true,"installed":[]})"));
+        CHECK(note().empty());
+        auto card = PageCard(screen, L"Add-ons");
+        REQUIRE(card);
+        for (const auto& r : card->rows) {
+            auto row = std::dynamic_pointer_cast<AddonRow>(r);
+            if (!row || row->name != L"Blur") continue;
+            for (const auto& c : row->controls)
+                if (auto b = std::dynamic_pointer_cast<ButtonControl>(c)) CHECK(b->label != L"Update");
+            return row->status;
+        }
+        return std::wstring();
+    };
+    CHECK(blur_status("ready", "9.0.0") == L"1.0.0 installed  \u00b7  1.1.0 needs " OMBRA_PRODUCT_NAME " 9.0.0 or newer");
+    CHECK(blur_status("ready", "") == L"1.0.0 installed  \u00b7  1.1.0 needs a newer " OMBRA_PRODUCT_NAME);
+    CHECK(blur_status("outdated", "9.0.0") == L"Needs " OMBRA_PRODUCT_NAME " 9.0.0 or newer");
+    host.list_reply = reply;
     check()->on_click();
     host.check_cb(ombra::ParseJson(R"({"ok":true,"installed":[],"fetch_error":"the computer looks offline"})"));
     CHECK(note() == L"Couldn't look for updates: the computer looks offline");
@@ -6934,6 +6958,58 @@ TEST_CASE("ui: a catalog add-on's Update by itself stages as addon_set_updates, 
     CHECK(check()->label == L"Check now");
     late(ombra::ParseJson(R"({"ok":true,"installed":["blur 1.2.0"]})"));
     CHECK(note() != L"Updated Blur to 1.2.0.");
+}
+
+TEST_CASE("ui: a linked add-on's Update that needs a newer Ombra says so in the row, other failures in red") {
+    struct AddonHost : FakeScreenHost {
+        JsonValue list_reply, link_reply;
+        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+            const JsonValue* t = req.Find("type");
+            if (t && t->str == "addon_list") return cb(list_reply);
+            if (t && t->str == "addon_link") return cb(link_reply);
+            FakeScreenHost::RequestAsync(std::move(req), timeout, std::move(cb));
+        }
+    } host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    screen.InitSchema(RealSpecs(), &config);
+    const auto list = [](const std::string& more) {
+        return ombra::ParseJson(R"({"ok":true,"addons":[{"addon":"blur","state":"ready","name":"Blur","version":"1.0.0",)"
+                                R"("link":"github.com/a/b","settings":[],)" + more + "}]}");
+    };
+    const JsonValue offered = list(R"("newer":"1.1.0")");
+    host.list_reply = offered;
+    screen.ApplyAddonsReply(&offered);
+    screen.SetActiveRail(kRailAddons);
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    const auto row = [&]() -> std::shared_ptr<AddonRow> {
+        const auto card = PageCard(screen, L"Add-ons");
+        REQUIRE(card);
+        for (const auto& r : card->rows)
+            if (auto a = std::dynamic_pointer_cast<AddonRow>(r); a && a->name == L"Blur") return a;
+        return nullptr;
+    };
+    const auto update = [&]() -> std::shared_ptr<ButtonControl> {
+        const auto r = row();
+        REQUIRE(r);
+        for (const auto& c : r->controls)
+            if (auto b = std::dynamic_pointer_cast<ButtonControl>(c); b && b->label == L"Update") return b;
+        return nullptr;
+    };
+
+    host.link_reply = ombra::ParseJson(R"({"ok":false,"error":"the computer looks offline"})");
+    REQUIRE(update());
+    update()->on_click();
+    CHECK(row()->status == L"the computer looks offline");
+    CHECK(row()->tone == AddonRow::Tone::Danger);
+
+    host.link_reply = ombra::ParseJson(R"({"ok":false,"error":"it needs Ombra 9.0.0 or newer"})");
+    host.list_reply = list(R"("blocked":"1.1.0","needs_ombra":"9.0.0")");
+    REQUIRE(update());
+    update()->on_click();
+    CHECK(row()->status == L"1.0.0 installed  \u00b7  1.1.0 needs " OMBRA_PRODUCT_NAME " 9.0.0 or newer");
+    CHECK(row()->tone != AddonRow::Tone::Danger);
+    CHECK_FALSE(update());
 }
 
 TEST_CASE("ui: Add-ons install asks with the access card and uninstall asks in place") {

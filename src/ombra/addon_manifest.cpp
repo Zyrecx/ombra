@@ -401,12 +401,35 @@ const AddonPlatform& ThisAddonPlatform() {
 }
 
 std::string AddonTooNew(int api, const std::optional<AddonVersion>& min_ombra, const AddonPlatform& platform) {
-    if (min_ombra && *min_ombra > platform.ombra) return "it needs Ombra " + AddonVersionText(*min_ombra) + " or newer";
+    if (const std::string needs = AddonNeedsOmbra(min_ombra, platform); !needs.empty()) return "it needs Ombra " + needs + " or newer";
     if (api > platform.api_max) return "it needs a newer Ombra";
     return {};
 }
 
+std::string AddonNeedsOmbra(const std::optional<AddonVersion>& min_ombra, const AddonPlatform& platform) {
+    return min_ombra && *min_ombra > platform.ombra ? AddonVersionText(*min_ombra) : std::string();
+}
+
 bool AddonOutdated(int api, const AddonPlatform& platform) { return api < platform.api_min; }
+
+// "api" and the optional "min_ombra".
+static bool ParseNeeds(const JsonValue& root, int& api_out, std::optional<AddonVersion>& min_ombra_out, std::string& error) {
+    const JsonValue* api = root.Find("api");
+    if (!api || api->type != JsonValue::Type::Number || !(api->num >= 1 && api->num <= 1e6) ||
+        api->num != static_cast<double>(static_cast<int>(api->num))) {
+        error = "\"api\" must be the lowest Ombra API version the add-on needs, a whole number from 1";
+        return false;
+    }
+    api_out = static_cast<int>(api->num);
+    if (const JsonValue* min_ombra = root.Find("min_ombra")) {
+        if (min_ombra->type == JsonValue::Type::String) min_ombra_out = ParseAddonVersion(min_ombra->str);
+        if (!min_ombra_out) {
+            error = "\"min_ombra\" must be the lowest Ombra version the add-on needs, as MAJOR.MINOR.PATCH";
+            return false;
+        }
+    }
+    return true;
+}
 
 // `too_new`: the manifest itself may be fine, for a newer Ombra.
 static std::optional<AddonManifest> ParseManifest(const std::string& text, std::string& error,
@@ -425,20 +448,7 @@ static std::optional<AddonManifest> ParseManifest(const std::string& text, std::
 
     AddonManifest m;
     // First: what a newer Ombra added (a scope, a trigger) would otherwise be refused as a mistake.
-    const JsonValue* api = root.Find("api");
-    if (!api || api->type != JsonValue::Type::Number || !(api->num >= 1 && api->num <= 1e6) ||
-        api->num != static_cast<double>(static_cast<int>(api->num))) {
-        error = "\"api\" must be the lowest Ombra API version the add-on needs, a whole number from 1";
-        return std::nullopt;
-    }
-    m.api = static_cast<int>(api->num);
-    if (const JsonValue* min_ombra = root.Find("min_ombra")) {
-        if (min_ombra->type == JsonValue::Type::String) m.min_ombra = ParseAddonVersion(min_ombra->str);
-        if (!m.min_ombra) {
-            error = "\"min_ombra\" must be the lowest Ombra version the add-on needs, as MAJOR.MINOR.PATCH";
-            return std::nullopt;
-        }
-    }
+    if (!ParseNeeds(root, m.api, m.min_ombra, error)) return std::nullopt;
     if (std::string why = AddonTooNew(m.api, m.min_ombra, platform); !why.empty()) {
         error   = std::move(why);
         too_new = true;
@@ -698,6 +708,28 @@ std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::str
     std::optional<AddonManifest> m       = ParseManifest(text, error, platform, too_new);
     if (!m && !too_new) error = "addon.json: " + error;
     return m;
+}
+
+std::optional<AddonHeader> ReadAddonHeader(const std::wstring& dir) {
+    bool              read_ok = false;
+    const std::string text    = ReadSmallFile(dir + L"\\addon.json", read_ok);
+    if (!read_ok) return std::nullopt;
+    JsonValue root;
+    try {
+        root = ParseJson(text);
+    } catch (const std::string&) {
+        return std::nullopt;
+    }
+    if (root.type != JsonValue::Type::Object) return std::nullopt;
+    AddonHeader                       h;
+    std::string                       ignored;
+    const std::optional<std::string>  id      = StringOf(root, "id", ignored, true);
+    const std::optional<std::string>  text_v  = StringOf(root, "version", ignored, true);
+    const std::optional<AddonVersion> version = text_v ? ParseAddonVersion(*text_v) : std::nullopt;
+    if (!id || !ValidAddonId(*id) || !version || !ParseNeeds(root, h.api, h.min_ombra, ignored)) return std::nullopt;
+    h.id      = *id;
+    h.version = *version;
+    return h;
 }
 
 std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlatform& platform) {

@@ -45,6 +45,8 @@ const AddonPlatform& ThisAddonPlatform();
 // Why an add-on needing `api` and `min_ombra` is too new for `platform` ("it needs ..."); empty: it isn't.
 std::string AddonTooNew(int api, const std::optional<AddonVersion>& min_ombra,
                         const AddonPlatform& platform = ThisAddonPlatform());
+// The Ombra version a too new add-on needs; empty when only its API version makes it so.
+std::string AddonNeedsOmbra(const std::optional<AddonVersion>& min_ombra, const AddonPlatform& platform = ThisAddonPlatform());
 // Whether an add-on made for `api` is too old for `platform`. Its manifest still parses, so an
 // installed one stays listed and can update; whoever would install, link or run it checks this.
 bool AddonOutdated(int api, const AddonPlatform& platform = ThisAddonPlatform());
@@ -171,6 +173,16 @@ std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::st
 // Reads and parses `<dir>\addon.json`, as ParseAddonManifest; a mistake in it reads "addon.json: ...".
 std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::string& error,
                                                const AddonPlatform& platform = ThisAddonPlatform());
+
+// What `<dir>\addon.json` says it is and needs, however new the Ombra it is for: nothing else in it
+// is checked. nullopt when one of these isn't valid.
+struct AddonHeader {
+    std::string                 id;
+    AddonVersion                version;
+    int                         api = 0;
+    std::optional<AddonVersion> min_ombra;
+};
+std::optional<AddonHeader> ReadAddonHeader(const std::wstring& dir);
 
 struct InstalledAddon {
     AddonManifest manifest;

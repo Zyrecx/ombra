@@ -222,6 +222,7 @@ public:
 
     // What add-ons are checked against: this Ombra unless a test sets another, before Scan.
     void SetPlatform(const AddonPlatform& platform) { platform_ = platform; }
+    const AddonPlatform& Platform() const { return platform_; }
 
     // The Developer switch (`developer.addons`), read at each use: off, no developer's add-on is
     // linked or started. Off until set.

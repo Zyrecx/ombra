@@ -87,13 +87,20 @@ const AddonCatalogEntry* NewestAddonEntry(const AddonCatalog& catalog, const std
 
 enum class AddonFit { kRuns, kTooNew, kOutdated };
 // The version of `id` Browse lists and how it fits `platform`: NewestAddonEntry's; else, of the too
-// new ones, the one a small Ombra update may reach; else the newest outdated one. Null: no such id.
+// new ones, the newest a small Ombra update may reach; else the newest outdated one. Null: no such id.
 struct AddonBrowseEntry {
     const AddonCatalogEntry* entry = nullptr;
     AddonFit                 fit   = AddonFit::kRuns;
 };
 AddonBrowseEntry BrowseAddonEntry(const AddonCatalog& catalog, const std::string& id,
                                   const AddonPlatform& platform = ThisAddonPlatform());
+
+// What is out beyond an installed version. All empty: nothing known.
+struct AddonNewer {
+    std::string version;      // one this Ombra runs
+    std::string blocked;      // with no such one: one that needs a newer Ombra
+    std::string needs_ombra;  // blocked: the Ombra version it needs, "" when only its API says so
+};
 
 // `entry`'s browsing text in `language`: exact code, then its base language, then its own.
 AddonCatalogText LocalizedCatalogText(const AddonCatalogEntry& entry, const std::string& language);
@@ -221,11 +228,11 @@ public:
     void CheckLinkReleases(int64_t unless_within_s = 0);
     // The same on a thread of its own, for a reply that shouldn't wait on GitHub; at most one runs.
     void CheckLinkReleasesInBackground(int64_t unless_within_s);
-    // The version of `id` out at `link` beyond `installed`, as last looked up; "" when none. The
-    // release's tag says which, until a download has shown what its zip really holds.
-    std::string NewerRelease(const std::string& link, const std::string& id, const AddonVersion& installed);
-    // The newest version the cached catalog lists of `id` beyond `installed`; "" when none.
-    std::string NewerInCatalog(const std::string& id, const AddonVersion& installed);
+    // What is out of `id` at `link` beyond `installed`, as last looked up. The release's tag says
+    // which version, until a download has shown what its zip really holds and needs.
+    AddonNewer NewerRelease(const std::string& link, const std::string& id, const AddonVersion& installed);
+    // What the cached catalog lists of `id` beyond `installed`.
+    AddonNewer NewerInCatalog(const std::string& id, const AddonVersion& installed);
 
     struct UpdateCheck {
         AddonFetchResult         fetch;      // of the catalog; ok when nothing needed it
@@ -248,10 +255,9 @@ private:
     struct LinkRelease {
         std::string              link, tag;
         std::vector<std::string> assets;  // its files' SHA-256s, where GitHub lists them
-        // Once downloaded: the add-on its zip holds, whatever the tag says ("" before).
-        std::string  held_id;
-        AddonVersion held_version;
-        std::string  held_sha256;  // the zip's
+        // Once downloaded: the add-on its zip holds, whatever the tag says.
+        std::optional<AddonHeader> held;
+        std::string                held_sha256;  // the zip's
     };
     void RememberReleases(const std::vector<LinkRelease>& releases);
 

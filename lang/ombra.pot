@@ -316,6 +316,15 @@ msgstr ""
 msgid "Ombra's engine didn't answer."
 msgstr ""
 
+#: src/ombra-ui/addons_page.cpp
+msgid "Needs a newer Ombra"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Needs Ombra {0} or newer"
+msgstr ""
+
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "{0} to {1}"
@@ -357,13 +366,13 @@ msgstr ""
 msgid "Not allowed yet"
 msgstr ""
 
-#: src/ombra-ui/addons_page.cpp
-msgid "Needs an update from its author"
-msgstr ""
-
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "Update to {0} to use it"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Needs an update from its author"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
@@ -378,6 +387,16 @@ msgstr ""
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "{0} installed  ·  {1} is out"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} installed  ·  {1} needs a newer Ombra"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} installed  ·  {1} needs Ombra {2} or newer"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
@@ -770,15 +789,6 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Runs beside the game"
-msgstr ""
-
-#: src/ombra-ui/addons_page.cpp
-msgid "Needs a newer Ombra"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/addons_page.cpp
-msgid "Needs Ombra {0} or newer"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp

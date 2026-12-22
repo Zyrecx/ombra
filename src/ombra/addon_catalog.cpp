@@ -545,7 +545,7 @@ AddonBrowseEntry BrowseAddonEntry(const AddonCatalog& catalog, const std::string
         if (e.id != id) continue;
         if (AddonOutdated(e.api, platform)) {
             if (!outdated || e.version > outdated->version) outdated = &e;
-        } else if (!too_new || std::tie(e.api, e.min_ombra) < std::tie(too_new->api, too_new->min_ombra)) {
+        } else if (!too_new || std::tie(e.api, e.min_ombra, too_new->version) < std::tie(too_new->api, too_new->min_ombra, e.version)) {
             too_new = &e;
         }
     }
@@ -866,10 +866,15 @@ const char* AddonAutoUpdateOfferRefusal(const AddonInstallOffer& offer) {
     return nullptr;
 }
 
-std::string AddonCatalogService::NewerInCatalog(const std::string& id, const AddonVersion& installed) {
-    const std::optional<AddonCatalog> catalog = LoadCachedAddonCatalog(nullptr);
-    const AddonCatalogEntry*          newest  = catalog ? NewestAddonEntry(*catalog, id) : nullptr;
-    return newest && installed < newest->version ? AddonVersionText(newest->version) : std::string();
+AddonNewer AddonCatalogService::NewerInCatalog(const std::string& id, const AddonVersion& installed) {
+    std::optional<AddonCatalog> catalog = LoadCachedAddonCatalog(nullptr);
+    if (!catalog) return {};
+    std::erase_if(catalog->entries, [&](const AddonCatalogEntry& e) { return e.id != id || e.version <= installed; });
+    const auto [entry, fit] = BrowseAddonEntry(*catalog, id, host_.Platform());
+    if (!entry || fit == AddonFit::kOutdated) return {};
+    const std::string version = AddonVersionText(entry->version);
+    if (fit == AddonFit::kRuns) return {version, {}, {}};
+    return {{}, version, AddonNeedsOmbra(entry->min_ombra, host_.Platform())};
 }
 
 AddonCatalogService::UpdateCheck AddonCatalogService::CheckUpdates(bool updates_on) {
@@ -1173,15 +1178,8 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
         error = fetched.error;
     } else if (const std::wstring folder = AddonPackageFolder(download, error); !folder.empty()) {
         // What the zip holds, whatever its tag says: NewerRelease goes by it from now on.
-        std::string                        ignored;
-        const std::optional<AddonManifest> held = ReadAddonManifest(folder, ignored);
-        LinkRelease looked{where, out.release, {}, {}, {}, {}};
-        if (held) {
-            looked.held_id      = held->id;
-            looked.held_version = held->version;
-            looked.held_sha256  = zip_sha256;
-        }
-        RememberReleases({looked});
+        const std::optional<AddonHeader> held = ReadAddonHeader(folder);
+        RememberReleases({{where, out.release, {}, held, zip_sha256}});
         out.offer = host_.OfferInstall(folder, error, {}, where);
         if (const auto tagged = ReleaseTagVersion(out.release); !out.offer && held && tagged) {
             for (const AddonListing& a : host_.List()) {
@@ -1249,7 +1247,7 @@ void AddonCatalogService::CheckLinkReleases(int64_t unless_within_s) {
     for (const auto& [key, value] : r.values) {
         const size_t space = value.find(' ');
         if (key == "latest" && space != std::string::npos)
-            found.push_back({"github.com/" + value.substr(0, space), value.substr(space + 1), {}, {}, {}, {}});
+            found.push_back({"github.com/" + value.substr(0, space), value.substr(space + 1), {}, {}, {}});
         else if (key == "asset" && !found.empty())
             found.back().assets.push_back(value);
     }
@@ -1268,8 +1266,8 @@ void AddonCatalogService::CheckLinkReleasesInBackground(int64_t unless_within_s)
     });
 }
 
-// addon-link-releases.json: {"<lowercased link>": {"tag", "held": {"<add-on id>": {"version", "sha256"}}}},
-// "held" being what that release's downloaded zips turned out to hold.
+// addon-link-releases.json: {"<lowercased link>": {"tag", "held": {"<add-on id>": {"version", "sha256",
+// "api", "min_ombra"?}}}}, "held" being what that release's downloaded zips turned out to hold.
 void AddonCatalogService::RememberReleases(const std::vector<LinkRelease>& releases) {
     if (releases.empty()) return;
     std::lock_guard<std::mutex> lock(releases_mutex_);
@@ -1288,11 +1286,13 @@ void AddonCatalogService::RememberReleases(const std::vector<LinkRelease>& relea
                     held.Set(id, h);
             }
         }
-        if (!r.held_id.empty()) {
+        if (r.held) {
             JsonValue h = JsonValue::MakeObject();
-            h.Set("version", JsonValue::MakeStr(AddonVersionText(r.held_version)));
+            h.Set("version", JsonValue::MakeStr(AddonVersionText(r.held->version)));
             h.Set("sha256", JsonValue::MakeStr(r.held_sha256));
-            held.Set(r.held_id, std::move(h));
+            h.Set("api", JsonValue::MakeNum(r.held->api));
+            if (r.held->min_ombra) h.Set("min_ombra", JsonValue::MakeStr(AddonVersionText(*r.held->min_ombra)));
+            held.Set(r.held->id, std::move(h));
         }
         JsonValue entry = JsonValue::MakeObject();
         entry.Set("tag", JsonValue::MakeStr(r.tag));
@@ -1303,7 +1303,7 @@ void AddonCatalogService::RememberReleases(const std::vector<LinkRelease>& relea
     if (path.empty() || !SaveWhole(path, WriteJsonCompact(*root))) Log::Warn("addons: link: couldn't keep the latest releases");
 }
 
-std::string AddonCatalogService::NewerRelease(const std::string& link, const std::string& id, const AddonVersion& installed) {
+AddonNewer AddonCatalogService::NewerRelease(const std::string& link, const std::string& id, const AddonVersion& installed) {
     if (link.empty()) return {};
     std::lock_guard<std::mutex> lock(releases_mutex_);
     const std::optional<JsonValue> root  = ReadJsonFile(LinkReleasesPath());
@@ -1314,7 +1314,17 @@ std::string AddonCatalogService::NewerRelease(const std::string& link, const std
     const JsonValue* h       = held ? Member(*held, id.c_str(), JsonValue::Type::Object) : nullptr;
     const JsonValue* version = h ? Member(*h, "version", JsonValue::Type::String) : nullptr;
     const std::optional<AddonVersion> v = version ? ParseAddonVersion(version->str) : ReleaseTagVersion(tag->str);
-    return v && installed < *v ? AddonVersionText(*v) : std::string();
+    if (!v || *v <= installed) return {};
+    // Judged at each look, not once at the download: the next Ombra may run it.
+    if (const auto needs = h ? WholeNumber(h->Find("api"), 1, 1'000'000) : std::nullopt) {
+        const int                         api       = static_cast<int>(*needs);
+        const JsonValue*                  min_text  = Member(*h, "min_ombra", JsonValue::Type::String);
+        const std::optional<AddonVersion> min_ombra = min_text ? ParseAddonVersion(min_text->str) : std::nullopt;
+        if (AddonOutdated(api, host_.Platform())) return {};
+        if (!AddonTooNew(api, min_ombra, host_.Platform()).empty())
+            return {{}, AddonVersionText(*v), AddonNeedsOmbra(min_ombra, host_.Platform())};
+    }
+    return {AddonVersionText(*v), {}, {}};
 }
 
 }  // namespace ombra
