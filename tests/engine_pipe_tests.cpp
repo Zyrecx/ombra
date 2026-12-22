@@ -797,6 +797,16 @@ TEST_CASE("engine pipe api: marker checks its fields, the footage and the per-ap
     CHECK(held[0].owner == "Script");
     CHECK(held[0].important);
 
+    // An add-on's (the transport checked its scope): under its own name and cap.
+    PipeCaller addon;
+    addon.app          = "Stub";
+    addon.addon        = "stub";
+    addon.addon_run_id = 1;
+    CHECK(ErrorOf(rig.ApiRequest("marker", at(-1.5), &addon)) == "");
+    const std::vector<Marker> both = rig.markers.Between(0, (std::numeric_limits<int64_t>::max)());
+    REQUIRE(both.size() == 2);
+    CHECK(std::any_of(both.begin(), both.end(), [](const Marker& m) { return m.owner == "Stub"; }));
+
     // Recording: now is covered, though the newest frame trails it.
     rig.supervisor.SetArmed(true);
     CHECK(ErrorOf(marker()) == "");

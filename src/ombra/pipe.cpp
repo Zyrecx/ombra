@@ -163,11 +163,12 @@ JsonValue ErrorReply(const std::string& type, const char* code, const std::strin
 
 // Why an add-on may not send API request `type` with the scopes the user approved, or null when it
 // may. A list of what add-ons may do, so a command added to the API stays closed to them until it
-// is given a scope here. Acting commands stay Ombra's command line's (engine_pipe.cpp) until
-// consent and scopes for them exist.
+// is given a scope here.
 const char* AddonRefusal(const std::string& type, AddonScopes scopes) {
     if (type == "status" || type == "subscribe")
         return HasScope(scopes, AddonScope::kObserve) ? nullptr : "this add-on wasn't allowed to observe Ombra";
+    if (type == "clip" || type == "marker")
+        return HasScope(scopes, AddonScope::kClips) ? nullptr : "this add-on wasn't allowed to save clips or mark moments";
     if (type == "clip_read")
         return HasScope(scopes, AddonScope::kClipRead) ? nullptr : "this add-on wasn't allowed to read the clip";
     if (type == "clip_write" || type == "clip_write_finish")

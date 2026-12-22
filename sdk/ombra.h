@@ -554,6 +554,28 @@ public:
         return Failed("disconnected", "Ombra closed the connection");
     }
 
+    // Scope clips: marks the moment `seconds_ago` in what Ombra keeps; every file that covers it gets
+    // the marker. `kind`: generic, kill, death, assist, win, loss, objective, highlight, round_start
+    // or round_end. `label`: at most 64 characters. Errors: replay_off (nothing is being kept),
+    // too_many_markers.
+    bool Mark(std::string_view kind, std::string_view label = {}, double seconds_ago = 0, bool important = false) {
+        Json fields = Json::Object();
+        fields.Set("kind", Json(kind));
+        if (!label.empty()) fields.Set("label", Json(label));
+        if (seconds_ago > 0) fields.Set("at", -seconds_ago);
+        if (important) fields.Set("important", true);
+        return Ok(Request("marker", std::move(fields)));
+    }
+    // Scope clips: saves the last `before` seconds and the next `after` as a clip. Returns at once;
+    // asking again before `after` has passed makes that clip longer instead of saving another.
+    // Error: replay_off.
+    bool SaveClip(double before, double after = 0, std::string_view title = {}) {
+        Json fields = Json::Object();
+        fields.Set("before", before).Set("after", after);
+        if (!title.empty()) fields.Set("title", Json(title));
+        return Ok(Request("clip", std::move(fields)));
+    }
+
     // Scope clip_read: the clip this run is for, opened read only.
     bool ReadClip(ClipInfo& clip) {
         const Json reply = Request("clip_read");

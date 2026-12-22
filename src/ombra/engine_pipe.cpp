@@ -946,6 +946,11 @@ namespace {
 // and the marker cap: "--as" only names its toasts.
 constexpr const char* kCommandLineApp = "command line";
 
+bool MayMarkAndClip(const PipeCaller* caller) { return caller && (caller->command_line || caller->addon_run_id != 0); }
+
+// Whose clip or marker it is: an add-on's id, which has no space and so is never the command line's.
+std::string AppKeyOf(const PipeCaller& caller) { return caller.addon_run_id ? caller.addon : kCommandLineApp; }
+
 }  // namespace
 
 std::vector<SaveContext*> PipeRequest::Contexts() const {
@@ -1015,10 +1020,11 @@ std::optional<double> SecondsField(const JsonValue& req, const char* key, double
 
 }  // namespace
 
-// The public API's clip (protocol.h, clip.h): only Ombra's command line until consent exists.
+// The public API's clip (protocol.h, clip.h): Ombra's command line, and add-ons with scope "clips"
+// (the transport checked it); apps once consent for them exists.
 JsonValue PipeRequest::OnApiClip() {
     const int64_t event_qpc = QpcNow();  // the moment asked for: before anything below takes time
-    if (!caller || !caller->command_line)
+    if (!MayMarkAndClip(caller))
         return ApiError("not_allowed", "apps need the user's approval to save clips, which this Ombra "
                                        "can't ask for yet; only Ombra's command line can");
     const double buffer_seconds = ReadLiveConfig(cfg, [](const Config& c) { return c.buffer_seconds; });
@@ -1045,7 +1051,7 @@ JsonValue PipeRequest::OnApiClip() {
     const std::vector<SaveContext*> contexts = Contexts();
     // A tool's clip is never silent: its toast doesn't follow the user's save-toast setting. Every
     // script using the command line is one app ("--as" only names it), so they share one open clip.
-    const auto started = api->clips->Request(kCommandLineApp, contexts, request, api->clip_feedback);
+    const auto started = api->clips->Request(AppKeyOf(*caller), contexts, request, api->clip_feedback);
     if (!started) return ApiError("failed", "Ombra is exiting");
 
     JsonValue resp = JsonValue::MakeObject();
@@ -1219,10 +1225,10 @@ JsonValue PipeRequest::OnApiRecordStop() {
     return resp;
 }
 
-// The public API's marker (protocol.h, marker.h): only Ombra's command line until consent exists.
+// The public API's marker (protocol.h, marker.h): from the same callers as clip.
 JsonValue PipeRequest::OnApiMarker() {
     const int64_t now = QpcNow();  // "at" counts back from the moment asked, as clip's event does
-    if (!caller || !caller->command_line)
+    if (!MayMarkAndClip(caller))
         return ApiError("not_allowed", "apps need the user's approval to place markers, which this Ombra "
                                        "can't ask for yet; only Ombra's command line can");
     const double buffer_seconds = ReadLiveConfig(cfg, [](const Config& c) { return c.buffer_seconds; });
@@ -1275,7 +1281,7 @@ JsonValue PipeRequest::OnApiMarker() {
     marker.owner     = caller->app;
     marker.important = important_v && important_v->b;
     // Every script using the command line is one app ("--as" only names it), so they share a cap.
-    const MarkerTimeline::AddResult added = save_ctx.markers->Add(marker, kCommandLineApp, reach.oldest_qpc);
+    const MarkerTimeline::AddResult added = save_ctx.markers->Add(marker, AppKeyOf(*caller), reach.oldest_qpc);
     if (added != MarkerTimeline::AddResult::kAdded)
         return ApiError("too_many_markers",
                         (added == MarkerTimeline::AddResult::kAppFull

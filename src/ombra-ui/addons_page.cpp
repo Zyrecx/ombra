@@ -585,7 +585,7 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
 
 // One plain sentence per permission (protocol.h scope names), as browser stores list them.
 AccessCard::Line ScopeLine(const std::string& scope) {
-    if (scope == "clips") return {IconType::Save, Tr(L"Save clips from what " OMBRA_PRODUCT_NAME " keeps")};
+    if (scope == "clips") return {IconType::Save, Tr(L"Save clips from what " OMBRA_PRODUCT_NAME " keeps, and mark moments in it")};
     if (scope == "recording") return {IconType::Record, Tr(L"Start and stop recordings of its own, and mark moments in them")};
     if (scope == "observe") return {IconType::Eye, Tr(L"See what " OMBRA_PRODUCT_NAME " is recording, and when games start and end")};
     if (scope == "control") return {IconType::Toggle, Tr(L"Turn Instant Replay on and off")};

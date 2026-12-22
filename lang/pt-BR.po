@@ -366,8 +366,8 @@ msgid "On"
 msgstr "Ligado"
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Save clips from what Ombra keeps"
-msgstr "Salvar clipes do que o Ombra guarda"
+msgid "Save clips from what Ombra keeps, and mark moments in it"
+msgstr "Salvar clipes do que o Ombra guarda e marcar momentos nele"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Start and stop recordings of its own, and mark moments in them"

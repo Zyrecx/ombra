@@ -124,6 +124,7 @@ code Ombra shows, for the text your add-on writes itself (progress, a clip's lab
 
 | Scope | Allows |
 |---|---|
+| `clips` | Marking moments in what Ombra keeps (`Mark`) and saving clips from it (`SaveClip`). |
 | `clip_read` | Reading the clip the add-on was started for (`ReadClip`). |
 | `clip_write` | Writing one new clip beside it (`WriteClip`, `FinishClip`). |
 | `progress` | Showing progress on the clip while it works (`Progress`). |
@@ -269,6 +270,8 @@ you're done with them.
 
 | Request (scope) | Fields | Reply |
 |---|---|---|
+| `marker` (clips) | `kind`? (`generic`, `kill`, `death`, `assist`, `win`, `loss`, `objective`, `highlight`, `round_start`, `round_end`), `label`? (at most 64 characters), `at`? (seconds from now, 0 or negative), `important`? | `marker`: its number. Errors: `replay_off`, `too_many_markers` |
+| `clip` (clips) | `before`? and `after`? (seconds; default the whole buffer and 0), `title`?, `wait`? (`true` answers once it is saved, with `path`) | `clip`: its number, `extended`: whether it lengthened the clip you still had open. Error: `replay_off` |
 | `clip_read` (clip_read) | none | `path`, `handle` (read only), `codec`, `width`, `height`, `fps`, `duration` (seconds), `audio_tracks` |
 | `clip_write` (clip_write) | `label`? (1-32 bytes; default the add-on's name) | `handle` (read and write, no delete or rename). `busy` if the run already writes one |
 | `clip_write_finish` (clip_write) | none | `path`. Errors: `still_open`, `not_a_clip`, `failed` |

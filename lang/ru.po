@@ -369,8 +369,8 @@ msgid "On"
 msgstr "Вкл"
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Save clips from what Ombra keeps"
-msgstr "Сохранять клипы из того, что хранит Ombra"
+msgid "Save clips from what Ombra keeps, and mark moments in it"
+msgstr "Сохранять клипы из того, что хранит Ombra, и отмечать в этом моменты"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Start and stop recordings of its own, and mark moments in them"

@@ -419,7 +419,7 @@ msgid "On"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Save clips from what Ombra keeps"
+msgid "Save clips from what Ombra keeps, and mark moments in it"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
