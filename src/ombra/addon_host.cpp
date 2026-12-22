@@ -363,7 +363,7 @@ void AddonHost::Scan() {
         offers_.clear();
     }
     RemoveFolder(AddonStagingRoot());
-    std::vector<InstalledAddon> found = ScanAddons(AddonsRoot());
+    std::vector<InstalledAddon> found = ScanAddons(AddonsRoot(), platform_);
     std::vector<AddonDevLink>   links = LoadAddonDevLinks();
     // An installed add-on owns its id: its data folder, its sandbox and its approval.
     std::erase_if(links, [&](const AddonDevLink& l) {
@@ -379,6 +379,12 @@ void AddonHost::Scan() {
     dev_links_ = std::move(links);
 }
 
+// For the developer, who can update it: which API version to move to.
+static std::string DevOutdatedError(const AddonManifest& m, const AddonPlatform& platform) {
+    return "addon.json: \"api\" is " + std::to_string(m.api) + ", and the oldest this Ombra runs is " +
+           std::to_string(platform.api_min);
+}
+
 bool AddonHost::LinkDev(const std::wstring& folder, AddonManifest& manifest, std::string& error) {
     if (!dev_enabled_ || !dev_enabled_()) {
         error = kAddonDevOffError;
@@ -390,8 +396,12 @@ bool AddonHost::LinkDev(const std::wstring& folder, AddonManifest& manifest, std
         return false;
     }
     const std::wstring dir = fs::weakly_canonical(folder, ec).wstring();
-    std::optional<AddonManifest> m = ReadAddonManifest(dir, error);
+    std::optional<AddonManifest> m = ReadAddonManifest(dir, error, platform_);
     if (!m) return false;
+    if (AddonOutdated(m->api, platform_)) {
+        error = DevOutdatedError(*m, platform_);
+        return false;
+    }
     if (GetFileAttributesW((dir + L"\\" + WideFromUtf8(m->entry)).c_str()) == INVALID_FILE_ATTRIBUTES) {
         error = "its entry, " + m->entry + ", isn't in the folder (build it first)";
         return false;
@@ -532,7 +542,7 @@ std::optional<AddonManifest> AddonHost::ManifestOf(const std::string& id) const 
     }
     if (folder.empty()) return std::nullopt;
     std::string                  error;
-    std::optional<AddonManifest> m = ReadAddonManifest(folder, error);
+    std::optional<AddonManifest> m = ReadAddonManifest(folder, error, platform_);
     if (!m || m->id != id) return std::nullopt;
     return m;
 }
@@ -573,7 +583,7 @@ std::vector<AddonListing> AddonHost::List() const {
         entry.dev        = true;
         entry.dev_folder = link.folder;
         std::string                  error;
-        std::optional<AddonManifest> m = ReadAddonManifest(link.folder, error);
+        std::optional<AddonManifest> m = ReadAddonManifest(link.folder, error, platform_);
         if (m && std::any_of(out.begin(), out.begin() + installed, [&](const AddonListing& e) { return e.manifest.id == m->id; })) {
             error = "an installed add-on has the same id";
             m.reset();
@@ -597,13 +607,16 @@ std::vector<AddonListing> AddonHost::List() const {
             if (a.id == m.id) approval = &a;
         const AddonManifest  shown   = LocalizedAddonManifest(m, language);
         const AddonSetting*  missing = MissingRequiredSetting(m, AddonSettingValues(m, stored.Find(m.id)));
-        // AddonApprovalProblem's order, so the row says what a start would.
+        // Outdated first, then AddonApprovalProblem's order, so the row says what a start would.
         if (approval && !approval->dev) {
             entry.link    = approval->link;
             entry.source  = approval->source;
             entry.updates = approval->updates;
         }
-        if (!approval || approval->dev != entry.dev)
+        if (AddonOutdated(m.api, platform_)) {
+            entry.state = AddonListState::kOutdated;
+            if (entry.dev) entry.error = DevOutdatedError(m, platform_);
+        } else if (!approval || approval->dev != entry.dev)
             entry.state = AddonListState::kNotAllowed;
         else if (approval->disabled)
             entry.state = AddonListState::kCrashed;
@@ -633,6 +646,7 @@ std::vector<AddonClipActions> AddonHost::ClipActions() const {
         entry.state   = a.state == AddonListState::kNotAllowed                                    ? AddonActionsState::kNotAllowed
                         : a.state == AddonListState::kCrashed || a.state == AddonListState::kTurnedOff ? AddonActionsState::kOff
                         : a.state == AddonListState::kNeedsSetting                                ? AddonActionsState::kNeedsSetting
+                        : a.state == AddonListState::kOutdated                                    ? AddonActionsState::kOutdated
                                                                                                   : AddonActionsState::kReady;
         out.push_back(std::move(entry));
     }
@@ -708,7 +722,12 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
         return std::nullopt;
     }
     // A folder that isn't an add-on isn't copied. The copy is read again: it is what installs.
-    if (!ReadAddonManifest(folder, error)) return std::nullopt;
+    const std::optional<AddonManifest> source_manifest = ReadAddonManifest(folder, error, platform_);
+    if (!source_manifest) return std::nullopt;
+    if (AddonOutdated(source_manifest->api, platform_)) {
+        error = kAddonOutdatedError;
+        return std::nullopt;
+    }
     const std::wstring staging = AddonStagingRoot();
     Offer              offer;
     offer.token = RandomToken();
@@ -730,8 +749,12 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
         return fail();
     }
     if (!CopyAddonFolder(folder, offer.dir, AddonFolderSource::kInstall, error)) return fail();
-    std::optional<AddonManifest> m = ReadAddonManifest(offer.dir, error);
+    std::optional<AddonManifest> m = ReadAddonManifest(offer.dir, error, platform_);
     if (!m) return fail();
+    if (AddonOutdated(m->api, platform_)) {
+        error = kAddonOutdatedError;
+        return fail();
+    }
     for (const std::string& w : m->warnings) Log::Warn("addons: install: %s: %s", m->id.c_str(), w.c_str());
     std::error_code    entry_ec;
     const std::wstring entry = offer.dir + L"\\" + WideFromUtf8(m->entry);
@@ -1308,7 +1331,7 @@ bool AddonHost::RunClipAction(const std::string& id, const std::string& asked_ac
             return false;
         };
         if (!dev_enabled_ || !dev_enabled_()) return refuse(kAddonDevOffError);
-        std::optional<AddonManifest> manifest = ReadAddonManifest(dev_folder, error);
+        std::optional<AddonManifest> manifest = ReadAddonManifest(dev_folder, error, platform_);
         if (!manifest) return refuse(error);
         if (manifest->id != id) return refuse("its addon.json now says it is \"" + manifest->id + "\": link the folder again");
         if (action.empty() && !manifest->clip_actions.empty()) action = manifest->clip_actions.front().id;
@@ -1333,6 +1356,11 @@ bool AddonHost::RunClipAction(const std::string& id, const std::string& asked_ac
         return false;
     };
 
+    if (AddonOutdated(m.api, platform_)) {
+        error = dev ? DevOutdatedError(m, platform_) : std::string(kAddonOutdatedError);
+        Log::Info("addons: %s not started: it is made for API version %d", id.c_str(), m.api);
+        return failed();
+    }
     const DWORD attrs = GetFileAttributesW(clip.c_str());
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
         error = "that clip can't be found";

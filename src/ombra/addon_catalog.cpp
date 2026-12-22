@@ -19,6 +19,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <tuple>
 
 namespace ombra {
 
@@ -530,9 +531,26 @@ std::optional<AddonCatalog> ParseAddonCatalog(const std::string& text, std::stri
 const AddonCatalogEntry* NewestAddonEntry(const AddonCatalog& catalog, const std::string& id, const AddonPlatform& platform) {
     const AddonCatalogEntry* best = nullptr;
     for (const AddonCatalogEntry& e : catalog.entries)
-        if (e.id == id && (!best || e.version > best->version) && AddonTooNew(e.api, e.min_ombra, platform).empty())
+        if (e.id == id && (!best || e.version > best->version) && !AddonOutdated(e.api, platform) &&
+            AddonTooNew(e.api, e.min_ombra, platform).empty())
             best = &e;
     return best;
+}
+
+AddonBrowseEntry BrowseAddonEntry(const AddonCatalog& catalog, const std::string& id, const AddonPlatform& platform) {
+    if (const AddonCatalogEntry* runs = NewestAddonEntry(catalog, id, platform)) return {runs, AddonFit::kRuns};
+    const AddonCatalogEntry* too_new  = nullptr;
+    const AddonCatalogEntry* outdated = nullptr;
+    for (const AddonCatalogEntry& e : catalog.entries) {
+        if (e.id != id) continue;
+        if (AddonOutdated(e.api, platform)) {
+            if (!outdated || e.version > outdated->version) outdated = &e;
+        } else if (!too_new || std::tie(e.api, e.min_ombra) < std::tie(too_new->api, too_new->min_ombra)) {
+            too_new = &e;
+        }
+    }
+    if (too_new) return {too_new, AddonFit::kTooNew};
+    return {outdated, AddonFit::kOutdated};
 }
 
 AddonCatalogText LocalizedCatalogText(const AddonCatalogEntry& entry, const std::string& language) {
@@ -771,6 +789,10 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
     }
     if (std::string why = AddonTooNew(entry->api, entry->min_ombra); !why.empty()) {
         error = std::move(why);
+        return std::nullopt;
+    }
+    if (AddonOutdated(entry->api)) {
+        error = kAddonOutdatedError;
         return std::nullopt;
     }
     if (!AddonCatalogAllowed()) {

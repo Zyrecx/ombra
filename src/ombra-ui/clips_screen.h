@@ -97,7 +97,7 @@ struct ClipAddonActions {
     std::string  addon;
     std::wstring name;
     std::vector<std::pair<std::string, std::wstring>> actions;  // id, title
-    std::string  state = "ready";  // else why addon_run would refuse it: "off", "not_allowed", "needs_setting"
+    std::string  state = "ready";  // else why addon_run would refuse it: "off", "not_allowed", "needs_setting", "outdated"
 };
 
 class ClipsScreen {

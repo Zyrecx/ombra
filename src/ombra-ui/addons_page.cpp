@@ -541,6 +541,11 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
     } else if (a.state == "not_allowed") {
         row->status = Tr(L"Not allowed yet");
         row->tone = Tone::Warning;
+    } else if (a.state == "outdated") {
+        row->status = !a.error.empty()  ? a.error  // its developer's: the API version to move to
+                      : a.newer.empty() ? Tr(L"Needs an update from its author")
+                                        : ombra::TrF(L"Update to {0} to use it", {a.newer});
+        row->tone = Tone::Warning;
     } else if (a.state == "crashed" && !on) {
         row->status = Tr(L"Turned off: it crashed 3 times in 5 minutes");
         row->tone = Tone::Danger;
@@ -904,10 +909,16 @@ void SettingsScreen::BuildAddonsPage() {
             row->note_tone = SettingRow::Tone::Good;
         } else if (addon_check_done_ && !addons_pending_) {
             const auto waiting = std::count_if(addons_.begin(), addons_.end(), [](const AddonView& a) { return !a.newer.empty(); });
-            row->note = waiting == 0   ? Tr(L"Every add-on is up to date.")
-                        : waiting == 1 ? Tr(L"An update waits for you above.")
-                                       : ombra::TrF(L"{0} updates wait for you above.", {std::to_wstring(waiting)});
-            if (waiting == 0) row->note_tone = SettingRow::Tone::Good;
+            // An outdated add-on with no update yet isn't up to date: its row says what it waits for.
+            const bool outdated = std::any_of(addons_.begin(), addons_.end(), [](const AddonView& a) { return a.state == "outdated"; });
+            if (waiting == 1) {
+                row->note = Tr(L"An update waits for you above.");
+            } else if (waiting > 1) {
+                row->note = ombra::TrF(L"{0} updates wait for you above.", {std::to_wstring(waiting)});
+            } else if (!outdated) {
+                row->note = Tr(L"Every add-on is up to date.");
+                row->note_tone = SettingRow::Tone::Good;
+            }
         }
         card->rows.push_back(row);
         sec.AddRow(card);
@@ -1151,6 +1162,7 @@ void SettingsScreen::ApplyCatalogReply(const JsonValue* resp) {
             c.source = Narrow(o, "source");
             c.full_access = Narrow(o, "access") == "full";
             if (o.Find("needs_ombra")) c.needs_ombra = Wide(o, "needs_ombra");
+            c.outdated = Flag(o, "outdated");
             catalog_.push_back(std::move(c));
         }
     }
@@ -1572,6 +1584,10 @@ void SettingsScreen::BuildAddonsBrowsePage() {
                                   : ombra::TrF(L"Needs " OMBRA_PRODUCT_NAME " {0} or newer", {*c.needs_ombra});
                 row->tone = Tone::Warning;
                 button = nullptr;
+            } else if (c.outdated && (installed == addons_.end() || newer || installed->state == "outdated")) {
+                row->status = Tr(L"Needs an update from its author");
+                row->tone = Tone::Warning;
+                button = nullptr;
             } else if (const auto why = catalog_refusals_.find(c.id); why != catalog_refusals_.end()) {
                 row->status = why->second;
                 row->tone = Tone::Danger;
@@ -1849,6 +1865,13 @@ void SettingsScreen::SeedAddonsForSnapshot() {
     list.arr.push_back(addon("clip-sorter", "not_allowed", "Clip sorter", "tidyfox",
                              "Files each saved clip into a folder per game and day."));
 
+    list.arr.push_back(addon("round-timer", "outdated", "Round timer", "mirelle",
+                             "Marks where each round starts and ends in a recording."));
+    JsonValue old = addon("map-namer", "outdated", "Map namer", "tidyfox", "Puts the map's name in each clip's title.");
+    old.Set("link", JsonValue::MakeStr("github.com/tidyfox/map-namer"));
+    old.Set("newer", JsonValue::MakeStr("2.0.0"));
+    list.arr.push_back(old);
+
     JsonValue dev = addon("my-trimmer", "off", "My trimmer", "", "Cuts the quiet start off a clip.");
     dev.Set("dev", JsonValue::MakeBool(true));
     dev.Set("folder", JsonValue::MakeStr("E:\\Projects\\ombra-addons\\my-trimmer"));
@@ -1928,8 +1951,10 @@ bool SettingsScreen::SeedCatalogForSnapshot(const std::string& state) {
         entry("callout-captions", "0.3.1", "clips", "Callout captions", "Writes what was said in a clip as captions you can burn in.");
         entry("motion-blur", "1.1.0", "playing", "Motion blur", "Smooths fast pans in saved clips.");
         entry("session-notes", "0.2.0", "", "Session notes", "A note per play session, kept beside its clips.");
-        for (JsonValue& e : list.arr)
+        for (JsonValue& e : list.arr) {
             if (Narrow(e, "addon") == "callout-captions") e.Set("needs_ombra", JsonValue::MakeStr("0.4.2"));
+            if (Narrow(e, "addon") == "session-notes") e.Set("outdated", JsonValue::MakeBool(true));
+        }
         if (state.rfind("listed", 0) == 0) {
             entry("valorant-rounds", "1.0.0", "", "VALORANT round markers", "Marks each round's start and result on the clip timeline.");
             entry("obs-bridge", "1.0.0", "", "OBS bridge", "Starts an OBS recording when Ombra saves a clip.");

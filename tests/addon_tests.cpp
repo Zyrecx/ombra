@@ -1560,6 +1560,73 @@ TEST_CASE("addons host: the list shows each add-on's state and its switch never 
     for (const char* id : ids) fs::remove_all(fs::path(AddonsRoot()) / id);
 }
 
+// An Ombra that dropped the API version an add-on is made for: the add-on stays, and only an update helps.
+TEST_CASE("addons host: an outdated add-on stays listed, starts and installs nowhere, and takes an update") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-old"};
+    const std::wstring     clip   = AClip(L"addons-outdated.mp4");
+    const InstalledAddon   addon  = InstallStub("stub-old", "exit\n", false, kClipTools);
+    const fs::path         linked = DevFolder("stub-old-dev", "exit\n");
+    const fs::path         folder = DevFolder("stub-old", "exit\n");  // its next version
+    RewriteFile(folder / "addon.json", "0.1.0", "1.1.0");
+
+    DevRig      rig;  // clears the approvals
+    std::string error;
+    REQUIRE_MESSAGE(ApproveAddon(addon, error), error);
+    std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    for (AddonApproval& a : approvals)
+        if (a.id == "stub-old") a.link = "github.com/someone/stub-old";
+    REQUIRE(SaveAddonApprovals(approvals));
+    AddonManifest m;
+    REQUIRE_MESSAGE(rig.host.LinkDev(linked.wstring(), m, error), error);  // linked before Ombra moved on
+    AddonPlatform later = ThisAddonPlatform();
+    later.api_max = later.api_min = 2;
+    rig.host.SetPlatform(later);
+    rig.host.Scan();
+
+    const auto state = [&](const std::string& id) -> std::optional<AddonListState> {
+        for (const AddonListing& a : rig.host.List())
+            if (a.manifest.id == id) return a.state;
+        return std::nullopt;
+    };
+    CHECK(state("stub-old") == AddonListState::kOutdated);
+    CHECK(state("stub-old-dev") == AddonListState::kOutdated);
+    const std::string dev_error = "addon.json: \"api\" is 1, and the oldest this Ombra runs is 2";
+    for (const AddonListing& a : rig.host.List()) {
+        if (a.manifest.id == "stub-old") CHECK(a.link == "github.com/someone/stub-old");  // where its update comes from
+        CHECK(a.error == (a.dev ? dev_error : std::string()));
+    }
+    int in_menu = 0;
+    for (const AddonClipActions& c : rig.host.ClipActions())
+        if (c.id == "stub-old" || c.id == "stub-old-dev") {
+            ++in_menu;
+            CHECK(c.state == AddonActionsState::kOutdated);
+        }
+    CHECK(in_menu == 2);
+
+    CHECK_FALSE(rig.host.RunClipAction("stub-old", "blur", clip, error));
+    CHECK(error == kAddonOutdatedError);
+    CHECK_FALSE(rig.host.RunClipAction("stub-old-dev", "blur", clip, error));
+    CHECK(error == dev_error);
+    CHECK(rig.host.Running() == 0);
+    CHECK_FALSE(rig.host.LinkDev(linked.wstring(), m, error));
+    CHECK(error == dev_error);
+    CHECK_FALSE(rig.host.OfferInstall(folder.wstring(), error));
+    CHECK(error == kAddonOutdatedError);
+    CHECK((!fs::exists(AddonStagingRoot()) || fs::is_empty(AddonStagingRoot())));
+
+    // Its author moved it to the API version this Ombra speaks.
+    RewriteFile(folder / "addon.json", "\"api\":1", "\"api\":2");
+    const std::optional<AddonInstallOffer> offer = rig.host.OfferInstall(folder.wstring(), error);
+    REQUIRE_MESSAGE(offer, error);
+    CHECK(offer->replaces);
+    std::string id;
+    REQUIRE_MESSAGE(rig.host.Install(offer->token, id, error), error);
+    CHECK(id == "stub-old");
+    CHECK(state("stub-old") == AddonListState::kReady);
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-old", error), error);
+}
+
 TEST_CASE("addons dev: the copy follows a linked file, skips a linked folder and clears the last one") {
     const DevCleanup dev;
     const fs::path   src  = fs::path(Instance().data_dir) / "dev-src" / "links";

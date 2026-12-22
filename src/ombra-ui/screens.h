@@ -510,9 +510,9 @@ struct AddonView {
         size_t max_length = 0;
         bool required = false;
     };
-    std::string  id, state;  // ready | not_allowed | crashed | off | needs_setting | broken
+    std::string  id, state;  // ready | outdated | not_allowed | crashed | off | needs_setting | broken
     bool         dev = false;
-    std::wstring folder, error;  // a developer's link; error: a broken one's reason
+    std::wstring folder, error;  // a developer's link; error: why it is broken or outdated
     std::wstring name, author, version, description, missing_setting;
     std::wstring link;   // installed from a link: its repo
     std::wstring newer;  // a newer version waiting: its repo's latest release, or the catalog's
@@ -521,7 +521,7 @@ struct AddonView {
     bool         full_access = false;
     std::vector<std::wstring> clip_actions, games;
     std::vector<Setting> settings;
-    bool Switchable() const { return state != "not_allowed" && state != "broken"; }
+    bool Switchable() const { return state != "not_allowed" && state != "broken" && state != "outdated"; }
     bool Enabled() const { return state != "off" && state != "crashed"; }
 };
 
@@ -998,6 +998,7 @@ private:
         std::string  source;              // "" the official catalog, else the list it came from
         bool         full_access = false; // what the list says; the downloaded manifest decides
         std::optional<std::wstring> needs_ombra;  // too new for this Ombra: the version it needs, "" unsaid
+        bool         outdated = false;    // too old for this Ombra: only its author's update helps
     };
     // A list of add-ons someone shares, added from a link: its add-ons browse as a run of their own.
     struct CatalogSource {

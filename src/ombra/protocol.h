@@ -300,7 +300,7 @@
 //                       mean a new clip)}
 //   addon_clip_actions -> {}   (the clip menu's Add-ons submenu)
 //                   <- {"ok":true, "addons":[{"addon", "name", "actions":[{"id", "title"}], "dev":bool,
-//                       "state":"ready"|"off"|"not_allowed"|"needs_setting"}]}
+//                       "state":"ready"|"off"|"not_allowed"|"needs_setting"|"outdated"}]}
 //                      Installed add-ons with a clip action, then a linked developer's while
 //                      developer.addons is on; text in ui.language. "state" says why addon_run
 //                      would refuse it now ("off": turned off after crashing).
@@ -316,10 +316,11 @@
 //                       "default", "min"/"max"/"step" | "options":[{"value", "title"}] |
 //                       "max_length"/"required"}]}]}
 //                      Installed add-ons, then the linked developer's while developer.addons is
-//                      on; text in ui.language. "state": "ready", "not_allowed", "crashed" (turned
-//                      off after crashing), "off" (its switch), "needs_setting", or "broken" (a
-//                      linked folder it can't run: only "addon", "dev", "folder" and "error"; no
-//                      switch, its id may be an installed add-on's).
+//                      on; text in ui.language. "state": "ready", "outdated" (made for an API version
+//                      this Ombra no longer speaks: no switch, only an update helps; dev: "error" says why),
+//                      "not_allowed", "crashed" (turned off after crashing), "off" (its switch),
+//                      "needs_setting", or "broken" (a linked folder it can't run: only "addon",
+//                      "dev", "folder" and "error"; no switch, its id may be an installed add-on's).
 //                      The values are config's "addons".
 //   addon_set_enabled -> {"addon":string, "enabled":bool}
 //                   <- {"ok":true} | {"ok":false, "error":string}
@@ -340,7 +341,8 @@
 //                      last run's log and copy; its sandbox and settings stay. Refused while it runs.
 //   addon_catalog   -> {"refresh"?:bool}
 //                   <- {"ok":true, "addons":[{"addon", "version", "name", "author", "description",
-//                       "group"?, "size", "published"?, "source"?, "access"?, "needs_ombra"?}],
+//                       "group"?, "size", "published"?, "source"?, "access"?, "needs_ombra"?,
+//                       "outdated"?:true}],
 //                       "sources":[{"id", "name", "author", "url"}], "fetched"?:number,
 //                       "fetch_error"?:string, "missing"?:true} | {"ok":false, "error":string}
 //                      The cached catalog's and the kept lists' newest runnable version of each
@@ -349,7 +351,8 @@
 //                      answers 404 (nothing published there). "source": the kept list it is from
 //                      (none: the catalog); "access": what the list says, the download decides.
 //                      "needs_ombra": every version of it is too new for this Ombra; the version
-//                      it needs, "" when the list doesn't say.
+//                      it needs, "" when the list doesn't say. "outdated": this Ombra runs none of
+//                      them and only its author's update helps (an API version no longer spoken).
 //   addon_link      -> {"link":string, "addon"?:string}
 //                   <- addon_install_offer's reply plus "release" (the tag) | {"ok":true} (a list
 //                      kept) | {"ok":false, "error":string}

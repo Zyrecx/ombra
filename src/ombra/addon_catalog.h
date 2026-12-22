@@ -81,9 +81,19 @@ struct AddonCatalog {
 // nullopt with `error` (one sentence) when the text isn't a catalog this Ombra reads.
 std::optional<AddonCatalog> ParseAddonCatalog(const std::string& text, std::string& error);
 
-// The highest version of `id` that isn't too new for `platform`, or null.
+// The highest version of `id` that `platform` runs (neither too new nor outdated), or null.
 const AddonCatalogEntry* NewestAddonEntry(const AddonCatalog& catalog, const std::string& id,
                                           const AddonPlatform& platform = ThisAddonPlatform());
+
+enum class AddonFit { kRuns, kTooNew, kOutdated };
+// The version of `id` Browse lists and how it fits `platform`: NewestAddonEntry's; else, of the too
+// new ones, the one a small Ombra update may reach; else the newest outdated one. Null: no such id.
+struct AddonBrowseEntry {
+    const AddonCatalogEntry* entry = nullptr;
+    AddonFit                 fit   = AddonFit::kRuns;
+};
+AddonBrowseEntry BrowseAddonEntry(const AddonCatalog& catalog, const std::string& id,
+                                  const AddonPlatform& platform = ThisAddonPlatform());
 
 // `entry`'s browsing text in `language`: exact code, then its base language, then its own.
 AddonCatalogText LocalizedCatalogText(const AddonCatalogEntry& entry, const std::string& language);

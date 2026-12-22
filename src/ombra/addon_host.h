@@ -140,6 +140,7 @@ struct AddonRunInfo {
 // is checked only at launch).
 enum class AddonActionsState {
     kReady,
+    kOutdated,      // made for an API version this Ombra no longer speaks
     kOff,           // turned off after crashing
     kNotAllowed,    // never allowed, or it asks for more than was
     kNeedsSetting,  // a required setting is empty
@@ -149,6 +150,7 @@ enum class AddonActionsState {
 // this order.
 enum class AddonListState {
     kReady,
+    kOutdated,      // made for an API version this Ombra no longer speaks (AddonOutdated)
     kNotAllowed,    // never allowed, or it asks for more than was
     kCrashed,       // turned off after crashing
     kTurnedOff,     // the user turned it off
@@ -163,7 +165,7 @@ struct AddonListing {
     std::wstring   dev_folder;   // its folder
     AddonListState state = AddonListState::kReady;
     std::string    missing_setting;  // kNeedsSetting: that setting's title
-    std::string    error;            // kBroken: why (one sentence)
+    std::string    error;            // kBroken, a developer's kOutdated: why (one sentence)
     std::string    link;             // AddonApproval::link
     std::string    source;           // AddonApproval::source
     bool           updates = true;   // AddonApproval::updates
@@ -217,6 +219,9 @@ public:
     // Reads the installed add-ons' manifests and the developer's links (engine start).
     void Scan();
     std::vector<InstalledAddon> Installed() const;
+
+    // What add-ons are checked against: this Ombra unless a test sets another, before Scan.
+    void SetPlatform(const AddonPlatform& platform) { platform_ = platform; }
 
     // The Developer switch (`developer.addons`), read at each use: off, no developer's add-on is
     // linked or started. Off until set.
@@ -362,6 +367,7 @@ private:
     Serve                                         serve_;
     ClipsRoot                                     clips_root_;
     std::wstring                                  exporter_;
+    AddonPlatform                                 platform_ = ThisAddonPlatform();
     OnEnd                                         on_end_;
     uint64_t                                      next_run_id_ = 1;
     std::map<uint64_t, std::shared_ptr<RunState>> states_;  // by run id, from before its connection is served

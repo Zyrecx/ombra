@@ -395,7 +395,8 @@ const char* AddonScopeName(AddonScope scope) {
 }
 
 const AddonPlatform& ThisAddonPlatform() {
-    static const AddonPlatform platform{kApiVersionMax, ParseAddonVersion(AppVersion()).value_or(AddonVersion{})};
+    static const AddonPlatform platform{kApiVersionMax, ParseAddonVersion(AppVersion()).value_or(AddonVersion{}),
+                                        kApiVersionMin};
     return platform;
 }
 
@@ -404,6 +405,8 @@ std::string AddonTooNew(int api, const std::optional<AddonVersion>& min_ombra, c
     if (api > platform.api_max) return "it needs a newer Ombra";
     return {};
 }
+
+bool AddonOutdated(int api, const AddonPlatform& platform) { return api < platform.api_min; }
 
 // `too_new`: the manifest itself may be fine, for a newer Ombra.
 static std::optional<AddonManifest> ParseManifest(const std::string& text, std::string& error,

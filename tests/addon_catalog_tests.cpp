@@ -144,6 +144,32 @@ TEST_CASE("addon catalog: the newest version this Ombra runs") {
     CHECK(NewestAddonEntry(*later, "a", {1, {0, 4, 2}})->version == AddonVersion{1, 1, 0});
 }
 
+TEST_CASE("addon catalog: a version for an API Ombra no longer speaks is never the newest, only what Browse explains") {
+    const AddonPlatform platform{3, {0, 9, 0}, 2};  // speaks API 2 and 3
+    const auto          c = Parse(Catalog(
+        Entry("mixed", "1.0.0", "", 1) + "," + Entry("mixed", "1.1.0", "", 2) + "," + Entry("mixed", "1.2.0", "", 1) + "," +
+        Entry("old", "1.0.0", "", 1) + "," + Entry("old", "1.1.0", "", 1) + "," +
+        Entry("gap", "1.0.0", "", 1) + "," + Entry("gap", "3.0.0", "", 5) + "," + Entry("gap", "2.0.0", "", 4) + "," +
+        Entry("soon", "1.1.0", ",\"min_ombra\":\"1.1.0\"", 3) + "," + Entry("soon", "1.0.0", ",\"min_ombra\":\"1.0.0\"", 3)));
+    REQUIRE(c);
+    REQUIRE(c->entries.size() == 10);
+    CHECK(NewestAddonEntry(*c, "mixed", platform)->version == AddonVersion{1, 1, 0});
+    CHECK_FALSE(NewestAddonEntry(*c, "old", platform));
+
+    const auto browse = [&](const char* id, AddonFit fit, AddonVersion version) {
+        INFO(id);
+        const AddonBrowseEntry b = BrowseAddonEntry(*c, id, platform);
+        REQUIRE(b.entry);
+        CHECK(b.fit == fit);
+        CHECK(b.entry->version == version);
+    };
+    browse("mixed", AddonFit::kRuns, {1, 1, 0});
+    browse("old", AddonFit::kOutdated, {1, 1, 0});
+    browse("gap", AddonFit::kTooNew, {2, 0, 0});  // updating Ombra helps, so that is what it says
+    browse("soon", AddonFit::kTooNew, {1, 0, 0});
+    CHECK_FALSE(BrowseAddonEntry(*c, "none", platform).entry);
+}
+
 TEST_CASE("addon catalog: text in Ombra's language") {
     AddonCatalogEntry e;
     e.name                = "Motion blur";

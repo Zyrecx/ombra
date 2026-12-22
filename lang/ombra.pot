@@ -358,6 +358,15 @@ msgid "Not allowed yet"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Needs an update from its author"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Update to {0} to use it"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Turned off: it crashed 3 times in 5 minutes"
 msgstr ""
 
@@ -625,16 +634,16 @@ msgid "Looking for updates…"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Every add-on is up to date."
-msgstr ""
-
-#: src/ombra-ui/addons_page.cpp
 msgid "An update waits for you above."
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/addons_page.cpp
 msgid "{0} updates wait for you above."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Every add-on is up to date."
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp

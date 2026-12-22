@@ -38,12 +38,17 @@ std::string                 AddonVersionText(const AddonVersion& v);
 struct AddonPlatform {
     int          api_max = 0;  // the newest API version it speaks
     AddonVersion ombra;
+    int          api_min = 1;  // the oldest it still speaks
 };
-// This Ombra: protocol.h's API version and version.h's AppVersion.
+// This Ombra: protocol.h's API versions and version.h's AppVersion.
 const AddonPlatform& ThisAddonPlatform();
 // Why an add-on needing `api` and `min_ombra` is too new for `platform` ("it needs ..."); empty: it isn't.
 std::string AddonTooNew(int api, const std::optional<AddonVersion>& min_ombra,
                         const AddonPlatform& platform = ThisAddonPlatform());
+// Whether an add-on made for `api` is too old for `platform`. Its manifest still parses, so an
+// installed one stays listed and can update; whoever would install, link or run it checks this.
+bool AddonOutdated(int api, const AddonPlatform& platform = ThisAddonPlatform());
+inline constexpr const char* kAddonOutdatedError = "it needs an update from its author";
 
 // Lowercase ASCII letters and digits in parts joined by single dots or hyphens, 1 to
 // kAddonIdMaxChars: "motion-blur", "ombra.league".
@@ -176,8 +181,8 @@ struct InstalledAddon {
 
 // The add-ons under `root` (`<root>\<id>\<version>\addon.json`), the highest valid version of
 // each id, sorted by id. A folder whose manifest is invalid, names another id or version than its
-// folders, or needs a newer Ombra than `platform` is skipped with a log line. A missing root is no
-// add-ons.
+// folders, or needs a newer Ombra than `platform` is skipped with a log line; an outdated one
+// (AddonOutdated) is kept. A missing root is no add-ons.
 std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlatform& platform = ThisAddonPlatform());
 
 // `<data_dir>\addons`, or empty when data_dir is unresolvable.

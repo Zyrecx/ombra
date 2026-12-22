@@ -73,7 +73,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1782,6 +1781,7 @@ JsonValue PipeRequest::OnAddonClipActions() {
             const char* state = a.state == AddonActionsState::kOff          ? "off"
                                 : a.state == AddonActionsState::kNotAllowed   ? "not_allowed"
                                 : a.state == AddonActionsState::kNeedsSetting ? "needs_setting"
+                                : a.state == AddonActionsState::kOutdated     ? "outdated"
                                                                               : "ready";
             entry.Set("state", JsonValue::MakeStr(state));
             list.arr.push_back(std::move(entry));
@@ -1798,6 +1798,7 @@ namespace {
 const char* AddonListStateName(AddonListState s) {
     switch (s) {
     case AddonListState::kReady:        return "ready";
+    case AddonListState::kOutdated:     return "outdated";
     case AddonListState::kNotAllowed:   return "not_allowed";
     case AddonListState::kCrashed:      return "crashed";
     case AddonListState::kTurnedOff:    return "off";
@@ -1860,8 +1861,8 @@ JsonValue PipeRequest::OnAddonList() {
             entry.Set("state", JsonValue::MakeStr(AddonListStateName(a.state)));
             entry.Set("dev", JsonValue::MakeBool(a.dev));
             if (a.dev) entry.Set("folder", JsonValue::MakeStr(NarrowUtf8(a.dev_folder)));
+            if (!a.error.empty()) entry.Set("error", JsonValue::MakeStr(a.error));
             if (a.state == AddonListState::kBroken) {
-                entry.Set("error", JsonValue::MakeStr(a.error));
                 list.arr.push_back(std::move(entry));
                 continue;
             }
@@ -2038,13 +2039,8 @@ JsonValue PipeRequest::OnAddonCatalog() {
         for (const AddonCatalogEntry& e : catalog.entries) {
             if (std::find(seen.begin(), seen.end(), e.id) != seen.end()) continue;
             seen.push_back(e.id);
-            const AddonCatalogEntry* newest = NewestAddonEntry(catalog, e.id);
-            const bool               runs   = newest != nullptr;
-            // Every version is too new: listed all the same, by the one a small Ombra update may reach.
-            if (!runs)
-                for (const AddonCatalogEntry& v : catalog.entries)
-                    if (v.id == e.id && (!newest || std::tie(v.api, v.min_ombra) < std::tie(newest->api, newest->min_ombra)))
-                        newest = &v;
+            // One this Ombra can't run is listed all the same, with why.
+            const auto [newest, fit] = BrowseAddonEntry(catalog, e.id);
             const AddonCatalogText text = LocalizedCatalogText(*newest, language);
             JsonValue              item = JsonValue::MakeObject();
             if (!source.empty()) item.Set("source", JsonValue::MakeStr(source));
@@ -2058,7 +2054,8 @@ JsonValue PipeRequest::OnAddonCatalog() {
             item.Set("size", JsonValue::MakeNum(static_cast<double>(newest->size)));
             if (newest->published_unix)
                 item.Set("published", JsonValue::MakeNum(static_cast<double>(newest->published_unix)));
-            if (!runs) {
+            if (fit == AddonFit::kOutdated) item.Set("outdated", JsonValue::MakeBool(true));
+            if (fit == AddonFit::kTooNew) {
                 const bool known = newest->min_ombra && *newest->min_ombra > ThisAddonPlatform().ombra;
                 item.Set("needs_ombra", JsonValue::MakeStr(known ? AddonVersionText(*newest->min_ombra) : std::string()));
             }
