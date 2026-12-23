@@ -1,11 +1,13 @@
 #include "ombra-ui/pipe_client.h"
 
+#include "ombra-ui/pipe_io.h"
 #include "ombra/log.h"
 #include "ombra/config.h"
 #include "ombra/paths.h"
 #include "ombra/protocol.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace ombra_ui {
 
@@ -13,7 +15,10 @@ using ombra::JsonValue;
 using ombra::ParseJson;
 using ombra::WriteJsonCompact;
 
-PipeClient::~PipeClient() { Close(); }
+PipeClient::~PipeClient() {
+    Close();
+    if (io_) CloseHandle(io_);
+}
 
 void PipeClient::Close() {
     if (pipe_ != INVALID_HANDLE_VALUE) {
@@ -27,7 +32,7 @@ bool PipeClient::Connect(DWORD timeout_ms, const std::function<bool()>& keep_wai
     const ULONGLONG deadline = GetTickCount64() + timeout_ms;
     for (;;) {
         HANDLE h = CreateFileW(ombra::Instance().pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                OPEN_EXISTING, 0, nullptr);
+                                OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
         if (h != INVALID_HANDLE_VALUE) {
             pipe_ = h;
             return true;
@@ -71,38 +76,30 @@ bool CanRetry(const JsonValue& req) {
            name == "audio_status" || name == "addon_runs" || name == "set_armed";
 }
 
-bool WriteLine(HANDLE h, const std::string& line) {
-    const std::string data = line + "\n";
-    DWORD             written = 0;
-    return WriteFile(h, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) &&
-           written == data.size();
-}
+}  // namespace
 
-// Polling read up to a deadline, same shape as the pipe tests' raw client — this client has
-// no concurrent-request need (see pipe_client.h), so a simple blocking-with-timeout read is enough
-// and doesn't need overlapped I/O.
-bool ReadLine(HANDLE h, std::string& out, DWORD timeout_ms) {
-    out.clear();
-    const DWORD deadline = GetTickCount() + timeout_ms;
+bool PipeClient::Exchange(const JsonValue& msg, std::string& reply, DWORD timeout_ms) {
+    if (!io_) return false;
+    std::string line = WriteJsonCompact(msg) + "\n";
+    DWORD       n = 0;
+    if (!PipeTransfer(pipe_, io_, nullptr, true, line.data(), static_cast<DWORD>(line.size()), &n, timeout_ms) ||
+        n != line.size())
+        return false;
+    // Waited for, not polled: a poll's sleep was most of a request's time, and opening the overlay
+    // makes several in a row.
+    reply.clear();
+    const ULONGLONG deadline = GetTickCount64() + timeout_ms;
     for (;;) {
-        char  buf[512];
-        DWORD avail = 0;
-        if (!PeekNamedPipe(h, nullptr, 0, nullptr, &avail, nullptr)) return false;
-        if (avail == 0) {
-            if (GetTickCount() >= deadline) return false;
-            Sleep(10);
-            continue;
-        }
-        DWORD n = 0;
-        if (!ReadFile(h, buf, sizeof(buf), &n, nullptr) || n == 0) return false;
-        for (DWORD i = 0; i < n; ++i) {
-            if (buf[i] == '\n') return true;
-            out += buf[i];
-        }
+        const ULONGLONG now = GetTickCount64();
+        if (now >= deadline) return false;
+        char buf[4096];
+        if (!PipeTransfer(pipe_, io_, nullptr, false, buf, sizeof(buf), &n, static_cast<DWORD>(deadline - now)) || n == 0)
+            return false;
+        const char* nl = static_cast<const char*>(std::memchr(buf, '\n', n));
+        reply.append(buf, nl ? static_cast<size_t>(nl - buf) : n);
+        if (nl) return true;
     }
 }
-
-}  // namespace
 
 bool PipeClient::Hello(DWORD timeout_ms, std::string* reject_reason) {
     if (!Connected()) return false;
@@ -110,9 +107,8 @@ bool PipeClient::Hello(DWORD timeout_ms, std::string* reject_reason) {
     hello.Set("type", JsonValue::MakeStr("hello"));
     hello.Set("id", JsonValue::MakeNum(next_id_++));
     hello.Set("v", JsonValue::MakeNum(ombra::kProtocolVersion));
-    if (!WriteLine(pipe_, WriteJsonCompact(hello))) return false;
     std::string line;
-    if (!ReadLine(pipe_, line, timeout_ms)) return false;
+    if (!Exchange(hello, line, timeout_ms)) return false;
     try {
         JsonValue         resp = ParseJson(line);
         const JsonValue*  ok   = resp.Find("ok");
@@ -143,9 +139,8 @@ std::optional<JsonValue> PipeClient::Request(JsonValue req, DWORD timeout_ms) {
         const int id = next_id_++;
         JsonValue r = req;
         r.Set("id", JsonValue::MakeNum(id));
-        if (!WriteLine(pipe_, WriteJsonCompact(r))) return std::nullopt;
         std::string line;
-        if (!ReadLine(pipe_, line, timeout_ms)) return std::nullopt;
+        if (!Exchange(r, line, timeout_ms)) return std::nullopt;
         try {
             auto response = ParseJson(line);
             const auto* reply_id = response.Find("id");

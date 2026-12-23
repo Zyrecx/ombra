@@ -76,8 +76,12 @@ private:
     // instead of hanging the UI thread.
     bool Reconnect(DWORD timeout_ms);
 
-    HANDLE pipe_ = INVALID_HANDLE_VALUE;
-    int    next_id_ = 1;
+    // Sends `msg` as a line and reads the reply line. False on a transport failure or timeout.
+    bool Exchange(const ombra::JsonValue& msg, std::string& reply, DWORD timeout_ms);
+
+    const HANDLE io_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);  // PipeTransfer's wait
+    HANDLE       pipe_ = INVALID_HANDLE_VALUE;
+    int          next_id_ = 1;
 };
 
 }  // namespace ombra_ui
