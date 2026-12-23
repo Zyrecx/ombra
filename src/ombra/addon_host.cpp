@@ -481,21 +481,26 @@ void AddonHost::Scan() {
     std::vector<InstalledAddon> found   = ScanAddons(AddonsRoot(), platform_);
     std::vector<InstalledAddon> bundled = ScanBundledAddons(bundled_root_, platform_);
     size_t                      with_ombra = bundled.size();
+    const std::vector<AddonApproval> approvals = bundled.empty() ? std::vector<AddonApproval>() : LoadAddonApprovals();
     for (InstalledAddon& b : bundled) {
-        const auto at = std::lower_bound(found.begin(), found.end(), b.manifest.id,
+        const std::string id = b.manifest.id;
+        const auto at = std::lower_bound(found.begin(), found.end(), id,
                                          [](const InstalledAddon& a, const std::string& v) { return a.manifest.id < v; });
-        if (at != found.end() && at->manifest.id == b.manifest.id) {
+        const bool scanned = at != found.end() && at->manifest.id == id;
+        // One whose folder no longer scans still has its permission, and may have been turned off.
+        if (scanned || std::any_of(approvals.begin(), approvals.end(), [&](const AddonApproval& a) {
+                return a.id == id && a.Kind() == AddonKind::kInstalled;
+            })) {
             // Without it the bundled one would run although the user turned this one off.
-            if (!ReplaceInstalled(b.manifest.id)) {
-                Log::Warn("addons: keeping %ls for now: its permission couldn't be saved", at->dir.c_str());
+            if (!ReplaceInstalled(id)) {
+                Log::Warn("addons: keeping the installed %s for now: its permission couldn't be saved", id.c_str());
                 --with_ombra;
                 continue;
             }
-            Log::Info("addons: removed %ls: %s comes with Ombra", at->dir.c_str(), b.manifest.id.c_str());
-            *at = std::move(b);
-        } else {
-            found.insert(at, std::move(b));
+            Log::Info("addons: removed the installed %s: it comes with Ombra", id.c_str());
         }
+        if (scanned) *at = std::move(b);
+        else found.insert(at, std::move(b));
     }
     std::vector<AddonDevLink>   links = LoadAddonDevLinks();
     // An installed add-on owns its id: its data folder, its sandbox and its approval.

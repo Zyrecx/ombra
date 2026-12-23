@@ -3073,16 +3073,24 @@ TEST_CASE("addons bundled: replaces an installed add-on with its id") {
     CHECK(left[0].off);
     CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kTurnedOff);
 
-    // Installed again over a bundled one that was on, then turned off: the later choice holds.
-    REQUIRE(rig.host.SetEnabled("stub-twin", true, error));
-    rig.host.SetBundledRoot(L"");
-    REQUIRE(ApproveAddon(InstallStub("stub-twin", "exit\n", false, kClipActionTriggers), error));
-    rig.host.Scan();
-    REQUIRE(rig.host.SetEnabled("stub-twin", false, error));
-    rig.host.SetBundledRoot(stub.root.wstring());
-    rig.host.Scan();
-    CHECK(Listed(rig.host, "stub-twin")->bundled);
-    CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kTurnedOff);
+    // Installed again over a bundled one that was on, then turned off: the later choice holds, also
+    // when the installed one's folder can't be read any more.
+    for (const bool readable : {true, false}) {
+        CAPTURE(readable);
+        REQUIRE(rig.host.SetEnabled("stub-twin", true, error));
+        rig.host.SetBundledRoot(L"");
+        const InstalledAddon again = InstallStub("stub-twin", "exit\n", false, kClipActionTriggers);
+        REQUIRE(ApproveAddon(again, error));
+        rig.host.Scan();
+        REQUIRE(rig.host.SetEnabled("stub-twin", false, error));
+        if (!readable) REQUIRE(fs::remove(fs::path(again.dir) / "addon.json"));
+        rig.host.SetBundledRoot(stub.root.wstring());
+        rig.host.Scan();
+        REQUIRE(Listed(rig.host, "stub-twin"));
+        CHECK(Listed(rig.host, "stub-twin")->bundled);
+        CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kTurnedOff);
+        CHECK_FALSE(fs::exists(fs::path(AddonsRoot()) / "stub-twin"));
+    }
 
     // And the other way round: off as a bundled one, then installed and left on.
     rig.host.SetBundledRoot(L"");
