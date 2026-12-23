@@ -255,13 +255,13 @@ std::optional<AddonSetting> ParseSetting(const JsonValue& e, std::string& error)
             s.required = req->b;
         }
     } else if (s.kind == AddonSettingKind::kEvent) {
-        if (const JsonValue* marker = e.Find("kind")) {
-            const auto type = marker->type == JsonValue::Type::String ? ParseMarkerType(marker->str) : std::nullopt;
-            if (!type) {
+        if (const JsonValue* marks = e.Find("kind")) {
+            const auto marker = marks->type == JsonValue::Type::String ? ParseMarkerType(marks->str) : std::nullopt;
+            if (!marker) {
                 error = named + "\"kind\" must be one of the marker request's kinds";
                 return std::nullopt;
             }
-            s.marker = *type;
+            s.marker = *marker;
         }
         if (const JsonValue* important = e.Find("important")) {
             if (important->type != JsonValue::Type::Bool) {
