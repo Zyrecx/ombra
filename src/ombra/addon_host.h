@@ -70,7 +70,7 @@ inline constexpr size_t kAddonDevStatusBytes  = 8 * 1024;
 
 struct AddonApproval {
     std::string id;
-    std::string entry_sha256;  // lowercase hex; empty for a developer's add-on
+    std::string entry_sha256;  // lowercase hex; only an installed add-on's
     AddonScopes scopes = 0;
     AddonAccess access = AddonAccess::kConfined;
     bool        disabled = false;  // turned off after crashing (kAddonStrikes)
@@ -78,6 +78,10 @@ struct AddonApproval {
     // A developer's add-on (addon_dev.h): bound to scopes and access only. Never allows an
     // installed add-on of the same id, nor the reverse.
     bool        dev = false;
+    // The switch of an add-on that comes with Ombra, once the user or a crash used it: `off` and
+    // `disabled` only. It needs no permission (AddonApprovalOf fills in the rest).
+    bool        bundled = false;
+    std::string crashed_version;  // the bundled version `disabled` is about: a new one runs again
     // The catalog or shared list it was installed from (its URL); empty for a folder or a link.
     std::string source;
     // The GitHub repo its releases come from ("github.com/owner/repo"), installed from a link or a
@@ -86,6 +90,8 @@ struct AddonApproval {
     // From the catalog: whether it updates by itself while `updates.addons` is on (off leaves it
     // out; the global switch off stops them all). An update keeps it.
     bool updates = true;
+
+    AddonKind Kind() const { return bundled ? AddonKind::kBundled : dev ? AddonKind::kDev : AddonKind::kInstalled; }
 };
 
 // <add-ons root>\approvals.json.
@@ -100,6 +106,11 @@ bool ApproveDevAddon(const AddonManifest& manifest, std::string& error);
 // Why `manifest` may not start under `approval` (one sentence for the user), or null when it may.
 // The entry's hash is checked at launch. An approval for the other kind (`dev`) is none.
 const char* AddonApprovalProblem(const AddonManifest& manifest, const AddonApproval* approval, bool dev = false);
+
+// What `manifest`, an add-on of `kind`, is allowed: its entry of `approvals`, never one of another
+// kind with its id. A bundled one is always allowed all its manifest asks for.
+std::optional<AddonApproval> AddonApprovalOf(const std::vector<AddonApproval>& approvals, const AddonManifest& manifest,
+                                             AddonKind kind);
 
 // Turns `text` into log lines: each line cut to kAddonLogLineMaxBytes (at a character boundary),
 // other control characters made spaces, empty lines dropped.
@@ -175,6 +186,7 @@ struct AddonListing {
     AddonManifest  manifest;    // its text in Ombra's language; a kBroken link: only its id
     bool           dev = false;  // a developer's linked add-on
     std::wstring   dev_folder;   // its folder
+    bool           bundled = false;  // comes with Ombra: a switch, no update or uninstall of its own
     AddonListState state = AddonListState::kReady;
     std::string    missing_setting;  // kNeedsSetting: that setting's title
     std::string    error;            // kBroken, a developer's kOutdated: why (one sentence)
@@ -231,9 +243,13 @@ public:
     AddonHost(const AddonHost&)            = delete;
     AddonHost& operator=(const AddonHost&) = delete;
 
-    // Reads the installed add-ons' manifests and the developer's links (engine start).
+    // Reads the manifests of the add-ons that come with Ombra and of the installed ones, and the
+    // developer's links (engine start). A bundled add-on owns its id: a link with it is left out,
+    // and an installed add-on with it is removed (turned off, the bundled one is off too).
     void Scan();
-    std::vector<InstalledAddon> Installed() const;
+    // The folder of the add-ons that come with Ombra (BundledAddonsRoot); none until set. Before Scan.
+    void SetBundledRoot(std::wstring root) { bundled_root_ = std::move(root); }
+    std::vector<InstalledAddon> Installed() const;  // and the bundled ones
 
     // What add-ons are checked against: this Ombra unless a test sets another, before Scan.
     void SetPlatform(const AddonPlatform& platform) { platform_ = platform; }
@@ -256,7 +272,7 @@ public:
     // Install from a folder (spec-addons "Package", "Consent"). Copies the add-on in `folder`
     // (absolute; no links in it) aside and reads the copy: its manifest, its entry's hash. Refused
     // with `error` (one sentence) when it isn't an add-on this Ombra runs, a developer's linked
-    // add-on has its id, or it isn't newer than the installed version.
+    // add-on has its id, one that comes with Ombra has it, or it isn't newer than the installed version.
     // `source` (the catalog or list it was downloaded from) and `link` (the repo its releases come
     // from) are kept with its approval; both empty for a folder.
     std::optional<AddonInstallOffer> OfferInstall(const std::wstring& folder, std::string& error,
@@ -272,7 +288,7 @@ public:
     void DropOffer(const std::string& token);
     // Removes installed add-on `id`: its folder, its permission, its sandbox (AppContainer profile,
     // with the data it kept there). Its stored settings are the caller's (config). Refused while it
-    // starts or runs, or when a file of it is in use.
+    // starts or runs, when a file of it is in use, or when it comes with Ombra.
     bool Uninstall(const std::string& id, std::string& error);
 
     // Add-on `id`'s last run, if it is a linked developer's add-on that ran or failed to start;
@@ -307,11 +323,11 @@ public:
     // The add-on's switch: off, nothing starts it until it is turned on again; on also undoes a
     // turn-off after crashing. A clip action in progress keeps going; its game run starts or ends
     // with the switch. Never allows anything: false with
-    // `error` (one sentence) when `id` isn't installed or linked, or has no approval. By id: a
+    // `error` (one sentence) when `id` isn't installed, bundled or linked, or has no approval. By id: a
     // kBroken listing has no switch (its id may be an installed add-on's).
     bool SetEnabled(const std::string& id, bool enabled, std::string& error);
     // Whether installed add-on `id` updates by itself from the catalog while `updates.addons` is
-    // on. False with `error` (one sentence) when it isn't installed or has no approval.
+    // on. False with `error` (one sentence) when it isn't installed, has no approval or comes with Ombra.
     bool SetUpdates(const std::string& id, bool on, std::string& error);
     // Whether add-on `id` is starting or running (Install refuses it then).
     bool Busy(const std::string& id) const;
@@ -413,6 +429,8 @@ private:
     void Exited(Run* run);
     // Counts a crash of `id`; true when that turned it off.
     bool Strike(const std::string& id);
+    // The installed or bundled add-on `id`, or null (under mutex_).
+    const InstalledAddon* InstalledLocked(const std::string& id) const;
     // Whether `id` is starting or running (under mutex_).
     bool BusyLocked(const std::string& id) const;
     // Why a busy `id` can't be changed now (under mutex_): what the user can do about it.
@@ -443,7 +461,8 @@ private:
     // Ids being launched, unlocked; whether for a game.
     std::vector<std::pair<std::string, bool>>     starting_;
     bool                                          stopped_ = false;
-    std::vector<InstalledAddon>                   installed_;
+    std::wstring                                  bundled_root_;
+    std::vector<InstalledAddon>                   installed_;  // and the bundled ones; by id
     std::function<bool()>                         dev_enabled_;
     std::vector<AddonDevLink>                     dev_links_;
     std::deque<Offer>                             offers_;  // oldest first, at most kAddonOffersMax

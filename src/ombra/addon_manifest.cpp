@@ -775,6 +775,49 @@ std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlat
     return out;
 }
 
+std::vector<InstalledAddon> ScanBundledAddons(const std::wstring& root, const AddonPlatform& platform) {
+    std::vector<InstalledAddon> out;
+    std::error_code             ec;
+    if (root.empty() || !fs::is_directory(root, ec)) return out;
+    for (const fs::directory_entry& entry : fs::directory_iterator(root, ec)) {
+        std::error_code ec2;
+        if (!entry.is_directory(ec2)) continue;
+        const std::wstring           dir = entry.path().wstring();
+        std::string                  error;
+        std::optional<AddonManifest> m = ReadAddonManifest(dir, error, platform);
+        if (m && WideFromUtf8(m->id) != entry.path().filename().wstring()) {
+            error = "it says it is " + m->id;
+            m.reset();
+        } else if (m && m->access != AddonAccess::kConfined) {
+            error = "it asks for full access";
+            m.reset();
+        }
+        if (!m) {
+            Log::Warn("addons: skipped %ls: %s", dir.c_str(), error.c_str());
+            continue;
+        }
+        for (const std::string& w : m->warnings) Log::Warn("addons: %ls: %s", dir.c_str(), w.c_str());
+        InstalledAddon addon;
+        addon.dir        = dir;
+        addon.entry_path = dir + L"\\" + WideFromUtf8(m->entry);
+        addon.manifest   = std::move(*m);
+        addon.bundled    = true;
+        out.push_back(std::move(addon));
+    }
+    return out;
+}
+
+std::wstring BundledAddonsRoot() {
+    wchar_t buf[MAX_PATH * 2];
+    if (Instance().isolated) {
+        const DWORD n = GetEnvironmentVariableW(L"OMBRA_TEST_BUNDLED_ADDONS", buf, ARRAYSIZE(buf));
+        return n > 0 && n < ARRAYSIZE(buf) ? std::wstring(buf, n) : std::wstring();
+    }
+    const DWORD n = GetModuleFileNameW(nullptr, buf, ARRAYSIZE(buf));
+    if (n == 0 || n >= ARRAYSIZE(buf)) return {};
+    return fs::path(std::wstring(buf, n)).parent_path().wstring() + L"\\addons";
+}
+
 std::wstring AddonsRoot() {
     const std::wstring& data = Instance().data_dir;
     return data.empty() ? std::wstring() : data + L"\\addons";

@@ -1838,6 +1838,7 @@ int RunEngine(int argc, wchar_t** argv) {
         pipe_server->SetAddonHello([host = addon_host.get()](const PipeCaller& caller, JsonValue& resp) {
             host->AddHelloFields(caller, resp);
         });
+        addon_host->SetBundledRoot(BundledAddonsRoot());
         addon_host->Scan();
         g_addon_games.Attach(addon_host.get());
         pipe_api.addons = addon_host.get();

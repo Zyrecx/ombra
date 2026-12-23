@@ -87,9 +87,13 @@ std::vector<AddonApproval> LoadLocked() {
         a.entry_sha256 = StringOf(entry, "entry_sha256");
         const JsonValue* dev = entry.Find("dev");
         a.dev                = dev && dev->type == JsonValue::Type::Bool && dev->b;
+        const JsonValue* bundled = entry.Find("bundled");
+        a.bundled            = bundled && bundled->type == JsonValue::Type::Bool && bundled->b;
+        a.crashed_version    = StringOf(entry, "crashed_version");
         a.source             = StringOf(entry, "source");
         a.link               = StringOf(entry, "link");
-        if (!ValidAddonId(a.id) || (a.dev ? !a.entry_sha256.empty() : a.entry_sha256.size() != 64)) continue;
+        if (!ValidAddonId(a.id) || (a.dev && a.bundled)) continue;
+        if (a.entry_sha256.size() != (a.Kind() == AddonKind::kInstalled ? 64u : 0u)) continue;
         a.scopes = ScopesFrom(entry.Find("scopes"));
         const std::string access = StringOf(entry, "access");
         if (access != "confined" && access != "full") continue;
@@ -118,6 +122,8 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
         entry.Set("disabled", JsonValue::MakeBool(a.disabled));
         if (a.off) entry.Set("off", JsonValue::MakeBool(true));
         if (a.dev) entry.Set("dev", JsonValue::MakeBool(true));
+        if (a.bundled) entry.Set("bundled", JsonValue::MakeBool(true));
+        if (!a.crashed_version.empty()) entry.Set("crashed_version", JsonValue::MakeStr(a.crashed_version));
         if (!a.source.empty()) entry.Set("source", JsonValue::MakeStr(a.source));
         if (!a.link.empty()) entry.Set("link", JsonValue::MakeStr(a.link));
         if (!a.updates) entry.Set("updates", JsonValue::MakeBool(false));
@@ -161,7 +167,8 @@ namespace {
 bool SaveApproval(AddonApproval a, std::string& error) {
     std::lock_guard<std::mutex> lock(g_approvals_mutex);
     std::vector<AddonApproval>  approvals = LoadLocked();
-    std::erase_if(approvals, [&](const AddonApproval& old) { return old.id == a.id; });
+    // A bundled add-on's switch stays: Ombra may run without its folder beside it (a developer's build).
+    std::erase_if(approvals, [&](const AddonApproval& old) { return old.id == a.id && !old.bundled; });
     const std::string id  = a.id;
     const bool        dev = a.dev;
     approvals.push_back(std::move(a));
@@ -173,12 +180,24 @@ bool SaveApproval(AddonApproval a, std::string& error) {
     return true;
 }
 
-// Removes the approval of `id` of one kind (`dev`); the other kind's stays.
-bool RemoveApproval(const std::string& id, bool dev) {
+// Removes the approval of `id` of one kind; the other kinds' stay.
+bool RemoveApproval(const std::string& id, AddonKind kind) {
     std::lock_guard<std::mutex> lock(g_approvals_mutex);
     std::vector<AddonApproval>  approvals = LoadLocked();
-    if (std::erase_if(approvals, [&](const AddonApproval& a) { return a.id == id && a.dev == dev; }) == 0) return true;
+    if (std::erase_if(approvals, [&](const AddonApproval& a) { return a.id == id && a.Kind() == kind; }) == 0) return true;
     return SaveLocked(approvals);
+}
+
+// The approval of `id` of one kind, to change it. A bundled add-on's is made here if it has none
+// yet; null when another kind has none.
+AddonApproval* ApprovalToChange(std::vector<AddonApproval>& approvals, const std::string& id, AddonKind kind) {
+    for (AddonApproval& a : approvals)
+        if (a.id == id && a.Kind() == kind) return &a;
+    if (kind != AddonKind::kBundled) return nullptr;
+    AddonApproval& made = approvals.emplace_back();
+    made.id      = id;
+    made.bundled = true;
+    return &made;
 }
 
 // 24 hex digits, or empty when the system's generator failed.
@@ -199,6 +218,27 @@ void RemoveFolder(const std::wstring& dir) {
     std::error_code ec;
     if (!dir.empty()) fs::remove_all(dir, ec);
     if (ec) Log::Warn("addons: couldn't remove %ls (%s)", dir.c_str(), ec.message().c_str());
+}
+
+// Removes installed add-on `id`, which comes with Ombra now: its folder and its permission. Its
+// sandbox and its settings are the bundled one's from now on, and so is being turned off.
+void ReplaceInstalled(const std::string& id) {
+    {
+        std::lock_guard<std::mutex> lock(g_approvals_mutex);
+        std::vector<AddonApproval>  approvals = LoadLocked();
+        const auto                  of_kind   = [&](AddonKind kind) {
+            return std::find_if(approvals.begin(), approvals.end(),
+                                [&](const AddonApproval& a) { return a.id == id && a.Kind() == kind; });
+        };
+        if (const auto old = of_kind(AddonKind::kInstalled); old != approvals.end()) {
+            const bool off = old->off;
+            approvals.erase(old);
+            if (off && of_kind(AddonKind::kBundled) == approvals.end())
+                ApprovalToChange(approvals, id, AddonKind::kBundled)->off = true;
+            if (!SaveLocked(approvals)) return;  // the next start tries again
+        }
+    }
+    RemoveFolder(AddonsRoot() + L"\\" + WideFromUtf8(id));
 }
 
 }  // namespace
@@ -223,6 +263,23 @@ bool ApproveDevAddon(const AddonManifest& manifest, std::string& error) {
     a.access = manifest.access;
     a.dev    = true;
     return SaveApproval(std::move(a), error);
+}
+
+std::optional<AddonApproval> AddonApprovalOf(const std::vector<AddonApproval>& approvals, const AddonManifest& manifest,
+                                             AddonKind kind) {
+    std::optional<AddonApproval> out;
+    for (const AddonApproval& a : approvals)
+        if (a.id == manifest.id && a.Kind() == kind) out = a;
+    if (kind != AddonKind::kBundled) return out;
+    if (!out) {
+        out.emplace();
+        out->id      = manifest.id;
+        out->bundled = true;
+    }
+    out->scopes   = manifest.scopes;
+    out->access   = manifest.access;
+    out->disabled = out->disabled && out->crashed_version == AddonVersionText(manifest.version);
+    return out;
 }
 
 std::vector<std::string> AddonLogLines(const std::string& raw) {
@@ -411,17 +468,30 @@ void AddonHost::Scan() {
         offers_.clear();
     }
     RemoveFolder(AddonStagingRoot());
-    std::vector<InstalledAddon> found = ScanAddons(AddonsRoot(), platform_);
+    std::vector<InstalledAddon> found   = ScanAddons(AddonsRoot(), platform_);
+    std::vector<InstalledAddon> bundled = ScanBundledAddons(bundled_root_, platform_);
+    const size_t                with_ombra = bundled.size();
+    for (InstalledAddon& b : bundled) {
+        const auto at = std::lower_bound(found.begin(), found.end(), b.manifest.id,
+                                         [](const InstalledAddon& a, const std::string& v) { return a.manifest.id < v; });
+        if (at != found.end() && at->manifest.id == b.manifest.id) {
+            Log::Info("addons: removing %ls: %s comes with Ombra", at->dir.c_str(), b.manifest.id.c_str());
+            ReplaceInstalled(b.manifest.id);
+            *at = std::move(b);
+        } else {
+            found.insert(at, std::move(b));
+        }
+    }
     std::vector<AddonDevLink>   links = LoadAddonDevLinks();
     // An installed add-on owns its id: its data folder, its sandbox and its approval.
     std::erase_if(links, [&](const AddonDevLink& l) {
         const bool taken = std::any_of(found.begin(), found.end(),
                                        [&](const InstalledAddon& a) { return a.manifest.id == l.id; });
-        if (taken) Log::Warn("addons: dev: %s isn't linked: an installed add-on has that id", l.id.c_str());
+        if (taken) Log::Warn("addons: dev: %s isn't linked: an installed or bundled add-on has that id", l.id.c_str());
         return taken;
     });
-    if (links.empty()) Log::Info("addons: %zu installed", found.size());
-    else Log::Info("addons: %zu installed, %zu linked by a developer", found.size(), links.size());
+    Log::Info("addons: %zu installed, %zu with Ombra, %zu linked by a developer", found.size() - with_ombra, with_ombra,
+              links.size());
     std::lock_guard<std::mutex> lock(mutex_);
     installed_ = std::move(found);
     dev_links_ = std::move(links);
@@ -460,8 +530,9 @@ bool AddonHost::LinkDev(const std::wstring& folder, AddonManifest& manifest, std
         return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    if (std::any_of(installed_.begin(), installed_.end(), [&](const InstalledAddon& a) { return a.manifest.id == m->id; })) {
-        error = "an installed add-on already has the id \"" + m->id + "\"";
+    if (const InstalledAddon* taken = InstalledLocked(m->id)) {
+        error = taken->bundled ? "an add-on that comes with Ombra has the id \"" + m->id + "\""
+                               : "an installed add-on already has the id \"" + m->id + "\"";
         return false;
     }
     std::vector<AddonDevLink> links = dev_links_;
@@ -514,7 +585,7 @@ bool AddonHost::UnlinkDev(const std::string& id, std::string& error) {
         QueueSyncLocked();  // its file in CS2's folder, if it had one
     }
     // A leftover approval starts nothing without the link, and a link approves again.
-    if (!RemoveApproval(id, true)) Log::Warn("addons: dev: couldn't remove %s's permission", id.c_str());
+    if (!RemoveApproval(id, AddonKind::kDev)) Log::Warn("addons: dev: couldn't remove %s's permission", id.c_str());
     // Its copy. Its sandbox stays for a link again (an installed add-on of the same id shares it).
     std::error_code ec;
     const std::wstring slot = AddonDevSlot(id);
@@ -614,6 +685,12 @@ void AddonHost::AddHelloFields(const PipeCaller& caller, JsonValue& resp) const 
     resp.Set("language", JsonValue::MakeStr(language_ ? language_() : std::string("en")));
 }
 
+const InstalledAddon* AddonHost::InstalledLocked(const std::string& id) const {
+    for (const InstalledAddon& a : installed_)
+        if (a.manifest.id == id) return &a;
+    return nullptr;
+}
+
 std::vector<InstalledAddon> AddonHost::Installed() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return installed_;
@@ -629,6 +706,7 @@ std::vector<AddonListing> AddonHost::List() const {
         for (const InstalledAddon& a : installed_) {
             AddonListing entry;
             entry.manifest = a.manifest;
+            entry.bundled  = a.bundled;
             out.push_back(std::move(entry));
         }
         if (dev_on) links = dev_links_;
@@ -642,8 +720,10 @@ std::vector<AddonListing> AddonHost::List() const {
         entry.dev_folder = link.folder;
         std::string                  error;
         std::optional<AddonManifest> m = ReadAddonManifest(link.folder, error, platform_);
-        if (m && std::any_of(out.begin(), out.begin() + installed, [&](const AddonListing& e) { return e.manifest.id == m->id; })) {
-            error = "an installed add-on has the same id";
+        const auto same = std::find_if(out.begin(), out.begin() + installed,
+                                       [&](const AddonListing& e) { return m && e.manifest.id == m->id; });
+        if (same != out.begin() + installed) {
+            error = same->bundled ? "an add-on that comes with Ombra has the same id" : "an installed add-on has the same id";
             m.reset();
         }
         if (m) {
@@ -659,14 +739,13 @@ std::vector<AddonListing> AddonHost::List() const {
     const std::string                language  = language_ ? language_() : std::string("en");
     for (AddonListing& entry : out) {
         if (entry.state == AddonListState::kBroken) continue;
-        const AddonManifest& m        = entry.manifest;
-        const AddonApproval* approval = nullptr;
-        for (const AddonApproval& a : approvals)
-            if (a.id == m.id) approval = &a;
-        const AddonManifest  shown   = LocalizedAddonManifest(m, language);
+        const AddonManifest& m    = entry.manifest;
+        const AddonKind      kind = entry.bundled ? AddonKind::kBundled : entry.dev ? AddonKind::kDev : AddonKind::kInstalled;
+        const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
+        const AddonManifest  shown  = LocalizedAddonManifest(m, language);
         const AddonSetting*  missing = MissingRequiredSetting(m, AddonSettingValues(m, stored.Find(m.id)));
         // Outdated first, then AddonApprovalProblem's order, so the row says what a start would.
-        if (approval && !approval->dev) {
+        if (approval && kind == AddonKind::kInstalled) {
             entry.link    = approval->link;
             entry.source  = approval->source;
             entry.updates = approval->updates;
@@ -674,7 +753,7 @@ std::vector<AddonListing> AddonHost::List() const {
         if (AddonOutdated(m.api, platform_)) {
             entry.state = AddonListState::kOutdated;
             if (entry.dev) entry.error = DevOutdatedError(m, platform_);
-        } else if (!approval || approval->dev != entry.dev)
+        } else if (!approval)
             entry.state = AddonListState::kNotAllowed;
         else if (approval->disabled)
             entry.state = AddonListState::kCrashed;
@@ -716,17 +795,25 @@ bool AddonHost::SetEnabled(const std::string& id, bool enabled, std::string& err
         error = "that add-on isn't installed";
         return false;
     }
+    AddonKind kind = AddonKind::kDev;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (const InstalledAddon* a = InstalledLocked(id)) kind = a->Kind();
+    }
     {
         std::lock_guard<std::mutex> lock(g_approvals_mutex);
         std::vector<AddonApproval>  approvals = LoadLocked();
-        const auto it = std::find_if(approvals.begin(), approvals.end(), [&](const AddonApproval& a) { return a.id == id; });
-        if (it == approvals.end()) {
+        AddonApproval*              it        = ApprovalToChange(approvals, id, kind);
+        if (!it) {
             error = "this add-on hasn't been allowed yet";
             return false;
         }
         if (it->off == !enabled && (!enabled || !it->disabled)) return true;
         it->off = !enabled;
-        if (enabled) it->disabled = false;
+        if (enabled) {
+            it->disabled = false;
+            it->crashed_version.clear();
+        }
         if (!SaveLocked(approvals)) {
             error = "couldn't save the add-on's switch";
             return false;
@@ -749,10 +836,17 @@ bool AddonHost::SetUpdates(const std::string& id, bool on, std::string& error) {
         error = "that add-on isn't installed";
         return false;
     }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (const InstalledAddon* a = InstalledLocked(id); a && a->bundled) {
+            error = kAddonBundledError;
+            return false;
+        }
+    }
     std::lock_guard<std::mutex> lock(g_approvals_mutex);
     std::vector<AddonApproval>  approvals = LoadLocked();
-    const auto it = std::find_if(approvals.begin(), approvals.end(), [&](const AddonApproval& a) { return a.id == id && !a.dev; });
-    if (it == approvals.end()) {
+    AddonApproval*              it        = ApprovalToChange(approvals, id, AddonKind::kInstalled);
+    if (!it) {
         error = "this add-on hasn't been allowed yet";
         return false;
     }
@@ -847,6 +941,10 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
         }
         for (const InstalledAddon& a : installed_) {
             if (a.manifest.id != m->id) continue;
+            if (a.bundled) {
+                error = kAddonBundledError;
+                return fail();
+            }
             if (a.manifest.version >= m->version) {
                 error = a.manifest.version == m->version
                             ? "version " + AddonVersionText(m->version) + " is already installed"
@@ -871,7 +969,7 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
     out.new_games       = RunsWithMoreGames(*m, installed ? &*installed : nullptr);
     if (out.replaces) {
         for (const AddonApproval& a : LoadAddonApprovals()) {
-            if (a.id != m->id || a.dev) continue;
+            if (a.id != m->id || a.Kind() != AddonKind::kInstalled) continue;
             out.new_scopes      = m->scopes & ~a.scopes;
             out.new_full_access = m->access == AddonAccess::kFull && a.access != AddonAccess::kFull;
         }
@@ -951,7 +1049,7 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
             a.scopes       = m.scopes;
             a.access       = m.access;
             for (const AddonApproval& old : LoadAddonApprovals())
-                if (old.id == m.id && !old.dev) {
+                if (old.id == m.id && old.Kind() == AddonKind::kInstalled) {
                     a.off     = old.off;
                     a.updates = old.updates;
                 }
@@ -998,6 +1096,10 @@ bool AddonHost::Uninstall(const std::string& id, std::string& error) {
             error = "that add-on isn't installed";
             return false;
         }
+        if (it->bundled) {
+            error = "that add-on comes with Ombra: turn it off instead";
+            return false;
+        }
         if (BusyLocked(id)) {
             error = BusyErrorLocked(id);
             return false;
@@ -1025,7 +1127,7 @@ bool AddonHost::Uninstall(const std::string& id, std::string& error) {
         installed_.erase(it);
         strikes_.erase(id);
         // Under the lock: an install of the same id meanwhile would lose its new permission.
-        if (!RemoveApproval(id, false)) Log::Warn("addons: uninstall: couldn't remove %s's permission", id.c_str());
+        if (!RemoveApproval(id, AddonKind::kInstalled)) Log::Warn("addons: uninstall: couldn't remove %s's permission", id.c_str());
         // Its sandbox, and the data it kept in it; under the lock too, or a reinstall's first run
         // could make the profile this then deletes. No developer's link has this id (LinkDev
         // refuses an installed id), so no linked add-on shares it.
@@ -1395,8 +1497,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
             error = "Ombra is closing";
             return false;
         }
-        for (const InstalledAddon& a : installed_)
-            if (a.manifest.id == id) addon = a;
+        if (const InstalledAddon* a = InstalledLocked(id)) addon = *a;
         if (!addon)
             for (const AddonDevLink& l : dev_links_)
                 if (l.id == id) dev_folder = l.folder;
@@ -1530,9 +1631,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
         }
     }
 
-    std::optional<AddonApproval> approval;
-    for (AddonApproval& a : LoadAddonApprovals())
-        if (a.id == id) approval = std::move(a);
+    const std::optional<AddonApproval> approval = AddonApprovalOf(LoadAddonApprovals(), m, addon->Kind());
     if (const char* problem = AddonApprovalProblem(m, approval ? &*approval : nullptr, dev != nullptr)) {
         error = problem;
         if (dev) error += ": link its folder again to allow it";
@@ -1650,7 +1749,7 @@ void AddonHost::Exited(Run* run) {
     } else if (end.crashed) {
         end.disabled = !dev && Strike(owned->id);  // a developer's add-on is expected to crash
         Log::Warn("addons: %s crashed (0x%08lX)%s", owned->id.c_str(), end.exit_code,
-                  end.disabled ? ": turned off until it's allowed again" : "");
+                  end.disabled ? " repeatedly: turned off" : "");
     } else if (end.exit_code != 0) {
         Log::Info("addons: %s failed (exit %lu)", owned->id.c_str(), end.exit_code);
     } else {
@@ -1773,32 +1872,31 @@ void AddonHost::CloseGame() {
 }
 
 void AddonHost::SyncCs2() {
-    std::vector<std::pair<AddonManifest, bool>> asking;  // whether a developer's
-    std::vector<AddonDevLink>                   links;
+    std::vector<std::pair<AddonManifest, AddonKind>> asking;
+    std::vector<AddonDevLink>                        links;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stopped_) return;
         for (const InstalledAddon& a : installed_)
-            if (HasScope(a.manifest.scopes, AddonScope::kCs2Data)) asking.emplace_back(a.manifest, false);
+            if (HasScope(a.manifest.scopes, AddonScope::kCs2Data)) asking.emplace_back(a.manifest, a.Kind());
         links = dev_links_;
     }
     if (!links.empty() && dev_enabled_ && dev_enabled_()) {
         for (const AddonDevLink& l : links) {
             std::string                  why;
             std::optional<AddonManifest> m = ReadAddonManifest(l.folder, why, platform_);
-            if (m && m->id == l.id && HasScope(m->scopes, AddonScope::kCs2Data)) asking.emplace_back(std::move(*m), true);
+            if (m && m->id == l.id && HasScope(m->scopes, AddonScope::kCs2Data))
+                asking.emplace_back(std::move(*m), AddonKind::kDev);
         }
     }
     cs2_retry_at_ = 0;
     if (asking.empty() && !cs2_->HasRecords()) return;
     const std::vector<AddonApproval> approvals = LoadAddonApprovals();
     std::vector<std::string>         ids;
-    for (const auto& [m, dev] : asking) {
-        const auto it = std::find_if(approvals.begin(), approvals.end(), [&, dev = dev, &id = m.id](const AddonApproval& a) {
-            return a.id == id && a.dev == dev;
-        });
+    for (const auto& [m, kind] : asking) {
+        const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
         if (!AddonOutdated(m.api, platform_) &&
-            !AddonApprovalProblem(m, it == approvals.end() ? nullptr : &*it, dev))
+            !AddonApprovalProblem(m, approval ? &*approval : nullptr, kind == AddonKind::kDev))
             ids.push_back(m.id);
     }
     if (!cs2_->Sync(ids)) cs2_retry_at_ = GetTickCount64() + cs2_retry_ms_;
@@ -1807,27 +1905,26 @@ void AddonHost::SyncCs2() {
 void AddonHost::SyncGames() {
     std::lock_guard<std::mutex> sync(sync_mutex_);
     SyncCs2();
-    std::optional<Game>         game;
-    std::vector<AddonManifest>  covering;  // the add-ons whose "games" name it
-    std::vector<AddonDevLink>   links;
-    bool                        running = false;
+    std::optional<Game>                              game;
+    std::vector<std::pair<AddonManifest, AddonKind>> covering;  // the add-ons whose "games" name it
+    std::vector<AddonDevLink>                        links;
+    bool                                             running = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stopped_) return;
         game = game_;
         if (game) {
             for (const InstalledAddon& a : installed_)
-                if (CoversGame(a.manifest, game->exe)) covering.push_back(a.manifest);
+                if (CoversGame(a.manifest, game->exe)) covering.emplace_back(a.manifest, a.Kind());
             links = dev_links_;
         }
         running = std::any_of(runs_.begin(), runs_.end(), [](const std::unique_ptr<Run>& r) { return r->game_session != 0; });
     }
-    const size_t installed = covering.size();  // the developer's come after
     if (!links.empty() && dev_enabled_ && dev_enabled_()) {
         for (const AddonDevLink& l : links) {
             std::string                  why;
             std::optional<AddonManifest> m = ReadAddonManifest(l.folder, why, platform_);
-            if (m && m->id == l.id && CoversGame(*m, game->exe)) covering.push_back(std::move(*m));
+            if (m && m->id == l.id && CoversGame(*m, game->exe)) covering.emplace_back(std::move(*m), AddonKind::kDev);
         }
     }
     if (game && !covering.empty() && !GameAlive(*game)) {
@@ -1844,13 +1941,10 @@ void AddonHost::SyncGames() {
     std::vector<std::string> wanted;
     if (!covering.empty()) {
         const std::vector<AddonApproval> approvals = LoadAddonApprovals();
-        for (size_t i = 0; i < covering.size(); ++i) {
-            const AddonManifest& m   = covering[i];
-            const bool           dev = i >= installed;
-            const auto it = std::find_if(approvals.begin(), approvals.end(),
-                                         [&](const AddonApproval& a) { return a.id == m.id && a.dev == dev; });
+        for (const auto& [m, kind] : covering) {
+            const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
             if (!AddonOutdated(m.api, platform_) &&
-                !AddonApprovalProblem(m, it == approvals.end() ? nullptr : &*it, dev))
+                !AddonApprovalProblem(m, approval ? &*approval : nullptr, kind == AddonKind::kDev))
                 wanted.push_back(m.id);
         }
     }
@@ -1914,6 +2008,8 @@ void CALLBACK AddonHost::OnStopTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_T
 }
 
 bool AddonHost::Strike(const std::string& id) {
+    AddonKind   kind = AddonKind::kInstalled;
+    std::string version;
     {
         std::lock_guard<std::mutex>   lock(mutex_);
         std::deque<ULONGLONG>&        times = strikes_[id];
@@ -1921,12 +2017,18 @@ bool AddonHost::Strike(const std::string& id) {
         while (!times.empty() && now - times.front() > kAddonStrikeWindowMs) times.pop_front();
         times.push_back(now);
         if (times.size() < static_cast<size_t>(kAddonStrikes)) return false;
+        if (const InstalledAddon* a = InstalledLocked(id)) {
+            kind    = a->Kind();
+            version = AddonVersionText(a->manifest.version);
+        }
     }
     {
         std::lock_guard<std::mutex> lock(g_approvals_mutex);
         std::vector<AddonApproval>  approvals = LoadLocked();
-        for (AddonApproval& a : approvals)
-            if (a.id == id) a.disabled = true;
+        if (AddonApproval* a = ApprovalToChange(approvals, id, kind)) {
+            a->disabled = true;
+            if (a->bundled) a->crashed_version = version;
+        }
         if (!SaveLocked(approvals)) {
             Log::Warn("addons: %s couldn't be turned off; its crashes still count", id.c_str());
             return false;

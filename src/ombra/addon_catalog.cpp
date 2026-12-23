@@ -801,6 +801,10 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
     }
     // Not downloaded to be refused: OfferInstall checks again on the copy.
     for (const InstalledAddon& a : host_.Installed()) {
+        if (a.manifest.id == id && a.bundled) {
+            error = kAddonBundledError;
+            return std::nullopt;
+        }
         if (a.manifest.id != id || a.manifest.version < entry->version) continue;
         error = a.manifest.version == entry->version
                     ? "version " + version + " is already installed"
@@ -884,7 +888,7 @@ AddonCatalogService::UpdateCheck AddonCatalogService::CheckUpdates(bool updates_
     const std::string source = NarrowUtf8(AddonCatalogSource());
     std::vector<AddonApproval> from_catalog;
     for (const AddonApproval& a : LoadAddonApprovals())
-        if (!a.dev && a.source == source) from_catalog.push_back(a);
+        if (a.Kind() == AddonKind::kInstalled && a.source == source) from_catalog.push_back(a);
     // Nothing is fetched without an add-on from the catalog (a user without add-ons never asks).
     if (from_catalog.empty() || !AddonCatalogAllowed()) return out;
     std::lock_guard<std::mutex> one_at_a_time(updates_mutex_);
@@ -938,8 +942,9 @@ AddonCatalogService::UpdateCheck AddonCatalogService::CheckUpdates(bool updates_
         }
         // The user may have turned its updates off or uninstalled it during the download.
         const std::vector<AddonApproval> now_approvals = LoadAddonApprovals();
-        const auto current = std::find_if(now_approvals.begin(), now_approvals.end(),
-                                          [&](const AddonApproval& a) { return a.id == approval.id && !a.dev; });
+        const auto current = std::find_if(
+            now_approvals.begin(), now_approvals.end(),
+            [&](const AddonApproval& a) { return a.id == approval.id && a.Kind() == AddonKind::kInstalled; });
         if (current == now_approvals.end() || AddonAutoUpdateRefusal(*current, updates_on, *entry, now)) {
             host_.DropOffer(offer->token);
             continue;
@@ -1140,7 +1145,7 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
         const AddonApproval* from = nullptr;
         const auto approvals = LoadAddonApprovals();
         for (const AddonApproval& a : approvals)
-            if (a.id == update && !a.dev) from = &a;
+            if (a.id == update && a.Kind() == AddonKind::kInstalled) from = &a;
         if (!from) {
             error = update + " isn't installed";
             return std::nullopt;
@@ -1185,7 +1190,7 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
         if (const auto tagged = ReleaseTagVersion(out.release); !out.offer && held && tagged) {
             for (const AddonListing& a : host_.List()) {
                 const AddonVersion& have = a.manifest.version;
-                if (a.dev || a.manifest.id != held->id || have >= *tagged || held->version > have) continue;
+                if (a.dev || a.bundled || a.manifest.id != held->id || have >= *tagged || held->version > have) continue;
                 Log::Info("addons: link: %s: release %s holds version %s, installed %s", where.c_str(),
                           out.release.c_str(), AddonVersionText(held->version).c_str(), AddonVersionText(have).c_str());
                 // Short: it shows on one line of the add-on's row.
@@ -1230,7 +1235,8 @@ void AddonCatalogService::CheckLinkReleases(int64_t unless_within_s) {
     bool                  any  = false;
     std::set<std::string> asked;  // one lookup per repo: they spend GitHub's 60 an hour
     for (const AddonApproval& a : LoadAddonApprovals()) {
-        const std::optional<AddonRepo> repo = a.dev ? std::nullopt : ParseAddonRepoLink(a.link);
+        const std::optional<AddonRepo> repo =
+            a.Kind() == AddonKind::kInstalled ? ParseAddonRepoLink(a.link) : std::nullopt;
         if (!repo) continue;
         const std::string name = repo->owner + "/" + repo->name;
         if (!asked.insert(Lowered(name)).second) continue;

@@ -2811,4 +2811,183 @@ TEST_CASE("gpu: a developer's frame pass may hold a frame past the deadline an i
     CHECK(PartFiles() == 0);
 }
 
+// ---- Add-ons that come with Ombra ----
+
+namespace {
+
+// ombra-addon-stub.exe as add-on `id` in a bundled root of its own, doing `instructions`.
+struct BundledStub {
+    fs::path root, dir;
+    BundledStub(const std::string& id, const std::string& instructions, const std::string& triggers)
+        : root(fs::path(TestOutputPath(L"addons-bundled")) / id), dir(root / id) {
+        wchar_t self[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        fs::remove_all(root);
+        fs::create_directories(dir);
+        fs::copy_file(fs::path(self).parent_path() / L"ombra-addon-stub.exe", dir / L"stub.exe");
+        WriteText(dir / "stub.txt", instructions);
+        Version(id, "1.0.0", triggers);
+    }
+    void Version(const std::string& id, const std::string& version, const std::string& triggers) const {
+        WriteText(dir / "addon.json", R"({"id":")" + id + R"(","name":"Stub","version":")" + version +
+                                          R"(","author":"Tests","api":1,"entry":"stub.exe",)" + triggers + "}");
+    }
+};
+
+std::optional<AddonListing> Listed(const AddonHost& host, const std::string& id) {
+    for (AddonListing& a : host.List())
+        if (a.manifest.id == id) return a;
+    return std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("addons bundled: the scan reads one unversioned folder per add-on, confined ones only") {
+    const fs::path root = fs::path(TestOutputPath(L"addons-bundled-scan"));
+    fs::remove_all(root);
+    WriteText(root / "watermark" / "addon.json", ManifestWith("watermark", "0.1.0"));
+    WriteText(root / "motion-blur" / "addon.json", ManifestWith("motion-blur", "1.0.0"));
+    WriteText(root / "greedy" / "addon.json", ManifestWith("greedy", "1.0.0", R"(,"access":"full")"));
+    WriteText(root / "liar" / "addon.json", ManifestWith("motion-blur", "2.0.0"));
+    WriteText(root / "broken" / "addon.json", "{");
+    WriteText(root / "versioned" / "1.0.0" / "addon.json", ManifestWith("versioned", "1.0.0"));
+    WriteText(root / "future" / "addon.json", ManifestWith("future", "1.0.0", R"(,"min_ombra":"0.5.0")"));
+
+    std::vector<InstalledAddon> found = ScanBundledAddons(root.wstring(), {1, {0, 4, 0}});
+    REQUIRE(found.size() == 2);
+    std::sort(found.begin(), found.end(),
+              [](const InstalledAddon& a, const InstalledAddon& b) { return a.manifest.id < b.manifest.id; });
+    CHECK(found[0].manifest.id == "motion-blur");
+    CHECK(found[0].manifest.version == AddonVersion{1, 0, 0});
+    CHECK(found[0].dir == (root / "motion-blur").wstring());
+    CHECK(found[0].entry_path == (root / "motion-blur").wstring() + L"\\bin\\blur.exe");
+    CHECK(found[0].Kind() == AddonKind::kBundled);
+    CHECK(found[1].manifest.id == "watermark");
+    CHECK(ScanBundledAddons(root.wstring(), {1, {0, 5, 0}}).size() == 3);
+    CHECK(ScanBundledAddons((root / "missing").wstring()).empty());
+    CHECK(ScanBundledAddons(L"").empty());
+}
+
+TEST_CASE("addons bundled: an isolated instance has only those its test names") {
+    CHECK(BundledAddonsRoot().empty());
+    SetEnvironmentVariableW(L"OMBRA_TEST_BUNDLED_ADDONS", L"C:\\somewhere");
+    CHECK(BundledAddonsRoot() == L"C:\\somewhere");
+    SetEnvironmentVariableW(L"OMBRA_TEST_BUNDLED_ADDONS", nullptr);
+}
+
+TEST_CASE("addons bundled: runs confined without being allowed, and only its switch changes") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-bun"};
+    const std::wstring     clip = AClip(L"addons-bundled.mp4");
+    const BundledStub      stub("stub-bun", "hello\nblur\n" + NarrowUtf8(clip) + "\n", kClipTools);
+    const fs::path         folder = DevFolder("stub-bun", "exit\n");
+    DevRig                 rig;
+    std::string            error;
+    AddonManifest          linked;
+    // What a developer's link of the same id leaves behind allows nothing here.
+    REQUIRE_MESSAGE(rig.host.LinkDev(folder.wstring(), linked, error), error);
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    CHECK_FALSE(rig.host.IsDevLinked("stub-bun"));
+    const std::vector<AddonListing> all = rig.host.List();  // and what other tests installed
+    REQUIRE(std::count_if(all.begin(), all.end(), [](const AddonListing& a) { return a.manifest.id == "stub-bun"; }) == 1);
+    CHECK(Listed(rig.host, "stub-bun")->bundled);
+    CHECK_FALSE(Listed(rig.host, "stub-bun")->dev);
+    CHECK(Listed(rig.host, "stub-bun")->state == AddonListState::kReady);
+    REQUIRE_MESSAGE(rig.host.RunClipAction("stub-bun", "blur", clip, error), error);
+    std::optional<AddonRunEnd> end = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->exit_code == 0);  // the hello names the action and clip, else 3; confined
+
+    // It is Ombra's: nothing else installs, links, updates or removes it.
+    CHECK_FALSE(rig.host.LinkDev(folder.wstring(), linked, error));
+    CHECK(error == "an add-on that comes with Ombra has the id \"stub-bun\"");
+    RewriteFile(folder / "addon.json", R"("version":"0.1.0")", R"("version":"9.0.0")");
+    CHECK_FALSE(rig.host.OfferInstall(folder.wstring(), error));
+    CHECK(error == kAddonBundledError);
+    CHECK((!fs::exists(AddonStagingRoot()) || fs::is_empty(AddonStagingRoot())));
+    CHECK_FALSE(rig.host.SetUpdates("stub-bun", false, error));
+    CHECK(error == kAddonBundledError);
+    CHECK_FALSE(rig.host.Uninstall("stub-bun", error));
+    CHECK(error == "that add-on comes with Ombra: turn it off instead");
+    CHECK(fs::exists(stub.dir / "stub.exe"));
+
+    // Off stays off across a restart and an update of Ombra.
+    REQUIRE_MESSAGE(rig.host.SetEnabled("stub-bun", false, error), error);
+    CHECK_FALSE(rig.host.RunClipAction("stub-bun", "blur", clip, error));
+    stub.Version("stub-bun", "1.1.0", kClipTools);
+    rig.host.Scan();
+    CHECK(Listed(rig.host, "stub-bun")->state == AddonListState::kTurnedOff);
+    REQUIRE_MESSAGE(rig.host.SetEnabled("stub-bun", true, error), error);
+    CHECK(Listed(rig.host, "stub-bun")->state == AddonListState::kReady);
+}
+
+TEST_CASE("addons bundled: replaces an installed add-on with its id") {
+    const ContainerCleanup cleanup{"stub-twin"};
+    const InstalledAddon   addon = InstallStub("stub-twin", "exit\n", false, kClipActionTriggers);
+    const BundledStub      stub("stub-twin", "exit\n", kClipActionTriggers);
+    HostRig                rig;
+    std::string            error;
+    REQUIRE(ApproveAddon(addon, error));
+    rig.host.Scan();
+    REQUIRE(rig.host.SetEnabled("stub-twin", false, error));
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    size_t with_id = 0;
+    for (const InstalledAddon& a : rig.host.Installed())
+        if (a.manifest.id == "stub-twin") {
+            ++with_id;
+            CHECK(a.dir == stub.dir.wstring());
+        }
+    CHECK(with_id == 1);
+    // The installed one is gone with its permission; the user had turned it off, so this one is off.
+    CHECK_FALSE(fs::exists(fs::path(AddonsRoot()) / "stub-twin"));
+    std::vector<AddonApproval> left = LoadAddonApprovals();
+    std::erase_if(left, [](const AddonApproval& a) { return a.id != "stub-twin"; });
+    REQUIRE(left.size() == 1);
+    CHECK(left[0].bundled);
+    CHECK(left[0].off);
+    CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kTurnedOff);
+}
+
+TEST_CASE("addons bundled: three crashes turn it off until the next version") {
+    const ContainerCleanup cleanup{"stub-bcrash"};
+    const std::wstring     clip = AClip(L"addons-bundled-crash.mp4");
+    const BundledStub      stub("stub-bcrash", "crash\n", kClipActionTriggers);
+    HostRig                rig;
+    std::string            error;
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    for (size_t i = 0; i < static_cast<size_t>(kAddonStrikes); ++i) {
+        REQUIRE_MESSAGE(rig.host.RunClipAction("stub-bcrash", "blur", clip, error), error);
+        REQUIRE(rig.End(i));
+    }
+    CHECK(rig.End(static_cast<size_t>(kAddonStrikes) - 1)->disabled);
+    CHECK_FALSE(rig.host.RunClipAction("stub-bcrash", "blur", clip, error));
+    rig.host.Scan();
+    CHECK(Listed(rig.host, "stub-bcrash")->state == AddonListState::kCrashed);
+    stub.Version("stub-bcrash", "1.0.1", kClipActionTriggers);
+    rig.host.Scan();
+    CHECK(Listed(rig.host, "stub-bcrash")->state == AddonListState::kReady);
+}
+
+TEST_CASE("addons bundled: runs with its game, and its Counter-Strike 2 file goes when it is turned off") {
+    const ContainerCleanup cleanup{"stub-bcs2"};
+    const FakeSteam        steam(L"host-bundled");
+    const BundledStub      stub("stub-bcs2", "game\nOmbra-Test-Game.exe\n",
+                                R"("triggers":["game"],"games":["ombra-test-game.exe"],"scopes":["cs2_data","clips"])");
+    HostRig                rig;
+    std::string            error;
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    REQUIRE(FileSoon(steam.Config("stub-bcs2"), true));
+    FakeGame game;
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    REQUIRE(RunningSoon(rig.host, 1));
+    Sleep(500);  // it says hello first, or it would end before it listens
+    REQUIRE(rig.host.SetEnabled("stub-bcs2", false, error));
+    CHECK(rig.End(0));
+    CHECK(FileSoon(steam.Config("stub-bcs2"), false));
+}
+
 }  // namespace ombra::test

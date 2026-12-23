@@ -51,6 +51,8 @@ std::string AddonNeedsOmbra(const std::optional<AddonVersion>& min_ombra, const 
 // installed one stays listed and can update; whoever would install, link or run it checks this.
 bool AddonOutdated(int api, const AddonPlatform& platform = ThisAddonPlatform());
 inline constexpr const char* kAddonOutdatedError = "it needs an update from its author";
+// Why nothing else installs under a bundled add-on's id, nor updates it.
+inline constexpr const char* kAddonBundledError = "that add-on comes with Ombra and updates with it";
 
 // Lowercase ASCII letters and digits in parts joined by single dots or hyphens, 1 to
 // kAddonIdMaxChars: "motion-blur", "ombra.league".
@@ -188,11 +190,23 @@ struct AddonHeader {
 };
 std::optional<AddonHeader> ReadAddonHeader(const std::wstring& dir);
 
+// Where an add-on comes from.
+enum class AddonKind {
+    kInstalled,  // by the user, who allowed it
+    kDev,        // linked by a developer (addon_dev.h)
+    kBundled,    // with Ombra: trusted as Ombra itself is
+};
+
 struct InstalledAddon {
     AddonManifest manifest;
-    std::wstring  dir;         // <root>\<id>\<version>; a developer's add-on: its copy (addon_dev.h)
+    std::wstring  dir;         // <root>\<id>\<version>; bundled: <root>\<id>; a developer's: its copy (addon_dev.h)
     std::wstring  entry_path;  // dir + '\' + entry
     std::wstring  dev_source;  // a developer's add-on: the folder it is linked to; else empty
+    bool          bundled = false;
+
+    AddonKind Kind() const {
+        return bundled ? AddonKind::kBundled : dev_source.empty() ? AddonKind::kInstalled : AddonKind::kDev;
+    }
 };
 
 // The add-ons under `root` (`<root>\<id>\<version>\addon.json`), the highest valid version of
@@ -201,7 +215,15 @@ struct InstalledAddon {
 // (AddonOutdated) is kept. A missing root is no add-ons.
 std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlatform& platform = ThisAddonPlatform());
 
+// The add-ons that come with Ombra (`<root>\<id>\addon.json`, one version each), as ScanAddons
+// otherwise. They run without the user being asked, so one with full access is skipped too.
+std::vector<InstalledAddon> ScanBundledAddons(const std::wstring& root, const AddonPlatform& platform = ThisAddonPlatform());
+
 // `<data_dir>\addons`, or empty when data_dir is unresolvable.
 std::wstring AddonsRoot();
+
+// `addons` beside this exe. An isolated instance uses OMBRA_TEST_BUNDLED_ADDONS instead, empty
+// without it: a test never runs what the exe's folder holds.
+std::wstring BundledAddonsRoot();
 
 }  // namespace ombra
