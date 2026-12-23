@@ -2959,6 +2959,27 @@ TEST_CASE("addons bundled: replaces an installed add-on with its id") {
     CHECK(left[0].bundled);
     CHECK(left[0].off);
     CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kTurnedOff);
+
+    // Installed again over a bundled one that was on, then turned off: the later choice holds.
+    REQUIRE(rig.host.SetEnabled("stub-twin", true, error));
+    rig.host.SetBundledRoot(L"");
+    REQUIRE(ApproveAddon(InstallStub("stub-twin", "exit\n", false, kClipActionTriggers), error));
+    rig.host.Scan();
+    REQUIRE(rig.host.SetEnabled("stub-twin", false, error));
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    CHECK(Listed(rig.host, "stub-twin")->bundled);
+    CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kTurnedOff);
+
+    // And the other way round: off as a bundled one, then installed and left on.
+    rig.host.SetBundledRoot(L"");
+    REQUIRE(ApproveAddon(InstallStub("stub-twin", "exit\n", false, kClipActionTriggers), error));
+    rig.host.Scan();
+    REQUIRE(Listed(rig.host, "stub-twin")->state == AddonListState::kReady);
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    CHECK(Listed(rig.host, "stub-twin")->bundled);
+    CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kReady);
 }
 
 TEST_CASE("addons bundled: three crashes turn it off until the next version") {
@@ -2975,6 +2996,20 @@ TEST_CASE("addons bundled: three crashes turn it off until the next version") {
     }
     CHECK(rig.End(static_cast<size_t>(kAddonStrikes) - 1)->disabled);
     CHECK_FALSE(rig.host.RunClipAction("stub-bcrash", "blur", clip, error));
+    rig.host.Scan();
+    CHECK(Listed(rig.host, "stub-bcrash")->state == AddonListState::kCrashed);
+    // An installed copy that was allowed and left on is the later choice, and clears it.
+    rig.host.SetBundledRoot(L"");
+    REQUIRE(ApproveAddon(InstallStub("stub-bcrash", "exit\n", false, kClipActionTriggers), error));
+    rig.host.Scan();
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    CHECK(Listed(rig.host, "stub-bcrash")->bundled);
+    CHECK(Listed(rig.host, "stub-bcrash")->state == AddonListState::kReady);
+    for (size_t i = 0; i < static_cast<size_t>(kAddonStrikes); ++i) {
+        REQUIRE_MESSAGE(rig.host.RunClipAction("stub-bcrash", "blur", clip, error), error);
+        REQUIRE(rig.End(static_cast<size_t>(kAddonStrikes) + i));
+    }
     rig.host.Scan();
     CHECK(Listed(rig.host, "stub-bcrash")->state == AddonListState::kCrashed);
     stub.Version("stub-bcrash", "1.0.1", kClipActionTriggers);

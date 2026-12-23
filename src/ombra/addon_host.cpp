@@ -234,8 +234,16 @@ bool ReplaceInstalled(const std::string& id) {
         if (const auto old = of_kind(AddonKind::kInstalled); old != approvals.end()) {
             const bool off = old->off;
             approvals.erase(old);
-            if (off && of_kind(AddonKind::kBundled) == approvals.end())
-                ApprovalToChange(approvals, id, AddonKind::kBundled)->off = true;
+            // Over a bundled permission left from before it was installed, too: this is the later choice,
+            // and on means running again after crashes, as in SetEnabled.
+            if (off || of_kind(AddonKind::kBundled) != approvals.end()) {
+                AddonApproval* bundled = ApprovalToChange(approvals, id, AddonKind::kBundled);
+                bundled->off           = off;
+                if (!off) {
+                    bundled->disabled = false;
+                    bundled->crashed_version.clear();
+                }
+            }
             if (!SaveLocked(approvals)) return false;
         }
     }
