@@ -237,11 +237,12 @@ if (cs2.Next(state, 500)) {                        // waits at most 500 ms
 }
 ```
 
-- Ombra writes the file when the user allows your add-on and removes it when they turn it off. CS2
-  reads it when it starts: a CS2 that is already running posts nothing until its next start, and
-  the add-on's page asks the user to restart it.
-- `Open` fails with `failed` when CS2 isn't installed, its folder can't be written to, or another
-  program took the port. A port taken is replaced; CS2 uses the new one once restarted.
+- Ombra writes the file when the user allows your add-on and removes it when they turn it off, or
+  turn off `cs2.exe` in its `game_settings`. CS2 reads it when it starts: a CS2 that is already
+  running posts nothing until its next start, and the add-on's page asks the user to restart it.
+- `Open` fails with `failed` when CS2 isn't installed, its folder can't be written to, the user turned
+  CS2 off in your add-on's settings, or another program took the port. A port taken is replaced; CS2
+  uses the new one once restarted.
 - Each post is the whole state, not an event. The same one comes again every 10 seconds: compare
   with the one before. `player` can be someone else, such as a teammate being watched: check
   `player.steamid` against `provider.steamid`.

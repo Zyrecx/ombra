@@ -40,6 +40,7 @@
 //   cs2                             cs2_data: a second ask is refused; then takes states whose
 //                                   round_kills are 1, 2, 3, 4 until "stopping"
 //   cs2-refused, cs2-failed         cs2_data is refused with not_allowed, or failed
+//   cs2-off                         cs2_data is refused: the user switched CS2 off for it
 //   cs2-crash                       cs2_data, then exits as crash
 //   log <code>                      log "first\r\nsecond\x07line  " and "third", then exits <code>
 // Windows subsystem, so it never opens a console window.
@@ -208,6 +209,8 @@ int Cs2Mode(const std::wstring& mode) {
     const bool     open = cs2.Open(g_ombra);
     if (mode == L"cs2-refused") return !open && g_ombra.ErrorCode() == "not_allowed" ? 0 : 10;
     if (mode == L"cs2-failed") return !open && g_ombra.ErrorCode() == "failed" ? 0 : 10;
+    if (mode == L"cs2-off")
+        return !open && g_ombra.ErrorMessage() == "Counter-Strike 2 is switched off in this add-on's settings" ? 0 : 10;
     if (!open) return 11;
     if (mode == L"cs2-crash") return kCrashExit;
     ombra::Cs2Data second;

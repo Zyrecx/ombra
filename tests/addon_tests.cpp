@@ -830,12 +830,48 @@ TEST_CASE("addons host: a game switched off in an add-on's settings doesn't star
     CHECK(end->cancelled);
     Sleep(200);
     CHECK(rig.host.Running() == 0);
-    CHECK(fs::exists(steam.Config("stub-own")));  // the file is the whole add-on's
+    CHECK(fs::exists(steam.Config("stub-own")));  // only Counter-Strike 2's own switch removes it
     rig.host.SettingsSaved("stub-own", JsonValue{});
     CHECK(RunningSoon(rig.host, 1));
     game.Quit();
     CHECK(rig.End(1));
     REQUIRE_MESSAGE(rig.host.Uninstall("stub-own", error), error);
+}
+
+TEST_CASE("addons host: Counter-Strike 2 switched off in an add-on's settings has no file in its folder") {
+    const ContainerCleanup cleanup{"stub-cs2-switch"};
+    const FakeSteam        steam(L"host-switch");
+    const InstalledAddon   addon = InstallStub("stub-cs2-switch", "cs2-off\n", false,
+        R"("triggers":["game"],"games":["cs2.exe","ombra-test-game.exe"],"scopes":["cs2_data"],)"
+        R"("settings":[{"id":"cs2","type":"checkbox","title":"CS2","default":true},)"
+        R"({"id":"racer","type":"checkbox","title":"Racer","default":true}],)"
+        R"("game_settings":[{"game":"cs2.exe","title":"CS2","switch":"cs2"},{"game":"ombra-test-game.exe","title":"Racer","switch":"racer"}])");
+    HostRig            rig;
+    std::string        error;
+    const std::wstring file = steam.Config("stub-cs2-switch");
+    rig.host.SetStoredSettings(ParseJson(R"({"stub-cs2-switch":{"cs2":false}})"));
+    REQUIRE(ApproveAddon(addon, error));
+    rig.host.Scan();
+    Sleep(300);
+    CHECK_FALSE(fs::exists(file));
+    rig.host.SettingsSaved("stub-cs2-switch", ParseJson(R"({"racer":false})"));
+    REQUIRE(FileSoon(file, true));
+    const std::string text = steam.ConfigText("stub-cs2-switch");
+    rig.host.SettingsSaved("stub-cs2-switch", ParseJson(R"({"cs2":false})"));
+    REQUIRE(FileSoon(file, false));
+    rig.host.SettingsSaved("stub-cs2-switch", JsonValue{});
+    REQUIRE(FileSoon(file, true));
+    CHECK(steam.ConfigText("stub-cs2-switch") == text);  // a CS2 that ran all along still posts to it
+    // Run for its other game while CS2 is off, it is told why it gets no data.
+    rig.host.SettingsSaved("stub-cs2-switch", ParseJson(R"({"cs2":false})"));
+    REQUIRE(FileSoon(file, false));
+    FakeGame game;
+    rig.host.SetGame(game.exe, "Racer", game.pi.dwProcessId);
+    const std::optional<AddonRunEnd> end = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->exit_code == 0);
+    game.Quit();
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-cs2-switch", error), error);
 }
 
 TEST_CASE("addons host: a game add-on that ignores its game's end is ended") {

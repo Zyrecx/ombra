@@ -1397,8 +1397,14 @@ JsonValue AddonHost::Cs2Socket(uint64_t run_id) {
     const std::shared_ptr<RunState> state = StateOf(run_id);
     if (!state) return Refused("not_allowed", "this connection has no run");
     const uint64_t cs2_started = Cs2Started();
+    bool           off         = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        off = AddonGameSwitchedOff(state->manifest, kCs2Exe, stored_settings_.Find(state->id));
+    }
     std::lock_guard<std::mutex> lock(state->mutex);
     if (state->ended) return Refused("not_allowed", "this run has ended");
+    if (off) return Refused("failed", "Counter-Strike 2 is switched off in this add-on's settings");
     // Its own listening socket would look like another program's.
     if (state->cs2_open) return Refused("bad_request", "this run already has Counter-Strike 2's socket");
     Cs2Data::Handover socket;
@@ -1920,12 +1926,14 @@ void AddonHost::CloseGame() {
 void AddonHost::SyncCs2() {
     std::vector<std::pair<AddonManifest, AddonKind>> asking;
     std::vector<AddonDevLink>                        links;
+    JsonValue                                        stored;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stopped_) return;
         for (const InstalledAddon& a : installed_)
             if (HasScope(a.manifest.scopes, AddonScope::kCs2Data)) asking.emplace_back(a.manifest, a.Kind());
-        links = dev_links_;
+        links  = dev_links_;
+        stored = stored_settings_;
     }
     if (!links.empty() && dev_enabled_ && dev_enabled_()) {
         for (const AddonDevLink& l : links) {
@@ -1940,6 +1948,7 @@ void AddonHost::SyncCs2() {
     const std::vector<AddonApproval> approvals = LoadAddonApprovals();
     std::vector<std::string>         ids;
     for (const auto& [m, kind] : asking) {
+        if (AddonGameSwitchedOff(m, kCs2Exe, stored.Find(m.id))) continue;
         const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
         if (!AddonOutdated(m.api, platform_) &&
             !AddonApprovalProblem(m, approval ? &*approval : nullptr, kind == AddonKind::kDev))
