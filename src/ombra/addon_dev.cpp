@@ -34,7 +34,12 @@ struct CopyItem {
 };
 
 const char* LogTag(AddonFolderSource source) {
-    return source == AddonFolderSource::kDeveloper ? "addons: dev:" : "addons: install:";
+    switch (source) {
+        case AddonFolderSource::kDeveloper: return "addons: dev:";
+        case AddonFolderSource::kInstall:   return "addons: install:";
+        case AddonFolderSource::kBundled:   break;
+    }
+    return "addons: bundled:";
 }
 
 // Whether the file at `path` (not what it may link to) has other names: a hard link to a file
@@ -49,10 +54,10 @@ bool HasOtherNames(const std::wstring& path) {
     return more;
 }
 
-// Lists `from` (relative paths, folders before what they hold). A developer's folder: a linked
-// folder (junction, symlink) is skipped, since it may loop or leave the tree, and a linked file is
-// copied from what it points to, as builds that link their output expect. An install refuses any
-// link or hard-linked file: the add-on would get to read what it points to. False with `error`
+// Lists `from` (relative paths, folders before what they hold). A developer's folder or a bundled
+// one: a linked folder (junction, symlink) is skipped, since it may loop or leave the tree, and a
+// linked file is copied from what it points to, as builds that link their output expect. An install
+// refuses any link or hard-linked file: the add-on would get to read what it points to. False with `error`
 // past the caps, on a broken link, or on a link in an install.
 bool ListFolder(const std::wstring& from, const std::wstring& rel, AddonFolderSource source, std::vector<CopyItem>& out,
                 uint64_t& bytes, std::string& error) {
@@ -104,7 +109,7 @@ bool ListFolder(const std::wstring& from, const std::wstring& rel, AddonFolderSo
         if (out.size() > kAddonDevCopyMaxFiles || bytes > kAddonDevCopyMaxBytes) {
             error = "the add-on's folder holds more than " + std::to_string(kAddonDevCopyMaxFiles) + " files or " +
                     std::to_string(kAddonDevCopyMaxBytes >> 20) + " MB" +
-                    (install ? "" : ": link the folder your build outputs the add-on to");
+                    (source == AddonFolderSource::kDeveloper ? ": link the folder your build outputs the add-on to" : "");
             ok = false;
             break;
         }
@@ -207,8 +212,14 @@ bool CopyAddonFolder(const std::wstring& from, const std::wstring& slot, AddonFo
         return false;
     }
     for (const fs::path& old : old_items) {
+        // A run that just ended may hold its files a moment longer (a tool it started, a scanner).
         std::error_code rm;
-        fs::remove_all(old, rm);
+        for (int tries = 0; tries < 20; ++tries) {
+            if (tries) Sleep(50);
+            rm.clear();
+            fs::remove_all(old, rm);
+            if (!rm) break;
+        }
         if (rm) {
             error = "the add-on's last copy is still in use";
             Log::Warn("%s can't clear %ls (%s)", LogTag(source), old.c_str(), rm.message().c_str());
@@ -226,7 +237,8 @@ bool CopyAddonFolder(const std::wstring& from, const std::wstring& slot, AddonFo
         if (!ok) {
             const DWORD e = GetLastError();
             error = "couldn't copy " + NarrowUtf8(item.rel) +
-                    (e == ERROR_SHARING_VIOLATION ? " (a build may be writing it)" : "");
+                    (e == ERROR_SHARING_VIOLATION && source == AddonFolderSource::kDeveloper ? " (a build may be writing it)"
+                                                                                             : "");
             Log::Warn("%s copying %ls failed (%lu)", LogTag(source), src.c_str(), e);
             return false;
         }

@@ -45,12 +45,13 @@ bool                      SaveAddonDevLinks(const std::vector<AddonDevLink>& lin
 enum class AddonFolderSource {
     kDeveloper,  // a developer's own folder: a linked file is copied from what it points to, a linked folder skipped
     kInstall,    // a folder the user installs from: any link or hard-linked file refuses the copy
+    kBundled,    // an add-on that comes with Ombra (AddonRunSlot): links as for a developer's
 };
 
 // Replaces what is in `slot` with a copy of `from`'s files and folders, links handled as `source`
 // says. The slot folder itself is kept, so the sandbox's grant on it holds for what is copied in.
 // False with `error` (one sentence) when `from` is too big, holds a link it may not, or a file
-// can't be copied. Both share the size caps above.
+// can't be copied. All share the size caps above.
 bool CopyAddonFolder(const std::wstring& from, const std::wstring& slot, AddonFolderSource source, std::string& error);
 
 }  // namespace ombra

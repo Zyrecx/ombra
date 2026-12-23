@@ -74,6 +74,16 @@ bool DaclAlreadyGrants(PACL dacl, PSID sid, ACCESS_MASK mask) {
     return false;
 }
 
+// False when the drive `dir` is on keeps no permissions (exFAT, FAT32); true when that can't be told.
+bool KeepsPermissions(const std::wstring& dir) {
+    std::vector<wchar_t> volume(dir.size() + MAX_PATH);
+    DWORD                flags = 0;
+    if (!GetVolumePathNameW(dir.c_str(), volume.data(), static_cast<DWORD>(volume.size())) ||
+        !GetVolumeInformationW(volume.data(), nullptr, 0, nullptr, nullptr, &flags, nullptr, 0))
+        return true;
+    return (flags & FILE_PERSISTENT_ACLS) != 0;
+}
+
 // Lets the container read and run what is in the add-on's folder (its DLLs, tools). Without it
 // the exe starts but a DLL beside it fails to load.
 bool GrantFolder(const std::wstring& dir, PSID sid, std::string& error) {
@@ -83,7 +93,7 @@ bool GrantFolder(const std::wstring& dir, PSID sid, std::string& error) {
                                      &dacl, nullptr, &sd);
     if (rc != ERROR_SUCCESS) {
         error = "couldn't read the add-on folder's permissions";
-        Log::Warn("addons: GetNamedSecurityInfoW(%ls) failed (%lu)", dir.c_str(), rc);
+        Log::Info("addons: GetNamedSecurityInfoW(%ls) failed (%lu)", dir.c_str(), rc);
         return false;
     }
     constexpr ACCESS_MASK kReadExecute = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
@@ -107,7 +117,7 @@ bool GrantFolder(const std::wstring& dir, PSID sid, std::string& error) {
     if (updated) LocalFree(updated);
     if (rc != ERROR_SUCCESS) {
         error = "couldn't let the add-on's sandbox read its own folder";
-        Log::Warn("addons: granting %ls to its container failed (%lu)", dir.c_str(), rc);
+        Log::Info("addons: granting %ls to its container failed (%lu)", dir.c_str(), rc);
         return false;
     }
     return true;
@@ -229,6 +239,15 @@ std::wstring AddonContainerName(const std::string& id) {
     return name;
 }
 
+bool AddonNeedsFolderCopy(const InstalledAddon& addon) {
+    const AddonManifest& m = addon.manifest;
+    if (m.access != AddonAccess::kConfined) return false;
+    if (!KeepsPermissions(addon.dir)) return true;
+    LocalSid    sid;
+    std::string ignored;
+    return ContainerSid(m.id, m.name, sid, ignored) && !GrantFolder(addon.dir, sid.sid, ignored);
+}
+
 std::optional<AddonProcess> LaunchAddon(const InstalledAddon& addon, const std::string& entry_sha256,
                                         std::string& error) {
     const AddonManifest& m = addon.manifest;
@@ -249,8 +268,10 @@ std::optional<AddonProcess> LaunchAddon(const InstalledAddon& addon, const std::
     }
 
     LocalSid sid;
-    if (confined && (!ContainerSid(m.id, m.name, sid, error) || !GrantFolder(addon.dir, sid.sid, error)))
+    if (confined && (!ContainerSid(m.id, m.name, sid, error) || !GrantFolder(addon.dir, sid.sid, error))) {
+        Log::Warn("addons: %s not started: %s", m.id.c_str(), error.c_str());
         return std::nullopt;
+    }
 
     Handle server, client;
     if (!MakeConnection(server, client, error)) return std::nullopt;

@@ -471,6 +471,16 @@ std::wstring AddonStagingRoot() {
     return data.empty() ? std::wstring() : data + L"\\addon-staging";
 }
 
+static std::wstring AddonRunRoot() {
+    const std::wstring& data = Instance().data_dir;
+    return data.empty() ? std::wstring() : data + L"\\addon-run";
+}
+
+std::wstring AddonRunSlot(const std::string& id) {
+    const std::wstring root = AddonRunRoot();
+    return root.empty() ? std::wstring() : root + L"\\" + WideFromUtf8(id);
+}
+
 void AddonHost::Scan() {
     // Offers and removed add-ons left by an earlier engine.
     {
@@ -478,6 +488,7 @@ void AddonHost::Scan() {
         offers_.clear();
     }
     RemoveFolder(AddonStagingRoot());
+    RemoveFolder(AddonRunRoot());
     std::vector<InstalledAddon> found   = ScanAddons(AddonsRoot(), platform_);
     std::vector<InstalledAddon> bundled = ScanBundledAddons(bundled_root_, platform_);
     size_t                      with_ombra = bundled.size();
@@ -1691,6 +1702,17 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
     }
     // A developer's add-on runs from a fresh copy of its folder, its entry unhashed.
     if (dev && !CopyAddonFolder(addon->dev_source, addon->dir, AddonFolderSource::kDeveloper, error)) return failed();
+    // One that comes with Ombra sits wherever Ombra was put, where its sandbox may not be let in.
+    if (addon->bundled && AddonNeedsFolderCopy(*addon)) {
+        const std::wstring slot = AddonRunSlot(id);
+        if (slot.empty()) {
+            error = "couldn't make the folder the add-on runs from";
+            return failed();
+        }
+        if (!CopyAddonFolder(addon->dir, slot, AddonFolderSource::kBundled, error)) return failed();
+        addon->dir        = slot;
+        addon->entry_path = slot + L"\\" + WideFromUtf8(m.entry);
+    }
 
     std::optional<AddonProcess> process = LaunchAddon(*addon, approval->entry_sha256, error);
     if (!process) return failed();

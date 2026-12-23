@@ -495,6 +495,8 @@ begin
 
   // Caches that can be large: downloaded updates and a file-backed replay buffer at its default path.
   DelTree(AddBackslash(DataDir) + 'updates', True, True, True);
+  // Copies of the add-ons that come with Ombra (AddonRunSlot).
+  DelTree(AddBackslash(DataDir) + 'addon-run', True, True, True);
   DeleteRingFiles(DataDir);
   DeleteCs2Configs(AddBackslash(DataDir) + 'addons\cs2-data.json');
 

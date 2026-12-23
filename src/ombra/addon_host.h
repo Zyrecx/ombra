@@ -224,6 +224,11 @@ inline constexpr size_t kAddonOffersMax = 2;
 // `<data_dir>\addon-staging`, where offers and removed add-ons wait: on the add-ons root's volume
 // (a rename moves them), outside it (never scanned). Emptied at each Scan.
 std::wstring AddonStagingRoot();
+// Where bundled add-on `id` runs from when its sandbox can't be let into its own folder (a drive
+// without permissions such as exFAT, or a folder whose permissions the user can't change):
+// `<data_dir>\addon-run\<id>`, copied afresh at each start of it and emptied at each Scan. Empty
+// when data_dir is unresolvable.
+std::wstring AddonRunSlot(const std::string& id);
 
 // The exit code of a run the user cancelled.
 inline constexpr DWORD kAddonCancelledExit = ERROR_CANCELLED;

@@ -10,7 +10,8 @@
 // A confined add-on (the default) runs in its own AppContainer, named after its id, with no
 // capabilities: it can't open Ombra's pipe by name, read the user's files, reach loopback, or open
 // other processes. The container gets read+execute on the add-on's own folder, which it needs to
-// load its DLLs. A full-access add-on runs as a normal process with the user's rights.
+// load its DLLs; a bundled add-on whose folder can't be granted runs from a copy (AddonRunSlot).
+// A full-access add-on runs as a normal process with the user's rights.
 //
 // Either way it runs in a job object that kills it when Ombra closes the job (engine exit, or
 // AddonProcess going away) and that ends it instead of showing a crash dialog; at below-normal
@@ -61,6 +62,11 @@ private:
 
 // The AppContainer profile name for add-on `id` in this instance.
 std::wstring AddonContainerName(const std::string& id);
+
+// Whether a confined add-on must run from a copy: its folder is on a drive without permissions, or
+// its sandbox can't be let into it (this tries, as LaunchAddon does). False when the sandbox itself
+// can't be made: a copy wouldn't help, and LaunchAddon says why.
+bool AddonNeedsFolderCopy(const InstalledAddon& addon);
 
 // Starts the add-on's entry. On failure `error` says why in one sentence and nothing is left
 // running. Creates the AppContainer profile on first use. With `entry_sha256` (lowercase hex), it

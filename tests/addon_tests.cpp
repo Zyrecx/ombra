@@ -23,6 +23,7 @@
 #include "ombra/zip_writer.h"
 
 #include <windows.h>
+#include <aclapi.h>
 #include <sddl.h>
 #include <tlhelp32.h>
 #include <userenv.h>
@@ -3135,6 +3136,47 @@ TEST_CASE("addons bundled: runs confined without being allowed, and only its swi
     CHECK(Listed(rig.host, "stub-bun")->state == AddonListState::kTurnedOff);
     REQUIRE_MESSAGE(rig.host.SetEnabled("stub-bun", true, error), error);
     CHECK(Listed(rig.host, "stub-bun")->state == AddonListState::kReady);
+}
+
+TEST_CASE("addons bundled: runs from a copy when its folder's permissions can't be changed") {
+    const ContainerCleanup cleanup{"stub-locked"};
+    const std::wstring     clip = AClip(L"addons-bundled-locked.mp4");
+    const BundledStub      stub("stub-locked", "hello\nblur\n" + NarrowUtf8(clip) + "\n", kClipTools);
+    const fs::path         slot = AddonRunSlot("stub-locked");
+    fs::remove_all(slot);
+    DevRig      rig;
+    std::string error;
+    rig.host.SetBundledRoot(stub.root.wstring());
+    rig.host.Scan();
+    REQUIRE_MESSAGE(rig.host.RunClipAction("stub-locked", "blur", clip, error), error);
+    std::optional<AddonRunEnd> end = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->exit_code == 0);
+    CHECK_FALSE(fs::exists(slot));  // in place while the sandbox can be let in
+
+    // Everyone may change the files, nobody the permissions: OW takes the owner's implied right
+    // away. It replaces the grant the first run made.
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    REQUIRE(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        L"D:P(A;OICI;0x1301bf;;;OW)(A;OICI;0x1301bf;;;AU)(A;OICI;FA;;;SY)", SDDL_REVISION_1, &sd, nullptr));
+    PACL dacl    = nullptr;
+    BOOL present = FALSE, defaulted = FALSE;
+    REQUIRE(GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted));
+    std::wstring dir = stub.dir.wstring();
+    const DWORD  rc  = SetNamedSecurityInfoW(dir.data(), SE_FILE_OBJECT,
+                                             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr,
+                                             nullptr, dacl, nullptr);
+    LocalFree(sd);
+    REQUIRE(rc == ERROR_SUCCESS);
+
+    REQUIRE_MESSAGE(rig.host.RunClipAction("stub-locked", "blur", clip, error), error);
+    end = rig.End(1);
+    REQUIRE(end);
+    CHECK(end->exit_code == 0);
+    CHECK(fs::exists(slot / "stub.exe"));
+
+    rig.host.Scan();  // the next engine start clears it
+    CHECK_FALSE(fs::exists(slot));
 }
 
 TEST_CASE("addons bundled: replaces an installed add-on with its id") {
