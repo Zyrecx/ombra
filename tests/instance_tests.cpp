@@ -233,6 +233,16 @@ TEST_CASE("pipe client: lost replies retry values but never repeat actions") {
     CHECK(StrOf(*next, "type") == "get_status");
 }
 
+TEST_CASE("pipe client: a handshake nobody answers leaves no connection behind") {
+    const HANDLE silent = CreateNamedPipeW(Instance().pipe_name.c_str(), PIPE_ACCESS_DUPLEX,
+                                           PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, nullptr);
+    REQUIRE(silent != INVALID_HANDLE_VALUE);
+    ombra_ui::PipeClient client;
+    CHECK_FALSE(client.Request(Request("get_status", 1), 100));
+    CHECK_FALSE(client.Connected());
+    CloseHandle(silent);
+}
+
 TEST_CASE("pipe server: a client that never reads can't hang Stop, and its reply still arrives") {
     PipeServer server([](const JsonValue&) { return JsonValue::MakeObject(); });
     REQUIRE(server.Start());

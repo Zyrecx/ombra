@@ -129,7 +129,9 @@ bool PipeClient::Hello(DWORD timeout_ms, std::string* reject_reason) {
 }
 
 bool PipeClient::Reconnect(DWORD timeout_ms) {
-    return Connect(timeout_ms) && Hello(timeout_ms);
+    if (Connect(timeout_ms) && Hello(timeout_ms)) return true;
+    Close();  // or the next request would skip the handshake and read its late reply
+    return false;
 }
 
 std::optional<JsonValue> PipeClient::Request(JsonValue req, DWORD timeout_ms) {
