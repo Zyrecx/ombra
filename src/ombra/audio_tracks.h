@@ -181,8 +181,12 @@ public:
     // released, dropping the audio it held; staging keeps taking packets, so a resumed track picks
     // up at the current time with no gap to fill. main suspends the hub once every pipeline has
     // released its ring (nothing buffered is still saveable) and resumes it when one arms. Cheap:
-    // flips a flag; the work happens on the next EncodeThrough.
-    void SetSuspended(bool suspended) { suspended_.store(suspended, std::memory_order_release); }
+    // flips a flag and wakes the encode thread; the work happens on the next EncodeThrough. Once
+    // every ring is released that thread sleeps until the hub resumes or its tracks change.
+    void SetSuspended(bool suspended) {
+        suspended_.store(suspended, std::memory_order_release);
+        Wake();
+    }
     bool Suspended() const { return suspended_.load(std::memory_order_acquire); }
 
     size_t TrackCount() const;
@@ -210,7 +214,9 @@ private:
 
     int64_t FrameAt(int64_t qpc) const;       // timeline frame for a QPC, rounded
     int64_t QpcAt(int64_t frame) const;       // QPC for a timeline frame
-    void    EncodeThrough(int64_t target_qpc, bool hold_idle_cursors);
+    // Returns whether the hub is suspended with nothing left to release: no pass is needed until Wake().
+    bool    EncodeThrough(int64_t target_qpc, bool hold_idle_cursors);
+    void    Wake() { SetEvent(wake_); }
     void    EncodeTrackLocked(Track& t, int64_t target_frame, bool hold_idle_cursor);
     void    RebuildTracksLocked();
     void    ProbeEncoderLocked();
@@ -236,6 +242,7 @@ private:
     uint64_t                            format_gen_     = 0;  // bumped when the tracks start over in a new format
 
     std::atomic<bool>     suspended_{false};
+    bool                  resuming_ = false;  // under encode_mutex_: a suspended pass ran, cursors may be old
     std::atomic<uint64_t> overrun_frames_{0};
     std::atomic<uint64_t> late_frames_{0};
     std::atomic<uint64_t> failed_frames_{0};
@@ -243,7 +250,7 @@ private:
 
     std::thread       thread_;
     std::atomic<bool> running_{false};
-    HANDLE            wake_ = nullptr;
+    const HANDLE      wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 };
 
 }  // namespace ombra

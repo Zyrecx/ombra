@@ -93,6 +93,57 @@ TEST_CASE("audio hub: background encoding on the real clock keeps a paced source
     }
 }
 
+// The encode thread sleeps while the hub is suspended, so no pass moves the cursors on.
+TEST_CASE("audio hub: the encode thread sleeps while suspended and resumes at the current time") {
+    const int64_t freq = QpcFrequency();
+    AudioTrackHub hub(QpcNow(), freq, 192, AudioTrackHub::SizeFor(10.0, 192, 0));
+    const std::vector<AudioTrackSource> one = {{"A", "a"}};
+    const std::vector<AudioTrackSource> two = {{"A", "a"}, {"B", "b"}};
+    hub.SetSources(one, false);
+    hub.Start();
+
+    std::vector<int16_t> packet(480 * 2, 1000);
+    // 10 ms packets for `ms`, on the real clock.
+    auto feed = [&](int ms) {
+        const int64_t from = QpcNow();
+        for (int i = 0; i < ms / 10; ++i) {
+            const int64_t qpc = from + i * freq / 100;
+            while (QpcNow() < qpc + freq / 100) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            hub.Append(0, packet.data(), packet.size(), qpc);
+        }
+    };
+    auto emptied = [&] {
+        for (int i = 0; i < 200 && hub.LiveBytes() + hub.CommittedBytes() > 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return hub.LiveBytes() + hub.CommittedBytes() == 0;
+    };
+
+    feed(1000);
+    CHECK(hub.LiveBytes() > 0);
+    hub.SetSuspended(true);
+    CHECK(emptied());
+
+    // Longer than the staging holds (kStageSeconds): a cursor left behind would count an overrun.
+    // The source delivers for the last second of it, and the tracks change under the sleeping thread.
+    std::this_thread::sleep_for(std::chrono::milliseconds(4000));
+    hub.SetSources(two, true);
+    feed(1000);
+    CHECK(emptied());
+
+    const int64_t resumed = QpcNow();
+    hub.SetSuspended(false);
+    feed(1500);
+    const auto tracks = hub.Collect(resumed, QpcNow());
+    hub.Stop();
+
+    REQUIRE(tracks.size() == 2);  // "B" delivered nothing
+    CHECK(static_cast<double>(tracks[0].frames.size()) * 1024.0 / kRate > 1.4);
+    CHECK(hub.Collect(resumed - 2 * freq, resumed - freq / 2).empty());  // nothing from the suspended span
+    const auto losses = hub.GetLosses();
+    CHECK(losses.overrun_frames == 0);
+    CHECK(losses.late_frames == 0);
+}
+
 // Synthetic timeline, driven synchronously (never Start()ed): the three silent-loss counters.
 TEST_CASE("audio hub: loss counters stay zero when paced, and count overrun and late packets") {
     constexpr int64_t kFreq   = 10'000'000;

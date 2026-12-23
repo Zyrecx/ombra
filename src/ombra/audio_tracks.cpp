@@ -239,6 +239,7 @@ void AudioTrackHub::RebuildTracksLocked() {
         next.push_back(std::move(track));
     }
     tracks_ = std::move(next);
+    Wake();  // a suspended hub's new tracks still need their rings released and cursors moved up
 }
 
 int64_t AudioTrackHub::Append(size_t source, const int16_t* samples, size_t sample_count, int64_t qpc) {
@@ -300,18 +301,29 @@ int64_t AudioTrackHub::Append(size_t source, const int16_t* samples, size_t samp
 
 void AudioTrackHub::EncodeThrough(int64_t target_qpc) { EncodeThrough(target_qpc, false); }
 
-void AudioTrackHub::EncodeThrough(int64_t target_qpc, bool hold_idle_cursors) {
+bool AudioTrackHub::EncodeThrough(int64_t target_qpc, bool hold_idle_cursors) {
     std::lock_guard<std::mutex> lock(encode_mutex_);
-    if (silent_frame_.empty()) return;
+    const bool suspended = suspended_.load(std::memory_order_acquire);
+    if (silent_frame_.empty()) return suspended;
     const int64_t target = FrameAt(target_qpc);
     last_target_         = (std::max)(last_target_, target);
-    if (suspended_.load(std::memory_order_acquire)) {
+    bool settled         = suspended;
+    if (suspended) {
+        resuming_ = true;
         for (auto& t : tracks_) {
             t->encoder.reset();  // on this thread: the MFT is a COM object of its apartment
             t->cursor = (std::max)(t->cursor, FloorToFrame(target));
-            t->ring.Release();   // false while a save pins it; retried next pass
+            if (!t->ring.Release()) settled = false;  // a save pins it; retried next pass
         }
     } else {
+        // No pass ran while the hub slept, so the cursors still stand where it was suspended. A save's
+        // pass reaches past the lag, where packets are still to come: its cursors stop short of it.
+        if (resuming_) {
+            resuming_ = false;
+            const int64_t from = hold_idle_cursors ? target - static_cast<int64_t>(kLagSeconds * kSampleRate) : target;
+            for (auto& t : tracks_)
+                if (!t->encoder) t->cursor = (std::max)(t->cursor, FloorToFrame(from));
+        }
         for (auto& t : tracks_) EncodeTrackLocked(*t, target, hold_idle_cursors);
     }
 
@@ -323,6 +335,7 @@ void AudioTrackHub::EncodeThrough(int64_t target_qpc, bool hold_idle_cursors) {
             through = through == INT64_MIN ? t->cursor : (std::min)(through, t->cursor);
         }
     }
+    return settled;
 }
 
 void AudioTrackHub::EncodeTrackLocked(Track& t, int64_t target, bool hold_idle_cursor) {
@@ -533,20 +546,21 @@ void AudioTrackHub::Resize(Sizing sizing) {
         t->ring.Init(sizing.ring_capacity, sizing.ring_overshoot);
         t->ring.SetMaxAge(sizing.max_age_qpc);
     }
+    Wake();
 }
 
 void AudioTrackHub::Start() {
     if (running_.exchange(true)) return;
-    if (!wake_) wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     thread_ = std::thread([this] {
         Log::SetThreadName("audio-encode");
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // the AAC MFT is a COM object
         const int64_t lag = static_cast<int64_t>(kLagSeconds * static_cast<double>(qpc_freq_));
+        bool settled = false;
         while (running_.load()) {
-            WaitForSingleObject(wake_, 20);
+            WaitForSingleObject(wake_, settled ? INFINITE : 20);
             LARGE_INTEGER now;
             QueryPerformanceCounter(&now);
-            EncodeThrough(now.QuadPart - lag);
+            settled = EncodeThrough(now.QuadPart - lag, /*hold_idle_cursors=*/false);
         }
         {
             std::lock_guard<std::mutex> lock(encode_mutex_);
