@@ -52,7 +52,7 @@
 //   fixture catalog STATE: Add-ons > Browse (list | loading | missing | offline | stale | downloading |
 //     refused | offer) over the installed add-ons of `fixture addons`;
 //   fixture addons [OFFER]: add-ons in each state (a crash, a missing setting, not allowed), two developer links;
-//     OFFER opens the access card for a sample install: confined | full | fullanon (no author) | update |
+//     OFFER opens the access card for a sample install: confined | full | fullanon (no author) | cs2 | update |
 //     catalogupdate (from the catalog, pressed on Installed) |
 //     updaterunning (the install refused) | refused (the folder refused); linkbehind: no card, an
 //     Update from a link whose release turned out to hold nothing newer; blocked: no card, the
@@ -628,10 +628,10 @@ private:
                 s->SeedGamesForSnapshot();
                 return Settle();
             }
-            if (arg(1) == "addons") {  // fixture addons [confined|full|fullanon|update|catalogupdate|updaterunning|refused|linkbehind|blocked]
+            if (arg(1) == "addons") {  // fixture addons [confined|full|fullanon|cs2|update|catalogupdate|updaterunning|refused|linkbehind|blocked]
                 s->SeedAddonsForSnapshot();
                 if (!arg(2).empty() && !s->SeedAddonOfferForSnapshot(arg(2)))
-                    return Fail("fixture addons: confined | full | fullanon | update | catalogupdate | updaterunning | refused | linkbehind | blocked");
+                    return Fail("fixture addons: confined | full | fullanon | cs2 | update | catalogupdate | updaterunning | refused | linkbehind | blocked");
                 return Settle();
             }
             if (arg(1) == "catalog") {  // fixture catalog STATE: Browse, over the add-ons fixture's installed list

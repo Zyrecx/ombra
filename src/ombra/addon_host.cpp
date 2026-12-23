@@ -273,6 +273,8 @@ struct AddonHost::RunState {
     ClipInfo                    info;
     std::optional<ClipBusyLock> busy;              // the overlay leaves the clip alone meanwhile
     HANDLE                      process = nullptr;  // PROCESS_DUP_HANDLE: handles go into it
+    DWORD                       pid = 0;            // that process; `process` keeps the id its own
+    bool                        cs2_open = false;   // it has CS2's listening socket (Cs2Socket)
     DerivedClip                 derived;
     std::wstring                written;  // the clip it finished
     // A frame pass's `ombra.exe export` (FramePass): its process, and the job that ends it with the run.
@@ -383,7 +385,8 @@ uint64_t HandOver(HANDLE local, HANDLE process, DWORD access) {
 }  // namespace
 
 AddonHost::AddonHost(Serve serve, ClipsRoot clips_root, OnEnd on_end)
-    : serve_(std::move(serve)), clips_root_(std::move(clips_root)), on_end_(std::move(on_end)) {
+    : serve_(std::move(serve)), clips_root_(std::move(clips_root)), on_end_(std::move(on_end)),
+      cs2_(std::make_unique<Cs2Data>(Cs2RecordFile(), &Cs2SteamRoots, Instance().isolated)) {
     wchar_t self[MAX_PATH * 2];
     const DWORD n = GetModuleFileNameW(nullptr, self, static_cast<DWORD>(std::size(self)));
     if (n > 0 && n < std::size(self)) exporter_.assign(self, n);
@@ -422,6 +425,11 @@ void AddonHost::Scan() {
     std::lock_guard<std::mutex> lock(mutex_);
     installed_ = std::move(found);
     dev_links_ = std::move(links);
+    // CS2's folder may be out of step with them. The game trigger waits for a game (SetGame).
+    if (cs2_->HasRecords() || !dev_links_.empty() ||
+        std::any_of(installed_.begin(), installed_.end(),
+                    [](const InstalledAddon& a) { return HasScope(a.manifest.scopes, AddonScope::kCs2Data); }))
+        QueueSyncLocked();
 }
 
 // For the developer, who can update it: which API version to move to.
@@ -503,6 +511,7 @@ bool AddonHost::UnlinkDev(const std::string& id, std::string& error) {
         }
         dev_links_ = std::move(links);
         dev_logs_.erase(id);
+        QueueSyncLocked();  // its file in CS2's folder, if it had one
     }
     // A leftover approval starts nothing without the link, and a link approves again.
     if (!RemoveApproval(id, true)) Log::Warn("addons: dev: couldn't remove %s's permission", id.c_str());
@@ -1021,6 +1030,7 @@ bool AddonHost::Uninstall(const std::string& id, std::string& error) {
         // could make the profile this then deletes. No developer's link has this id (LinkDev
         // refuses an installed id), so no linked add-on shares it.
         if (!DeleteAddonContainer(id)) Log::Warn("addons: uninstall: couldn't remove %s's sandbox", id.c_str());
+        QueueSyncLocked();  // its file in CS2's folder, if it had one
     }
     RemoveFolder(moved);
     Log::Info("addons: uninstall: removed %s", id.c_str());
@@ -1237,6 +1247,26 @@ JsonValue AddonHost::FailText(uint64_t run_id, const JsonValue& req) {
     return JsonValue::MakeObject();
 }
 
+JsonValue AddonHost::Cs2Socket(uint64_t run_id) {
+    const std::shared_ptr<RunState> state = StateOf(run_id);
+    if (!state) return Refused("not_allowed", "this connection has no run");
+    std::lock_guard<std::mutex> lock(state->mutex);
+    if (state->ended) return Refused("not_allowed", "this run has ended");
+    // Its own listening socket would look like another program's.
+    if (state->cs2_open) return Refused("bad_request", "this run already has Counter-Strike 2's socket");
+    Cs2Data::Handover socket;
+    std::string       error;
+    if (!cs2_->Listen(state->id, state->pid, socket, error)) {
+        Log::Warn("addons: %s gets no Counter-Strike 2 data: %s", state->id.c_str(), error.c_str());
+        return Refused("failed", error);
+    }
+    state->cs2_open = true;
+    JsonValue resp = JsonValue::MakeObject();
+    resp.Set("socket", JsonValue::MakeStr(socket.socket));
+    resp.Set("token", JsonValue::MakeStr(socket.token));
+    return resp;
+}
+
 JsonValue AddonHost::FramePass(uint64_t run_id, const JsonValue& req) {
     const std::shared_ptr<RunState> state = StateOf(run_id);
     if (!state) return Refused("not_allowed", "this connection has no clip");
@@ -1344,6 +1374,10 @@ bool AddonHost::RunClipAction(const std::string& id, const std::string& action, 
 
 bool AddonHost::RunForGame(const std::string& id, const std::string& exe, std::string& error) {
     const std::wstring name = WideFromUtf8(exe);
+    {
+        std::lock_guard<std::mutex> sync(sync_mutex_);  // the port it may ask for, if just linked
+        SyncCs2();
+    }
     return Start(id, {{}, {}, Game{name, NarrowUtf8(name.substr(0, name.find_last_of(L'.'))), 0, kNoGameSession}}, error);
 }
 
@@ -1527,9 +1561,11 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
         return failed();  // `run` closes the job, which ends the process
     }
 
+    state->pid = run->process.pid();
+
     PipeCaller caller;
     caller.app          = m.name;
-    caller.pid          = run->process.pid();
+    caller.pid          = state->pid;
     caller.exe          = addon->entry_path;
     caller.addon        = id;
     caller.addon_scopes = m.scopes;
@@ -1655,6 +1691,7 @@ void AddonHost::Exited(Run* run) {
 void AddonHost::SetGame(const std::wstring& exe, const std::string& name, DWORD pid) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_) return;
+    if (const ULONGLONG at = cs2_retry_at_; at && GetTickCount64() >= at) QueueSyncLocked();
     if (exe.empty()) {
         // Its process is waited on; one that couldn't be opened is looked at when the focus moves.
         if (game_ && game_unwatched_) QueueSyncLocked();
@@ -1673,10 +1710,12 @@ void AddonHost::DevSwitched() {
 
 void AddonHost::QueueSyncLocked() {
     if (stopped_) return;
-    // Nothing is made or queued while no add-on has the trigger (a linked one's manifest isn't kept).
-    const bool any = !dev_links_.empty() ||
+    // Nothing is made or queued while no add-on has the trigger or a file in CS2's folder (a linked
+    // one's manifest isn't kept).
+    const bool any = !dev_links_.empty() || cs2_->HasRecords() ||
                      std::any_of(installed_.begin(), installed_.end(), [](const InstalledAddon& a) {
-                         return HasTrigger(a.manifest.triggers, AddonTrigger::kGame);
+                         return HasTrigger(a.manifest.triggers, AddonTrigger::kGame) ||
+                                HasScope(a.manifest.scopes, AddonScope::kCs2Data);
                      }) ||
                      std::any_of(runs_.begin(), runs_.end(), [](const std::unique_ptr<Run>& r) { return r->game_session != 0; });
     if (!any) return;
@@ -1733,8 +1772,41 @@ void AddonHost::CloseGame() {
     game_process_session_ = 0;
 }
 
+void AddonHost::SyncCs2() {
+    std::vector<std::pair<AddonManifest, bool>> asking;  // whether a developer's
+    std::vector<AddonDevLink>                   links;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (stopped_) return;
+        for (const InstalledAddon& a : installed_)
+            if (HasScope(a.manifest.scopes, AddonScope::kCs2Data)) asking.emplace_back(a.manifest, false);
+        links = dev_links_;
+    }
+    if (!links.empty() && dev_enabled_ && dev_enabled_()) {
+        for (const AddonDevLink& l : links) {
+            std::string                  why;
+            std::optional<AddonManifest> m = ReadAddonManifest(l.folder, why, platform_);
+            if (m && m->id == l.id && HasScope(m->scopes, AddonScope::kCs2Data)) asking.emplace_back(std::move(*m), true);
+        }
+    }
+    cs2_retry_at_ = 0;
+    if (asking.empty() && !cs2_->HasRecords()) return;
+    const std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    std::vector<std::string>         ids;
+    for (const auto& [m, dev] : asking) {
+        const auto it = std::find_if(approvals.begin(), approvals.end(), [&, dev = dev, &id = m.id](const AddonApproval& a) {
+            return a.id == id && a.dev == dev;
+        });
+        if (!AddonOutdated(m.api, platform_) &&
+            !AddonApprovalProblem(m, it == approvals.end() ? nullptr : &*it, dev))
+            ids.push_back(m.id);
+    }
+    if (!cs2_->Sync(ids)) cs2_retry_at_ = GetTickCount64() + cs2_retry_ms_;
+}
+
 void AddonHost::SyncGames() {
     std::lock_guard<std::mutex> sync(sync_mutex_);
+    SyncCs2();
     std::optional<Game>         game;
     std::vector<AddonManifest>  covering;  // the add-ons whose "games" name it
     std::vector<AddonDevLink>   links;

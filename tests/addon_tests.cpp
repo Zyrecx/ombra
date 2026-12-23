@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include "support/cs2_fixture.h"
 #include "support/h264_fixture.h"
 #include "support/media_probe.h"
 #include "support/test_env.h"
@@ -519,6 +520,7 @@ struct HostRig {
                           if (t == "frame_pass") return host.FramePass(caller.addon_run_id, req);
                           if (t == "log") return host.LogText(caller.addon_run_id, req);
                           if (t == "fail") return host.FailText(caller.addon_run_id, req);
+                          if (t == "cs2_data") return host.Cs2Socket(caller.addon_run_id);
                           return JsonValue::MakeObject();
                       },
                       nullptr, &events};
@@ -791,6 +793,160 @@ TEST_CASE("addons host: a crashing game add-on starts again until it is turned o
     CHECK(rig.host.Running() == 0);
     std::lock_guard<std::mutex> lock(rig.mutex);
     CHECK(rig.ends.size() == 1);
+}
+
+namespace {
+
+constexpr char kCs2Triggers[] = R"("triggers":["game"],"games":["ombra-test-game.exe"],"scopes":["cs2_data"])";
+
+bool FileSoon(const std::wstring& path, bool there) {
+    for (int i = 0; i < 500 && fs::exists(path) != there; ++i) Sleep(10);
+    return fs::exists(path) == there;
+}
+
+}  // namespace
+
+TEST_CASE("addons host: Counter-Strike 2's posts reach a confined add-on, and only CS2's") {
+    const ContainerCleanup cleanup{"stub-cs2"};
+    const FakeSteam        steam(L"host-posts");
+    const InstalledAddon   addon = InstallStub("stub-cs2", "cs2\n", false, kCs2Triggers);
+    HostRig                rig;
+    std::string            error;
+    REQUIRE(ApproveAddon(addon, error));
+    rig.host.Scan();
+    REQUIRE(FileSoon(steam.Config("stub-cs2"), true));
+    const std::string text  = steam.ConfigText("stub-cs2");
+    const uint16_t    port  = Cs2ConfigPort(text);
+    const std::string token = Cs2ConfigValue(text, "token");
+    FakeGame          game;
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+
+    Cs2Client cs2;
+    REQUIRE(cs2.Connect(port));
+    REQUIRE(cs2.Send(Cs2Post(Cs2State(1, token)) + Cs2Post(Cs2State(2, token))));  // two at once
+    CHECK(cs2.Answer() == 200);
+    CHECK(cs2.Answer() == 200);
+
+    Cs2Client other;  // refused, and CS2's own connection stays
+    REQUIRE(other.Connect(port));
+    REQUIRE(other.Send(Cs2Post(Cs2State(9, "0123456789abcdef0123456789abcdef"))));
+    CHECK(other.Answer() == 403);
+    CHECK(other.Closed());
+    REQUIRE(other.Connect(port));
+    REQUIRE(other.Send("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"));
+    CHECK(other.Answer() == 400);
+    REQUIRE(other.Connect(port));
+    REQUIRE(other.Send("POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n"));
+    CHECK(other.Answer() == 400);
+    REQUIRE(other.Connect(port));
+    REQUIRE(other.Send(std::string(40 * 1024, 'x')));  // no end of the head in sight
+    CHECK(other.Closed());
+
+    const std::string post = Cs2Post(Cs2State(3, token));  // in pieces
+    REQUIRE(cs2.Send(post.substr(0, 30)));
+    Sleep(50);
+    REQUIRE(cs2.Send(post.substr(30, 200)));
+    Sleep(50);
+    REQUIRE(cs2.Send(post.substr(230)));
+    CHECK(cs2.Answer() == 200);
+    const std::string body = Cs2State(4, token);  // asks before it sends the body
+    REQUIRE(cs2.Send("POST / HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n"));
+    CHECK(cs2.Answer() == 100);
+    REQUIRE(cs2.Send(body));
+    CHECK(cs2.Answer() == 200);
+
+    game.Quit();
+    const std::optional<AddonRunEnd> end = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->exit_code == 0);  // else the stub's failed step
+    CHECK(steam.ConfigText("stub-cs2") == text);  // it stays for CS2's next start
+
+    // On again after off: a new file. Uninstalled: none.
+    REQUIRE(rig.host.SetEnabled("stub-cs2", false, error));
+    CHECK(FileSoon(steam.Config("stub-cs2"), false));
+    REQUIRE(rig.host.SetEnabled("stub-cs2", true, error));
+    CHECK(FileSoon(steam.Config("stub-cs2"), true));
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-cs2", error), error);
+    CHECK(FileSoon(steam.Config("stub-cs2"), false));
+}
+
+TEST_CASE("addons host: an add-on that crashed has Counter-Strike 2's port again at its next start") {
+    const ContainerCleanup cleanup{"stub-cs2-crash"};
+    const FakeSteam        steam(L"host-crash");
+    const InstalledAddon   addon = InstallStub("stub-cs2-crash", "cs2-crash\n", false, kCs2Triggers);
+    HostRig                rig;
+    std::string            error;
+    REQUIRE(ApproveAddon(addon, error));
+    rig.host.Scan();
+    FakeGame game;
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    const std::optional<AddonRunEnd> end = rig.End(0);  // told once, after its last start
+    REQUIRE(end);
+    CHECK(end->crashed);  // else it exited 11: a start that didn't get the port
+    CHECK(end->disabled);
+    CHECK(FileSoon(steam.Config("stub-cs2-crash"), false));  // turned off by its crashes
+    REQUIRE(rig.host.Uninstall("stub-cs2-crash", error));
+}
+
+TEST_CASE("addons host: Counter-Strike 2's data needs its scope, the user's yes and an installed CS2") {
+    const ContainerCleanup cleanup{"stub-cs2-none"};
+    FakeSteam              steam(L"host-none", false);
+    HostRig                rig;
+    std::string            error;
+    FakeGame               game;
+    SUBCASE("no scope") {
+        steam.InstallCs2();
+        const InstalledAddon addon = InstallStub("stub-cs2-none", "cs2-refused\n", false,
+                                                 R"("triggers":["game"],"games":["*"],"scopes":["clips"])");
+        REQUIRE(ApproveAddon(addon, error));
+        rig.host.Scan();
+        rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+        const std::optional<AddonRunEnd> end = rig.End(0);
+        REQUIRE(end);
+        CHECK(end->exit_code == 0);
+        CHECK_FALSE(fs::exists(steam.Config("stub-cs2-none")));
+    }
+    SUBCASE("not allowed yet") {
+        steam.InstallCs2();
+        InstallStub("stub-cs2-none", "cs2\n", false, kCs2Triggers);
+        rig.host.Scan();
+        Sleep(200);
+        CHECK_FALSE(fs::exists(steam.Config("stub-cs2-none")));
+    }
+    SUBCASE("CS2 isn't installed") {
+        const InstalledAddon addon = InstallStub("stub-cs2-none", "cs2-failed\n", false, kCs2Triggers);
+        REQUIRE(ApproveAddon(addon, error));
+        rig.host.Scan();
+        rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+        const std::optional<AddonRunEnd> end = rig.End(0);
+        REQUIRE(end);
+        CHECK(end->exit_code == 0);
+    }
+    game.Quit();
+    Sleep(200);
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-cs2-none", error), error);
+}
+
+TEST_CASE("addons host: Counter-Strike 2 installed while Ombra runs gets its file, without a game starting") {
+    const ContainerCleanup cleanup{"stub-cs2-later"};
+    FakeSteam              steam(L"host-later", false);
+    const InstalledAddon   addon = InstallStub("stub-cs2-later", "cs2\n", false, kCs2Triggers);
+    HostRig                rig;
+    std::string            error;
+    REQUIRE(ApproveAddon(addon, error));
+    rig.host.SetCs2RetryMs(1);
+    rig.host.Scan();
+    Sleep(200);
+    rig.host.SetGame(L"", "", 0);  // the focus moved: it looks, and there is still no CS2
+    Sleep(200);
+    CHECK_FALSE(fs::exists(steam.Config("stub-cs2-later")));
+    steam.InstallCs2();
+    Sleep(200);
+    CHECK_FALSE(fs::exists(steam.Config("stub-cs2-later")));  // nothing looks by itself
+    rig.host.SetGame(L"", "", 0);
+    CHECK(FileSoon(steam.Config("stub-cs2-later"), true));
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-cs2-later", error), error);
+    CHECK(FileSoon(steam.Config("stub-cs2-later"), false));
 }
 
 TEST_CASE("addons host: no add-on starts for a game that is already gone") {
@@ -1577,6 +1733,29 @@ TEST_CASE("addons dev: a game add-on runs without its game until it is cancelled
     REQUIRE(rig.host.Cancel("stub-dev-game"));
     const AddonDevRecord rec = WaitDevEnd(rig.host, "stub-dev-game");
     CHECK(rec.cancelled);
+}
+
+TEST_CASE("addons dev: a linked add-on has its file in Counter-Strike 2's folder until it is unlinked") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-dev-cs2"};
+    const FakeSteam        steam(L"dev-link");
+    const std::wstring     config = steam.Config("stub-dev-cs2");
+    const fs::path         folder = DevFolder("stub-dev-cs2", "cs2\n", kCs2Triggers);
+    DevRig        rig;
+    std::string   error;
+    AddonManifest m;
+    REQUIRE_MESSAGE(rig.host.LinkDev(folder.wstring(), m, error), error);
+    CHECK(FileSoon(config, true));
+
+    rig.on = false;
+    rig.host.DevSwitched();
+    CHECK(FileSoon(config, false));
+    rig.on = true;
+    rig.host.DevSwitched();
+    REQUIRE(FileSoon(config, true));
+
+    REQUIRE_MESSAGE(rig.host.UnlinkDev("stub-dev-cs2", error), error);
+    CHECK(FileSoon(config, false));
 }
 
 TEST_CASE("addons dev: crashes are no strikes, and links outlive the host unless an installed add-on takes the id") {

@@ -179,6 +179,8 @@ const char* AddonRefusal(const std::string& type, AddonScopes scopes) {
                    : "this add-on wasn't allowed to read the clip and write one";
     if (type == "progress")
         return HasScope(scopes, AddonScope::kProgress) ? nullptr : "this add-on wasn't allowed to show progress";
+    if (type == "cs2_data")
+        return HasScope(scopes, AddonScope::kCs2Data) ? nullptr : "this add-on wasn't allowed to read Counter-Strike 2's match data";
     if (type == "log") return nullptr;  // every add-on: its lines are bounded and named after it
     if (type == "fail") return nullptr;  // every add-on: one bounded sentence, shown under its name
     return "add-ons can't do that yet";

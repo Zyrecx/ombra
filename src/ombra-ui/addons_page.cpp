@@ -596,6 +596,7 @@ AccessCard::Line ScopeLine(const std::string& scope) {
     if (scope == "clip_read") return {IconType::Film, Tr(L"Read the clip you use it on")};
     if (scope == "clip_write") return {IconType::Plus, Tr(L"Save a new clip made from it, beside it in Clips")};
     if (scope == "progress") return {IconType::Bell, Tr(L"Show its progress while it works")};
+    if (scope == "cs2_data") return {IconType::Eye, Tr(L"Read your live Counter-Strike 2 match, through a small file " OMBRA_PRODUCT_NAME " adds to its folder")};
     return {IconType::Alert, ombra::WideFromUtf8(scope)};  // a newer engine's scope: its name, not nothing
 }
 
@@ -1753,6 +1754,14 @@ bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
         r.Set("scopes", strs({"observe", "clips"}));
         r.Set("games", strs({"Counter-Strike 2", "Valorant"}));
         folder = L"D:\\addons\\frame-stats";
+    } else if (kind == "cs2") {
+        r.Set("addon", JsonValue::MakeStr("game-events"));
+        r.Set("name", JsonValue::MakeStr("Game events"));
+        r.Set("author", JsonValue::MakeStr("Ombra"));
+        r.Set("version", JsonValue::MakeStr("0.1.0"));
+        r.Set("scopes", strs({"clips", "cs2_data"}));
+        r.Set("games", strs({"Counter-Strike 2"}));
+        folder = L"D:\\addons\\game-events";
     } else if (kind == "update" || kind == "updaterunning") {
         r.Set("addon", JsonValue::MakeStr("clip-uploader"));
         r.Set("name", JsonValue::MakeStr("Clip uploader"));

@@ -451,6 +451,10 @@ msgid "Show its progress while it works"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "Read your live Counter-Strike 2 match, through a small file Ombra adds to its folder"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Couldn't install from that folder"
 msgstr ""
 

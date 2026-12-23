@@ -190,6 +190,12 @@
 //                        -> {"type":"done"} or {"type":"error", "message":string}, then it closes
 //                      Any other answer, or none within 10 s (an answer or a texture), fails the
 //                      clip.
+//   cs2_data        -> {}                                     (scope cs2_data)
+//                   <- {"socket":string, "token":string}   the listening socket on 127.0.0.1 that
+//                      Counter-Strike 2 posts its state to (Valve's Game State Integration, JSON
+//                      over HTTP), once per run: a WSAPROTOCOL_INFOW as hex, for WSASocketW in the
+//                      add-on's process. Every post of CS2's has "auth":{"token":<token>}; refuse
+//                      any other. Errors: failed (CS2 isn't installed, its port was taken...).
 //
 // Internal (ombra-ui only): {"type":"hello","id":1,"v":kProtocolVersion}, accepted only from
 // ombra-ui.exe beside the engine (PipeServer's internal gate), so apps can't reach set_config,

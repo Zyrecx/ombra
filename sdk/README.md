@@ -14,9 +14,10 @@ This folder holds:
 
 - `ombra.h`: everything a C++ add-on needs, in one header (C++17 with floating-point `<charconv>`: MSVC 2019 16.4, GCC 11 or
   libc++ 20 and later; Windows SDK only).
+- `ombra_cs2.h`: Counter-Strike 2's live match data, for an add-on that wants it.
 - This guide, which also documents the wire protocol for add-ons written in other languages.
 
-`ombra.h` and this guide are MIT-licensed (`LICENSE`), so you can build them into an add-on
+The headers and this guide are MIT-licensed (`LICENSE`), so you can build them into an add-on
 under any licence you like. An add-on is a separate program that talks to Ombra over a pipe, not
 a part of Ombra. This isn't legal advice.
 
@@ -129,6 +130,7 @@ code Ombra shows, for the text your add-on writes itself (progress, a clip's lab
 | `clip_read` | Reading the clip the add-on was started for (`ReadClip`). |
 | `clip_write` | Writing one new clip beside it (`WriteClip`, `FinishClip`). |
 | `progress` | Showing progress on the clip while it works (`Progress`). |
+| `cs2_data` | Reading Counter-Strike 2's live match data ([below](#counter-strike-2)). |
 
 A frame pass needs both `clip_read` and `clip_write`.
 
@@ -191,6 +193,33 @@ for (;;) {
 
 One add-on has one run at a time. `Mark` and `SaveClip` fail with `replay_off` while Instant Replay
 is off or nothing is being recorded; that is no reason to exit.
+
+### Counter-Strike 2
+
+CS2 posts its state (the round, the score, the player's health, kills and so on) to a program that
+asks for it: Valve's Game State Integration, which needs a small file in CS2's folder and a port on
+this PC. With the `cs2_data` scope, Ombra takes care of both, and a confined add-on gets the posts
+without network access. Copy `ombra_cs2.h` beside `ombra.h`:
+
+```cpp
+ombra::Cs2Data cs2;
+if (!cs2.Open(ombra)) return 1;                    // once per run, after the hello
+ombra::Json state;
+if (cs2.Next(state, 500)) {                        // waits at most 500 ms
+    const double kills = state["player"]["state"]["round_kills"].Number();
+    // ...
+}
+```
+
+- Ombra writes the file when the user allows your add-on and removes it when they turn it off. CS2
+  reads it when it starts: a CS2 that is already running posts nothing until its next start.
+- `Open` fails with `failed` when CS2 isn't installed, its folder can't be written to, or another
+  program took the port.
+- Each post is the whole state, not an event. The same one comes again every 10 seconds: compare
+  with the one before. `player` can be someone else, such as a teammate being watched: check
+  `player.steamid` against `provider.steamid`.
+- Ombra asks CS2 for `provider`, `map`, `round`, `player_id`, `player_state` and
+  `player_match_stats`.
 
 ## C++ with `ombra.h`
 
@@ -312,6 +341,7 @@ you're done with them.
 | `clip_write_finish` (clip_write) | none | `path`. Errors: `still_open`, `not_a_clip`, `failed` |
 | `progress` (progress) | `fraction`? (0..1), `text`? (at most 128 bytes) | `{}` |
 | `frame_pass` (clip_read, clip_write) | `label`?, `fps`? | `handle`: a pipe to Ombra's exporter |
+| `cs2_data` (cs2_data) | none | `socket`: a `WSAPROTOCOL_INFOW` as hex, for `WSASocketW` in your process: a listening TCP socket on 127.0.0.1 where Counter-Strike 2 posts JSON over HTTP. `token`: what `auth.token` holds in CS2's posts; refuse any other. Once per run. Errors: `failed`, `bad_request` |
 | `fail` (none) | `text` (1-120 bytes, one line: the sentence the user sees if you then exit non-zero) | `{}` |
 | `log` (none) | `text` (each line cut at 1000 bytes; Ombra keeps a run's first 500 lines) | `{}` |
 

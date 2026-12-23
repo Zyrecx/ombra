@@ -173,6 +173,7 @@ add_library(ombra_core STATIC
     src/ombra/addon_manifest.cpp
     src/ombra/addon_catalog.cpp
     src/ombra/addon_host.cpp
+    src/ombra/cs2_data.cpp
     src/ombra/addon_dev.cpp
     src/ombra/derived_clip.cpp
     src/ombra/frame_pass.cpp
@@ -191,7 +192,7 @@ target_link_libraries(ombra_core PUBLIC
     puff
     vpl
     d3d11 dxgi windowsapp user32 ole32 mfplat mfuuid mfreadwrite shell32 pdh winmm version windowscodecs
-    advapi32 gdi32 dwmapi mmdevapi shcore winhttp bcrypt userenv)
+    advapi32 gdi32 dwmapi mmdevapi shcore winhttp bcrypt userenv ws2_32)
 
 # The executables' icon, rendered at build time from the brand mark (src/ombra/brand_mark.h) so it
 # can't drift from the tray and overlay. Both .rc files embed it through OBJECT_DEPENDS, which also
@@ -219,7 +220,8 @@ add_executable(ombra WIN32
 target_link_libraries(ombra PRIVATE ombra_core delayimp)
 # Only the `update-check` child calls WinHTTP (update.h); delay-loaded so the resident engine never maps it.
 # userenv: only starting an add-on calls it (addon_launch.cpp), so an engine without add-ons never maps it.
-target_link_options(ombra PRIVATE /DELAYLOAD:winhttp.dll /DELAYLOAD:userenv.dll)
+# ws2_32: only an add-on that reads Counter-Strike 2's match data makes the engine call it (cs2_data.cpp).
+target_link_options(ombra PRIVATE /DELAYLOAD:winhttp.dll /DELAYLOAD:userenv.dll /DELAYLOAD:ws2_32.dll)
 
 # The command line's console twin (cli.h): `ombra` in a shell resolves to ombra.com before ombra.exe.
 # Only the pipe client, none of the engine. The name must match brand.h's OMBRA_CLI_EXE.
@@ -287,6 +289,7 @@ add_executable(ombra-tests
     tests/support/watchdog.cpp
     tests/support/quiet_output.cpp
     tests/support/process.cpp
+    tests/support/cs2_fixture.cpp
     tests/support/amf_caps.cpp
     tests/support/nvenc_caps.cpp
     tests/support/av1_fixture.cpp
@@ -297,6 +300,7 @@ add_executable(ombra-tests
     tests/support/synthetic_capture.cpp
     tests/instance_tests.cpp
     tests/addon_tests.cpp
+    tests/cs2_data_tests.cpp
     tests/events_tests.cpp
     tests/log_tests.cpp
     tests/exit_watchdog_tests.cpp
@@ -364,7 +368,7 @@ target_compile_definitions(ombra-tests PRIVATE
     OMBRA_TEST_FIXTURE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(ombra-tests PRIVATE ombra_core ombra_ui_core dbghelp)  # dbghelp: crash_tests reads the dumps
 # The add-on the tests install (addon_tests.cpp); built beside ombra-tests.exe, never shipped.
-# Built on sdk/ombra.h alone, as C++17: the oldest standard the SDK promises.
+# Built on the SDK (sdk/) alone, as C++17: the oldest standard the SDK promises.
 add_executable(ombra-addon-stub WIN32 tests/support/addon_stub.cpp)
 target_include_directories(ombra-addon-stub PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdk")
 target_link_libraries(ombra-addon-stub PRIVATE ombra_common)  # d3d11, dxgi: the SDK's pragmas

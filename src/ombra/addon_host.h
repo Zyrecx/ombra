@@ -25,6 +25,7 @@
 
 #include "ombra/addon_dev.h"
 #include "ombra/addon_manifest.h"
+#include "ombra/cs2_data.h"
 #include "ombra/events.h"
 #include "ombra/pipe.h"
 
@@ -48,6 +49,8 @@ inline constexpr ULONGLONG kAddonStrikeWindowMs = 5 * 60 * 1000;
 inline constexpr size_t    kMaxRunningAddons    = 4;  // at once and per trigger, one run per add-on
 // How long an add-on has to exit by itself once its game ended (event "stopping").
 inline constexpr DWORD     kAddonStopGraceMs    = 3000;
+// How often at most to look whether Counter-Strike 2 was installed meanwhile.
+inline constexpr ULONGLONG kCs2RetryMs          = 30 * 1000;
 inline constexpr size_t    kAddonLabelMaxBytes  = 32;   // clip_write's "label"
 inline constexpr size_t    kAddonProgressTextMaxBytes = 128;
 // `fail`'s sentence, which the failure toast shows in full (save_toast.h kToastReasonUnits).
@@ -345,10 +348,14 @@ public:
     // fail {"text"}: the one sentence the user reads (the failure toast) if the add-on then exits
     // non-zero; a later one replaces it. In the hello's language, at most kAddonFailTextMaxBytes.
     JsonValue FailText(uint64_t run_id, const JsonValue& req);
+    // cs2_data: the socket Counter-Strike 2 posts to, and its token (Cs2Data::Listen). Once a run.
+    JsonValue Cs2Socket(uint64_t run_id);
 
     // The exe that runs frame passes (`export`): this process's own by default (ombra.exe); tests
     // point it at the one built beside them.
     void SetExporter(std::wstring exe) { exporter_ = std::move(exe); }
+    // kCs2RetryMs by default; tests don't wait that long. Before Scan.
+    void SetCs2RetryMs(ULONGLONG ms) { cs2_retry_ms_ = ms; }
 
     // Settings (config "addons", AddonSetting). Each add-on gets its values in its hello reply
     // ("settings", AddonSettingValues: stored over defaults) and a `settings` event when they are
@@ -388,6 +395,9 @@ private:
     // time, on a thread-pool thread (QueueSyncLocked).
     void SyncGames();
     void QueueSyncLocked();  // under mutex_
+    // Keeps a config file in CS2's folder for each add-on with scope cs2_data that may run, and for
+    // no other (cs2_data.h). Under sync_mutex_, never mutex_.
+    void SyncCs2();
     // Under sync_mutex_, never mutex_ (CloseGame waits for OnGameExit, which takes it). GameAlive:
     // whether the game's process is still running; it opens it, and its wait, the first time.
     bool GameAlive(const Game& game);
@@ -453,6 +463,10 @@ private:
     HANDLE                   game_process_ = nullptr;  // held only while an add-on covers the game
     uint64_t                 game_process_session_ = 0;
     std::atomic<bool>        game_unwatched_ = false;  // it couldn't be opened to wait on
+    std::unique_ptr<Cs2Data> cs2_;
+    // When to look for CS2 again (GetTickCount64), as a focus change comes; 0: nothing waits for it.
+    std::atomic<ULONGLONG>   cs2_retry_at_ = 0;
+    ULONGLONG                cs2_retry_ms_ = kCs2RetryMs;
     PTP_WAIT                 game_wait_  = nullptr;
     // Thread-pool objects: no thread and no handle of their own until used.
     PTP_WORK                 sync_work_  = nullptr;

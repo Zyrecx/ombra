@@ -139,6 +139,10 @@ function FindWindowEx(Parent, After: HWND; ClassName: String; WindowName: Longin
 function GetWindowThreadProcessId(Wnd: HWND; var Pid: DWORD): DWORD;
   external 'GetWindowThreadProcessId@user32.dll stdcall';
 
+function MultiByteToWideChar(CodePage: UINT; Flags: DWORD; Str: AnsiString; Len: Integer; Wide: String;
+  WideLen: Integer): Integer;
+  external 'MultiByteToWideChar@kernel32.dll stdcall';
+
 function EngineWasRunning: Boolean;
 begin
   Result := WasRunning;
@@ -423,6 +427,32 @@ begin
   end;
 end;
 
+// The config files Ombra put in Counter-Strike 2's folder for its add-ons (cs2_data.cpp): CS2 would
+// go on posting its state to a port nothing listens on. The record is JSON in UTF-8, one field a line.
+procedure DeleteCs2Configs(RecordFile: String);
+var
+  Raw: AnsiString;
+  Text, Path: String;
+  Size, From, Len: Integer;
+begin
+  if not LoadStringFromFile(RecordFile, Raw) or (Length(Raw) = 0) then Exit;
+  SetLength(Text, Length(Raw));
+  Size := MultiByteToWideChar(65001, 0, Raw, Length(Raw), Text, Length(Text));
+  SetLength(Text, Size);
+  From := Pos('"file": "', Text);
+  while From > 0 do
+  begin
+    Delete(Text, 1, From + 8);
+    Len := Pos('"', Text) - 1;  // a path holds no quote
+    if Len < 0 then Exit;
+    Path := Copy(Text, 1, Len);
+    StringChangeEx(Path, '\\', '\', False);
+    if WildcardMatch(Lowercase(ExtractFileName(Path)), 'gamestate_integration_ombra_*.cfg') then DeleteFile(Path);
+    From := Pos('"file": "', Text);
+  end;
+  DeleteFile(RecordFile);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   RunValue, Home, ConfigDir, DataDir: String;
@@ -453,6 +483,7 @@ begin
   // Caches that can be large: downloaded updates and a file-backed replay buffer at its default path.
   DelTree(AddBackslash(DataDir) + 'updates', True, True, True);
   DeleteRingFiles(DataDir);
+  DeleteCs2Configs(AddBackslash(DataDir) + 'addons\cs2-data.json');
 
   // Settings, logs and diagnostics stay unless the user asks (a reinstall keeps them). Clips are
   // never touched.

@@ -37,10 +37,15 @@
 //                                   Then polls for events: 0 on "stopping", 6 when closed first
 //   game-deaf                       says hello, then sleeps through "stopping"
 //   game-crash                      says hello, then exits as crash
+//   cs2                             cs2_data: a second ask is refused; then takes states whose
+//                                   round_kills are 1, 2, 3, 4 until "stopping"
+//   cs2-refused, cs2-failed         cs2_data is refused with not_allowed, or failed
+//   cs2-crash                       cs2_data, then exits as crash
 //   log <code>                      log "first\r\nsecond\x07line  " and "third", then exits <code>
 // Windows subsystem, so it never opens a console window.
 
 #include "ombra.h"
+#include "ombra_cs2.h"
 
 #include <clocale>
 #include <cmath>
@@ -197,6 +202,28 @@ int ClipMode(const std::wstring& mode, const std::wstring& arg) {
     return g_ombra.FinishClip() ? 0 : 17;
 }
 
+int Cs2Mode(const std::wstring& mode) {
+    if (!g_ombra.Hello()) return 4;
+    ombra::Cs2Data cs2;
+    const bool     open = cs2.Open(g_ombra);
+    if (mode == L"cs2-refused") return !open && g_ombra.ErrorCode() == "not_allowed" ? 0 : 10;
+    if (mode == L"cs2-failed") return !open && g_ombra.ErrorCode() == "failed" ? 0 : 10;
+    if (!open) return 11;
+    if (mode == L"cs2-crash") return kCrashExit;
+    ombra::Cs2Data second;
+    if (second.Open(g_ombra) || g_ombra.ErrorCode() != "bad_request") return 12;
+    ombra::Json state, event;
+    int         kills = 0;
+    for (;;) {
+        if (cs2.Next(state, 50)) {  // every state once, in order
+            if (state["player"]["state"]["round_kills"].Number() != ++kills) return 13;
+        }
+        while (g_ombra.PollEvent(event))
+            if (event["event"].String() == "stopping") return kills == 4 ? 0 : 14;
+        if (!g_ombra.ErrorCode().empty()) return 6;
+    }
+}
+
 // `--json-selftest`: the SDK's JSON (the test exe can't include ombra.h: its names would clash
 // with the engine's). 0 when all hold, else the failing check's number.
 int JsonSelfTest() {
@@ -267,6 +294,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdline, int) {
     if (!g_ombra.Open()) return 2;
 
     if (mode == L"exit") return 0;
+    if (mode.rfind(L"cs2", 0) == 0) return Cs2Mode(mode);
     if (mode.rfind(L"game", 0) == 0) {
         ombra::Run run;
         if (!g_ombra.Hello(&run)) return 4;

@@ -299,10 +299,10 @@ std::vector<GameEntry> ScanRiot(const std::wstring& program_data) {
     return out;
 }
 
-std::vector<GameEntry> ScanSteam(const std::wstring& steam_root) {
-    std::vector<GameEntry> out;
-    if (steam_root.empty()) return out;
+namespace {
 
+// The Steam install's own folder and every library its libraryfolders.vdf adds.
+std::vector<std::wstring> SteamLibraries(const std::wstring& steam_root) {
     std::vector<std::wstring> libraries{TidyPath(steam_root)};
     const VdfNode lf = VdfParser(ReadFileText(fs::path(steam_root) / L"steamapps" / L"libraryfolders.vdf")).ParseRoot();
     if (const VdfNode* folders = lf.Find("libraryfolders")) {
@@ -316,9 +316,31 @@ std::vector<GameEntry> ScanSteam(const std::wstring& steam_root) {
             if (!dup) libraries.push_back(lib);
         }
     }
+    return libraries;
+}
+
+}  // namespace
+
+std::wstring SteamAppFolder(const std::wstring& steam_root, const std::string& appid) {
+    if (steam_root.empty()) return {};
+    for (const std::wstring& lib : SteamLibraries(steam_root)) {
+        const fs::path apps = fs::path(lib) / L"steamapps";
+        const VdfNode  acf  = VdfParser(ReadFileText(apps / (L"appmanifest_" + WideFromUtf8(appid) + L".acf"))).ParseRoot();
+        const VdfNode* state = acf.Find("AppState");
+        const std::string dir = state ? state->Str("installdir") : std::string();
+        if (dir.empty()) continue;
+        const std::wstring folder = TidyPath((apps / L"common" / WideFromUtf8(dir)).wstring());
+        if (IsDir(folder)) return folder;
+    }
+    return {};
+}
+
+std::vector<GameEntry> ScanSteam(const std::wstring& steam_root) {
+    std::vector<GameEntry> out;
+    if (steam_root.empty()) return out;
 
     std::error_code ec;
-    for (const std::wstring& lib : libraries) {
+    for (const std::wstring& lib : SteamLibraries(steam_root)) {
         const fs::path apps = fs::path(lib) / L"steamapps";
         for (const auto& f : fs::directory_iterator(apps, ec)) {
             const std::wstring name = LowerAscii(f.path().filename().wstring());

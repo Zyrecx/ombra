@@ -167,6 +167,12 @@ TEST_CASE("Steam: every library in libraryfolders.vdf, installed apps only, redi
     CHECK(GameKey(cs->path) == GameKey((steam / "steamapps" / "common" / "Counter-Strike Global Offensive").wstring()));
     CHECK(cs->source == GameSource::Steam);
     CHECK(cs->icon == cs_icon.wstring());
+    CHECK(GameKey(SteamAppFolder(steam.wstring(), "730")) == GameKey(cs->path));
+    CHECK(GameKey(SteamAppFolder(steam.wstring(), "546560")) ==
+          GameKey((lib2 / "steamapps" / "common" / "Half-Life Alyx").wstring()));
+    CHECK_FALSE(SteamAppFolder(steam.wstring(), "111").empty());  // also while it updates
+    CHECK(SteamAppFolder(steam.wstring(), "222").empty());        // its folder is gone
+    CHECK(SteamAppFolder(steam.wstring(), "999").empty());
     const GameEntry* alyx = FindByName(found, L"Half-Life: Alyx");
     REQUIRE(alyx);
     CHECK(alyx->icon == (cache / "546560_icon.jpg").wstring());

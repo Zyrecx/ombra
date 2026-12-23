@@ -1,0 +1,205 @@
+// Counter-Strike 2's config files (cs2_data.h): written, removed and recorded. What an add-on gets
+// through them is in addon_tests.cpp. A fake Steam install; no GPU, no engine.
+
+#include <doctest/doctest.h>
+
+#include "support/cs2_fixture.h"
+#include "support/test_env.h"
+
+#include "ombra/cs2_data.h"
+
+#include <windows.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+namespace ombra::test {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string ReadText(const std::wstring& path) {
+    std::ifstream in(fs::path(path), std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+std::wstring RecordFile(const wchar_t* name) {
+    const std::wstring path = TestOutputPath(std::wstring(name) + L"-record.json");
+    fs::remove(path);
+    return path;
+}
+
+}  // namespace
+
+TEST_CASE("cs2 data: an add-on's config file is there while it is on, and only then") {
+    const FakeSteam    steam(L"on-off");
+    const std::wstring record = RecordFile(L"on-off");
+    Cs2Data            cs2(record, &Cs2SteamRoots, true);
+    CHECK_FALSE(cs2.HasRecords());
+    CHECK(cs2.Sync({}));
+    CHECK_FALSE(fs::exists(record));
+
+    REQUIRE(cs2.Sync({"game-events", "other.one"}));
+    CHECK(cs2.HasRecords());
+    const std::string text = steam.ConfigText("game-events");
+    const uint16_t    port = Cs2ConfigPort(text);
+    CHECK(port != 0);
+    CHECK(Cs2ConfigValue(text, "token").size() == 32);
+    CHECK(Cs2ConfigValue(text, "player_state") == "1");
+    CHECK(fs::path(steam.Config("other.one")).filename() == L"gamestate_integration_ombra_other_one.cfg");
+    const std::string other = steam.ConfigText("other.one");
+    CHECK(Cs2ConfigPort(other) != port);
+    CHECK(Cs2ConfigValue(other, "token") != Cs2ConfigValue(text, "token"));
+
+    REQUIRE(cs2.Sync({"game-events", "other.one"}));  // nothing new: the same port and token
+    CHECK(steam.ConfigText("game-events") == text);
+
+    REQUIRE(cs2.Sync({"game-events"}));
+    CHECK_FALSE(fs::exists(steam.Config("other.one")));
+    CHECK(steam.ConfigText("game-events") == text);
+    REQUIRE(cs2.Sync({}));
+    CHECK_FALSE(fs::exists(steam.Config("game-events")));
+    CHECK_FALSE(cs2.HasRecords());
+    CHECK_FALSE(fs::exists(record));
+    // Nothing else is left in CS2's folder.
+    CHECK(fs::is_empty(fs::path(steam.Config("game-events")).parent_path()));
+}
+
+TEST_CASE("cs2 data: the files are known after a restart, and removed once CS2 is gone") {
+    FakeSteam          steam(L"restart");
+    const std::wstring record = RecordFile(L"restart");
+    std::string        text;
+    {
+        Cs2Data cs2(record, &Cs2SteamRoots, true);
+        REQUIRE(cs2.Sync({"game-events"}));
+        text = steam.ConfigText("game-events");
+    }
+    {
+        Cs2Data cs2(record, &Cs2SteamRoots, true);
+        CHECK(cs2.HasRecords());
+        REQUIRE(cs2.Sync({"game-events"}));
+        CHECK(steam.ConfigText("game-events") == text);
+    }
+    // Deleted by hand, or by Steam's "verify files": it comes back.
+    fs::remove(steam.Config("game-events"));
+    Cs2Data cs2(record, &Cs2SteamRoots, true);
+    REQUIRE(cs2.Sync({"game-events"}));
+    CHECK(steam.ConfigText("game-events") == text);
+
+    steam.ForgetCs2();
+    CHECK_FALSE(cs2.Sync({"game-events"}));
+    Cs2Data::Handover socket;
+    std::string       error;
+    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+    CHECK(error == "Counter-Strike 2 isn't installed, or its folder can't be written to");
+    CHECK(cs2.Sync({}));
+    CHECK_FALSE(fs::exists(steam.Config("game-events")));
+}
+
+TEST_CASE("cs2 data: off and on again keeps the port and token a running CS2 already uses") {
+    const FakeSteam    steam(L"again");
+    const std::wstring record = RecordFile(L"again");
+    Cs2Data            cs2(record, &Cs2SteamRoots, true);
+    REQUIRE(cs2.Sync({"game-events"}));
+    const std::string text = steam.ConfigText("game-events");
+    REQUIRE(cs2.Sync({}));
+    CHECK_FALSE(cs2.HasRecords());
+    CHECK_FALSE(fs::exists(record));
+    REQUIRE(cs2.Sync({"game-events"}));
+    CHECK(cs2.HasRecords());
+    CHECK(steam.ConfigText("game-events") == text);
+}
+
+TEST_CASE("cs2 data: a file that can't be written gives the add-on an error, not a silent port") {
+    const FakeSteam steam(L"refused");
+    Cs2Data         cs2(RecordFile(L"refused"), &Cs2SteamRoots, true);
+    fs::create_directories(steam.Config("game-events"));  // a folder in the file's place
+    CHECK_FALSE(cs2.Sync({"game-events"}));
+    Cs2Data::Handover socket;
+    std::string       error;
+    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+    CHECK(error == "Counter-Strike 2 isn't installed, or its folder can't be written to");
+
+    fs::remove(steam.Config("game-events"));
+    REQUIRE(cs2.Sync({"game-events"}));
+    CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error), error);
+}
+
+TEST_CASE("cs2 data: a file that can't be removed yet asks for another try") {
+    const FakeSteam steam(L"held");
+    Cs2Data         cs2(RecordFile(L"held"), &Cs2SteamRoots, true);
+    REQUIRE(cs2.Sync({"game-events", "other.one"}));
+    HANDLE held = CreateFileW(steam.Config("game-events").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, 0, nullptr);
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    CHECK_FALSE(cs2.Sync({"other.one"}));
+    CHECK_FALSE(cs2.Sync({}));
+    CHECK(cs2.HasRecords());
+    CloseHandle(held);
+    CHECK(cs2.Sync({}));
+    CHECK_FALSE(cs2.HasRecords());
+    CHECK_FALSE(fs::exists(steam.Config("game-events")));
+}
+
+TEST_CASE("cs2 data: nothing is written before CS2 is installed, whatever folder is left behind") {
+    FakeSteam steam(L"later", false);
+    fs::create_directories(fs::path(steam.Config("game-events")).parent_path());
+    Cs2Data cs2(RecordFile(L"later"), &Cs2SteamRoots, true);
+    CHECK_FALSE(cs2.Sync({"game-events"}));
+    CHECK_FALSE(cs2.HasRecords());
+    CHECK_FALSE(fs::exists(steam.Config("game-events")));
+    Cs2Data::Handover socket;
+    std::string       error;
+    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+    CHECK(error == "Counter-Strike 2 isn't installed, or its folder can't be written to");
+
+    steam.InstallCs2();
+    CHECK(cs2.Sync({"game-events"}));
+    CHECK(fs::exists(steam.Config("game-events")));
+}
+
+TEST_CASE("cs2 data: a port another program took is replaced in the config file") {
+    const FakeSteam steam(L"port");
+    Cs2Data         cs2(RecordFile(L"port"), &Cs2SteamRoots, true);
+    REQUIRE(cs2.Sync({"game-events"}));
+    const std::string before = steam.ConfigText("game-events");
+    Cs2Data::Handover socket;
+    std::string       error;
+    {
+        const PortHolder other(Cs2ConfigPort(before));
+        REQUIRE(other.ok);
+        CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+        CHECK(error == "another program uses the port Counter-Strike 2 was given; restart Counter-Strike 2 to use a new one");
+        const std::string after = steam.ConfigText("game-events");
+        CHECK(Cs2ConfigPort(after) != Cs2ConfigPort(before));
+        CHECK(Cs2ConfigPort(after) != 0);
+        CHECK(Cs2ConfigValue(after, "token") == Cs2ConfigValue(before, "token"));
+        CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error), error);
+    }
+    CHECK(socket.token == Cs2ConfigValue(before, "token"));
+    CHECK(socket.socket.size() == 2 * 628);  // sizeof(WSAPROTOCOL_INFOW)
+}
+
+TEST_CASE("cs2 data: a damaged record never points a delete at someone else's file") {
+    const FakeSteam    steam(L"damaged");
+    const std::wstring record = RecordFile(L"damaged");
+    const std::wstring victim = TestOutputPath(L"cs2-victim.cfg");
+    std::ofstream(fs::path(victim)) << "mine";
+    std::string escaped;
+    for (const char c : fs::path(victim).string()) escaped += c == '\\' ? std::string("\\\\") : std::string(1, c);
+    std::ofstream(fs::path(record)) << R"({"files":[{"id":"game-events","port":39730,"token":"ab","file":")" << escaped
+                                    << R"("}, {"id":"../x","port":1,"token":"ab","file":""}, 7]})";
+    Cs2Data cs2(record, &Cs2SteamRoots, true);
+    CHECK_FALSE(cs2.HasRecords());
+    CHECK(cs2.Sync({}));
+    CHECK(ReadText(victim) == "mine");
+
+    std::ofstream(fs::path(record), std::ios::trunc) << "{\"files\":";
+    Cs2Data torn(record, &Cs2SteamRoots, true);
+    CHECK_FALSE(torn.HasRecords());
+}
+
+}  // namespace ombra::test

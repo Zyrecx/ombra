@@ -39,6 +39,9 @@ LauncherRoots DefaultLauncherRoots();
 
 std::vector<GameEntry> ScanRiot(const std::wstring& program_data);
 std::vector<GameEntry> ScanSteam(const std::wstring& steam_root);
+// Where Steam keeps app `appid`, also while it updates; empty when it isn't installed (a folder
+// left behind by an uninstall has no manifest). Reads a file per library, never lists a folder.
+std::wstring SteamAppFolder(const std::wstring& steam_root, const std::string& appid);
 std::vector<GameEntry> ScanEpic(const std::wstring& program_data);
 // GOG Galaxy installs are Inno Setup uninstall entries ("<id>_is1", Publisher "GOG.com"); Ubisoft Connect
 // writes Launcher\Installs\<id>\InstallDir. Both take the hive and key path so a test can use a scratch key.

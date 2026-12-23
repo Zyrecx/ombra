@@ -69,6 +69,7 @@ enum class AddonScope : uint32_t {
     kClipRead   = 1u << 4,  // read the clip it was started for
     kClipWrite  = 1u << 5,  // write a clip derived from it
     kProgress   = 1u << 6,  // report progress on a toast Ombra owns
+    kCs2Data    = 1u << 7,  // Counter-Strike 2's live match data (cs2_data.h)
 };
 using AddonScopes = uint32_t;  // AddonScope bits
 const char* AddonScopeName(AddonScope scope);
