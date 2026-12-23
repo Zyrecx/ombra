@@ -1,6 +1,7 @@
 # Release packages from build\Release: out\installer\Ombra-Setup.exe (installer\ombra.iss),
 # out\installer\Ombra-Portable.zip and out\installer\install.ps1 (installer\install.ps1, filled in).
-# Build first (build.ps1). Inno Setup is pinned and hash-checked like build.ps1's nasm, and unpacked
+# Build first (build.ps1); the add-ons that ship with Ombra are built here (build-bundled-addons.ps1,
+# from the network the first time). Inno Setup is pinned and hash-checked like build.ps1's nasm, and unpacked
 # portably under build\tools (no install, no registry).
 $ErrorActionPreference = 'Stop'
 $root  = Split-Path $PSScriptRoot
@@ -29,7 +30,10 @@ foreach ($f in 'ombra.exe', 'ombra-ui.exe', 'ombra.com') {
 }
 New-Item -ItemType Directory -Force $out | Out-Null
 
-& $iscc /Q "/DBuildDir=$build" "/DOutputDir=$out" (Join-Path $root 'installer\ombra.iss')
+& (Join-Path $PSScriptRoot 'build-bundled-addons.ps1')
+$addons = Join-Path $root 'build\bundled-addons'
+
+& $iscc /Q "/DBuildDir=$build" "/DAddonsDir=$addons" "/DOutputDir=$out" (Join-Path $root 'installer\ombra.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 
 # The portable zip: the same files as the installer, no uninstaller (so the updater treats it as
@@ -39,6 +43,7 @@ Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item (Join-Path $build 'ombra.exe'), (Join-Path $build 'ombra-ui.exe'), (Join-Path $build 'ombra.com'), (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $stage
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
+Copy-Item -Recurse $addons (Join-Path $stage 'addons')
 $zip = Join-Path $out 'Ombra-Portable.zip'
 Remove-Item $zip -ErrorAction SilentlyContinue
 Compress-Archive (Join-Path $stage '*') $zip

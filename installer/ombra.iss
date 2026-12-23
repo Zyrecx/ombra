@@ -1,5 +1,6 @@
 ; Ombra's installer (Inno Setup 6). Built by scripts\package.ps1, which fetches a pinned Inno Setup and
-; passes BuildDir and OutputDir; run directly, it reads ..\build\Release and writes ..\out\installer.
+; passes BuildDir, AddonsDir and OutputDir; run directly, it reads ..\build\Release and
+; ..\build\bundled-addons and writes ..\out\installer.
 ;
 ; Per-user only: %LOCALAPPDATA%\Programs\Ombra, no elevation. The updater (src\ombra\update.h) treats a
 ; folder with unins000.exe beside ombra.exe as an installer copy, so AppId never changes (a different
@@ -19,12 +20,19 @@
 #ifndef BuildDir
   #define BuildDir AddBackslash(SourcePath) + "..\build\Release"
 #endif
+; The add-ons that ship with Ombra, one folder each (scripts\build-bundled-addons.ps1).
+#ifndef AddonsDir
+  #define AddonsDir AddBackslash(SourcePath) + "..\build\bundled-addons"
+#endif
 #ifndef OutputDir
   #define OutputDir AddBackslash(SourcePath) + "..\out\installer"
 #endif
 #define EngineExe BuildDir + "\ombra.exe"
 #if !FileExists(EngineExe)
   #error ombra.exe not found: build first (build.ps1)
+#endif
+#if !FileExists(AddonsDir + "\game-events\game-events.exe")
+  #error game-events.exe not found: run scripts\build-bundled-addons.ps1 first
 #endif
 ; One source for the name, version and publisher: the exe's VERSIONINFO (brand.h, CMake's project
 ; VERSION and OMBRA_PUBLISHER).
@@ -81,6 +89,10 @@ ChangesEnvironment=yes
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+; Copied afresh below, so a file a new version no longer has doesn't stay.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\addons\game-events"
+
 [Files]
 Source: "{#BuildDir}\ombra.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildDir}\ombra-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -88,6 +100,7 @@ Source: "{#BuildDir}\ombra-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildDir}\ombra.com"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#SourcePath}\..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AddonsDir}\game-events\*"; DestDir: "{app}\addons\game-events"; Flags: ignoreversion
 
 [Icons]
 ; ombra-ui opens the overlay, starting the engine first if it isn't running.
