@@ -2,9 +2,8 @@
 //
 // A small, synchronous, blocking client: ombra-ui has exactly one thing to talk to (the one
 // engine instance it either found or spawned) and no concurrent-request need, so
-// there is nothing here pipe.h's own worker-per-client model needs mirroring. Uses the same raw
-// Win32 CreateFileW/ReadFile/WriteFile calls and retry-on-ERROR_FILE_NOT_FOUND/ERROR_PIPE_BUSY
-// logic as the pipe tests' raw client (tests/instance_tests.cpp).
+// there is nothing here pipe.h's own worker-per-client model needs mirroring. The handle is
+// overlapped, so every read and write goes through PipeTransfer (pipe_io.h).
 #pragma once
 
 #include "ombra/json.h"

@@ -43,8 +43,8 @@ std::wstring Expand(const wchar_t* s) {
     return (n > 0 && n <= MAX_PATH) ? std::wstring(buf) : std::wstring();
 }
 
-// A raw client on the instance's pipe: CreateFileW/ReadFile/WriteFile, the same calls ombra-ui's
-// PipeClient makes, so the tests exercise the real named pipe rather than a mock of PipeServer.
+// A raw, blocking client on the instance's pipe, so the tests exercise the real named pipe rather
+// than a mock of PipeServer.
 class RawPipeClient {
 public:
     explicit RawPipeClient(DWORD timeout_ms = 2000) {

@@ -91,10 +91,10 @@ bool PipeClient::Exchange(const JsonValue& msg, std::string& reply, DWORD timeou
     const ULONGLONG deadline = GetTickCount64() + timeout_ms;
     for (;;) {
         const ULONGLONG now = GetTickCount64();
-        if (now >= deadline) return false;
-        char buf[4096];
-        if (!PipeTransfer(pipe_, io_, nullptr, false, buf, sizeof(buf), &n, static_cast<DWORD>(deadline - now)) || n == 0)
-            return false;
+        // Past the deadline it still takes what has already arrived, without waiting for more.
+        const DWORD left = now < deadline ? static_cast<DWORD>(deadline - now) : 0;
+        char        buf[4096];
+        if (!PipeTransfer(pipe_, io_, nullptr, false, buf, sizeof(buf), &n, left) || n == 0) return false;
         const char* nl = static_cast<const char*>(std::memchr(buf, '\n', n));
         reply.append(buf, nl ? static_cast<size_t>(nl - buf) : n);
         if (nl) return true;
