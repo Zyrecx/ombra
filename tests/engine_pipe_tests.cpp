@@ -626,13 +626,36 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
         << R"({"id":"pipe-bundled","name":"B","version":"1.0.0","author":"T","api":1,"entry":"b.exe",)"
            R"("triggers":["game"],"games":["*"]})";
     std::ofstream(shipped / "pipe-bundled" / "b.exe", std::ios::binary) << "x";
+    // Settings per game, each with the picture its game has in the Games list, if any.
+    std::filesystem::create_directories(shipped / "pipe-games");
+    std::ofstream(shipped / "pipe-games" / "addon.json", std::ios::binary)
+        << R"({"id":"pipe-games","name":"G","version":"1.0.0","author":"T","api":1,"entry":"g.exe",)"
+           R"("triggers":["game"],"games":["a.exe","b.exe","c.exe"],"settings":[)"
+           R"({"id":"a","type":"checkbox","title":"A","default":true},{"id":"kill","type":"event","title":"Kill","default":"marker","kind":"kill"},)"
+           R"({"id":"b","type":"checkbox","title":"B","default":true},{"id":"c","type":"checkbox","title":"C","default":true}],)"
+           R"("game_settings":[{"game":"a.exe","title":"Game A","description":"Help","switch":"a","settings":["kill"]},)"
+           R"({"game":"b.exe","title":"Game B","switch":"b"},{"game":"c.exe","title":"Game C","switch":"c"}]})";
+    std::ofstream(shipped / "pipe-games" / "g.exe", std::ios::binary) << "x";
+    GameLibrary library(LauncherRoots{}, L"");
+    GameEntry   by_name, by_exe;
+    by_name.name = L"game a";
+    by_name.path = L"C:\\Games\\A";
+    by_name.icon = L"C:\\Icons\\a.jpg";
+    by_exe.name  = L"Something else";
+    by_exe.path  = L"C:\\Games\\B\\B.exe";
+    library.SetDecisions({by_name, by_exe});
+    struct LibraryScope {
+        GameLibrary* before;
+        explicit LibraryScope(GameLibrary* l) : before(g_games_for_engine.exchange(l)) {}
+        ~LibraryScope() { g_games_for_engine.store(before); }
+    } library_scope(&library);
     host.SetBundledRoot(shipped.wstring());
     host.Scan();
     rig.api.addons = &host;
     rig.raw_store["addons"] = ParseJson(R"({"kept":{"x":1}})");
 
     // The Add-ons page draws its settings from addon_list's declarations.
-    bool            listed = false, bundled = false;
+    bool            listed = false, bundled = false, per_game = false;
     const JsonValue list   = rig.Request("addon_list");
     for (const JsonValue& a : list.Find("addons")->arr) {
         if (a.Find("addon")->str == "pipe-bundled") {
@@ -641,8 +664,19 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
             CHECK(a.Find("state")->str == "ready");
             CHECK(WriteJsonCompact(*a.Find("games")) == R"(["*"])");
         }
+        if (a.Find("addon")->str == "pipe-games") {
+            per_game = true;
+            CHECK(WriteJsonCompact(*a.Find("games")) == R"(["Game A","Game B","Game C"])");
+            CHECK(WriteJsonCompact(a.Find("settings")->arr.at(1)) ==
+                  R"({"id":"kill","type":"event","title":"Kill","default":"marker","kind":"kill","important":false})");
+            CHECK(WriteJsonCompact(*a.Find("game_settings")) ==
+                  R"([{"game":"a.exe","title":"Game A","description":"Help","switch":"a","settings":["kill"],"icon":"C:\\Icons\\a.jpg"},)"
+                  R"({"game":"b.exe","title":"Game B","switch":"b","settings":[],"icon":"C:\\Games\\B\\B.exe"},)"
+                  R"({"game":"c.exe","title":"Game C","switch":"c","settings":[]}])");
+        }
         if (a.Find("addon")->str != "pipe-settings") continue;
         listed = true;
+        CHECK(a.Find("game_settings") == nullptr);
         CHECK(a.Find("state")->str == "not_allowed");
         CHECK(a.Find("name")->str == "P");
         CHECK(a.Find("access")->str == "confined");
@@ -655,6 +689,7 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
     }
     CHECK_MESSAGE(listed, WriteJsonCompact(list));
     CHECK_MESSAGE(bundled, WriteJsonCompact(list));
+    CHECK_MESSAGE(per_game, WriteJsonCompact(list));
 
     CHECK(IsBool(set(R"({"pipe-settings":{"amount":0.5}})").Find("ok"), true));
     CHECK(stored() == R"({"kept":{"x":1},"pipe-settings":{"amount":0.5}})");

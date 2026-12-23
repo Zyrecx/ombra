@@ -1,5 +1,6 @@
 #include "ombra-ui/clips_screen.h"
 
+#include "ombra-ui/marker_icon.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/motion.h"
 #include "ombra-ui/ui/paint.h"
@@ -163,24 +164,6 @@ float HeaderDip(const Sizes& z) {
 float TileMetaDip(const Sizes& z) { return z.space_sm() + LineHeight(TypeRole::Label) + LineHeight(TypeRole::Caption) + z.space_sm(); }
 float TimelineDip(const Sizes& z) { return z.control(); }
 
-IconType MarkerIcon(ombra::MarkerType t) {
-    using T = ombra::MarkerType;
-    switch (t) {
-        case T::kKill:       return IconType::Kill;
-        case T::kDeath:      return IconType::Death;
-        case T::kAssist:     return IconType::Assist;
-        case T::kWin:        return IconType::Win;
-        case T::kLoss:       return IconType::Loss;
-        case T::kObjective:  return IconType::Objective;
-        case T::kHighlight:  return IconType::Highlight;
-        case T::kRoundStart: return IconType::RoundStart;
-        case T::kRoundEnd:   return IconType::Stop;
-        case T::kClipSaved:  return IconType::Film;
-        case T::kGameStart:  return IconType::GameStart;
-        case T::kGameEnd:    return IconType::GameEnd;
-        default:             return IconType::MarkerGeneric;
-    }
-}
 // Which marker of a crowded spot is drawn: important first, then an app's, then Ombra's own.
 int MarkerRank(const ombra::FileMarker& m) { return m.important ? 2 : ombra::IsOmbraMarkerType(m.type) ? 0 : 1; }
 float ControlsDip(const Sizes& z) { return z.control() + z.space_sm(); }

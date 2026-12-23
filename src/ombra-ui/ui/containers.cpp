@@ -61,6 +61,11 @@ float HelpHeight(const std::wstring& help, float w, const LayoutContext& ctx) {
 
 // The six-dot grip's column before a draggable row's text.
 float GripWidth(const Sizes& z, float s) { return (z.space_sm() + z.space_md()) * s; }
+// A title's mark and the gap after it.
+float MarkWidth(const Sizes& z, float s) { return (z.icon() + z.space_sm()) * s; }
+
+// A trailing chevron and the gap before it.
+float ChevronColumn(const Sizes& z, float s) { return (z.space_lg() + z.glyph() * 0.8f) * s; }
 
 // A note's text starts after its status dot.
 float NoteIndent(const Sizes& z, float s) { return (z.space_sm() + z.space_xs()) * s; }
@@ -90,7 +95,8 @@ SettingRow::Geometry SettingRow::Layout(float w, const LayoutContext& ctx) const
     int n = 0;
     const Widget* last = nullptr;
     D2D1_SIZE_F last_size{};
-    g.text_x = pad_x + (grip ? GripWidth(z, s) : 0.0f) + (HasPicture() ? (z.app_icon() + z.space_md()) * s : 0.0f);
+    g.text_x = pad_x + (grip ? GripWidth(z, s) : 0.0f) + (HasPicture() ? (z.app_icon() + z.space_md()) * s : 0.0f) +
+               (mark != IconType::None ? MarkWidth(z, s) : 0.0f);
     LayoutConstraints room;  // controls_below: the text column's width; otherwise their own
     if (controls_below) room.max_w = (std::max)(0.0f, w - g.text_x - pad_x);
     for (const auto& k : controls) {
@@ -219,7 +225,8 @@ void SettingRow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     }
     if (HasPicture()) {
         const float box = z.app_icon() * s;
-        const float cx = r.left + g_.text_x - z.space_md() * s - box * 0.5f, cy = Cy(r);
+        const float text_x = g_.text_x - (mark != IconType::None ? MarkWidth(z, s) : 0.0f);
+        const float cx = r.left + text_x - z.space_md() * s - box * 0.5f, cy = Cy(r);
         if (icon && !icon->bgra.empty()) {
             if (!icon_bitmap_) {
                 const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
@@ -249,6 +256,9 @@ void SettingRow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     const float text_h = g_.TextHeight(z, s);
     const float top = g_.stacked || align_top ? r.top + z.space_md() * s : (r.top + r.bottom - text_h) * 0.5f;
     const float x = r.left + g_.text_x;
+    if (mark != IconType::None)
+        DrawIcon(dc, t, mark, x - MarkWidth(z, s) + z.icon() * s * 0.5f, top + g_.title_h * 0.5f, z.icon() * s,
+                 p.B(faded ? c.text_off : mark_important ? c.accent_text : c.text).Get());
     float title_right = x + g_.text_w;
     tag_rect_ = {};
     if (!tag.empty()) {
@@ -335,6 +345,7 @@ float AddonRow::ControlsWidth(const LayoutContext& ctx) const {
     for (const auto& k : controls)
         if (k && k->visible) w += k->Measure(LayoutConstraints{}, ctx).width + (w > 0 ? gap : 0.0f);
     if (menu_gap) w += gap + ctx.theme->size.control_sm() * ctx.dpi_scale;  // IconButtonControl's side
+    if (chevron_gap) w += ChevronColumn(ctx.theme->size, ctx.dpi_scale);
     return w;
 }
 
@@ -941,13 +952,36 @@ namespace {
 // A SettingRow (or a list of them) pads itself; anything else in a card (a tile grid) gets the card's padding.
 bool FullBleed(Widget& r) {
     return dynamic_cast<SettingRow*>(&r) || dynamic_cast<RowList*>(&r) || dynamic_cast<SentList*>(&r) ||
-           dynamic_cast<SwitchTable*>(&r) || dynamic_cast<AddonRow*>(&r);
+           dynamic_cast<SwitchTable*>(&r) || dynamic_cast<AddonRow*>(&r) || dynamic_cast<FoldRow*>(&r) ||
+           dynamic_cast<GameSettingsRow*>(&r);
 }
 float BlockHeight(Widget& r, float w, const LayoutContext& ctx) {
     if (FullBleed(r)) return r.Measure(LayoutConstraints::Exact(w), ctx).height;
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float px = z.card_padding() * ctx.dpi_scale, py = z.space_md() * ctx.dpi_scale;
     return r.Measure(LayoutConstraints::Exact(w - 2 * px), ctx).height + 2 * py;
+}
+// Rows one under another from `top`, `w` wide, a line between those that draw one (and above the
+// first unless `first`). Returns the height; `place` arranges them.
+float StackRows(const std::vector<std::shared_ptr<Widget>>& rows, float left, float top, float w, const LayoutContext& ctx,
+                bool place, bool first) {
+    const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
+    const float px = z.card_padding() * ctx.dpi_scale, py = z.space_md() * ctx.dpi_scale;
+    float y = top;
+    for (const auto& r : rows) {
+        if (!r || !r->visible) continue;
+        const float h = BlockHeight(*r, w, ctx);
+        if (place) {
+            if (auto* row = dynamic_cast<SettingRow*>(r.get())) row->divider_above = !first;
+            else if (auto* addon = dynamic_cast<AddonRow*>(r.get())) addon->divider_above = !first;
+            else if (auto* fold = dynamic_cast<FoldRow*>(r.get())) fold->divider_above = !first;
+            const auto box = D2D1::RectF(left, y, left + w, y + h);
+            r->Arrange(FullBleed(*r) ? box : D2D1::RectF(box.left + px, box.top + py, box.right - px, box.bottom - py), ctx);
+        }
+        y += h;
+        first = false;
+    }
+    return y - top;
 }
 }  // namespace
 
@@ -979,10 +1013,7 @@ float CardContainer::HeaderHeight(float w, const LayoutContext& ctx) const {
 
 D2D1_SIZE_F CardContainer::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    float h = HeaderHeight(w, ctx);
-    for (const auto& r : rows)
-        if (r && r->visible) h += BlockHeight(*r, w, ctx);
-    return D2D1::SizeF(w, h);
+    return D2D1::SizeF(w, HeaderHeight(w, ctx) + StackRows(rows, 0, 0, w, ctx, false, true));
 }
 
 void CardContainer::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
@@ -1000,27 +1031,7 @@ void CardContainer::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
             x += m.width + z.space_sm() * s;
         }
     }
-    float y = rect.top + HeaderHeight(w, ctx);
-    bool first = true;
-    for (const auto& r : rows) {
-        if (!r || !r->visible) continue;
-        const float h = BlockHeight(*r, w, ctx);
-        const auto box = D2D1::RectF(rect.left, y, rect.right, y + h);
-        if (auto* row = dynamic_cast<SettingRow*>(r.get())) {
-            row->divider_above = !first;
-            r->Arrange(box, ctx);
-        } else if (auto* addon = dynamic_cast<AddonRow*>(r.get())) {
-            addon->divider_above = !first;
-            r->Arrange(box, ctx);
-        } else if (FullBleed(*r)) {
-            r->Arrange(box, ctx);
-        } else {
-            const float px = z.card_padding() * s, py = z.space_md() * s;
-            r->Arrange(D2D1::RectF(box.left + px, box.top + py, box.right - px, box.bottom - py), ctx);
-        }
-        y += h;
-        first = false;
-    }
+    StackRows(rows, rect.left, rect.top + HeaderHeight(w, ctx), w, ctx, true, true);
 }
 
 void CardContainer::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
@@ -1073,6 +1084,156 @@ bool CardContainer::OnKeyDown(UINT vk) { return RouteKey(actions, vk) || RouteKe
 bool CardContainer::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
     return RouteTooltip(actions, text, anchor) || RouteTooltip(rows, text, anchor);
 }
+
+// --- Fold row -----------------------------------------------------------------------------------
+
+D2D1_SIZE_F FoldRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    return D2D1::SizeF(c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale, ctx.theme->size.control_lg() * ctx.dpi_scale);
+}
+
+void FoldRow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const Paint p{dc, t, s};
+    const Sizes& z = t.size;
+    const D2D1_RECT_F& r = bounds;
+    const float pad = z.card_padding() * s, lh = LineHeight(TypeRole::Body) * s;
+    if (divider_above) p.Line(r.left, r.top + 0.5f * s, r.right, r.top + 0.5f * s, t.color.line, 1.0f);
+    p.Text(title, TypeRole::Body, D2D1::RectF(r.left + pad, Cy(r) - lh * 0.5f, r.right - pad - ChevronColumn(z, s), Cy(r) + lh * 0.5f),
+           t.color.text, {TextAlign::Leading, false, true});
+    p.Chevron(r.right - pad - z.glyph() * 0.4f * s, Cy(r), open, Mix(t.color.text2, t.color.text, Hover()));
+}
+
+void FoldRow::Press(D2D1_POINT_2F) {
+    auto f = on_toggle;  // it rebuilds the page, this row included
+    if (f) f();
+}
+
+// --- A game's settings --------------------------------------------------------------------------
+
+namespace {
+float GameHeadHeight(const Sizes& z, float s) { return (z.control_lg() + 2 * z.space_md()) * s; }
+}  // namespace
+
+float GameSettingsRow::Lay(float left, float top, float w, const LayoutContext& ctx, bool place) {
+    const Sizes& z = ctx.theme->size;
+    const float s = ctx.dpi_scale, pad = z.card_padding() * s, head = GameHeadHeight(z, s);
+    if (on && place) {
+        const D2D1_SIZE_F m = on->Measure(LayoutConstraints{}, ctx);
+        const float r = left + w - pad - ChevronColumn(z, s), cy = top + head * 0.5f;
+        on->Arrange(D2D1::RectF(r - m.width, cy - m.height * 0.5f, r, cy + m.height * 0.5f), ctx);
+    }
+    if (!open) return head;
+    // The panel sits a card's padding in from the card's sides and bottom.
+    const float px = left + pad, pw = w - 2 * pad;
+    float y = top + head;
+    const D2D1_SIZE_F b = reset ? reset->Measure(LayoutConstraints{}, ctx) : D2D1_SIZE_F{};
+    const float help_w = pw - 2 * pad - (reset ? b.width + z.space_lg() * s : 0.0f), help_h = HelpHeight(help, help_w, ctx);
+    const float lead = (std::max)(b.height, help_h);
+    if (lead > 0) {
+        const float cy = y + z.space_md() * s + lead * 0.5f;
+        if (place) {
+            help_ = D2D1::RectF(px + pad, cy - help_h * 0.5f, px + pad + help_w, cy + help_h * 0.5f);
+            if (reset) reset->Arrange(D2D1::RectF(px + pw - pad - b.width, cy - b.height * 0.5f, px + pw - pad, cy + b.height * 0.5f), ctx);
+        }
+        y += lead + 2 * z.space_md() * s;
+    }
+    y += StackRows(rows, px, y, pw, ctx, place, lead <= 0);
+    return y + pad - top;
+}
+
+D2D1_SIZE_F GameSettingsRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
+    return D2D1::SizeF(w, Lay(0, 0, w, ctx, false));
+}
+
+void GameSettingsRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+    bounds = rect;
+    Lay(rect.left, rect.top, rect.right - rect.left, ctx, true);
+}
+
+void GameSettingsRow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const bool running = !on || on->on;
+    const Paint full{dc, t, s}, p{dc, t, s, running ? 1.0f : 0.5f};
+    const Sizes& z = t.size;
+    const ColorRoles& c = t.color;
+    const float pad = z.card_padding() * s, head = GameHeadHeight(z, s), cy = bounds.top + head * 0.5f;
+    const float ib = z.control_lg() * s, rad = z.radius_control() * s;
+    const auto box = D2D1::RectF(bounds.left + pad, cy - ib * 0.5f, bounds.left + pad + ib, cy + ib * 0.5f);
+    if (icon && !icon->bgra.empty() && !icon_bitmap_) {
+        const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        dc->CreateBitmap(D2D1::SizeU(icon->w, icon->h), icon->bgra.data(), icon->w * 4, &props, &icon_bitmap_);
+    }
+    ComPtr<ID2D1BitmapBrush1> picture;
+    if (icon_bitmap_)
+        dc->CreateBitmapBrush(icon_bitmap_.Get(),
+                              D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC),
+                              D2D1::BrushProperties(running ? 1.0f : 0.4f), &picture);
+    if (picture) {
+        // Aspect-fit, with the corners of the add-on's own picture above it.
+        const D2D1_SIZE_F bs = icon_bitmap_->GetSize();
+        const float k = (std::min)(ib / bs.width, ib / bs.height), w = bs.width * k, h = bs.height * k;
+        const float x = box.left + (ib - w) * 0.5f, y = box.top + (ib - h) * 0.5f;
+        picture->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(x, y));
+        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), rad, rad), picture.Get());
+    } else {
+        p.Fill(box, rad, c.HoverLayer());
+        DrawIcon(dc, t, IconType::Gamepad2, (box.left + box.right) * 0.5f, cy, ib * 0.6f, p.B(c.text2).Get());
+    }
+
+    full.Chevron(bounds.right - pad - z.glyph() * 0.4f * s, cy, open, Mix(c.text2, c.text, head_fade_.Track(head_hovered_, kFadeMs)));
+    if (on) on->Draw(dc, t, s);
+
+    const float x = box.right + z.space_md() * s;
+    const float right = (on ? on->bounds.left : bounds.right - pad - ChevronColumn(z, s)) - z.space_lg() * s;
+    const float lh = LineHeight(TypeRole::Body) * s, cap = summary.empty() ? 0.0f : LineHeight(TypeRole::Caption) * s;
+    const float y = cy - (lh + cap) * 0.5f;
+    p.Text(name, TypeRole::Body, D2D1::RectF(x, y, right, y + lh), c.text, {TextAlign::Leading, false, true});
+    if (cap > 0) p.Text(summary, TypeRole::Caption, D2D1::RectF(x, y + lh, right, y + lh + cap), c.text2, {TextAlign::Leading, false, true});
+
+    if (!open) return;
+    const auto panel = D2D1::RectF(bounds.left + pad, bounds.top + head, bounds.right - pad, bounds.bottom - pad);
+    full.Fill(panel, rad, c.panel);
+    full.Stroke(panel, rad, c.line);
+    if (!help.empty())
+        Paint{dc, t, s, running ? 1.0f : 0.4f}.Text(help, TypeRole::Caption, help_, c.text2, {TextAlign::Leading, true, false, false});
+    if (reset) reset->Draw(dc, t, s);
+    for (const auto& r : rows) if (r) r->Draw(dc, t, s);
+}
+
+std::vector<std::shared_ptr<Widget>> GameSettingsRow::Kids() const {
+    std::vector<std::shared_ptr<Widget>> kids;
+    if (on) kids.push_back(on);
+    if (!open) return kids;
+    if (reset) kids.push_back(reset);
+    kids.insert(kids.end(), rows.begin(), rows.end());
+    return kids;
+}
+
+bool GameSettingsRow::OnHead(D2D1_POINT_2F pt) const {
+    // Down to the panel or the card's foot: the switch's height is centred in the head.
+    const float bottom = on ? on->bounds.top + on->bounds.bottom - bounds.top : bounds.bottom;
+    return visible && PointIn(D2D1::RectF(bounds.left, bounds.top, bounds.right, bottom), pt) && !(on && on->HitTest(pt));
+}
+
+CursorKind GameSettingsRow::CursorAt(D2D1_POINT_2F pt) const { return OnHead(pt) ? CursorKind::Hand : RouteCursor(Kids(), pt); }
+bool GameSettingsRow::OnMouseMove(D2D1_POINT_2F pt) {
+    const bool self = Widget::OnMouseMove(pt), was = head_hovered_;
+    head_hovered_ = OnHead(pt);
+    return RouteMove(Kids(), pt) || self || was != head_hovered_;
+}
+bool GameSettingsRow::OnMouseDown(D2D1_POINT_2F pt) {
+    const bool head = OnHead(pt);
+    auto f = on_toggle;  // both: a click may rebuild the page, this row included
+    const bool took = RouteDown(Kids(), pt);
+    if (!head) return took;
+    if (f) f();
+    return true;
+}
+bool GameSettingsRow::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(Kids(), pt); }
+bool GameSettingsRow::OnKeyDown(UINT vk) { return RouteKey(Kids(), vk); }
+bool GameSettingsRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const { return RouteTooltip(Kids(), text, anchor); }
 
 // --- Tile ---------------------------------------------------------------------------------------
 
@@ -2804,6 +2965,37 @@ bool AccessCard::OnMouseMove(D2D1_POINT_2F pt) {
 bool AccessCard::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(Kids(), pt); }
 bool AccessCard::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(Kids(), pt); }
 bool AccessCard::OnKeyDown(UINT vk) { return RouteKey(Kids(), vk); }
+
+// --- Access lines -------------------------------------------------------------------------------
+
+float AccessLines::TextHeight(const std::wstring& text, float w, const Theme& t, float s) {
+    const float ic = t.size.icon() * s, tw = w - ic - t.size.space_sm() * s;
+    return (std::max)(ic, std::ceil(t.MeasureText(t.Font(TypeRole::Body, {TextAlign::Leading, true, false, false}), text, tw).height));
+}
+
+D2D1_SIZE_F AccessLines::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s, gap = ctx.theme->size.space_sm() * s;
+    float h = 0;
+    for (const AccessCard::Line& l : lines) h += (h > 0 ? gap : 0) + TextHeight(l.text, w, *ctx.theme, s);
+    if (!kept.empty()) h += (h > 0 ? gap : 0) + TextHeight(kept, w, *ctx.theme, s);
+    return D2D1::SizeF(w, h);
+}
+
+void AccessLines::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible) return;
+    const Paint p{dc, t, s};
+    const float ic = t.size.icon() * s, gap = t.size.space_sm() * s, lh = LineHeight(TypeRole::Body) * s;
+    float y = bounds.top;
+    auto line = [&](IconType icon, const std::wstring& text, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& color) {
+        const float h = TextHeight(text, bounds.right - bounds.left, t, s);
+        DrawIcon(dc, t, icon, bounds.left + ic * 0.5f, y + lh * 0.5f, ic, p.B(ink).Get());
+        p.Text(text, TypeRole::Body, D2D1::RectF(bounds.left + ic + gap, y, bounds.right, y + h), color,
+               {TextAlign::Leading, true, false, false});
+        y += h + gap;
+    };
+    for (const AccessCard::Line& l : lines) line(l.icon, l.text, t.color.text2, t.color.text);
+    if (!kept.empty()) line(IconType::Check, kept, t.color.success, t.color.text2);
+}
 
 // --- Link panel ---------------------------------------------------------------------------------
 

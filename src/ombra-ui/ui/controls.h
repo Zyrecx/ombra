@@ -49,6 +49,7 @@ private:
 class SwitchControl : public Control {
 public:
     bool on = false;
+    bool large = false;  // over a whole card, whose other controls it locks
     std::function<void(bool)> on_change;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;

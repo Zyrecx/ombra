@@ -502,13 +502,22 @@ private:
 // One add-on as addon_list reports it (protocol.h), for the Add-ons page.
 struct AddonView {
     struct Setting {
-        std::string  id, type;  // "checkbox" | "number" | "dropdown" | "text" | "info"
+        std::string  id, type;  // "checkbox" | "number" | "dropdown" | "event" | "text" | "info"
         std::wstring title, description;
         ombra::JsonValue def;
         double min = 0, max = 0, step = 0;
         std::vector<std::pair<std::string, std::wstring>> options;  // value, title
         size_t max_length = 0;
         bool required = false;
+        IconType marker = IconType::None;  // an event's, as the timeline draws it
+        bool important = false;
+    };
+    // One game's own part of `settings`: a card of its own on the page.
+    struct Game {
+        std::string  exe, switch_id;        // the checkbox setting that is its switch
+        std::wstring title, description;
+        std::vector<std::string> settings;  // ids
+        std::wstring icon;                  // an image or exe on this PC; may be empty
     };
     std::string  id, state;  // ready | outdated | not_allowed | crashed | off | needs_setting | broken
     bool         dev = false;
@@ -524,6 +533,7 @@ struct AddonView {
     std::vector<std::wstring> clip_actions, games;
     std::vector<std::string>  scopes;  // protocol.h names
     std::vector<Setting> settings;
+    std::vector<Game>    game_settings;
     bool Switchable() const { return state != "not_allowed" && state != "broken" && state != "outdated"; }
     bool Enabled() const { return state != "off" && state != "crashed"; }
 };
@@ -613,6 +623,7 @@ public:
     // The add-on whose own settings page is open ("" for the list); opening rebuilds.
     void OpenAddonPage(const std::string& id);
     const std::string& OpenAddonPageForTest() const { return addon_page_; }
+    ombra::JsonValue StagedAddonValuesForTest() const { return StagedAddonValues(); }
     const std::map<std::string, bool>& StagedAddonSwitchesForTest() const { return addon_switches_; }
     const std::map<std::string, bool>& StagedAddonUpdatesForTest() const { return addon_updates_; }
     // set_config's "addons" patch for `staged`: only the add-ons whose object differs from the
@@ -905,6 +916,8 @@ private:
     // framerate or preset change re-derives the bitrate); `label` names each value.
     using ChoiceLabel = std::function<std::wstring(const std::string& value)>;
     std::shared_ptr<SelectControl> MakeSelect(const FieldSpec& spec, const ChoiceLabel& label);
+    // Opens `sel`'s menu through the host, for a field in the page's scrolled area.
+    void OpenMenuFrom(const std::shared_ptr<SelectControl>& sel);
     std::shared_ptr<SelectControl> MakeLanguageSelect();
     std::shared_ptr<SegmentedControl> MakeSegmented(const FieldSpec& spec, const ChoiceLabel& label);
     std::shared_ptr<SwitchControl> MakeSwitch(const FieldSpec& spec);
@@ -964,11 +977,20 @@ private:
     // addon_set_updates).
     void BuildAddonsPage();
     void BuildAddonSettingsPage(const AddonView& a);
+    // One declared setting's row, `mine` the add-on's staged values. `enabled` false: shown, not changed.
+    std::shared_ptr<Widget> MakeAddonSettingRow(const std::string& addon, const AddonView::Setting& s,
+                                                const ombra::JsonValue& mine, bool enabled);
+    std::shared_ptr<Widget> MakeAddonGameRow(const AddonView& a, const AddonView::Game& g, const ombra::JsonValue& mine,
+                                             std::vector<std::wstring>& missing_icons);
     void FetchAddonsAsync();
     // "addons" as staged, else as saved: {id: {setting: value}}.
     ombra::JsonValue StagedAddonValues() const;
     void StageAddonValues(const ombra::JsonValue& all);
     void StageAddonValue(const std::string& addon, const std::string& setting, ombra::JsonValue value);
+    void DropUnfit(const std::string& addon, ombra::JsonValue& values) const;
+    // Back to the defaults: drops the add-on's stored values (id, value) that `which` picks.
+    void ResetAddonValues(const std::string& addon,
+                          const std::function<bool(const std::pair<std::string, ombra::JsonValue>&)>& which);
     ombra::JsonValue AddonsPatch(const ombra::JsonValue& staged) const;
     void StageAddonSwitch(const AddonView& a, bool on);
     void SendAddonSwitches(std::map<std::string, bool> sent);
@@ -1060,6 +1082,9 @@ private:
     bool     addons_failed_  = false;
     uint64_t addons_generation_ = 0;
     std::string addon_page_;                   // "" the list, else an add-on's own page
+    // What is folded out on it, kept here because every edit rebuilds the page: OpenAddonPage folds it all.
+    std::set<std::string> addon_open_games_;   // AddonView::Game exes
+    bool        addon_access_open_ = false;    // "What it can do"
     std::map<std::string, bool> addon_switches_;  // staged: id -> on
     std::map<std::string, bool> addon_updates_;   // staged: id -> updates by itself
     std::wstring addon_action_error_;          // an Unlink the engine refused
@@ -1100,14 +1125,17 @@ private:
     bool     games_pending_ = false;
     bool     games_failed_  = false;  // the engine didn't answer: only the user's own entries show
     uint64_t games_generation_ = 0;   // only the newest list_games reply applies
-    // Row icons by source file (the scan's `icon`, else an exe entry's own path). Failures are kept
+    // Games' icons by source file (the scan's `icon`, else an exe entry's own path) and size in pixels
+    // (the Games list's rows, an add-on's game cards). Failures are kept
     // too (empty `bgra`), or every rebuild would ask for them again; Rescan drops those. At most one
     // fetch in flight; rows that miss it set `game_icons_skipped_`, and its reply rebuilds the page
     // so they are asked for then.
-    std::map<std::wstring, std::shared_ptr<const FileIcon>> game_icons_;
+    std::map<std::pair<std::wstring, UINT>, std::shared_ptr<const FileIcon>> game_icons_;
     bool game_icons_pending_ = false;
     bool game_icons_skipped_ = false;
-    std::shared_ptr<const FileIcon> GameIcon(const std::wstring& source, std::vector<std::wstring>& missing) const;
+    UINT IconPixels(float dip) const;
+    std::shared_ptr<const FileIcon> GameIcon(const std::wstring& source, UINT px, std::vector<std::wstring>& missing) const;
+    void FetchGameIcons(std::vector<std::wstring> missing, UINT px);
     // The list's scroll offset, kept here because every toggle rebuilds the page and its widget.
     float games_list_scroll_ = 0.0f;
     std::weak_ptr<RowList> games_list_;

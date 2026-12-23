@@ -143,6 +143,7 @@ bool FitsSetting(const AddonSetting& s, const JsonValue& v) {
         case AddonSettingKind::kNumber:
             return v.type == JsonValue::Type::Number && v.num >= s.min && v.num <= s.max && OnStep(v.num, s);
         case AddonSettingKind::kDropdown:
+        case AddonSettingKind::kEvent:
             if (v.type != JsonValue::Type::String) return false;
             for (const AddonSettingOption& o : s.options)
                 if (o.value == v.str) return true;
@@ -181,11 +182,14 @@ std::optional<AddonSetting> ParseSetting(const JsonValue& e, std::string& error)
     else if (kind == "dropdown") s.kind = AddonSettingKind::kDropdown;
     else if (kind == "text") s.kind = AddonSettingKind::kText;
     else if (kind == "info") s.kind = AddonSettingKind::kInfo;
-    else if (kind == "password" || kind == "file" || kind == "folder") {
+    else if (kind == "event") {
+        s.kind    = AddonSettingKind::kEvent;
+        s.options = {{"off", "Off"}, {"marker", "Marker"}, {"clip", "Clip"}};
+    } else if (kind == "password" || kind == "file" || kind == "folder") {
         error = named + "\"" + kind + "\" settings aren't supported yet";
         return std::nullopt;
     } else {
-        error = named + "\"type\" must be checkbox, number, dropdown, text or info";
+        error = named + "\"type\" must be checkbox, number, dropdown, text, event or info";
         return std::nullopt;
     }
 
@@ -250,6 +254,22 @@ std::optional<AddonSetting> ParseSetting(const JsonValue& e, std::string& error)
             }
             s.required = req->b;
         }
+    } else if (s.kind == AddonSettingKind::kEvent) {
+        if (const JsonValue* marker = e.Find("kind")) {
+            const auto type = marker->type == JsonValue::Type::String ? ParseMarkerType(marker->str) : std::nullopt;
+            if (!type) {
+                error = named + "\"kind\" must be one of the marker request's kinds";
+                return std::nullopt;
+            }
+            s.marker = *type;
+        }
+        if (const JsonValue* important = e.Find("important")) {
+            if (important->type != JsonValue::Type::Bool) {
+                error = named + "\"important\" must be true or false";
+                return std::nullopt;
+            }
+            s.important = important->b;
+        }
     }
 
     // A text may start empty; everything else has a value from the start.
@@ -263,6 +283,84 @@ std::optional<AddonSetting> ParseSetting(const JsonValue& e, std::string& error)
         s.def = *def;
     }
     return s;
+}
+
+// "game_settings", once `m` has its games and settings.
+bool ParseGameSettings(const JsonValue& list, AddonManifest& m, std::string& error) {
+    if (list.type != JsonValue::Type::Array || list.arr.size() > kListMax) {
+        error = "\"game_settings\" must be a list of at most " + std::to_string(kListMax) + " games";
+        return false;
+    }
+    const auto text = [](const JsonValue& e, const char* key) {
+        const JsonValue* v = e.Find(key);
+        return v && v->type == JsonValue::Type::String ? v->str : std::string();
+    };
+    std::vector<std::string> used;  // ids some game already has
+    const auto claim = [&](const std::string& id) {
+        if (std::find(used.begin(), used.end(), id) != used.end()) return false;
+        used.push_back(id);
+        return true;
+    };
+    const auto setting = [&](const std::string& id) -> const AddonSetting* {
+        for (const AddonSetting& s : m.settings)
+            if (s.id == id) return &s;
+        return nullptr;
+    };
+    for (const JsonValue& e : list.arr) {
+        AddonGameSettings g;
+        g.game = text(e, "game");
+        const auto declared = std::find_if(m.games.begin(), m.games.end(), [&](const std::string& name) {
+            return SameFileName(name, g.game);
+        });
+        if (g.game == kAddonAnyGame || declared == m.games.end()) {
+            error = "each of \"game_settings\" needs a \"game\" that \"games\" names";
+            return false;
+        }
+        const std::string named = "game \"" + g.game + "\": ";
+        for (const AddonGameSettings& seen : m.game_settings)
+            if (SameFileName(seen.game, g.game)) {
+                error = named + "listed twice in \"game_settings\"";
+                return false;
+            }
+        g.title = text(e, "title");
+        if (!ValidAppName(g.title)) {
+            error = named + "\"title\" must be 1-64 bytes of visible text";
+            return false;
+        }
+        g.name = g.title;
+        if (const JsonValue* d = e.Find("description")) {
+            if (d->type != JsonValue::Type::String || (!d->str.empty() && !ValidShownText(d->str, kDescriptionMaxBytes))) {
+                error = named + "\"description\" must be at most " + std::to_string(kDescriptionMaxBytes) + " bytes of text";
+                return false;
+            }
+            g.description = d->str;
+        }
+        g.switch_id = text(e, "switch");
+        const AddonSetting* sw = setting(g.switch_id);
+        if (!sw || sw->kind != AddonSettingKind::kCheckbox || !claim(g.switch_id)) {
+            error = named + "\"switch\" must be the \"id\" of a checkbox setting only this game has";
+            return false;
+        }
+        const JsonValue* ids = e.Find("settings");
+        if (ids && ids->type != JsonValue::Type::Array) {
+            error = named + "\"settings\" must be a list of setting ids";
+            return false;
+        }
+        for (const JsonValue& id : ids ? ids->arr : std::vector<JsonValue>{}) {
+            if (id.type != JsonValue::Type::String || !setting(id.str) || !claim(id.str)) {
+                error = named + "each of its \"settings\" must be the \"id\" of a setting no other game has";
+                return false;
+            }
+            // It would keep the add-on from every other game too, even with this one switched off.
+            if (setting(id.str)->required) {
+                error = named + "\"" + id.str + "\" can't be \"required\"";
+                return false;
+            }
+            g.settings.push_back(id.str);
+        }
+        m.game_settings.push_back(std::move(g));
+    }
+    return true;
 }
 
 // A shown string of an l10n entry into `out`; text that wouldn't pass where the manifest's own does
@@ -324,6 +422,22 @@ void ParseL10n(const JsonValue& l10n, AddonManifest& m) {
                     }
                 }
                 t.settings[sid] = std::move(text);
+            }
+        }
+        if (const JsonValue* games = entry.Find("game_settings"); games && games->type == JsonValue::Type::Object) {
+            for (const auto& [exe, gt] : games->obj) {
+                const auto declared = std::find_if(m.game_settings.begin(), m.game_settings.end(), [&](const AddonGameSettings& g) {
+                    return SameFileName(g.game, exe);
+                });
+                if (declared == m.game_settings.end() || gt.type != JsonValue::Type::Object) {
+                    m.warnings.push_back("l10n " + at + "names game \"" + exe + "\", which \"game_settings\" doesn't");
+                    continue;
+                }
+                AddonSettingText  text;
+                const std::string where = at + "game \"" + exe + "\" ";
+                L10nString(gt, "title", kAppNameMaxBytes, text.title, where, m.warnings);
+                L10nString(gt, "description", kDescriptionMaxBytes, text.description, where, m.warnings);
+                t.games[declared->game] = std::move(text);
             }
         }
         m.l10n[code] = std::move(t);
@@ -625,6 +739,8 @@ static std::optional<AddonManifest> ParseManifest(const std::string& text, std::
             m.settings.push_back(std::move(*s));
         }
     }
+    if (const JsonValue* games = root.Find("game_settings"); games && !ParseGameSettings(*games, m, error))
+        return std::nullopt;
     // Only changes what is shown, so a mistake in it costs that text, not the add-on.
     if (const JsonValue* l10n = root.Find("l10n")) ParseL10n(*l10n, m);
     return m;
@@ -650,6 +766,12 @@ AddonManifest LocalizedAddonManifest(const AddonManifest& m, const std::string& 
         if (!it->second.description.empty()) s.description = it->second.description;
         for (AddonSettingOption& o : s.options)
             if (auto ot = it->second.options.find(o.value); ot != it->second.options.end()) o.title = ot->second;
+    }
+    for (AddonGameSettings& g : out.game_settings) {
+        const auto it = t.games.find(g.game);
+        if (it == t.games.end()) continue;
+        if (!it->second.title.empty()) g.title = it->second.title;
+        if (!it->second.description.empty()) g.description = it->second.description;
     }
     return out;
 }
@@ -683,6 +805,22 @@ bool CheckAddonSettingValues(const AddonManifest& m, const JsonValue& values, st
         }
     }
     return true;
+}
+
+bool SameFileName(const std::string& a, const std::string& b) {
+    const std::wstring wa = WideFromUtf8(a), wb = WideFromUtf8(b);
+    return CompareStringOrdinal(wa.c_str(), static_cast<int>(wa.size()), wb.c_str(), static_cast<int>(wb.size()), TRUE) ==
+           CSTR_EQUAL;
+}
+
+bool AddonGameSwitchedOff(const AddonManifest& m, const std::string& exe, const JsonValue* stored) {
+    for (const AddonGameSettings& g : m.game_settings) {
+        if (!SameFileName(g.game, exe)) continue;
+        const JsonValue  values = AddonSettingValues(m, stored);
+        const JsonValue* on     = values.Find(g.switch_id);
+        return on && !on->b;
+    }
+    return false;
 }
 
 const AddonSetting* MissingRequiredSetting(const AddonManifest& m, const JsonValue& values) {

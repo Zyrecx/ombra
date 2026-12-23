@@ -11,6 +11,7 @@
 #pragma once
 
 #include "ombra/json.h"
+#include "ombra/marker.h"
 
 #include <cstdint>
 #include <map>
@@ -107,6 +108,7 @@ enum class AddonSettingKind {
     kDropdown,  // one of `options`' values
     kText,      // up to max_length bytes of text
     kInfo,      // a line of text the add-on shows; no value
+    kEvent,     // what a game's event does: "off", "marker" or "clip"; Ombra names the choices
 };
 struct AddonSettingOption {
     std::string value;  // what the add-on gets
@@ -119,9 +121,22 @@ struct AddonSetting {
     std::string                     description;
     JsonValue                       def;    // the default: a Bool, Number or String by kind; Null for info
     double                          min = 0, max = 0, step = 0;  // kNumber
-    std::vector<AddonSettingOption> options;                     // kDropdown
+    std::vector<AddonSettingOption> options;                     // kDropdown; kEvent: its fixed three, in English
     size_t                          max_length = 0;              // kText
     bool                            required = false;            // kText: blocks a run while empty
+    MarkerType                      marker = MarkerType::kGeneric;  // kEvent: the marker it places ("kind"),
+    bool                            important = false;              // and whether as an important one
+};
+
+// One of the add-on's games with settings of its own: shown together under the game, whose switch
+// Ombra itself obeys (switched off, the add-on doesn't start with that game).
+struct AddonGameSettings {
+    std::string              game;         // its exe, one of the manifest's "games"
+    std::string              title;        // the game's name, to show
+    std::string              name;         // `title` as declared, never translated: what the Games list calls it
+    std::string              description;  // what its settings come to; may be empty
+    std::string              switch_id;    // the kCheckbox setting that is the game's switch
+    std::vector<std::string> settings;     // ids of its other settings, in order
 };
 
 // One language's text for what Ombra shows from a manifest; an empty or missing string keeps the
@@ -134,6 +149,7 @@ struct AddonText {
     std::string                             name, description;
     std::map<std::string, std::string>      clip_actions;  // action id -> title
     std::map<std::string, AddonSettingText> settings;      // setting id -> text
+    std::map<std::string, AddonSettingText> games;         // a game's exe as declared -> text (no options)
 };
 
 struct AddonManifest {
@@ -151,7 +167,8 @@ struct AddonManifest {
     std::vector<AddonClipAction> clip_actions;  // non-empty exactly when kClipAction
     std::vector<std::string>     games;         // exe names or kAddonAnyGame; non-empty exactly when kGame
     std::vector<AddonSetting>    settings;
-    std::map<std::string, AddonText> l10n;      // language code ("pt-BR", "de") -> its text
+    std::vector<AddonGameSettings> game_settings;  // a setting is in at most one of them
+    std::map<std::string, AddonText> l10n;     // language code ("pt-BR", "de") -> its text
     // What parsing left out without refusing the manifest (an l10n entry that isn't valid text):
     // logged by whoever reads it.
     std::vector<std::string>     warnings;
@@ -167,6 +184,11 @@ JsonValue AddonSettingValues(const AddonManifest& m, const JsonValue* stored);
 // Whether `values` (an object) fits the declarations exactly: every key a valued setting, every
 // value of its kind and range. Settings left out take their default. False with `error` (one sentence).
 bool CheckAddonSettingValues(const AddonManifest& m, const JsonValue& values, std::string& error);
+// The same file name whatever its case, as Windows compares names (any script, unlike _stricmp).
+bool SameFileName(const std::string& a, const std::string& b);
+// Whether the user switched the add-on off for the game whose exe is named `exe` (any case), by
+// `stored` as above. A game without settings of its own has no switch.
+bool AddonGameSwitchedOff(const AddonManifest& m, const std::string& exe, const JsonValue* stored);
 // The first required setting `values` (AddonSettingValues') leaves empty, or null.
 const AddonSetting* MissingRequiredSetting(const AddonManifest& m, const JsonValue& values);
 

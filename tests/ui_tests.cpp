@@ -3430,6 +3430,15 @@ std::shared_ptr<CardContainer> FindContainerIn(const std::shared_ptr<Widget>& w,
     }
     return nullptr;
 }
+// Every T under `w`, in page order.
+template <class T>
+void FindAllIn(const std::shared_ptr<Widget>& w, std::vector<std::shared_ptr<T>>& out) {
+    if (auto t = std::dynamic_pointer_cast<T>(w)) out.push_back(t);
+    if (auto c = std::dynamic_pointer_cast<CardContainer>(w))
+        for (const auto& r : c->rows) FindAllIn(r, out);
+    if (auto f = std::dynamic_pointer_cast<FlexWidget>(w))
+        for (const auto& it : f->items) FindAllIn(it.widget, out);
+}
 std::shared_ptr<CardContainer> PageCard(const SettingsScreen& screen, const wchar_t* title) {
     for (const auto& w : screen.PageChildrenForTest()) {
         if (auto c = FindContainerIn(w, title)) return c;
@@ -6847,6 +6856,203 @@ TEST_CASE("ui: an add-on that comes with Ombra is tagged Official and offers no 
     CHECK_FALSE(row(L"Fake")->official);
     CHECK(row(L"Fake")->by == L"by Ombra");
     CHECK(has_more(*row(L"Fake")));
+}
+
+TEST_CASE("ui: an add-on's dropdown opens its menu, and an edit drops what the add-on no longer declares") {
+    FakeScreenHost host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    config.Set("addons", ombra::ParseJson(R"({"p":{"gone":1,"mode":"a"}})"));
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"p","state":"ready","name":"P","settings":[
+            {"id":"mode","type":"dropdown","title":"Mode","default":"a",
+             "options":[{"value":"a","title":"First"},{"value":"b","title":"Second"}]}]}]})");
+    screen.ApplyAddonsReply(&reply);
+    screen.SetActiveRail(kRailAddons);
+    screen.OpenAddonPage("p");
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+
+    std::shared_ptr<SelectControl> mode;
+    std::vector<std::shared_ptr<SettingRow>> rows;
+    for (const auto& w : screen.PageChildrenForTest()) FindAllIn<SettingRow>(w, rows);
+    for (const auto& r : rows)
+        if (r->title == L"Mode") mode = std::dynamic_pointer_cast<SelectControl>(r->controls.at(0));
+    REQUIRE(mode);
+    REQUIRE(mode->on_open);
+    mode->on_open(*mode);
+    CHECK(host.dropdown_options == std::vector<std::wstring>{L"First", L"Second"});
+    REQUIRE(host.dropdown_pick);
+    host.dropdown_pick(1);
+    // The engine refuses the whole edit over a setting it doesn't know.
+    CHECK(ombra::WriteJsonCompact(screen.StagedAddonValuesForTest()) == R"({"p":{"mode":"b"}})");
+}
+
+TEST_CASE("ui: a stored value an add-on no longer takes shows its default and goes with the next edit") {
+    FakeScreenHost host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    config.Set("addons", ombra::ParseJson(
+        R"({"p":{"gone":1,"mode":"old","kill":"all","amount":9,"fine":0.25,"key":"toolong","on":false},"q":{"gone":1}})"));
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"p","state":"ready","name":"P","settings":[
+            {"id":"mode","type":"dropdown","title":"Mode","default":"b",
+             "options":[{"value":"a","title":"First"},{"value":"b","title":"Second"}]},
+            {"id":"kill","type":"event","title":"Kill","default":"marker"},
+            {"id":"amount","type":"number","title":"Amount","default":1,"min":0,"max":2,"step":0.5},
+            {"id":"fine","type":"number","title":"Fine","default":0.5,"min":0,"max":1,"step":0.05},
+            {"id":"key","type":"text","title":"Key","default":"","max_length":4},
+            {"id":"on","type":"checkbox","title":"On","default":true}]},
+        {"addon":"q","state":"ready","name":"Q","settings":[{"id":"on","type":"checkbox","title":"On","default":true}]}]})");
+    screen.ApplyAddonsReply(&reply);
+    screen.SetActiveRail(kRailAddons);
+    screen.OpenAddonPage("p");
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+
+    auto row = [&](const wchar_t* title) {
+        std::vector<std::shared_ptr<SettingRow>> rows;
+        for (const auto& w : screen.PageChildrenForTest()) FindAllIn<SettingRow>(w, rows);
+        for (const auto& r : rows)
+            if (r->title == title) return r;
+        return std::shared_ptr<SettingRow>();
+    };
+    REQUIRE(row(L"Mode"));
+    CHECK(std::dynamic_pointer_cast<SelectControl>(row(L"Mode")->controls.at(0))->selected == 1);
+    REQUIRE(row(L"Kill"));
+    CHECK(std::dynamic_pointer_cast<SegmentedControl>(row(L"Kill")->controls.at(0))->selected == 1);
+    CHECK_FALSE(row(L"Kill")->faded);
+    REQUIRE(row(L"Amount"));
+    CHECK(std::dynamic_pointer_cast<SliderControl>(row(L"Amount")->controls.at(0))->value == 1.0);
+
+    // An edit sends only what the engine takes; undone, nothing is left to save.
+    screen.StageAddonValueForTest("p", "on", JsonValue::MakeBool(true));
+    CHECK(ombra::WriteJsonCompact(screen.StagedAddonValuesForTest().Find("p") ? *screen.StagedAddonValuesForTest().Find("p")
+                                                                              : JsonValue{}) == R"({"fine":0.25,"on":true})");
+    CHECK(screen.HasPendingChangesForTest());
+    screen.StageAddonValueForTest("p", "on", JsonValue::MakeBool(false));
+    CHECK_FALSE(screen.HasPendingChangesForTest());
+
+    // Nor after a Reset where nothing stored was of use.
+    screen.OpenAddonPage("q");
+    screen.StageAddonValueForTest("q", "on", JsonValue::MakeBool(false));
+    CHECK(screen.HasPendingChangesForTest());
+    const auto card = PageCard(screen, L"Settings");
+    REQUIRE(card);
+    std::dynamic_pointer_cast<ButtonControl>(card->actions.at(0))->on_click();
+    CHECK_FALSE(screen.HasPendingChangesForTest());
+}
+
+TEST_CASE("ui: an add-on's games are cards of their own, folded, locked while switched off") {
+    FakeScreenHost host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    config.Set("addons", ombra::ParseJson(R"({"events":{"kill":"clip","goal":"off","volume":2}})"));
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"events","state":"ready","name":"Events","scopes":["clips"],"games":["Shooter","Racer"],"settings":[
+            {"id":"shooter","type":"checkbox","title":"Shooter","default":true},
+            {"id":"kill","type":"event","title":"Kill","default":"marker","kind":"kill","important":true},
+            {"id":"death","type":"event","title":"Death","default":"off"},
+            {"id":"note","type":"info","title":"Ranked matches only"},
+            {"id":"racer","type":"checkbox","title":"Racer","default":true},
+            {"id":"goal","type":"event","title":"Goal","default":"marker"},
+            {"id":"volume","type":"number","title":"Volume","default":1,"min":0,"max":3,"step":1}],
+         "game_settings":[
+            {"game":"shooter.exe","title":"Shooter","switch":"shooter","settings":["kill","death","note"]},
+            {"game":"racer.exe","title":"Racer","switch":"racer","settings":["goal"]},
+            {"game":"odd.exe","title":"Odd","switch":"nothing","settings":[]}]}]})");
+    screen.ApplyAddonsReply(&reply);
+    screen.SetActiveRail(kRailAddons);
+    screen.OpenAddonPage("events");
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+
+    // Built afresh by every change, so looked up each time.
+    auto rows = [&] {
+        std::vector<std::shared_ptr<GameSettingsRow>> out;
+        for (const auto& w : screen.PageChildrenForTest()) FindAllIn<GameSettingsRow>(w, out);
+        return out;
+    };
+    auto header = [&] {
+        std::vector<std::shared_ptr<AddonRow>> out;
+        for (const auto& w : screen.PageChildrenForTest()) FindAllIn<AddonRow>(w, out);
+        REQUIRE(out.size() == 1);
+        return out[0];
+    };
+    auto staged = [&](const char* id) -> const JsonValue* {
+        static JsonValue all;
+        all = screen.StagedAddonValuesForTest();
+        const JsonValue* events = all.Find("events");
+        return events ? events->Find(id) : nullptr;
+    };
+    REQUIRE(rows().size() == 2);  // the one whose switch isn't declared is left out
+    CHECK_FALSE(rows()[0]->open);
+    CHECK(rows()[0]->rows.empty());
+    CHECK(rows()[0]->summary == L"1 clipped, 1 off");
+    CHECK(rows()[1]->summary == L"1 off");
+    CHECK(header()->status == L"Runs while you play Shooter, Racer");
+
+    // Open: a row per event, and a Reset that leaves the other game and the page's own settings.
+    rows()[0]->on_toggle();
+    REQUIRE(rows()[0]->open);
+    CHECK_FALSE(rows()[1]->open);
+    REQUIRE(rows()[0]->rows.size() == 3);  // its line of text too, there and not in Settings
+    auto kill = [&] {
+        const auto row = std::dynamic_pointer_cast<SettingRow>(rows()[0]->rows[0]);
+        REQUIRE(row);
+        const auto seg = std::dynamic_pointer_cast<SegmentedControl>(row->controls.at(0));
+        REQUIRE(seg);
+        return seg;
+    };
+    CHECK(kill()->selected == 2);
+    // Each with the marker a clip's timeline would show, pale while it places none.
+    auto row = [&](size_t i) { return std::dynamic_pointer_cast<SettingRow>(rows()[0]->rows.at(i)); };
+    CHECK(row(0)->mark == IconType::Kill);
+    CHECK(row(0)->mark_important);
+    CHECK_FALSE(row(0)->faded);
+    CHECK(row(1)->mark == IconType::MarkerGeneric);
+    CHECK(row(1)->faded);
+    kill()->on_change(0);
+    CHECK(row(0)->faded);
+    REQUIRE(staged("kill"));
+    CHECK(staged("kill")->str == "off");
+    CHECK(rows()[0]->summary == L"2 off");
+    CHECK(rows()[0]->open);  // an edit rebuilds the page, folded as it was
+    rows()[0]->reset->on_click();
+    CHECK_FALSE(staged("kill"));
+    REQUIRE(staged("goal"));
+    CHECK(staged("goal")->str == "off");
+    CHECK(staged("volume"));
+    CHECK_FALSE(rows()[0]->reset->enabled);
+
+    // Off: its choices stay and can't be changed, and the add-on no longer runs with it.
+    kill()->on_change(2);
+    rows()[0]->on->on_change(false);
+    CHECK(rows()[0]->summary == L"Off");
+    CHECK(rows()[0]->open);
+    CHECK_FALSE(kill()->enabled);
+    CHECK(kill()->selected == 2);
+    CHECK_FALSE(rows()[0]->reset->enabled);
+    CHECK(rows()[0]->on->enabled);
+    CHECK(header()->status == L"Runs while you play Racer");
+    rows()[1]->on->on_change(false);
+    CHECK(header()->status == L"All its games are off");
+
+    // The setting no game has keeps the Settings card, whose Reset leaves the games alone.
+    const auto card = PageCard(screen, L"Settings");
+    REQUIRE(card);
+    CHECK(card->rows.size() == 1);
+    REQUIRE(card->actions.size() == 1);
+    std::dynamic_pointer_cast<ButtonControl>(card->actions[0])->on_click();
+    CHECK_FALSE(staged("volume"));
+    REQUIRE(staged("kill"));
+    CHECK(staged("kill")->str == "clip");
+    REQUIRE(staged("shooter"));
+    CHECK_FALSE(staged("shooter")->b);
+
+    // Folded again the next time the page is opened.
+    screen.OpenAddonPage("events");
+    CHECK_FALSE(rows()[0]->open);
 }
 
 TEST_CASE("ui: a catalog add-on's Update by itself stages as addon_set_updates, and Check now reports") {

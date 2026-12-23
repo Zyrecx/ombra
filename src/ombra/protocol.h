@@ -327,7 +327,11 @@
 //                       "clip_actions":[title], "games":[name to show, "*" for any],
 //                       "scopes":[name], "settings":[{"id", "type", "title", "description"?,
 //                       "default", "min"/"max"/"step" | "options":[{"value", "title"}] |
-//                       "max_length"/"required"}]}]}
+//                       "max_length"/"required" | "kind"/"important" (an event's marker)}],
+//                       "game_settings"?:[{"game" (its exe), "title", "description"?, "switch" (the
+//                       id of its checkbox), "settings":[id], "icon"? (a local image or exe)}]}]}
+//                      A setting's "type": "checkbox", "number", "dropdown", "text", "info" or
+//                      "event" (value "off", "marker" or "clip"; the page names them).
 //                      Bundled and installed add-ons, then the linked developer's while developer.addons is
 //                      on; text in ui.language. "state": "ready", "outdated" (made for an API version
 //                      this Ombra no longer speaks: no switch, only an update helps; dev: "error" says why),

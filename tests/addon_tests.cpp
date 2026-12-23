@@ -209,7 +209,81 @@ TEST_CASE("addons settings: a manifest declares them, strictly") {
     CHECK(refused(R"({"id":"x","type":"dropdown","title":"X","options":[{"value":"a","title":"A"}],"default":"b"})"));
     CHECK(refused(R"({"id":"x","type":"text","title":"X","max_length":2000})"));
     CHECK(refused(R"({"id":"x","type":"text","title":"X","max_length":4,"default":"toolong"})"));
+    CHECK(refused(R"({"id":"x","type":"event","title":"X","default":"off","kind":"clip_saved"})"));  // Ombra's own
+    CHECK(refused(R"({"id":"x","type":"event","title":"X","default":"off","important":1})"));
     CHECK(refused(R"({"id":"x","type":"checkbox","title":"X","default":true},{"id":"x","type":"checkbox","title":"Y","default":true})"));
+}
+
+namespace {
+
+// A manifest for two games, the first with settings of its own (`own`: its "game_settings" entries).
+std::string GameManifest(const std::string& own, const std::string& rest = "") {
+    return R"({"id":"events","name":"Events","version":"1.0.0","author":"Ombra","api":1,"entry":"e.exe",)"
+           R"("triggers":["game"],"games":["Shooter.exe","other.exe"],"settings":[)"
+           R"({"id":"shooter","type":"checkbox","title":"Shooter","default":true},)"
+           R"({"id":"kill","type":"event","title":"Kill","default":"marker","kind":"kill","important":true},)"
+           R"({"id":"win","type":"event","title":"Win","default":"off"},)"
+           R"({"id":"other","type":"checkbox","title":"Other","default":false}],"game_settings":[)" + own + "]" + rest + "}";
+}
+constexpr char kShooter[] = R"({"game":"shooter.exe","title":"Shooter","description":"Help","switch":"shooter","settings":["kill","win"]})";
+
+}  // namespace
+
+TEST_CASE("addons settings: a game has its own, with a switch") {
+    std::string error;
+    const std::optional<AddonManifest> m = Parse(GameManifest(kShooter,
+        R"(,"l10n":{"de":{"game_settings":{"Shooter.exe":{"title":"Schuss","description":"Hilfe"},"gone.exe":{"title":"X"}}}})"), &error);
+    REQUIRE_MESSAGE(m, error);
+    REQUIRE(m->game_settings.size() == 1);
+    CHECK(m->game_settings[0].switch_id == "shooter");
+    CHECK(m->game_settings[0].settings == std::vector<std::string>{"kill", "win"});
+    CHECK(m->warnings.size() == 1);  // gone.exe
+    CHECK(m->settings[1].marker == MarkerType::kKill);
+    CHECK(m->settings[1].important);
+    CHECK(m->settings[2].marker == MarkerType::kGeneric);
+    CHECK_FALSE(m->settings[2].important);
+    const AddonManifest de = LocalizedAddonManifest(*m, "de");
+    CHECK(de.game_settings[0].title == "Schuss");
+    CHECK(de.game_settings[0].name == "Shooter");
+    CHECK(de.game_settings[0].description == "Hilfe");
+
+    // An event takes its three values only, a dropdown's stored one among them.
+    CHECK(CheckAddonSettingValues(*m, ParseJson(R"({"kill":"clip","win":"marker"})"), error));
+    CHECK_FALSE(CheckAddonSettingValues(*m, ParseJson(R"({"kill":"save"})"), error));
+    CHECK_FALSE(CheckAddonSettingValues(*m, ParseJson(R"({"kill":true})"), error));
+
+    const JsonValue off = ParseJson(R"({"shooter":false})"), odd = ParseJson(R"({"shooter":"no"})");
+    CHECK_FALSE(AddonGameSwitchedOff(*m, "SHOOTER.exe", nullptr));
+    CHECK(AddonGameSwitchedOff(*m, "SHOOTER.exe", &off));
+    CHECK_FALSE(AddonGameSwitchedOff(*m, "shooter.exe", &odd));
+    CHECK_FALSE(AddonGameSwitchedOff(*m, "other.exe", &off));
+    CHECK(SameFileName("\xc3\x89" "den.exe", "\xc3\xa9" "den.EXE"));
+
+    // A required setting of one game would hold the add-on back from the others.
+    const std::string required =
+        R"({"id":"events","name":"Events","version":"1.0.0","author":"Ombra","api":1,"entry":"e.exe","triggers":["game"],)"
+        R"("games":["shooter.exe"],"settings":[{"id":"shooter","type":"checkbox","title":"Shooter","default":true},)"
+        R"({"id":"key","type":"text","title":"Key","required":true}],)"
+        R"("game_settings":[{"game":"shooter.exe","title":"X","switch":"shooter","settings":["key"]}]})";
+    CHECK_FALSE(Parse(required, &error));
+    CHECK(error.find("required") != std::string::npos);
+
+    for (const char* bad : {
+             R"({"game":"*","title":"X","switch":"shooter"})",
+             R"({"game":"third.exe","title":"X","switch":"shooter"})",
+             R"({"game":"shooter.exe","switch":"shooter"})",                                          // no title
+             R"({"game":"shooter.exe","title":"X"})",                                                 // no switch
+             R"({"game":"shooter.exe","title":"X","switch":"kill"})",                                 // no checkbox
+             R"({"game":"shooter.exe","title":"X","switch":"shooter","settings":["nope"]})",
+             R"({"game":"shooter.exe","title":"X","switch":"shooter","settings":["shooter"]})",
+             R"({"game":"shooter.exe","title":"X","switch":"shooter","settings":"kill"})",
+             R"({"game":"shooter.exe","title":"X","switch":"shooter"},{"game":"SHOOTER.EXE","title":"X","switch":"other"})",
+             R"({"game":"shooter.exe","title":"X","switch":"shooter","settings":["kill"]},{"game":"other.exe","title":"X","switch":"other","settings":["kill"]})",
+             "7"}) {
+        error.clear();
+        CHECK_FALSE_MESSAGE(Parse(GameManifest(bad), &error), bad);
+        CHECK_FALSE(error.empty());
+    }
 }
 
 TEST_CASE("addons settings: values are the stored ones that still fit, else the defaults") {
@@ -723,6 +797,45 @@ TEST_CASE("addons host: turning a game add-on off ends it, and on starts it agai
     CHECK(rig.End(2)->exit_code == 3);
     Sleep(200);
     CHECK(rig.host.Running() == 0);  // not again for this game
+}
+
+namespace {
+bool FileSoon(const std::wstring& path, bool there);
+}
+
+TEST_CASE("addons host: a game switched off in an add-on's settings doesn't start it") {
+    const ContainerCleanup cleanup{"stub-own"};
+    const FakeSteam        steam(L"host-own");
+    const InstalledAddon   addon = InstallStub("stub-own", "game\nOmbra-Test-Game.exe\n", false,
+        R"("triggers":["game"],"games":["ombra-test-game.exe"],"scopes":["clips","cs2_data"],)"
+        R"("settings":[{"id":"on","type":"checkbox","title":"On","default":true}],)"
+        R"("game_settings":[{"game":"ombra-test-game.exe","title":"Test","switch":"on"}])");
+    HostRig     rig;
+    std::string error;
+    rig.host.SetStoredSettings(ParseJson(R"({"stub-own":{"on":false}})"));
+    REQUIRE(ApproveAddon(addon, error));
+    rig.host.Scan();
+    REQUIRE(FileSoon(steam.Config("stub-own"), true));
+    FakeGame game;
+    rig.host.SetGame(game.exe, "Test Game", game.pi.dwProcessId);
+    Sleep(300);
+    CHECK(rig.host.Running() == 0);
+    // Saved while the game runs: on starts it, off ends it, on starts it again.
+    rig.host.SettingsSaved("stub-own", JsonValue{});
+    REQUIRE(RunningSoon(rig.host, 1));
+    Sleep(500);  // it says hello first, or it would end before it listens
+    rig.host.SettingsSaved("stub-own", ParseJson(R"({"on":false})"));
+    const std::optional<AddonRunEnd> end = rig.End(0);
+    REQUIRE(end);
+    CHECK(end->cancelled);
+    Sleep(200);
+    CHECK(rig.host.Running() == 0);
+    CHECK(fs::exists(steam.Config("stub-own")));  // the file is the whole add-on's
+    rig.host.SettingsSaved("stub-own", JsonValue{});
+    CHECK(RunningSoon(rig.host, 1));
+    game.Quit();
+    CHECK(rig.End(1));
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-own", error), error);
 }
 
 TEST_CASE("addons host: a game add-on that ignores its game's end is ended") {

@@ -49,13 +49,13 @@ bool Control::OnMouseUp(D2D1_POINT_2F) {
 
 D2D1_SIZE_F SwitchControl::Measure(const LayoutConstraints&, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
-    return D2D1::SizeF(z.switch_w() * ctx.dpi_scale, z.control_sm() * ctx.dpi_scale);
+    return D2D1::SizeF((large ? z.switch_lg_w() : z.switch_w()) * ctx.dpi_scale, z.control_sm() * ctx.dpi_scale);
 }
 
 void SwitchControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     if (!visible) return;
     const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
-    const float w = t.size.switch_w() * s, h = t.size.switch_h() * s;
+    const float w = (large ? t.size.switch_lg_w() : t.size.switch_w()) * s, h = (large ? t.size.switch_lg_h() : t.size.switch_h()) * s;
     const D2D1_RECT_F r = RowBox(bounds, bounds.left, w, h);
     const ColorRoles& c = t.color;
     const float hv = Hover(), rad = t.size.radius_full(h, s);

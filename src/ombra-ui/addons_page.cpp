@@ -9,12 +9,15 @@
 
 #include "ombra-ui/screens.h"
 
+#include "ombra-ui/marker_icon.h"
+
 #include "ombra/brand.h"
 #include "ombra/i18n.h"
 #include "ombra/log.h"
 #include "ombra/util.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace ombra_ui {
 
@@ -83,15 +86,40 @@ std::wstring NeedsOmbraText(const std::wstring& version) {
                            : ombra::TrF(L"Needs " OMBRA_PRODUCT_NAME " {0} or newer", {version});
 }
 
-// What a declared setting holds: the stored value when it fits the type, else the default.
-const JsonValue* ValueOf(const JsonValue& values, const AddonView::Setting& s) {
-    if (const auto* v = values.Find(s.id)) {
-        const bool fits = (s.type == "checkbox" && v->type == JsonValue::Type::Bool) ||
-                          (s.type == "number" && v->type == JsonValue::Type::Number) ||
-                          ((s.type == "dropdown" || s.type == "text") && v->type == JsonValue::Type::String);
-        if (fits) return v;
+// Whether the engine takes `v` for `s`: addon_manifest.cpp's FitsSetting, over the reply's declarations.
+bool Fits(const AddonView::Setting& s, const JsonValue& v) {
+    if (s.type == "checkbox") return v.type == JsonValue::Type::Bool;
+    if (s.type == "number") {
+        if (v.type != JsonValue::Type::Number || v.num < s.min || v.num > s.max) return false;
+        const double steps = s.step > 0 ? (v.num - s.min) / s.step : 0.0;
+        return std::abs(steps - std::round(steps)) < 1e-6;
     }
-    return &s.def;
+    if (v.type != JsonValue::Type::String) return false;
+    if (s.type == "event") return v.str == "off" || v.str == "marker" || v.str == "clip";
+    if (s.type == "dropdown")
+        return std::any_of(s.options.begin(), s.options.end(), [&](const auto& o) { return o.first == v.str; });
+    if (s.type == "text")
+        return (!s.max_length || v.str.size() <= s.max_length) &&
+               std::none_of(v.str.begin(), v.str.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; });
+    return false;
+}
+
+// What a declared setting holds: the stored value when it fits, else the default the add-on gets.
+const JsonValue* ValueOf(const JsonValue& values, const AddonView::Setting& s) {
+    const JsonValue* v = values.Find(s.id);
+    return v && Fits(s, *v) ? v : &s.def;
+}
+
+const AddonView::Setting* FindSetting(const AddonView& a, const std::string& id) {
+    const auto it = std::find_if(a.settings.begin(), a.settings.end(), [&](const AddonView::Setting& s) { return s.id == id; });
+    return it == a.settings.end() ? nullptr : &*it;
+}
+
+// Whether a game's own switch is on, as the staged values stand.
+bool GameOn(const AddonView& a, const AddonView::Game& g, const JsonValue& values) {
+    const AddonView::Setting* s = FindSetting(a, g.switch_id);
+    const JsonValue*          v = s ? ValueOf(values, *s) : nullptr;
+    return !v || v->type != JsonValue::Type::Bool || v->b;
 }
 
 // Required text settings left empty, as the staged values stand: the first one's title.
@@ -156,9 +184,25 @@ void SettingsScreen::ApplyAddonsReply(const JsonValue* resp) {
                     s.step = Num(d, "step");
                     s.max_length = static_cast<size_t>((std::max)(0.0, Num(d, "max_length")));
                     s.required = Flag(d, "required");
+                    if (s.type == "event")
+                        s.marker = MarkerIcon(ombra::ParseMarkerType(Narrow(d, "kind")).value_or(ombra::MarkerType::kGeneric));
+                    s.important = Flag(d, "important");
                     if (const auto* opts = d.Find("options"); opts && opts->type == JsonValue::Type::Array)
                         for (const auto& op : opts->arr) s.options.emplace_back(Narrow(op, "value"), Wide(op, "title"));
                     a.settings.push_back(std::move(s));
+                }
+            }
+            if (const auto* own = o.Find("game_settings"); own && own->type == JsonValue::Type::Array) {
+                for (const auto& d : own->arr) {
+                    AddonView::Game g;
+                    g.exe = Narrow(d, "game");
+                    g.switch_id = Narrow(d, "switch");
+                    if (g.exe.empty() || !FindSetting(a, g.switch_id)) continue;
+                    g.title = Wide(d, "title");
+                    g.description = Wide(d, "description");
+                    g.icon = Wide(d, "icon");
+                    for (const std::wstring& s : Strings(d, "settings")) g.settings.push_back(ombra::NarrowUtf8(s));
+                    a.game_settings.push_back(std::move(g));
                 }
             }
             addons_.push_back(std::move(a));
@@ -207,15 +251,23 @@ JsonValue SettingsScreen::AddonsPatch(const JsonValue& staged) const {
     auto known = [&](const std::string& id) {
         return !listed || std::any_of(addons_.begin(), addons_.end(), [&](const AddonView& a) { return a.id == id; });
     };
+    // Stored values the add-on no longer takes are no difference: an edit drops them on its way.
+    auto fitting = [&](const std::string& id, JsonValue values) {
+        DropUnfit(id, values);
+        return values;
+    };
     if (staged.type == JsonValue::Type::Object)
         for (const auto& [id, values] : staged.obj) {
+            if (!known(id)) continue;
             const JsonValue* was = saved_obj ? saved->Find(id) : nullptr;
-            if ((!was || !ombra::JsonEquals(*was, values)) && known(id)) patch.Set(id, values);
+            JsonValue        now = fitting(id, values);
+            if (!was || !ombra::JsonEquals(fitting(id, *was), now)) patch.Set(id, std::move(now));
         }
     if (saved_obj)
         for (const auto& [id, values] : saved->obj) {
-            (void)values;
-            if ((staged.type != JsonValue::Type::Object || !staged.Find(id)) && known(id)) patch.Set(id, JsonValue{});
+            if ((staged.type == JsonValue::Type::Object && staged.Find(id)) || !known(id)) continue;
+            const JsonValue was = fitting(id, values);
+            if (was.type != JsonValue::Type::Object || !was.obj.empty()) patch.Set(id, JsonValue{});
         }
     return patch;
 }
@@ -237,10 +289,22 @@ void SettingsScreen::StageAddonValues(const JsonValue& all) {
     ApplySettingChange(spec, all);
 }
 
+// Leaves out what is stored for settings `addon` no longer has, and values its settings no longer
+// take: the engine refuses the whole edit over one.
+void SettingsScreen::DropUnfit(const std::string& addon, JsonValue& values) const {
+    const auto a = std::find_if(addons_.begin(), addons_.end(), [&](const AddonView& v) { return v.id == addon; });
+    if (a == addons_.end()) return;
+    std::erase_if(values.obj, [&](const auto& kv) {
+        const AddonView::Setting* s = FindSetting(*a, kv.first);
+        return !s || !Fits(*s, kv.second);
+    });
+}
+
 void SettingsScreen::StageAddonValue(const std::string& addon, const std::string& setting, JsonValue value) {
     JsonValue all = StagedAddonValues();
     JsonValue mine = JsonValue::MakeObject();
     if (const auto* cur = all.Find(addon); cur && cur->type == JsonValue::Type::Object) mine = *cur;
+    DropUnfit(addon, mine);
     mine.Set(setting, std::move(value));
     all.Set(addon, std::move(mine));
     StageAddonValues(all);
@@ -520,6 +584,8 @@ std::shared_ptr<TextFieldControl> SettingsScreen::FocusedAddonTextField() const 
 
 void SettingsScreen::OpenAddonPage(const std::string& id) {
     addon_page_ = id;
+    addon_open_games_.clear();
+    addon_access_open_ = false;
     addon_text_edit_.reset();
     scroll_area_.scroll_y = 0;
     RebuildGroupRows(current_dpi_scale_);
@@ -580,9 +646,20 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
         row->status = ombra::TrF(L"In a clip's menu: {0}", {JoinList(a.clip_actions)});
         row->tone = Tone::Good;
     } else if (!a.games.empty()) {
-        row->status = AnyGame(a.games) ? std::wstring(Tr(L"Runs while you play any game"))
-                                       : ombra::TrF(L"Runs while you play {0}", {JoinList(a.games)});
-        row->tone = Tone::Good;
+        // Less the games switched off on its page: it doesn't start with those.
+        std::vector<std::wstring> games = a.games;
+        for (const AddonView::Game& g : a.game_settings) {
+            if (GameOn(a, g, values)) continue;
+            // One entry: another of its games can have the same title.
+            if (const auto it = std::find(games.begin(), games.end(), g.title); it != games.end()) games.erase(it);
+        }
+        if (games.empty()) {
+            row->status = Tr(L"All its games are off");
+        } else {
+            row->status = AnyGame(games) ? std::wstring(Tr(L"Runs while you play any game"))
+                                         : ombra::TrF(L"Runs while you play {0}", {JoinList(games)});
+            row->tone = Tone::Good;
+        }
     } else {
         row->status = Tr(L"On");
         row->tone = Tone::Good;
@@ -599,8 +676,47 @@ AccessCard::Line ScopeLine(const std::string& scope) {
     if (scope == "clip_read") return {IconType::Film, Tr(L"Read the clip you use it on")};
     if (scope == "clip_write") return {IconType::Plus, Tr(L"Save a new clip made from it, beside it in Clips")};
     if (scope == "progress") return {IconType::Bell, Tr(L"Show its progress while it works")};
-    if (scope == "cs2_data") return {IconType::Eye, Tr(L"Read your live Counter-Strike 2 match. " OMBRA_PRODUCT_NAME " adds a small config file to the Counter-Strike 2 folder for this")};
+    if (scope == "cs2_data") return {IconType::Eye, Tr(L"Read your live Counter-Strike 2 match. " OMBRA_PRODUCT_NAME " keeps a small config file in the Counter-Strike 2 folder for this, and removes it when you turn the add-on off")};
     return {IconType::Alert, ombra::WideFromUtf8(scope)};  // a newer engine's scope: its name, not nothing
+}
+
+std::wstring KeptApart() {
+    return Tr(L"Kept apart: it reaches only what is listed here, not your other files, programs or games.");
+}
+
+// "What it can do" on an installed add-on's page: its permissions, then when it runs.
+std::shared_ptr<AccessLines> MakeAccessLines(const AddonView& a) {
+    auto list = std::make_shared<AccessLines>();
+    for (const std::string& s : a.scopes) list->lines.push_back(ScopeLine(s));
+    for (const std::wstring& c : a.clip_actions)
+        list->lines.push_back({IconType::Play, ombra::TrF(L"Runs when you pick “{0}” on a clip", {c})});
+    if (!a.games.empty())
+        list->lines.push_back({IconType::Gamepad2,
+                               !a.clip_actions.empty() ? (AnyGame(a.games) ? std::wstring(Tr(L"Runs while you play any game"))
+                                                                           : ombra::TrF(L"Runs while you play {0}", {JoinList(a.games)}))
+                               : AnyGame(a.games)      ? std::wstring(Tr(L"Runs only while you play a game"))
+                                                       : std::wstring(Tr(L"Runs only while you play a game it covers"))});
+    if (!a.full_access) list->kept = KeptApart();
+    return list;
+}
+
+// What a game's events come to, folded: "5 marked, 1 clipped, 1 off".
+std::wstring EventSummary(const AddonView& a, const AddonView::Game& g, const JsonValue& values) {
+    if (!GameOn(a, g, values)) return Tr(L"Off");
+    size_t marked = 0, clipped = 0, off = 0;
+    for (const std::string& id : g.settings) {
+        const AddonView::Setting* s = FindSetting(a, id);
+        if (!s || s->type != "event") continue;
+        const JsonValue* v = ValueOf(values, *s);
+        if (v->str == "clip") ++clipped;
+        else if (v->str == "marker") ++marked;
+        else ++off;
+    }
+    std::vector<std::wstring> parts;
+    if (marked) parts.push_back(ombra::TrNF(marked, L"{0} marked", L"{0} marked", {std::to_wstring(marked)}));
+    if (clipped) parts.push_back(ombra::TrNF(clipped, L"{0} clipped", L"{0} clipped", {std::to_wstring(clipped)}));
+    if (off) parts.push_back(ombra::TrNF(off, L"{0} off", L"{0} off", {std::to_wstring(off)}));
+    return JoinList(parts);
 }
 
 }  // namespace
@@ -673,7 +789,7 @@ std::shared_ptr<Widget> SettingsScreen::MakeAddonAccessCard() {
     if (!o.link.empty() || list)
         card->sections.push_back({Tr(L"UPDATES"), {{IconType::Replay, Tr(L"Its new releases wait for you to press Update: nobody checks them")}}, true});
     if (!o.full_access)
-        card->kept = Tr(L"Kept apart: it reaches only what is listed here, not your other files, programs or games.");
+        card->kept = KeptApart();
     card->error = addon_offer_error_;
     if (addon_offer_reveal_) {
         reveal_ = card;
@@ -1008,7 +1124,8 @@ void SettingsScreen::BuildAddonSettingsPage(const AddonView& a) {
     sec.name = L"Add-on";
     const JsonValue all = StagedAddonValues();
     const JsonValue* mine_p = all.Find(a.id);
-    const JsonValue mine = mine_p && mine_p->type == JsonValue::Type::Object ? *mine_p : JsonValue::MakeObject();
+    JsonValue mine = mine_p && mine_p->type == JsonValue::Type::Object ? *mine_p : JsonValue::MakeObject();
+    DropUnfit(a.id, mine);
 
     auto back = std::make_shared<LinkControl>();
     back->id = "addons-back";
@@ -1021,117 +1138,211 @@ void SettingsScreen::BuildAddonSettingsPage(const AddonView& a) {
     {
         auto card = std::make_shared<CardContainer>();
         auto row = MakeAddonRow(a, mine, addon_switches_);
+        row->chevron_gap = !a.game_settings.empty();
         if (a.Switchable()) {
             auto sw = std::make_shared<SwitchControl>();
             sw->id = "addon:" + a.id;
+            sw->large = !a.game_settings.empty();  // as the games' under it
             const auto st = addon_switches_.find(a.id);
             sw->on = st != addon_switches_.end() ? st->second : a.Enabled();
             sw->on_change = [this, a](bool on) { StageAddonSwitch(a, on); };
             row->controls.push_back(sw);
         }
         card->rows.push_back(row);
+        if (auto access = MakeAccessLines(a); !access->lines.empty()) {
+            auto fold = std::make_shared<FoldRow>();
+            fold->id = "addon-access";
+            fold->title = a.full_access ? Tr(L"What it says it does") : Tr(L"What it can do");
+            fold->open = addon_access_open_;
+            fold->on_toggle = [this] {
+                addon_access_open_ = !addon_access_open_;
+                RebuildGroupRows(current_dpi_scale_);
+                if (host_) host_->RequestRepaint();
+            };
+            card->rows.push_back(fold);
+            if (addon_access_open_) card->rows.push_back(access);
+        }
         sec.AddRow(card);
     }
 
+    std::vector<std::wstring> missing_icons;
+    std::set<std::string> in_a_game;
+    for (const AddonView::Game& g : a.game_settings) {
+        in_a_game.insert(g.switch_id);
+        in_a_game.insert(g.settings.begin(), g.settings.end());
+        auto card = std::make_shared<CardContainer>();
+        card->rows.push_back(MakeAddonGameRow(a, g, mine, missing_icons));
+        sec.AddRow(card);
+    }
+    FetchGameIcons(std::move(missing_icons), IconPixels(Sizes{}.control_lg()));
+
+    // The settings no game has.
     auto card = std::make_shared<CardContainer>();
     card->title = Tr(L"Settings");
-    auto reset = std::make_shared<ButtonControl>();
-    reset->label = Tr(L"Reset to defaults");
-    reset->enabled = mine_p != nullptr;
-    reset->on_click = [this, id = a.id] {
-        addon_text_edit_.reset();
-        JsonValue staged = StagedAddonValues();
-        std::erase_if(staged.obj, [&](const auto& kv) { return kv.first == id; });
-        StageAddonValues(staged);
-    };
-    card->actions = {reset};
-
-    for (const auto& s : a.settings) {
-        if (s.type == "info") {
-            auto info = std::make_shared<InfoLine>();
-            info->text = s.title;
-            card->rows.push_back(info);
-            continue;
-        }
-        const JsonValue* v = ValueOf(mine, s);
-        auto row = std::make_shared<SettingRow>();
-        row->title = s.title;
-        row->help = s.description;
-        const std::string addon = a.id, setting = s.id;
-        if (s.type == "checkbox") {
-            auto sw = std::make_shared<SwitchControl>();
-            sw->id = "addon:" + addon + ":" + setting;
-            sw->on = v && v->type == JsonValue::Type::Bool && v->b;
-            sw->on_change = [this, addon, setting](bool on) { StageAddonValue(addon, setting, JsonValue::MakeBool(on)); };
-            row->controls.push_back(sw);
-        } else if (s.type == "number") {
-            auto sl = std::make_shared<SliderControl>();
-            sl->id = "addon:" + addon + ":" + setting;
-            sl->min = s.min;
-            sl->max = s.max;
-            sl->step = s.step;
-            sl->value = v && v->type == JsonValue::Type::Number ? v->num : s.min;
-            sl->on_change = [this, addon, setting](double x) { StageAddonValue(addon, setting, JsonValue::MakeNum(x)); };
-            row->controls.push_back(sl);
-        } else if (s.type == "dropdown") {
-            auto sel = std::make_shared<SelectControl>();
-            sel->id = "addon:" + addon + ":" + setting;
-            std::vector<std::string> values;
-            for (const auto& [value, title] : s.options) {
-                sel->options.push_back(title.empty() ? ombra::WideFromUtf8(value) : title);
-                values.push_back(value);
-                if (v && v->type == JsonValue::Type::String && v->str == value) sel->selected = static_cast<int>(values.size()) - 1;
-            }
-            sel->on_change = [this, addon, setting, values](int i) {
-                if (i >= 0 && i < static_cast<int>(values.size())) StageAddonValue(addon, setting, JsonValue::MakeStr(values[i]));
-            };
-            row->controls.push_back(sel);
-        } else if (s.type == "text") {
-            auto field = std::make_shared<TextFieldControl>();
-            field->id = "addon:" + addon + ":" + setting;
-            field->text = v && v->type == JsonValue::Type::String ? ombra::WideFromUtf8(v->str) : std::wstring();
-            field->placeholder = s.required ? Tr(L"Required") : std::wstring();
-            // What the engine would refuse never gets typed: control characters, past max_length bytes.
-            field->accept_char = [](wchar_t c) { return c >= 0x20 && c != 0x7f; };
-            field->width_dip = 260.0f;
-            field->max_length = s.max_length;  // characters; the bytes are checked below
-            if (addon_text_edit_ && addon_text_edit_->field_id == field->id) {
-                field->focused = true;
-                field->SetCaret(addon_text_edit_->caret);
-            }
-            addon_text_fields_.push_back(field);
-            const size_t max_bytes = s.max_length;
-            const std::wstring built = field->text;
-            const size_t built_caret = field->focused ? field->Caret() : built.size();
-            std::weak_ptr<TextFieldControl> weak = field;
-            field->on_edit = [this, addon, setting, max_bytes, built, built_caret, weak](const std::wstring& text) {
-                std::string utf8 = ombra::NarrowUtf8(text);
-                if (max_bytes && utf8.size() > max_bytes) {
-                    // Past the engine's limit in UTF-8 bytes: the edit doesn't land. Every landed edit
-                    // rebuilds the page, so `built` is the text just before this one.
-                    if (auto f = weak.lock()) {
-                        f->text = built;
-                        f->SetCaret((std::min)(built_caret, built.size()));
-                    }
-                    return;
-                }
-                StageAddonValue(addon, setting, JsonValue::MakeStr(std::move(utf8)));
-            };
-            if (s.required && field->text.empty()) {
-                row->note = Tr(L"Needed before it can run");
-                row->note_tone = SettingRow::Tone::Warning;
-            }
-            row->controls.push_back(field);
-        }
-        card->rows.push_back(row);
-    }
-    if (card->rows.empty()) {
+    for (const auto& s : a.settings)
+        if (!in_a_game.count(s.id)) card->rows.push_back(MakeAddonSettingRow(a.id, s, mine, true));
+    if (card->rows.empty() && a.game_settings.empty()) {
         auto info = std::make_shared<InfoLine>();
         info->text = Tr(L"It has no settings.");
         card->rows.push_back(info);
     }
-    sec.AddRow(card);
+    if (!card->rows.empty()) {
+        const auto ours = [in_a_game](const auto& kv) { return !in_a_game.count(kv.first); };
+        auto reset = std::make_shared<ButtonControl>();
+        reset->label = Tr(L"Reset to defaults");
+        reset->enabled = std::any_of(mine.obj.begin(), mine.obj.end(), ours);
+        reset->on_click = [this, id = a.id, ours] { ResetAddonValues(id, ours); };
+        card->actions = {reset};
+        sec.AddRow(card);
+    }
     groups_.push_back(std::move(sec));
+}
+
+void SettingsScreen::ResetAddonValues(const std::string& addon,
+                                      const std::function<bool(const std::pair<std::string, JsonValue>&)>& which) {
+    addon_text_edit_.reset();
+    JsonValue staged = StagedAddonValues();
+    for (auto& [id, values] : staged.obj)
+        if (id == addon) {
+            std::erase_if(values.obj, which);
+            DropUnfit(addon, values);
+        }
+    std::erase_if(staged.obj, [&](const auto& kv) { return kv.first == addon && kv.second.obj.empty(); });
+    StageAddonValues(staged);
+}
+
+std::shared_ptr<Widget> SettingsScreen::MakeAddonGameRow(const AddonView& a, const AddonView::Game& g, const JsonValue& mine,
+                                                         std::vector<std::wstring>& missing_icons) {
+    auto row = std::make_shared<GameSettingsRow>();
+    row->name = g.title;
+    row->summary = EventSummary(a, g, mine);
+    row->help = g.description;
+    row->icon = GameIcon(g.icon, IconPixels(Sizes{}.control_lg()), missing_icons);
+    const bool on = GameOn(a, g, mine);
+    row->on = std::make_shared<SwitchControl>();
+    row->on->id = "addon:" + a.id + ":" + g.switch_id;
+    row->on->large = true;
+    row->on->on = on;
+    row->on->on_change = [this, addon = a.id, setting = g.switch_id](bool v) { StageAddonValue(addon, setting, JsonValue::MakeBool(v)); };
+    row->open = addon_open_games_.count(g.exe) != 0;
+    row->on_toggle = [this, exe = g.exe] {
+        if (!addon_open_games_.erase(exe)) addon_open_games_.insert(exe);
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    };
+    if (!row->open) return row;
+
+    // Only what is under it: the switch stays as the user put it, and so do the other games.
+    const auto ours = [ids = g.settings](const auto& kv) { return std::find(ids.begin(), ids.end(), kv.first) != ids.end(); };
+    row->reset = std::make_shared<ButtonControl>();
+    row->reset->label = Tr(L"Reset to defaults");
+    row->reset->in_row = true;
+    row->reset->enabled = on && std::any_of(mine.obj.begin(), mine.obj.end(), ours);
+    row->reset->on_click = [this, id = a.id, ours] { ResetAddonValues(id, ours); };
+    for (const std::string& id : g.settings)
+        if (const AddonView::Setting* s = FindSetting(a, id)) row->rows.push_back(MakeAddonSettingRow(a.id, *s, mine, on));
+    return row;
+}
+
+std::shared_ptr<Widget> SettingsScreen::MakeAddonSettingRow(const std::string& addon, const AddonView::Setting& s,
+                                                            const JsonValue& mine, bool enabled) {
+    if (s.type == "info") {
+        auto info = std::make_shared<InfoLine>();
+        info->text = s.title;
+        return info;
+    }
+    const JsonValue* v = ValueOf(mine, s);
+    auto row = std::make_shared<SettingRow>();
+    row->title = s.title;
+    row->help = s.description;
+    row->enabled = enabled;
+    const std::string setting = s.id;
+    auto add = [&](std::shared_ptr<Control> c) {
+        c->id = "addon:" + addon + ":" + setting;
+        c->enabled = enabled;
+        row->controls.push_back(std::move(c));
+    };
+    // The stored value's place among `values`, and what picking another stages.
+    auto picked = [&](const std::vector<std::string>& values, int fallback) {
+        const auto it = std::find(values.begin(), values.end(), v && v->type == JsonValue::Type::String ? v->str : std::string());
+        return it == values.end() ? fallback : static_cast<int>(it - values.begin());
+    };
+    auto pick = [this, addon, setting](std::vector<std::string> values) {
+        return [this, addon, setting, values = std::move(values)](int i) {
+            if (i >= 0 && i < static_cast<int>(values.size())) StageAddonValue(addon, setting, JsonValue::MakeStr(values[i]));
+        };
+    };
+    if (s.type == "checkbox") {
+        auto sw = std::make_shared<SwitchControl>();
+        sw->on = v && v->type == JsonValue::Type::Bool && v->b;
+        sw->on_change = [this, addon, setting](bool on) { StageAddonValue(addon, setting, JsonValue::MakeBool(on)); };
+        add(sw);
+    } else if (s.type == "number") {
+        auto sl = std::make_shared<SliderControl>();
+        sl->min = s.min;
+        sl->max = s.max;
+        sl->step = s.step;
+        sl->value = v && v->type == JsonValue::Type::Number ? v->num : s.min;
+        sl->on_change = [this, addon, setting](double x) { StageAddonValue(addon, setting, JsonValue::MakeNum(x)); };
+        add(sl);
+    } else if (s.type == "event") {
+        const std::vector<std::string> values{"off", "marker", "clip"};
+        auto seg = std::make_shared<SegmentedControl>();
+        seg->options = {Tr(L"Off"), Tr(L"Marker"), Tr(L"Clip")};
+        seg->selected = picked(values, 0);
+        seg->on_change = pick(values);
+        row->mark = s.marker;
+        row->mark_important = s.important;
+        row->faded = seg->selected == 0;  // places none
+        add(seg);
+    } else if (s.type == "dropdown") {
+        auto sel = std::make_shared<SelectControl>();
+        std::vector<std::string> values;
+        for (const auto& [value, title] : s.options) {
+            sel->options.push_back(title.empty() ? ombra::WideFromUtf8(value) : title);
+            values.push_back(value);
+        }
+        sel->selected = picked(values, sel->selected);
+        sel->on_change = pick(values);
+        OpenMenuFrom(sel);
+        add(sel);
+    } else if (s.type == "text") {
+        auto field = std::make_shared<TextFieldControl>();
+        add(field);
+        field->text = v && v->type == JsonValue::Type::String ? ombra::WideFromUtf8(v->str) : std::wstring();
+        field->placeholder = s.required ? Tr(L"Required") : std::wstring();
+        // What the engine would refuse never gets typed: control characters, past max_length bytes.
+        field->accept_char = [](wchar_t c) { return c >= 0x20 && c != 0x7f; };
+        field->width_dip = 260.0f;
+        field->max_length = s.max_length;  // characters; the bytes are checked below
+        if (enabled && addon_text_edit_ && addon_text_edit_->field_id == field->id) {
+            field->focused = true;
+            field->SetCaret(addon_text_edit_->caret);
+        }
+        addon_text_fields_.push_back(field);
+        const size_t max_bytes = s.max_length;
+        const std::wstring built = field->text;
+        const size_t built_caret = field->focused ? field->Caret() : built.size();
+        std::weak_ptr<TextFieldControl> weak = field;
+        field->on_edit = [this, addon, setting, max_bytes, built, built_caret, weak](const std::wstring& text) {
+            std::string utf8 = ombra::NarrowUtf8(text);
+            if (max_bytes && utf8.size() > max_bytes) {
+                // Past the engine's limit in UTF-8 bytes: the edit doesn't land. Every landed edit
+                // rebuilds the page, so `built` is the text just before this one.
+                if (auto f = weak.lock()) {
+                    f->text = built;
+                    f->SetCaret((std::min)(built_caret, built.size()));
+                }
+                return;
+            }
+            StageAddonValue(addon, setting, JsonValue::MakeStr(std::move(utf8)));
+        };
+        if (s.required && field->text.empty()) {
+            row->note = Tr(L"Needed before it can run");
+            row->note_tone = SettingRow::Tone::Warning;
+        }
+    }
+    return row;
 }
 
 std::shared_ptr<Widget> SettingsScreen::MakeUninstallAsk(const AddonView& a) {
@@ -1843,22 +2054,38 @@ void SettingsScreen::SeedAddonsForSnapshot() {
     events.Set("scopes", strs({"clips", "cs2_data"}));
     events.Set("games", strs({"Counter-Strike 2"}));
     {
-        JsonValue sets = JsonValue::MakeArray();
-        for (const auto& [id, title] : {std::pair{"cs2_kill", "Kill"}, {"cs2_3k", "3K"}, {"cs2_4k", "4K"}, {"cs2_ace", "Ace (5K)"},
-                                        {"cs2_death", "Death"}, {"cs2_assist", "Assist"}, {"cs2_match", "Match won or lost"}}) {
-            JsonValue s = setting(id, "dropdown", title, nullptr);
+        JsonValue sets = JsonValue::MakeArray(), ids = JsonValue::MakeArray();
+        JsonValue on = setting("cs2", "checkbox", "Counter-Strike 2", nullptr);
+        on.Set("default", JsonValue::MakeBool(true));
+        sets.arr.push_back(on);
+        struct Event { const char *id, *title, *kind; bool important; };
+        for (const auto& [id, title, kind, important] : std::initializer_list<Event>{
+                 {"cs2_kill", "Kill", "kill", false}, {"cs2_3k", "3K", "kill", true}, {"cs2_4k", "4K", "kill", true},
+                 {"cs2_ace", "Ace (5K)", "kill", true}, {"cs2_death", "Death", "death", false},
+                 {"cs2_assist", "Assist", "assist", false}, {"cs2_match", "Match won or lost", "win", false}}) {
+            JsonValue s = setting(id, "event", title, nullptr);
             s.Set("default", JsonValue::MakeStr(std::string(id) == "cs2_assist" ? "off" : "marker"));
-            JsonValue opts = JsonValue::MakeArray();
-            for (const auto& [v, t] : {std::pair{"off", "Off"}, {"marker", "Marker"}, {"clip", "Clip"}}) {
-                JsonValue o = JsonValue::MakeObject();
-                o.Set("value", JsonValue::MakeStr(v));
-                o.Set("title", JsonValue::MakeStr(t));
-                opts.arr.push_back(o);
-            }
-            s.Set("options", opts);
+            s.Set("kind", JsonValue::MakeStr(kind));
+            s.Set("important", JsonValue::MakeBool(important));
             sets.arr.push_back(s);
+            ids.arr.push_back(JsonValue::MakeStr(id));
         }
         events.Set("settings", sets);
+        JsonValue cs2 = JsonValue::MakeObject();
+        cs2.Set("game", JsonValue::MakeStr("cs2.exe"));
+        cs2.Set("title", JsonValue::MakeStr("Counter-Strike 2"));
+        cs2.Set("description", JsonValue::MakeStr("Marker marks the moment in what you record. Clip also saves it as a clip, from 10 s "
+                                                  "before (for kills, before the round's first kill) to 10 s after."));
+        cs2.Set("switch", JsonValue::MakeStr("cs2"));
+        cs2.Set("settings", ids);
+        // A file every Windows install has: a snapshot never pumps the async load, so it is loaded here.
+        cs2.Set("icon", JsonValue::MakeStr("C:\\Windows\\explorer.exe"));
+        const UINT px = IconPixels(Sizes{}.control_lg());
+        game_icons_[{L"C:\\Windows\\explorer.exe", px}] =
+            std::make_shared<const FileIcon>(LoadFileIcon(L"C:\\Windows\\explorer.exe", px));
+        JsonValue games = JsonValue::MakeArray();
+        games.arr.push_back(cs2);
+        events.Set("game_settings", games);
     }
     list.arr.push_back(events);
 

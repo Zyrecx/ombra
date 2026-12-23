@@ -92,6 +92,7 @@ to each run (`Settings()`). At most 32, in the order shown:
 | `checkbox` | `true`/`false` | `default` |
 | `number` | a number | `min` < `max`, `step`? (values are `min` + a whole number of steps), `default` |
 | `dropdown` | an option's `value` | `options`: 1-32 of `value` (as an id) and `title`, `default` |
+| `event` | `"off"`, `"marker"` or `"clip"` | `default`, `kind`?, `important`?. What the add-on does when a game's event happens; Ombra names the three choices, and draws the marker's icon by the title: give the `kind` (default `generic`) and `important` you send with [`marker`](#other-languages-the-protocol) |
 | `text` | one line | `max_length`? (1-1024, default 256), `required`? (a run won't start while it's empty), `default`? (`""`) |
 | `info` | none | a line of text on the page (`title`, up to 300 bytes) |
 
@@ -101,6 +102,29 @@ fit these rules refuses the manifest. Ombra has no password, file or folder sett
 would keep a password in plain text, and a confined add-on can't open a path it's given.
 
 A stored value that no longer fits (a removed option, a narrower range) gives way to the default.
+
+#### Settings for each game
+
+An add-on for more than one game can give each its own part of the page, with `game_settings`:
+
+```json
+"games": ["shooter.exe"],
+"settings": [
+  { "id": "shooter", "type": "checkbox", "title": "Shooter", "default": true },
+  { "id": "shooter_kill", "type": "event", "title": "Kill", "kind": "kill", "default": "marker" }
+],
+"game_settings": [
+  { "game": "shooter.exe", "title": "Shooter", "description": "What happens on each event.",
+    "switch": "shooter", "settings": ["shooter_kill"] }
+]
+```
+
+`game` is one of `games` (not `"*"`), `title` the game's name (1-64 bytes), `description`
+optional (at most 500 bytes). `switch` names a `checkbox` setting: while it's off, Ombra
+doesn't start the add-on with that game. `settings` are the ids shown under the game. A setting
+belongs to at most one game, and a game's can't be `required` (it would hold the add-on back
+from the other games); the ones no game has stay together on the page. The add-on still
+gets all of them in one flat list. Name the game as the user's Games list does and Ombra shows its icon.
 
 ### Translations
 
@@ -117,6 +141,8 @@ user's language, then its base (`pt` for `pt-BR`), then the manifest's own text:
   }
 }
 ```
+
+`game_settings` takes the same shape, by exe: `{ "shooter.exe": { "title": "...", "description": "..." } }`.
 
 Anything missing falls back on its own. A bad entry is left out with a warning in Ombra's log
 (and in `ombra addon run` for a linked add-on); it never refuses the add-on. `Language()` gives the

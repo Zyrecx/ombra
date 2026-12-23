@@ -664,8 +664,10 @@ void AddonHost::SettingsSaved(const std::string& id, const JsonValue& values) {
         if (values.type == JsonValue::Type::Object) obj.emplace_back(id, values);
         for (const auto& [run_id, state] : states_)
             if (state->id == id && !state->ended) running.push_back(state);
-        // A game add-on that gave up (a required setting was empty, say) gets another go.
-        if (std::erase(game_done_, id) > 0) QueueSyncLocked();
+        // A game add-on that gave up (a required setting was empty, say) gets another go, and one
+        // whose game's switch changed starts or ends.
+        std::erase(game_done_, id);
+        QueueSyncLocked();
     }
     if (!events_) return;
     for (const std::shared_ptr<RunState>& state : running) {
@@ -1923,6 +1925,7 @@ void AddonHost::SyncGames() {
     std::optional<Game>                              game;
     std::vector<std::pair<AddonManifest, AddonKind>> covering;  // the add-ons whose "games" name it
     std::vector<AddonDevLink>                        links;
+    JsonValue                                        stored;
     bool                                             running = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -1931,7 +1934,8 @@ void AddonHost::SyncGames() {
         if (game) {
             for (const InstalledAddon& a : installed_)
                 if (CoversGame(a.manifest, game->exe)) covering.emplace_back(a.manifest, a.Kind());
-            links = dev_links_;
+            links  = dev_links_;
+            stored = stored_settings_;
         }
         running = std::any_of(runs_.begin(), runs_.end(), [](const std::unique_ptr<Run>& r) { return r->game_session != 0; });
     }
@@ -1956,7 +1960,9 @@ void AddonHost::SyncGames() {
     std::vector<std::string> wanted;
     if (!covering.empty()) {
         const std::vector<AddonApproval> approvals = LoadAddonApprovals();
+        const std::string                exe       = NarrowUtf8(ExeNameOf(game->exe));
         for (const auto& [m, kind] : covering) {
+            if (AddonGameSwitchedOff(m, exe, stored.Find(m.id))) continue;
             const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
             if (!AddonOutdated(m.api, platform_) &&
                 !AddonApprovalProblem(m, approval ? &*approval : nullptr, kind == AddonKind::kDev))

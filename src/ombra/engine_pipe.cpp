@@ -1825,6 +1825,7 @@ const char* AddonSettingKindName(AddonSettingKind k) {
     case AddonSettingKind::kDropdown: return "dropdown";
     case AddonSettingKind::kText:     return "text";
     case AddonSettingKind::kInfo:     return "info";
+    case AddonSettingKind::kEvent:    return "event";
     }
     return "info";
 }
@@ -1854,6 +1855,9 @@ JsonValue AddonSettingJson(const AddonSetting& s) {
     } else if (s.kind == AddonSettingKind::kText) {
         out.Set("max_length", JsonValue::MakeNum(static_cast<double>(s.max_length)));
         out.Set("required", JsonValue::MakeBool(s.required));
+    } else if (s.kind == AddonSettingKind::kEvent) {
+        out.Set("kind", JsonValue::MakeStr(MarkerTypeName(s.marker)));
+        out.Set("important", JsonValue::MakeBool(s.important));
     }
     return out;
 }
@@ -1865,12 +1869,40 @@ JsonValue ScopeNames(AddonScopes set) {
     return names;
 }
 
-// The games an add-on starts with, to show: its manifest names exes. One whose exe says too little
-// goes by its title, any other by the exe's name; kAddonAnyGame stays.
-JsonValue GameTitles(const std::vector<std::string>& exes) {
+// A game's settings as the page draws them, with the picture it has in the Games list.
+JsonValue AddonGameJson(const AddonGameSettings& g, const std::vector<GameEntry>& games) {
+    JsonValue out = JsonValue::MakeObject();
+    out.Set("game", JsonValue::MakeStr(g.game));
+    out.Set("title", JsonValue::MakeStr(g.title));
+    if (!g.description.empty()) out.Set("description", JsonValue::MakeStr(g.description));
+    out.Set("switch", JsonValue::MakeStr(g.switch_id));
+    JsonValue ids = JsonValue::MakeArray();
+    for (const std::string& id : g.settings) ids.arr.push_back(JsonValue::MakeStr(id));
+    out.Set("settings", std::move(ids));
+    for (const GameEntry& e : games) {
+        // The user's own entry is the exe itself; a launcher's is a folder, under the game's name.
+        const std::string path = NarrowUtf8(e.path);
+        const bool        exe  = SameFileName(path.substr(path.find_last_of('\\') + 1), g.game);
+        if (!exe && !SameFileName(NarrowUtf8(e.name), g.name)) continue;
+        const std::string icon = !e.icon.empty() ? NarrowUtf8(e.icon) : exe ? path : std::string();
+        if (icon.empty()) continue;
+        out.Set("icon", JsonValue::MakeStr(icon));
+        break;
+    }
+    return out;
+}
+
+// The games an add-on starts with, to show: its manifest names exes. One with settings of its own
+// has a title there, one whose exe says too little goes by its title, any other by the exe's name;
+// kAddonAnyGame stays.
+JsonValue GameTitles(const AddonManifest& m) {
     JsonValue titles = JsonValue::MakeArray();
-    for (std::string name : exes) {
-        if (_stricmp(name.c_str(), "cs2.exe") == 0) name = "Counter-Strike 2";
+    for (std::string name : m.games) {
+        const auto own = std::find_if(m.game_settings.begin(), m.game_settings.end(), [&](const AddonGameSettings& g) {
+            return SameFileName(g.game, name);
+        });
+        if (own != m.game_settings.end()) name = own->title;
+        else if (_stricmp(name.c_str(), "cs2.exe") == 0) name = "Counter-Strike 2";
         else if (name.size() > 4 && _stricmp(name.c_str() + name.size() - 4, ".exe") == 0) name.resize(name.size() - 4);
         titles.arr.push_back(JsonValue::MakeStr(std::move(name)));
     }
@@ -1920,11 +1952,18 @@ JsonValue PipeRequest::OnAddonList() {
             JsonValue actions = JsonValue::MakeArray();
             for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
             entry.Set("clip_actions", std::move(actions));
-            entry.Set("games", GameTitles(m.games));
+            entry.Set("games", GameTitles(m));
             entry.Set("scopes", ScopeNames(m.scopes));
             JsonValue settings = JsonValue::MakeArray();
             for (const AddonSetting& s : m.settings) settings.arr.push_back(AddonSettingJson(s));
             entry.Set("settings", std::move(settings));
+            if (!m.game_settings.empty()) {
+                const GameLibrary* library = g_games_for_engine.load(std::memory_order_acquire);
+                const std::vector<GameEntry> games = library ? library->Games() : std::vector<GameEntry>{};
+                JsonValue per_game = JsonValue::MakeArray();
+                for (const AddonGameSettings& g : m.game_settings) per_game.arr.push_back(AddonGameJson(g, games));
+                entry.Set("game_settings", std::move(per_game));
+            }
             list.arr.push_back(std::move(entry));
         }
     }
@@ -2026,7 +2065,7 @@ JsonValue AddonOfferJson(const AddonInstallOffer& offer) {
     JsonValue actions = JsonValue::MakeArray();
     for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
     resp.Set("clip_actions", std::move(actions));
-    resp.Set("games", GameTitles(m.games));
+    resp.Set("games", GameTitles(m));
     resp.Set("settings", JsonValue::MakeNum(static_cast<double>(m.settings.size())));
     return resp;
 }

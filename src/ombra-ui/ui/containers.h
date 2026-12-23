@@ -51,6 +51,10 @@ public:
     std::shared_ptr<const FileIcon> icon;
     IconType glyph = IconType::None;
     bool faded = false;
+    // A small icon on the title's line, the text beside it (a marker as a clip's timeline draws it,
+    // an important one in the accent). `faded` pales it too.
+    IconType mark = IconType::None;
+    bool mark_important = false;
     // A row waiting for an answer (an app that only looked like a game): a warning tint behind it.
     bool attention = false;
 
@@ -161,6 +165,7 @@ public:
     bool official = false;       // an "Official" tag in the accent, before `tag`
     bool divider_above = false;  // set by CardContainer between rows
     bool menu_gap = false;       // no menu button where the list's other rows have one: keeps its place
+    bool chevron_gap = false;    // the cards below it fold: its switch stays in their switches' column
     std::vector<std::shared_ptr<Widget>> controls;  // left to right, at the trailing edge
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
@@ -186,6 +191,54 @@ public:
     std::wstring text;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+};
+
+// A line in a card that folds out what the next row holds: a title and a chevron, clicked anywhere.
+// The caller keeps `open` and adds the row under it.
+class FoldRow : public Control {
+public:
+    std::wstring title;
+    bool open = false;
+    bool divider_above = false;  // set by CardContainer between rows
+    std::function<void()> on_toggle;
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+protected:
+    void Press(D2D1_POINT_2F pt) override;
+};
+
+// A game's part of an add-on's settings, the one row of its own card: the game's icon, its name, one
+// line saying what it does now, a large switch and a chevron; a click anywhere else on that line folds
+// it. Open, its settings sit in a sunken panel under it, led by a help line and Reset. Switched off,
+// its name and settings pale, and whoever builds the rows disables them.
+class GameSettingsRow : public Widget {
+public:
+    std::wstring name, summary, help;
+    std::shared_ptr<const FileIcon> icon;  // null or empty: a controller
+    bool open = false;
+    std::shared_ptr<SwitchControl> on;
+    std::function<void()> on_toggle;  // fold or unfold
+    std::shared_ptr<ButtonControl> reset;
+    std::vector<std::shared_ptr<Widget>> rows;  // needed only while open
+
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
+    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseDown(D2D1_POINT_2F pt) override;
+    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool OnKeyDown(UINT vk) override;
+    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+
+private:
+    float Lay(float left, float top, float w, const LayoutContext& ctx, bool place);  // the height
+    std::vector<std::shared_ptr<Widget>> Kids() const;  // what is shown and takes input
+    bool OnHead(D2D1_POINT_2F pt) const;                // the first line, but its switch
+    D2D1_RECT_F help_{};   // last Arrange's
+    bool head_hovered_ = false;
+    Fade head_fade_;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> icon_bitmap_;  // `icon` on this device, built on the first Draw
 };
 
 // A box and its label, the whole line clickable: a consent the user gives on purpose ("I trust
@@ -240,6 +293,17 @@ private:
     std::vector<Control*> Kids() const;
     // Lays everything out from (left, top) in `w`; returns the height. `place` arranges the kids.
     float Lay(float left, float top, float w, const LayoutContext& ctx, bool place);
+};
+
+// AccessCard's list without the card: what an installed add-on can do, folded out under its name.
+class AccessLines : public Widget {
+public:
+    std::vector<AccessCard::Line> lines;
+    std::wstring kept;  // the confined add-on's closing line, ticked in green
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+private:
+    static float TextHeight(const std::wstring& text, float w, const Theme& t, float s);  // in a list `w` wide
 };
 
 // "Add from a link", opened in place under Browse's bar: a title and what a link can be, the field

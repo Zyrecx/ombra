@@ -79,6 +79,7 @@ msgid "Alt+F4 closes windows."
 msgstr ""
 
 #: src/ombra/marker.cpp
+#: src/ombra-ui/addons_page.cpp
 msgid "Marker"
 msgstr ""
 
@@ -410,6 +411,10 @@ msgid "In a clip's menu: {0}"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "All its games are off"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Runs while you play any game"
 msgstr ""
 
@@ -451,8 +456,46 @@ msgid "Show its progress while it works"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Read your live Counter-Strike 2 match. Ombra adds a small config file to the Counter-Strike 2 folder for this"
+msgid "Read your live Counter-Strike 2 match. Ombra keeps a small config file in the Counter-Strike 2 folder for this, and removes it when you turn the add-on off"
 msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Kept apart: it reaches only what is listed here, not your other files, programs or games."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs when you pick “{0}” on a clip"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs only while you play a game"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Runs only while you play a game it covers"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} marked"
+msgid_plural "{0} marked"
+msgstr[0] ""
+msgstr[1] ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} clipped"
+msgid_plural "{0} clipped"
+msgstr[0] ""
+msgstr[1] ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/addons_page.cpp
+msgid "{0} off"
+msgid_plural "{0} off"
+msgstr[0] ""
+msgstr[1] ""
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Couldn't install from that folder"
@@ -542,10 +585,6 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Its new releases wait for you to press Update: nobody checks them"
-msgstr ""
-
-#: src/ombra-ui/addons_page.cpp
-msgid "Kept apart: it reaches only what is listed here, not your other files, programs or games."
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
@@ -702,7 +741,23 @@ msgid "Linked add-ons show here once this is saved."
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "What it says it does"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "What it can do"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "It has no settings."
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Reset to defaults"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
+msgid "Clip"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
@@ -711,10 +766,6 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Needed before it can run"
-msgstr ""
-
-#: src/ombra-ui/addons_page.cpp
-msgid "It has no settings."
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order

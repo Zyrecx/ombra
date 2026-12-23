@@ -2199,6 +2199,12 @@ std::shared_ptr<SelectControl> SettingsScreen::MakeSelect(const FieldSpec& spec,
     sel->on_change = [this, spec, values = choices.values](int i) {
         if (i >= 0 && i < static_cast<int>(values.size())) ChoosePreset(spec, values[i]);
     };
+    OpenMenuFrom(sel);
+    controls_by_key_[spec.key] = sel;
+    return sel;
+}
+
+void SettingsScreen::OpenMenuFrom(const std::shared_ptr<SelectControl>& sel) {
     // The menu goes through the host, above the page; the field's chevron points up until it closes.
     std::weak_ptr<SelectControl> weak = sel;
     sel->on_open = [this, weak](SelectControl& s) {
@@ -2214,8 +2220,6 @@ std::shared_ptr<SelectControl> SettingsScreen::MakeSelect(const FieldSpec& spec,
             if (host_) host_->RequestRepaint();
         });
     };
-    controls_by_key_[spec.key] = sel;
-    return sel;
 }
 
 // ui.language: Auto (naming what it picks here), then only the languages this build has a
@@ -3574,20 +3578,49 @@ void SettingsScreen::SeedGamesForSnapshot() {
     // Icons from files every Windows install has (an .exe, a .jpg), loaded here and now: a snapshot
     // never pumps the async fetch's reply. Rows without one keep the controller.
     std::vector<std::wstring> missing;
-    for (const auto& g : games_detected_) GameIcon(g.icon, missing);
-    const UINT px = static_cast<UINT>(Sizes{}.app_icon() * (std::max)(1.0f, current_dpi_scale_) + 0.5f);
-    for (const auto& p : missing) game_icons_[p] = std::make_shared<const FileIcon>(LoadFileIcon(p, px));
+    const UINT px = IconPixels(Sizes{}.app_icon());
+    for (const auto& g : games_detected_) GameIcon(g.icon, px, missing);
+    for (const auto& p : missing) game_icons_[{p, px}] = std::make_shared<const FileIcon>(LoadFileIcon(p, px));
     RebuildGroupRows(current_dpi_scale_);
+}
+
+UINT SettingsScreen::IconPixels(float dip) const {
+    return static_cast<UINT>(dip * (std::max)(1.0f, current_dpi_scale_) + 0.5f);
 }
 
 // The loaded icon for `source`, or null -- then `source` goes on `missing` unless it was asked for
 // already (a failure is cached like a success).
-std::shared_ptr<const FileIcon> SettingsScreen::GameIcon(const std::wstring& source,
+std::shared_ptr<const FileIcon> SettingsScreen::GameIcon(const std::wstring& source, UINT px,
                                                          std::vector<std::wstring>& missing) const {
     if (source.empty()) return nullptr;
-    if (auto it = game_icons_.find(source); it != game_icons_.end()) return it->second;
+    if (auto it = game_icons_.find({source, px}); it != game_icons_.end()) return it->second;
     if (std::find(missing.begin(), missing.end(), source) == missing.end()) missing.push_back(source);
     return nullptr;
+}
+
+// Loads what GameIcon missed off the UI thread, then rebuilds the page to show it.
+void SettingsScreen::FetchGameIcons(std::vector<std::wstring> missing, UINT px) {
+    if (missing.empty()) return;
+    if (game_icons_pending_) {
+        game_icons_skipped_ = true;
+        return;
+    }
+    if (!host_) return;
+    game_icons_pending_ = true;
+    host_->RequestFileIconsAsync(std::move(missing), px, [this, px](std::vector<FileIcon> icons) {
+        game_icons_pending_ = false;
+        bool any = false;
+        for (auto& icon : icons) {
+            any = any || !icon.bgra.empty();
+            std::wstring path = icon.path;
+            game_icons_[{std::move(path), px}] = std::make_shared<const FileIcon>(std::move(icon));
+        }
+        if (any || game_icons_skipped_) {
+            game_icons_skipped_ = false;
+            RebuildGroupRows(current_dpi_scale_);
+            if (host_) host_->RequestRepaint();
+        }
+    });
 }
 
 // Built from list_windows, not list_processes: the process list is one entry per exe *name*, so with
@@ -3694,6 +3727,7 @@ void SettingsScreen::BuildGamesPage() {
         });
         auto list = std::make_shared<RowList>();
         std::vector<std::wstring> missing_icons;
+        const UINT icon_px = IconPixels(Sizes{}.app_icon());
         // Apps Game mode armed for on its own that the list doesn't answer for yet, first. One
         // answered here leaves at once; the engine drops it from `seen` once the answer is saved.
         for (const auto& a : games_seen_) {
@@ -3703,7 +3737,7 @@ void SettingsScreen::BuildGamesPage() {
             r.source = ombra::Tr(L"Looked like a game");
             r.detail = a.path;
             r.decide = true;
-            r.icon = GameIcon(GameIconSource({}, a.path), missing_icons);
+            r.icon = GameIcon(GameIconSource({}, a.path), icon_px, missing_icons);
             ombra::GameEntry e;
             e.name = a.name;
             e.path = a.path;
@@ -3719,7 +3753,7 @@ void SettingsScreen::BuildGamesPage() {
             r.warning = GamePathWarning(g);
             r.is_game = g.is_game;
             r.removable = !g.detected;
-            r.icon = GameIcon(GameIconSource(g.icon, g.path), missing_icons);
+            r.icon = GameIcon(GameIconSource(g.icon, g.path), icon_px, missing_icons);
             r.on_toggle = [this, g](bool is_game) { StageGameDecision(g, is_game); };
             if (r.removable) r.on_remove = [this, path = g.path]() { StageGameRemoval(path); };
             game_rows_.push_back(std::move(r));
@@ -3727,25 +3761,7 @@ void SettingsScreen::BuildGamesPage() {
         list->empty_text = ombra::Tr(games_pending_ && !games_fetched_
             ? L"Looking for installed games\u2026"
             : L"No games yet. Riot, Steam, Epic, GOG and Ubisoft Connect games show up here on their own; add any other from ⋯.");
-        if (!missing_icons.empty() && game_icons_pending_) game_icons_skipped_ = true;
-        if (!missing_icons.empty() && !game_icons_pending_ && host_) {
-            game_icons_pending_ = true;
-            const UINT px = static_cast<UINT>(Sizes{}.app_icon() * current_dpi_scale_ + 0.5f);
-            host_->RequestFileIconsAsync(std::move(missing_icons), px, [this](std::vector<FileIcon> icons) {
-                game_icons_pending_ = false;
-                bool any = false;
-                for (auto& icon : icons) {
-                    any = any || !icon.bgra.empty();
-                    std::wstring key = icon.path;
-                    game_icons_[std::move(key)] = std::make_shared<const FileIcon>(std::move(icon));
-                }
-                if (any || game_icons_skipped_) {
-                    game_icons_skipped_ = false;
-                    RebuildGroupRows(current_dpi_scale_);
-                    if (host_) host_->RequestRepaint();
-                }
-            });
-        }
+        FetchGameIcons(std::move(missing_icons), icon_px);
         // The rows themselves (GameRow is what tests read).
         const bool any_removable = std::any_of(game_rows_.begin(), game_rows_.end(), [](const GameRow& r) { return r.removable; });
         if (games_edit_list_ && !any_removable) games_edit_list_ = false;
