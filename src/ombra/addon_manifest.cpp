@@ -791,6 +791,9 @@ std::vector<InstalledAddon> ScanBundledAddons(const std::wstring& root, const Ad
         } else if (m && m->access != AddonAccess::kConfined) {
             error = "it asks for full access";
             m.reset();
+        } else if (m && !fs::is_regular_file(dir + L"\\" + WideFromUtf8(m->entry), ec2)) {
+            error = "its " + m->entry + " is missing";  // it would replace an installed one that runs
+            m.reset();
         }
         if (!m) {
             Log::Warn("addons: skipped %ls: %s", dir.c_str(), error.c_str());

@@ -221,8 +221,9 @@ void RemoveFolder(const std::wstring& dir) {
 }
 
 // Removes installed add-on `id`, which comes with Ombra now: its folder and its permission. Its
-// sandbox and its settings are the bundled one's from now on, and so is being turned off.
-void ReplaceInstalled(const std::string& id) {
+// sandbox and its settings are the bundled one's from now on, and so is being turned off. False:
+// that couldn't be saved, and nothing changed.
+bool ReplaceInstalled(const std::string& id) {
     {
         std::lock_guard<std::mutex> lock(g_approvals_mutex);
         std::vector<AddonApproval>  approvals = LoadLocked();
@@ -235,10 +236,11 @@ void ReplaceInstalled(const std::string& id) {
             approvals.erase(old);
             if (off && of_kind(AddonKind::kBundled) == approvals.end())
                 ApprovalToChange(approvals, id, AddonKind::kBundled)->off = true;
-            if (!SaveLocked(approvals)) return;  // the next start tries again
+            if (!SaveLocked(approvals)) return false;
         }
     }
     RemoveFolder(AddonsRoot() + L"\\" + WideFromUtf8(id));
+    return true;
 }
 
 }  // namespace
@@ -470,13 +472,18 @@ void AddonHost::Scan() {
     RemoveFolder(AddonStagingRoot());
     std::vector<InstalledAddon> found   = ScanAddons(AddonsRoot(), platform_);
     std::vector<InstalledAddon> bundled = ScanBundledAddons(bundled_root_, platform_);
-    const size_t                with_ombra = bundled.size();
+    size_t                      with_ombra = bundled.size();
     for (InstalledAddon& b : bundled) {
         const auto at = std::lower_bound(found.begin(), found.end(), b.manifest.id,
                                          [](const InstalledAddon& a, const std::string& v) { return a.manifest.id < v; });
         if (at != found.end() && at->manifest.id == b.manifest.id) {
-            Log::Info("addons: removing %ls: %s comes with Ombra", at->dir.c_str(), b.manifest.id.c_str());
-            ReplaceInstalled(b.manifest.id);
+            // Without it the bundled one would run although the user turned this one off.
+            if (!ReplaceInstalled(b.manifest.id)) {
+                Log::Warn("addons: keeping %ls for now: its permission couldn't be saved", at->dir.c_str());
+                --with_ombra;
+                continue;
+            }
+            Log::Info("addons: removed %ls: %s comes with Ombra", at->dir.c_str(), b.manifest.id.c_str());
             *at = std::move(b);
         } else {
             found.insert(at, std::move(b));

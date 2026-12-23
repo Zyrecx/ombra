@@ -18,7 +18,7 @@ function Invoke-Checked([string]$What, [scriptblock]$Command) {
 if (-not (Test-Path (Join-Path $source '.git'))) { Invoke-Checked 'git init' { git init --quiet $source } }
 $have = git -C $source rev-parse --verify --quiet HEAD
 if ($have -ne $commit) { Invoke-Checked 'git fetch' { git -C $source fetch --quiet --depth 1 $repo $commit } }
-# Exactly the pinned files, whatever an earlier run left.
+# Undoes any edit to a tracked file; untracked ones stay (build\ among them).
 Invoke-Checked 'git checkout' { git -C $source -c advice.detachedHead=false checkout --quiet --force $commit }
 
 $dir = Join-Path $source 'build\Release'

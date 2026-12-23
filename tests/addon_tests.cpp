@@ -2852,6 +2852,9 @@ TEST_CASE("addons bundled: the scan reads one unversioned folder per add-on, con
     WriteText(root / "broken" / "addon.json", "{");
     WriteText(root / "versioned" / "1.0.0" / "addon.json", ManifestWith("versioned", "1.0.0"));
     WriteText(root / "future" / "addon.json", ManifestWith("future", "1.0.0", R"(,"min_ombra":"0.5.0")"));
+    for (const char* id : {"watermark", "motion-blur", "greedy", "liar", "future"})
+        WriteText(root / id / "bin" / "blur.exe", "x");
+    WriteText(root / "no-exe" / "addon.json", ManifestWith("no-exe", "1.0.0"));
 
     std::vector<InstalledAddon> found = ScanBundledAddons(root.wstring(), {1, {0, 4, 0}});
     REQUIRE(found.size() == 2);
@@ -2932,6 +2935,14 @@ TEST_CASE("addons bundled: replaces an installed add-on with its id") {
     rig.host.Scan();
     REQUIRE(rig.host.SetEnabled("stub-twin", false, error));
     rig.host.SetBundledRoot(stub.root.wstring());
+    // While that it was off can't be saved, the installed one stays, off.
+    const HANDLE held = CreateFileW(AddonApprovalsPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    rig.host.Scan();
+    CloseHandle(held);
+    CHECK_FALSE(Listed(rig.host, "stub-twin")->bundled);
+    CHECK(Listed(rig.host, "stub-twin")->state == AddonListState::kTurnedOff);
+    CHECK(fs::exists(addon.entry_path));
     rig.host.Scan();
     size_t with_id = 0;
     for (const InstalledAddon& a : rig.host.Installed())
