@@ -8,6 +8,7 @@
 //   ombra-ui.exe --selftest  headless: exercises the same connect/spawn/get_schema/get_config/
 //                             first-run-marker logic against a real running ombra.exe,
 //                             asserts against ground truth, prints PASS/FAIL, no window shown.
+#include "ombra-ui/open_timing.h"
 #include "ombra-ui/overlay_window.h"
 #include "ombra/brand.h"
 #include "ombra-ui/pipe_client.h"
@@ -1207,6 +1208,7 @@ int RunUi() {
         return rc;
     }
     if (argv) LocalFree(argv);
+    ombra_ui::OpenTiming::Mark("main");
 
     PipeClient  client;
     std::string fatal_reason;
@@ -1221,7 +1223,10 @@ int RunUi() {
         return 1;
     }
 
+    ombra_ui::OpenTiming::Mark("connected");
+
     ombra_ui::OverlayHost overlay;
+    ombra_ui::OpenTiming::Mark("screens");
     const bool first_run = !ombra::Instance().isolated && !ombra_ui::FirstRunComplete();
     if (overlay.Show(&client, first_run ? ombra_ui::ActiveScreen::Setup : ombra_ui::ActiveScreen::Home)) {
         if (first_run) ombra_ui::NoteFirstRunShown();

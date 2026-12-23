@@ -1,5 +1,6 @@
 #include "ombra-ui/overlay_window.h"
 #include "ombra-ui/monitor_adapter.h"
+#include "ombra-ui/open_timing.h"
 #include "ombra-ui/ui/motion.h"
 
 #include <cstring>
@@ -420,6 +421,8 @@ bool OverlayHost::InitGraphics(HMONITOR mon) {
         }
     }
 
+    OpenTiming::Mark("device");
+
     hr = d3d_device_.As(&dxgi_device_);
     if (FAILED(hr)) return false;
 
@@ -464,8 +467,11 @@ bool OverlayHost::InitGraphics(HMONITOR mon) {
         return false;
     }
 
+    OpenTiming::Mark("d2d");
+
     theme_.InitFonts(dwrite_factory_.Get());
     logo_bmp_.Reset();
+    OpenTiming::Mark("fonts");
 
     hr = DCompositionCreateDevice(dxgi_device_.Get(), __uuidof(IDCompositionDevice),
                                   reinterpret_cast<void**>(dcomp_device_.GetAddressOf()));
@@ -2268,17 +2274,21 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     const int width = mi.rcMonitor.right - mi.rcMonitor.left;
     const int height = mi.rcMonitor.bottom - mi.rcMonitor.top;
 
+    OpenTiming::Mark("dcomp");
     if (!CreateHostWindow(mi.rcMonitor)) return false;
+    OpenTiming::Mark("window");
     if (!CreateSwapchainAndDComp(width, height)) {
         CleanupWindowResources();
         return false;
     }
+    OpenTiming::Mark("swapchain");
     // Before the first status: its kConnected asks once more, so a change in between isn't missed.
     if (client_) events_.Start(hwnd_, kWmEngineEvent);
     // After the window exists, still hidden: the engine state builds Settings' pages, whose list
     // fetches (displays, windows, audio, thumbnails) post their replies to hwnd_. Loaded before it,
     // they posted to nothing and stayed pending: Displays read "Loading displays…" for good.
     LoadFromEngine();
+    OpenTiming::Mark("state");
     if (settings_screen_ && client_ && client_->Connected()) settings_screen_->FetchPreviewAsync();
     AttachUnattachedFetch();
     // Before the window shows, so a first run's setup doesn't start with a frame of Home.
@@ -2315,11 +2325,14 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
 
     ShowPendingAutotuneModal();
     ShowCrashAsk();
+    OpenTiming::Mark("foreground");
 
     RenderFrame();
+    OpenTiming::Mark("drawn");
     ombra::Log::Info("OverlayHost: overlay shown on monitor (%d,%d - %dx%d), foreground %s",
                      mi.rcMonitor.left, mi.rcMonitor.top, width, height,
                      took_foreground ? "taken" : took_back ? "taken back from the minimized game" : "NOT taken");
+    ombra::Log::Info("OverlayHost: opened, ms since start: %s", OpenTiming::Summary().c_str());
     return true;
 }
 
