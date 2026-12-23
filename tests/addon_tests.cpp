@@ -1569,6 +1569,8 @@ TEST_CASE("addons dev: a game add-on runs without its game until it is cancelled
     Sleep(500);
     CHECK(rig.host.Running() == 1);  // else its exit code says why
     CHECK_FALSE(rig.host.RunForGame("stub-dev-game", "Test Game.exe", error));
+    CHECK_FALSE(rig.host.UnlinkDev("stub-dev-game", error));
+    CHECK(error == "it's running: wait for it to end, or cancel it");  // no game to close
     rig.host.SetGame(L"", "", 0);
     Sleep(100);
     CHECK(rig.host.Running() == 1);

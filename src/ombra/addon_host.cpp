@@ -770,7 +770,9 @@ bool AddonHost::BusyLocked(const std::string& id) const {
 const char* AddonHost::BusyErrorLocked(const std::string& id) const {
     const bool game =
         std::any_of(starting_.begin(), starting_.end(), [&](const auto& s) { return s.first == id && s.second; }) ||
-        std::any_of(runs_.begin(), runs_.end(), [&](const std::unique_ptr<Run>& r) { return r->id == id && r->game_session; });
+        std::any_of(runs_.begin(), runs_.end(), [&](const std::unique_ptr<Run>& r) {
+            return r->id == id && r->game_session && r->game_session != kNoGameSession;
+        });
     return game ? "it's running with your game: turn it off first, or close the game"
                 : "it's running: wait for it to end, or cancel it";
 }
