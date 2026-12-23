@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $root   = Split-Path $PSScriptRoot
 $repo   = 'https://github.com/Zyrecx/ombra-addons'
-$commit = 'f98c2c30141919c42a6b0affabdf64d579c9bd29'
+$commit = 'dab5f303364bc5f9383e3dafe5c6ceb70eda6c02'
 $ids    = @('game-events')  # each its CMake target, folder and exe name
 $source = Join-Path $root 'build\ombra-addons'
 $stage  = Join-Path $root 'build\bundled-addons'
@@ -29,6 +29,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 foreach ($id in $ids) {
     $to = Join-Path $stage $id
     New-Item -ItemType Directory -Force $to | Out-Null
-    Copy-Item (Join-Path $dir "$id\addon.json"), (Join-Path $dir "$id\$id.exe") $to
+    # The manifest from the source: the build copies it only when the exe is linked again.
+    Copy-Item (Join-Path $source "$id\addon.json"), (Join-Path $dir "$id\$id.exe") $to
 }
 Write-Host "bundled add-ons: $($ids -join ', ') from $($commit.Substring(0, 7))"
