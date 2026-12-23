@@ -1645,14 +1645,15 @@ int RunEngine(int argc, wchar_t** argv) {
             for (int poll = 0; audio_target_watcher_running.load(std::memory_order_acquire); ++poll) {
                 bool snapshot_now = poll % kSnapshotEveryPolls == 0;
                 if (auto next = audio_control.Take()) snapshot_now = apply_sources(std::move(*next)) || snapshot_now;
-                const bool display_off = g_display_off.load(std::memory_order_relaxed);
-                // Only read the meters when the answer matters (display off); an on display resets the gate.
-                standby = standby_gate.Update(display_off, display_off && (FAILED(com.hr) || output_probe.Audible()));
                 // Every ring released (Game mode waiting, or a long time disarmed): nothing keeps this audio, so
                 // no stream stays open, the mic's in-use indicator included. Arming clears it and the wait
                 // below notices, so capture is back about when the first video frame is.
                 const bool unwanted = audio_hub.Suspended();
                 audio_control.board.SetPaused(unwanted);
+                // Only read the meters when the answer matters (display off, captures wanted): the probe walks
+                // every audio session. Otherwise the gate resets.
+                const bool may_hold = !unwanted && g_display_off.load(std::memory_order_relaxed);
+                standby = standby_gate.Update(may_hold, may_hold && (FAILED(com.hr) || output_probe.Audible()));
                 const bool any_exe_target = std::any_of(audio_sources.begin(), audio_sources.end(),
                                                         [&](const auto& rt) { return exe_targeted(rt->spec); });
                 if (any_exe_target && snapshot_now) {
