@@ -32,6 +32,17 @@ std::wstring RecordFile(const wchar_t* name) {
     return path;
 }
 
+constexpr uint64_t kSecond = 10'000'000;  // of a FILETIME
+
+uint64_t Now() {
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    return (static_cast<uint64_t>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+}
+
+// Longer than a file may come after CS2's start and still count as read by it.
+void PastTheStart() { Sleep(300); }
+
 }  // namespace
 
 TEST_CASE("cs2 data: an add-on's config file is there while it is on, and only then") {
@@ -93,7 +104,7 @@ TEST_CASE("cs2 data: the files are known after a restart, and removed once CS2 i
     CHECK_FALSE(cs2.Sync({"game-events"}));
     Cs2Data::Handover socket;
     std::string       error;
-    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), 0, socket, error));
     CHECK(error == "Counter-Strike 2 isn't installed, or its folder can't be written to");
     CHECK(cs2.Sync({}));
     CHECK_FALSE(fs::exists(steam.Config("game-events")));
@@ -118,14 +129,16 @@ TEST_CASE("cs2 data: a file that can't be written gives the add-on an error, not
     Cs2Data         cs2(RecordFile(L"refused"), &Cs2SteamRoots, true);
     fs::create_directories(steam.Config("game-events"));  // a folder in the file's place
     CHECK_FALSE(cs2.Sync({"game-events"}));
+    CHECK_FALSE(cs2.NeedsRestart("game-events", Now() - kSecond));  // it wouldn't help
     Cs2Data::Handover socket;
     std::string       error;
-    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), 0, socket, error));
     CHECK(error == "Counter-Strike 2 isn't installed, or its folder can't be written to");
 
     fs::remove(steam.Config("game-events"));
     REQUIRE(cs2.Sync({"game-events"}));
-    CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error), error);
+    CHECK(cs2.NeedsRestart("game-events", Now() - kSecond));
+    CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), 0, socket, error), error);
 }
 
 TEST_CASE("cs2 data: a file that can't be removed yet asks for another try") {
@@ -136,6 +149,7 @@ TEST_CASE("cs2 data: a file that can't be removed yet asks for another try") {
                               OPEN_EXISTING, 0, nullptr);
     REQUIRE(held != INVALID_HANDLE_VALUE);
     CHECK_FALSE(cs2.Sync({"other.one"}));
+    CHECK(cs2.NeedsRestart("other.one", Now() - kSecond));  // its own file is fine
     CHECK_FALSE(cs2.Sync({}));
     CHECK(cs2.HasRecords());
     CloseHandle(held);
@@ -153,7 +167,7 @@ TEST_CASE("cs2 data: nothing is written before CS2 is installed, whatever folder
     CHECK_FALSE(fs::exists(steam.Config("game-events")));
     Cs2Data::Handover socket;
     std::string       error;
-    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+    CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), 0, socket, error));
     CHECK(error == "Counter-Strike 2 isn't installed, or its folder can't be written to");
 
     steam.InstallCs2();
@@ -171,16 +185,85 @@ TEST_CASE("cs2 data: a port another program took is replaced in the config file"
     {
         const PortHolder other(Cs2ConfigPort(before));
         REQUIRE(other.ok);
-        CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error));
+        CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), 0, socket, error));
         CHECK(error == "another program uses the port Counter-Strike 2 was given; restart Counter-Strike 2 to use a new one");
         const std::string after = steam.ConfigText("game-events");
         CHECK(Cs2ConfigPort(after) != Cs2ConfigPort(before));
         CHECK(Cs2ConfigPort(after) != 0);
         CHECK(Cs2ConfigValue(after, "token") == Cs2ConfigValue(before, "token"));
-        CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), socket, error), error);
+        CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), 0, socket, error), error);
     }
     CHECK(socket.token == Cs2ConfigValue(before, "token"));
     CHECK(socket.socket.size() == 2 * 628);  // sizeof(WSAPROTOCOL_INFOW)
+}
+
+TEST_CASE("cs2 data: a CS2 that started before the file needs a restart, a later one doesn't") {
+    const FakeSteam    steam(L"started");
+    const std::wstring record = RecordFile(L"started");
+    const uint64_t     before = Now() - kSecond;
+    {
+        Cs2Data cs2(record, &Cs2SteamRoots, true);
+        CHECK(cs2.NeedsRestart("game-events", before));   // switched on, its file not written yet
+        CHECK_FALSE(cs2.NeedsRestart("game-events", 0));  // no CS2 runs
+        REQUIRE(cs2.Sync({"game-events"}));
+        CHECK(cs2.NeedsRestart("game-events", before));
+        CHECK_FALSE(cs2.NeedsRestart("game-events", Now()));
+        // The add-on still gets its socket: it hears CS2's next start.
+        Cs2Data::Handover socket;
+        std::string       error;
+        CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), before, socket, error), error);
+        CHECK(cs2.NeedsRestart("game-events", before));
+    }
+    PastTheStart();
+    const uint64_t later = Now();
+    Cs2Data        cs2(record, &Cs2SteamRoots, true);  // Ombra restarted: the file is as old as it was
+    REQUIRE(cs2.Sync({"game-events"}));
+    CHECK(cs2.NeedsRestart("game-events", before));
+    CHECK_FALSE(cs2.NeedsRestart("game-events", later));
+}
+
+TEST_CASE("cs2 data: off and on again needs a restart only of a CS2 that started in between") {
+    const FakeSteam steam(L"between");
+    Cs2Data         cs2(RecordFile(L"between"), &Cs2SteamRoots, true);
+    REQUIRE(cs2.Sync({"game-events"}));
+    const uint64_t with_file = Now();
+    PastTheStart();
+    REQUIRE(cs2.Sync({}));
+    PastTheStart();
+    const uint64_t without = Now();
+    PastTheStart();
+    REQUIRE(cs2.Sync({"game-events"}));
+    CHECK_FALSE(cs2.NeedsRestart("game-events", with_file));
+    CHECK(cs2.NeedsRestart("game-events", without));
+    CHECK_FALSE(cs2.NeedsRestart("game-events", Now()));
+}
+
+TEST_CASE("cs2 data: a CS2 whose port was replaced gets no socket it doesn't post to") {
+    const FakeSteam steam(L"moved");
+    Cs2Data         cs2(RecordFile(L"moved"), &Cs2SteamRoots, true);
+    REQUIRE(cs2.Sync({"game-events"}));
+    const uint16_t    port    = Cs2ConfigPort(steam.ConfigText("game-events"));
+    const uint64_t    started = Now();
+    Cs2Data::Handover socket;
+    std::string       error;
+    PastTheStart();
+    {
+        const PortHolder other(port);
+        REQUIRE(other.ok);
+        for (int run = 0; run < 2; ++run) {
+            CAPTURE(run);
+            CHECK_FALSE(cs2.Listen("game-events", GetCurrentProcessId(), started, socket, error));
+            CHECK(error == "another program uses the port Counter-Strike 2 was given; restart Counter-Strike 2 to use a new one");
+            CHECK(cs2.NeedsRestart("game-events", started));
+        }
+        CHECK(Cs2ConfigPort(steam.ConfigText("game-events")) != port);
+        CHECK_FALSE(cs2.NeedsRestart("game-events", Now()));  // restarted: it has the new port
+        CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), Now(), socket, error), error);
+        CHECK(cs2.NeedsRestart("game-events", started));
+    }
+    // The other program is gone: this CS2 still posts to the port it read.
+    CHECK_MESSAGE(cs2.Listen("game-events", GetCurrentProcessId(), started, socket, error), error);
+    CHECK_FALSE(cs2.NeedsRestart("game-events", started));
 }
 
 TEST_CASE("cs2 data: a damaged record never points a delete at someone else's file") {

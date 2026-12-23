@@ -193,6 +193,7 @@ struct AddonListing {
     std::string    link;             // AddonApproval::link
     std::string    source;           // AddonApproval::source
     bool           updates = true;   // AddonApproval::updates
+    bool           cs2_restart = false;  // the CS2 that is running posts to it only once restarted
 };
 
 // An add-on's clip actions as the clip menu lists them, its text in Ombra's language.
@@ -444,6 +445,9 @@ private:
         std::string   link;          // AddonApproval::link
     };
     std::shared_ptr<RunState> StateOf(uint64_t run_id) const;
+    // When the running CS2 started (a FILETIME); 0 when none runs that SetGame named, or it can't be asked.
+    // Takes mutex_.
+    uint64_t Cs2Started() const;
     // Ends a run's requests: deletes an unfinished clip, lets go of its source.
     static std::wstring EndState(RunState& state);
 
@@ -475,6 +479,7 @@ private:
     EventHub*                                     events_ = nullptr;
 
     std::optional<Game>      game_;            // under mutex_
+    std::optional<Game>      cs2_game_;        // the last CS2 seen: it may run on behind another game
     uint64_t                 game_sessions_ = 0;
     // Add-ons whose run for game_ ended by itself: not started again for it.
     std::vector<std::string> game_done_;

@@ -28,6 +28,9 @@ namespace fs = std::filesystem;
 constexpr uint16_t  kFirstPort      = 39730;
 constexpr uint16_t  kPortsTried     = 100;
 constexpr uintmax_t kRecordMaxBytes = 256 * 1024;
+// A file written this soon after CS2's process began was there when CS2 read its folder (100 ms;
+// also the two clocks' steps).
+constexpr uint64_t  kReadAfterStart = 100 * 10'000;
 
 std::string Hex(const void* data, size_t size) {
     static constexpr char kDigits[] = "0123456789abcdef";
@@ -55,6 +58,20 @@ bool IsHex(const std::string& s) {
 std::string ReadAll(const std::wstring& path) {
     std::ifstream in(fs::path(path), std::ios::binary);
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+uint64_t Ticks(const FILETIME& t) { return (static_cast<uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
+
+uint64_t Now() {
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    return Ticks(now);
+}
+
+// When `path` was last written; 0 when it isn't there.
+uint64_t WrittenAt(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) ? Ticks(data.ftLastWriteTime) : 0;
 }
 
 // Through a temporary file, so CS2 never reads half of one.
@@ -194,7 +211,9 @@ void Cs2Data::Load() {
             r.port = static_cast<uint16_t>(port->num);
         // The file is deleted by this path one day: only ever one of ours.
         const bool ours = fs::path(r.file).filename().wstring() == Cs2ConfigName(r.id);
-        if (ValidAddonId(r.id) && r.port && IsHex(r.token) && ours) records_.push_back(std::move(r));
+        if (!ValidAddonId(r.id) || !r.port || !IsHex(r.token) || !ours) continue;
+        r.since = WrittenAt(r.file);
+        records_.push_back(std::move(r));
     }
     UpdateHasRecordsLocked();
 }
@@ -236,7 +255,10 @@ uint16_t Cs2Data::PickPortLocked() const {
         return ntohs(at.sin_port);
     }
     for (uint16_t port = kFirstPort; port < kFirstPort + kPortsTried; ++port) {
-        if (std::any_of(records_.begin(), records_.end(), [&](const Record& r) { return r.port == port; })) continue;
+        const auto used = [&](const Record& r) {
+            return r.port == port || std::any_of(r.past.begin(), r.past.end(), [&](const Past& p) { return p.port == port; });
+        };
+        if (std::any_of(records_.begin(), records_.end(), used)) continue;
         Socket probe;
         if (Bind(probe, port) == 0) return port;
     }
@@ -247,14 +269,19 @@ uint16_t Cs2Data::PickPortLocked() const {
 bool Cs2Data::WriteLocked(Record& r, const std::wstring& dir) {
     const std::wstring file = dir + L"\\" + Cs2ConfigName(r.id);
     const std::string  text = Cs2ConfigText(r.id, r.port, r.token);
-    if (r.file == file && ReadAll(file) == text) return true;
+    if (r.file == file && ReadAll(file) == text) {
+        r.since = WrittenAt(file);
+        return true;
+    }
     if (r.file != file && !RemoveConfig(r.file)) return false;
+    EndSpan(r, false);
     r.file = file;
     if (!SaveLocked()) return false;
     if (!WriteWhole(file, text)) {
         Log::Warn("cs2: couldn't write %ls (%lu)", file.c_str(), GetLastError());
         return false;
     }
+    r.since = WrittenAt(file);
     Log::Info("cs2: %ls written for %s; Counter-Strike 2 reads it when it starts", file.c_str(), r.id.c_str());
     return true;
 }
@@ -263,6 +290,7 @@ bool Cs2Data::Sync(const std::vector<std::string>& ids) {
     std::lock_guard<std::mutex> lock(mutex_);
     bool all     = true;
     bool removed = false;
+    unwritten_.clear();
     for (Record& r : records_) {
         if (r.file.empty() || std::find(ids.begin(), ids.end(), r.id) != ids.end()) continue;
         if (!RemoveConfig(r.file)) {
@@ -270,6 +298,7 @@ bool Cs2Data::Sync(const std::vector<std::string>& ids) {
             continue;
         }
         Log::Info("cs2: %ls removed", r.file.c_str());
+        EndSpan(r, false);
         r.file.clear();
         removed = true;
     }
@@ -278,7 +307,10 @@ bool Cs2Data::Sync(const std::vector<std::string>& ids) {
     if (ids.empty()) return all;
 
     const std::wstring dir = ConfigDir(steam_roots_ ? steam_roots_() : std::vector<std::wstring>());
-    if (dir.empty()) return false;
+    if (dir.empty()) {
+        unwritten_ = ids;
+        return false;
+    }
     for (const std::string& id : ids) {
         auto it = std::find_if(records_.begin(), records_.end(), [&](const Record& r) { return r.id == id; });
         if (it == records_.end()) {
@@ -288,23 +320,51 @@ bool Cs2Data::Sync(const std::vector<std::string>& ids) {
             r.token = NewToken();
             if (!r.port || r.token.empty()) {
                 Log::Warn("cs2: no port or token for %s", id.c_str());
-                all = false;
+                unwritten_.push_back(id);
                 continue;
             }
             records_.push_back(std::move(r));
             it = std::prev(records_.end());
         }
-        all = WriteLocked(*it, dir) && all;
+        if (!WriteLocked(*it, dir)) unwritten_.push_back(id);
     }
     UpdateHasRecordsLocked();
-    return all;
+    return all && unwritten_.empty();
 }
 
 void Cs2Data::UpdateHasRecordsLocked() {
     has_records_ = std::any_of(records_.begin(), records_.end(), [](const Record& r) { return !r.file.empty(); });
 }
 
-bool Cs2Data::Listen(const std::string& id, DWORD pid, Handover& out, std::string& error) {
+bool Cs2Data::HasFileFor(const Record& r, uint64_t cs2_started) {
+    return !r.file.empty() && r.since && r.since <= cs2_started + kReadAfterStart;
+}
+
+Cs2Data::Past* Cs2Data::PastFor(Record& r, uint64_t cs2_started) {
+    const auto it = std::find_if(r.past.rbegin(), r.past.rend(), [&](const Past& p) {
+        return p.from <= cs2_started + kReadAfterStart && cs2_started < p.until;
+    });
+    return it == r.past.rend() ? nullptr : &*it;
+}
+
+void Cs2Data::EndSpan(Record& r, bool taken) {
+    if (r.since) r.past.push_back({r.port, r.since, Now(), taken});
+    if (r.past.size() > kPastMax) r.past.erase(r.past.begin());
+    r.since = 0;
+}
+
+bool Cs2Data::NeedsRestart(const std::string& id, uint64_t cs2_started) {
+    if (!cs2_started) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (std::find(unwritten_.begin(), unwritten_.end(), id) != unwritten_.end()) return false;
+    const auto it = std::find_if(records_.begin(), records_.end(), [&](const Record& r) { return r.id == id; });
+    if (it == records_.end()) return true;
+    if (HasFileFor(*it, cs2_started)) return false;
+    const Past* past = PastFor(*it, cs2_started);
+    return !past || past->taken;
+}
+
+bool Cs2Data::Listen(const std::string& id, DWORD pid, uint64_t cs2_started, Handover& out, std::string& error) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = std::find_if(records_.begin(), records_.end(), [&](const Record& r) { return r.id == id; });
     // A record alone proves nothing: its write may have failed, or CS2 may be gone since.
@@ -316,12 +376,22 @@ bool Cs2Data::Listen(const std::string& id, DWORD pid, Handover& out, std::strin
     }
     const Winsock ws;
     Socket        listener;
-    int           why = ws.ok ? Bind(listener, it->port) : WSASYSNOTREADY;
-    if (why == WSAEADDRINUSE || why == WSAEACCES) {
-        Log::Warn("cs2: port %u is another program's (%d)", it->port, why);
-        const uint16_t port = PickPortLocked();
-        if (port) it->port = port;
-        const bool moved = port && WriteLocked(*it, fs::path(it->file).parent_path().wstring());
+    const auto    taken = [](int e) { return e == WSAEADDRINUSE || e == WSAEACCES; };
+    // The port this CS2 read when it started, if that was an earlier file.
+    Past* const    past = cs2_started && !HasFileFor(*it, cs2_started) ? PastFor(*it, cs2_started) : nullptr;
+    const uint16_t port = past ? past->port : it->port;
+    int            why  = ws.ok ? Bind(listener, port) : WSASYSNOTREADY;
+    if (past) past->taken = taken(why);
+    if (taken(why)) {
+        Log::Warn("cs2: port %u is another program's (%d)", port, why);
+        bool moved = port != it->port;  // at an earlier Listen
+        if (!moved) {
+            if (const uint16_t next = PickPortLocked()) {
+                EndSpan(*it, true);  // `past` is no longer valid
+                it->port = next;
+                moved    = WriteLocked(*it, fs::path(it->file).parent_path().wstring());
+            }
+        }
         error = moved ? "another program uses the port Counter-Strike 2 was given; restart Counter-Strike 2 to use a new one"
                       : "another program uses the port Counter-Strike 2 was given";
         return false;

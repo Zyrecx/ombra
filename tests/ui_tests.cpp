@@ -6858,6 +6858,48 @@ TEST_CASE("ui: an add-on that comes with Ombra is tagged Official and offers no 
     CHECK(has_more(*row(L"Fake")));
 }
 
+TEST_CASE("ui: an add-on whose Counter-Strike 2 must restart says so, unless it or that game is off") {
+    FakeScreenHost host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"events","state":"ready","name":"Events","version":"1.0.0","cs2_restart":true,
+         "scopes":["cs2_data"],"games":["Counter-Strike 2","Racer"],
+         "settings":[{"id":"cs2","type":"checkbox","title":"Counter-Strike 2","default":true},
+                     {"id":"racer","type":"checkbox","title":"Racer","default":true}],
+         "game_settings":[{"game":"cs2.exe","title":"Counter-Strike 2","switch":"cs2","settings":[]},
+                          {"game":"racer.exe","title":"Racer","switch":"racer","settings":[]}]}]})");
+    screen.ApplyAddonsReply(&reply);
+    screen.SetActiveRail(kRailAddons);
+    screen.OpenAddonPage("events");
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    // Built afresh by every change, so looked up each time.
+    auto header = [&] {
+        std::vector<std::shared_ptr<AddonRow>> out;
+        for (const auto& w : screen.PageChildrenForTest()) FindAllIn<AddonRow>(w, out);
+        REQUIRE(out.size() == 1);
+        return out[0];
+    };
+    auto flip = [&](size_t game, bool on) {
+        std::vector<std::shared_ptr<GameSettingsRow>> rows;
+        for (const auto& w : screen.PageChildrenForTest()) FindAllIn<GameSettingsRow>(w, rows);
+        REQUIRE(rows.size() == 2);
+        rows[game]->on->on_change(on);
+    };
+    CHECK(header()->status == L"Restart Counter-Strike 2 to get its events");
+    CHECK(header()->tone == AddonRow::Tone::Warning);
+    flip(1, false);
+    CHECK(header()->status == L"Restart Counter-Strike 2 to get its events");
+    flip(1, true);
+    flip(0, false);
+    CHECK(header()->status == L"Runs while you play Racer");
+    flip(0, true);
+    CHECK(header()->status == L"Restart Counter-Strike 2 to get its events");
+    screen.StageAddonSwitchForTest("events", false);
+    CHECK(header()->status == L"Off");
+}
+
 TEST_CASE("ui: an add-on's dropdown opens its menu, and an edit drops what the add-on no longer declares") {
     FakeScreenHost host;
     SettingsScreen screen(&host);

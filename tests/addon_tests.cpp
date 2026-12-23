@@ -1001,6 +1001,69 @@ TEST_CASE("addons host: an add-on that crashed has Counter-Strike 2's port again
     REQUIRE(rig.host.Uninstall("stub-cs2-crash", error));
 }
 
+TEST_CASE("addons host: an add-on says when the running Counter-Strike 2 must restart to post to it") {
+    const ContainerCleanup cleanup{"stub-cs2-restart"};
+    const FakeSteam        steam(L"host-restart");
+    const InstalledAddon   addon = InstallStub("stub-cs2-restart", "cs2\n", false,
+                                               R"("triggers":["game"],"games":["cs2.exe"],"scopes":["cs2_data"])");
+    HostRig                rig;
+    std::string            error;
+    rig.host.Scan();
+    const auto restart = [&] {
+        for (const AddonListing& a : rig.host.List())
+            if (a.manifest.id == "stub-cs2-restart") return a.cs2_restart;
+        FAIL("not listed");
+        return false;
+    };
+    const auto post = [&](Cs2Client& cs2) {
+        const std::string text = steam.ConfigText("stub-cs2-restart");
+        REQUIRE(cs2.Connect(Cs2ConfigPort(text)));
+        REQUIRE(cs2.Send(Cs2Post(Cs2State(1, Cs2ConfigValue(text, "token")))));
+        CHECK(cs2.Answer() == 200);
+    };
+    {
+        FakeGame game(L"CS2.exe");
+        rig.host.SetGame(game.exe, "Counter-Strike 2", game.pi.dwProcessId);
+        Sleep(300);
+        CHECK_FALSE(restart());  // not allowed yet
+        REQUIRE(ApproveAddon(addon, error));
+        rig.host.Scan();
+        CHECK(restart());  // at once, and with its file there
+        REQUIRE(FileSoon(steam.Config("stub-cs2-restart"), true));
+        CHECK(restart());
+        REQUIRE(RunningSoon(rig.host, 1));
+        {
+            FakeGame other(L"other.exe");
+            rig.host.SetGame(other.exe, "Other", other.pi.dwProcessId);
+            CHECK(restart());  // CS2 runs on behind the other game
+            other.Quit();
+        }
+        game.Quit();
+        CHECK_FALSE(restart());  // CS2 is gone, though the test holds its process open
+        REQUIRE(RunningSoon(rig.host, 0));
+    }
+    Sleep(300);
+    FakeGame game(L"CS2.exe");
+    rig.host.SetGame(game.exe, "Counter-Strike 2", game.pi.dwProcessId);
+    REQUIRE(RunningSoon(rig.host, 1));
+    CHECK_FALSE(restart());
+    // Off and on again while CS2 is connected: its port isn't taken for another program's.
+    const uint16_t port = Cs2ConfigPort(steam.ConfigText("stub-cs2-restart"));
+    Cs2Client      cs2, again;
+    post(cs2);
+    REQUIRE(rig.host.SetEnabled("stub-cs2-restart", false, error));
+    REQUIRE(RunningSoon(rig.host, 0));
+    REQUIRE(FileSoon(steam.Config("stub-cs2-restart"), false));
+    REQUIRE(rig.host.SetEnabled("stub-cs2-restart", true, error));
+    REQUIRE(RunningSoon(rig.host, 1));
+    post(again);
+    CHECK(Cs2ConfigPort(steam.ConfigText("stub-cs2-restart")) == port);
+    CHECK_FALSE(restart());
+    game.Quit();
+    REQUIRE(RunningSoon(rig.host, 0));
+    REQUIRE_MESSAGE(rig.host.Uninstall("stub-cs2-restart", error), error);
+}
+
 TEST_CASE("addons host: Counter-Strike 2's data needs its scope, the user's yes and an installed CS2") {
     const ContainerCleanup cleanup{"stub-cs2-none"};
     FakeSteam              steam(L"host-none", false);

@@ -759,6 +759,7 @@ std::vector<AddonListing> AddonHost::List() const {
     }
     const std::vector<AddonApproval> approvals = LoadAddonApprovals();
     const std::string                language  = language_ ? language_() : std::string("en");
+    std::optional<uint64_t>          cs2_started;  // asked once, if an add-on needs it
     for (AddonListing& entry : out) {
         if (entry.state == AddonListState::kBroken) continue;
         const AddonManifest& m    = entry.manifest;
@@ -788,6 +789,10 @@ std::vector<AddonListing> AddonHost::List() const {
         if (missing)
             for (const AddonSetting& s : shown.settings)
                 if (s.id == missing->id) entry.missing_setting = s.title;
+        if (entry.state == AddonListState::kReady && HasScope(m.scopes, AddonScope::kCs2Data)) {
+            if (!cs2_started) cs2_started = Cs2Started();
+            entry.cs2_restart = cs2_->NeedsRestart(m.id, *cs2_started);
+        }
         entry.manifest = shown;
     }
     return out;
@@ -1371,16 +1376,34 @@ JsonValue AddonHost::FailText(uint64_t run_id, const JsonValue& req) {
     return JsonValue::MakeObject();
 }
 
+uint64_t AddonHost::Cs2Started() const {
+    std::optional<Game> game;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        game = cs2_game_;
+    }
+    if (!game) return 0;
+    const HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, game->pid);
+    if (!h) return 0;
+    FILETIME   created{}, exited{}, kernel{}, user{};
+    // An ended process can be opened while anything holds a handle to it.
+    const bool known = SameText(ImagePathOf(h), game->exe) && WaitForSingleObject(h, 0) == WAIT_TIMEOUT &&
+                       GetProcessTimes(h, &created, &exited, &kernel, &user);
+    CloseHandle(h);
+    return known ? (static_cast<uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime : 0;
+}
+
 JsonValue AddonHost::Cs2Socket(uint64_t run_id) {
     const std::shared_ptr<RunState> state = StateOf(run_id);
     if (!state) return Refused("not_allowed", "this connection has no run");
+    const uint64_t cs2_started = Cs2Started();
     std::lock_guard<std::mutex> lock(state->mutex);
     if (state->ended) return Refused("not_allowed", "this run has ended");
     // Its own listening socket would look like another program's.
     if (state->cs2_open) return Refused("bad_request", "this run already has Counter-Strike 2's socket");
     Cs2Data::Handover socket;
     std::string       error;
-    if (!cs2_->Listen(state->id, state->pid, socket, error)) {
+    if (!cs2_->Listen(state->id, state->pid, cs2_started, socket, error)) {
         Log::Warn("addons: %s gets no Counter-Strike 2 data: %s", state->id.c_str(), error.c_str());
         return Refused("failed", error);
     }
@@ -1820,6 +1843,7 @@ void AddonHost::SetGame(const std::wstring& exe, const std::string& name, DWORD 
     }
     if (game_ && game_->pid == pid && SameText(game_->exe, exe)) return;
     game_ = Game{exe, name, pid, ++game_sessions_};
+    if (SameText(ExeNameOf(exe), WideFromUtf8(kCs2Exe))) cs2_game_ = game_;
     game_done_.clear();
     QueueSyncLocked();
 }

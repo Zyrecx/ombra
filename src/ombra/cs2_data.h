@@ -10,6 +10,9 @@
 // A confined add-on can't use the network. Listen opens the port on 127.0.0.1 and gives the add-on
 // the listening socket itself (WSADuplicateSocket), so CS2 talks to the add-on directly and nothing
 // passes through the engine. The add-on checks the token: any local program can reach the port.
+//
+// Whether a running CS2 posts to an add-on follows from when it started and which file was there
+// then: a port replaced since, or an add-on switched on since, needs CS2 to restart.
 #pragma once
 
 #include <windows.h>
@@ -50,19 +53,39 @@ public:
         std::string socket;  // a WSAPROTOCOL_INFOW for the add-on's process, as hex
         std::string token;   // what "auth" holds in each of CS2's posts
     };
-    // The listening socket for `id`'s port, for process `pid`. False with `error` (one sentence)
-    // when there is none; a port another program took is replaced for CS2's next start.
-    bool Listen(const std::string& id, DWORD pid, Handover& out, std::string& error);
+    // The listening socket for `id`'s port, for process `pid`: the port the CS2 that started at
+    // `cs2_started` (a FILETIME; 0: none known) posts to, else the one its next start will. False
+    // with `error` (one sentence) when there is none; a port another program took is replaced for
+    // CS2's next start.
+    bool Listen(const std::string& id, DWORD pid, uint64_t cs2_started, Handover& out, std::string& error);
+    // Whether the CS2 that started at `cs2_started` posts nothing `id` could get until it restarts:
+    // the file wasn't there yet, or another program had its port at the last Listen. False when the
+    // last Sync couldn't write its file: a restart wouldn't help.
+    bool NeedsRestart(const std::string& id, uint64_t cs2_started);
 
 private:
+    // A port the file named from `from` until `until` (FILETIMEs).
+    struct Past {
+        uint16_t port  = 0;
+        uint64_t from  = 0;
+        uint64_t until = 0;
+        bool     taken = false;  // another program had it at the last Listen
+    };
     // Kept in memory once its file is removed: a running CS2 still posts to that port with that
     // token, so an add-on turned off and on again hears it.
     struct Record {
-        std::string  id;
-        uint16_t     port = 0;
-        std::string  token;
-        std::wstring file;  // empty: none in CS2's folder
+        std::string       id;
+        uint16_t          port = 0;
+        std::string       token;
+        std::wstring      file;       // empty: none in CS2's folder
+        uint64_t          since = 0;  // when `file` was written as it is; 0: it isn't
+        std::vector<Past> past;       // oldest first, at most kPastMax
     };
+    static constexpr size_t kPastMax = 16;
+    static bool  HasFileFor(const Record& r, uint64_t cs2_started);
+    static Past* PastFor(Record& r, uint64_t cs2_started);
+    static void  EndSpan(Record& r, bool taken);  // the file is no longer what it was
+
     void     Load();
     void     UpdateHasRecordsLocked();
     bool     SaveLocked() const;
@@ -74,6 +97,7 @@ private:
     const bool          any_port_;
     std::mutex          mutex_;  // held over disk work
     std::vector<Record> records_;
+    std::vector<std::string> unwritten_;  // the ids whose file the last Sync couldn't write
     std::atomic<bool>   has_records_ = false;
 };
 

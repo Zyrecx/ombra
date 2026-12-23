@@ -12,6 +12,7 @@
 #include "ombra-ui/marker_icon.h"
 
 #include "ombra/brand.h"
+#include "ombra/cs2_data.h"
 #include "ombra/i18n.h"
 #include "ombra/log.h"
 #include "ombra/util.h"
@@ -132,6 +133,13 @@ bool GameOn(const AddonView& a, const AddonView::Game& g, const JsonValue& value
     return !v || v->type != JsonValue::Type::Bool || v->b;
 }
 
+// Whether the add-on waits for Counter-Strike 2 to restart, as the staged values stand.
+bool WaitsForCs2(const AddonView& a, const JsonValue& values) {
+    return a.cs2_restart && std::none_of(a.game_settings.begin(), a.game_settings.end(), [&](const AddonView::Game& g) {
+               return _stricmp(g.exe.c_str(), ombra::kCs2Exe) == 0 && !GameOn(a, g, values);
+           });
+}
+
 // Required text settings left empty, as the staged values stand: the first one's title.
 std::wstring MissingSetting(const AddonView& a, const JsonValue& values) {
     for (const auto& s : a.settings) {
@@ -177,6 +185,7 @@ void SettingsScreen::ApplyAddonsReply(const JsonValue* resp) {
             a.updates = !(updates && updates->type == JsonValue::Type::Bool && !updates->b);
             a.full_access = Narrow(o, "access") == "full";
             a.bundled = Flag(o, "bundled");
+            a.cs2_restart = Flag(o, "cs2_restart");
             for (const std::wstring& s : Strings(o, "scopes")) a.scopes.push_back(ombra::NarrowUtf8(s));
             a.clip_actions = Strings(o, "clip_actions");
             a.games = Strings(o, "games");
@@ -642,6 +651,9 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
         row->tone = Tone::Danger;
     } else if (!missing.empty()) {
         row->status = ombra::TrF(L"Needs {0} before it can run", {missing});
+        row->tone = Tone::Warning;
+    } else if (on && WaitsForCs2(a, values)) {
+        row->status = Tr(L"Restart Counter-Strike 2 to get its events");
         row->tone = Tone::Warning;
     } else if (!a.newer.empty()) {
         row->status = ombra::TrF(L"{0} installed  ·  {1} is out", {a.version, a.newer});
@@ -1938,6 +1950,11 @@ bool SettingsScreen::SeedAddonOfferForSnapshot(const std::string& kind) {
             a.newer.clear();
             if (!a.catalog) a.needs_ombra = L"0.6.0";  // the catalog's says only its API
         }
+        RebuildGroupRows(current_dpi_scale_);
+        return true;
+    }
+    if (kind == "cs2restart") {  // switched on while Counter-Strike 2 runs
+        for (AddonView& a : addons_) a.cs2_restart = a.id == "game-events";
         RebuildGroupRows(current_dpi_scale_);
         return true;
     }

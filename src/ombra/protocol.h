@@ -324,6 +324,8 @@
 //                       version, when newer than the installed one), "blocked"? (instead of "newer":
 //                       one that needs a newer Ombra) with "needs_ombra" (which; "" when unsaid),
 //                       "bundled"?:true (comes with Ombra: only its switch and settings change),
+//                       "cs2_restart"?:true (the running Counter-Strike 2 posts to it only once
+//                       restarted),
 //                       "clip_actions":[title], "games":[name to show, "*" for any],
 //                       "scopes":[name], "settings":[{"id", "type", "title", "description"?,
 //                       "default", "min"/"max"/"step" | "options":[{"value", "title"}] |

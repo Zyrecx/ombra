@@ -530,6 +530,7 @@ struct AddonView {
     bool         updates = true;   // catalog: whether it updates by itself while updates.addons is on
     bool         full_access = false;
     bool         bundled = false;  // comes with Ombra: its switch and settings only, never uninstalled
+    bool         cs2_restart = false;  // the running CS2 posts to it only once restarted
     std::vector<std::wstring> clip_actions, games;
     std::vector<std::string>  scopes;  // protocol.h names
     std::vector<Setting> settings;

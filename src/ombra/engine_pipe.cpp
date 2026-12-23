@@ -1940,6 +1940,7 @@ JsonValue PipeRequest::OnAddonList() {
             entry.Set("description", JsonValue::MakeStr(m.description));
             entry.Set("access", JsonValue::MakeStr(m.access == AddonAccess::kFull ? "full" : "confined"));
             if (!a.missing_setting.empty()) entry.Set("missing_setting", JsonValue::MakeStr(a.missing_setting));
+            if (a.cs2_restart) entry.Set("cs2_restart", JsonValue::MakeBool(true));
             if (!a.link.empty()) {
                 entry.Set("link", JsonValue::MakeStr(a.link));
                 if (api->addon_catalog) set_newer(entry, api->addon_catalog->NewerRelease(a.link, m.id, m.version));
