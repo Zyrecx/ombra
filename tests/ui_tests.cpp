@@ -6902,6 +6902,7 @@ TEST_CASE("ui: a stored value an add-on no longer takes shows its default and go
             {"id":"kill","type":"event","title":"Kill","default":"marker"},
             {"id":"amount","type":"number","title":"Amount","default":1,"min":0,"max":2,"step":0.5},
             {"id":"fine","type":"number","title":"Fine","default":0.5,"min":0,"max":1,"step":0.05},
+            {"id":"thirds","type":"number","title":"Thirds","default":0,"min":0,"max":1,"step":0.3},
             {"id":"key","type":"text","title":"Key","default":"","max_length":4},
             {"id":"on","type":"checkbox","title":"On","default":true}]},
         {"addon":"q","state":"ready","name":"Q","settings":[{"id":"on","type":"checkbox","title":"On","default":true}]}]})");
@@ -6932,6 +6933,18 @@ TEST_CASE("ui: a stored value an add-on no longer takes shows its default and go
     CHECK(screen.HasPendingChangesForTest());
     screen.StageAddonValueForTest("p", "on", JsonValue::MakeBool(false));
     CHECK_FALSE(screen.HasPendingChangesForTest());
+
+    // A slider ends at the last whole step, so its far end is a value the engine takes too.
+    REQUIRE(row(L"Thirds"));
+    const auto thirds = std::dynamic_pointer_cast<SliderControl>(row(L"Thirds")->controls.at(0));
+    REQUIRE(thirds);
+    CHECK(thirds->max == doctest::Approx(0.9));
+    thirds->on_change(1.0);
+    const JsonValue far_end = screen.AddonsPatchForTest(screen.StagedAddonValuesForTest());
+    REQUIRE(far_end.Find("p"));
+    REQUIRE(far_end.Find("p")->Find("thirds"));
+    CHECK(far_end.Find("p")->Find("thirds")->num == doctest::Approx(0.9));
+    screen.DiscardAllForTest();
 
     // Nor after a Reset where nothing stored was of use.
     screen.OpenAddonPage("q");

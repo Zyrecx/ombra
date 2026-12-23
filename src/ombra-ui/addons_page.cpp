@@ -104,6 +104,16 @@ bool Fits(const AddonView::Setting& s, const JsonValue& v) {
     return false;
 }
 
+// A number setting's nearest value to `x` the engine takes: the last whole step may be short of
+// `max`, and a slider rounds to the decimals it shows.
+double NearestFit(const AddonView::Setting& s, double x) {
+    x = std::clamp(x, s.min, (std::max)(s.min, s.max));
+    if (s.step <= 0) return x;
+    const double last = std::floor((s.max - s.min) / s.step + 1e-6);
+    const double fit  = (std::min)(s.max, s.min + (std::min)(std::round((x - s.min) / s.step), last) * s.step);
+    return std::abs(x - fit) < 1e-6 * s.step ? x : fit;  // as shown (0.25), not with a sum's float noise
+}
+
 // What a declared setting holds: the stored value when it fits, else the default the add-on gets.
 const JsonValue* ValueOf(const JsonValue& values, const AddonView::Setting& s) {
     const JsonValue* v = values.Find(s.id);
@@ -1280,10 +1290,10 @@ std::shared_ptr<Widget> SettingsScreen::MakeAddonSettingRow(const std::string& a
     } else if (s.type == "number") {
         auto sl = std::make_shared<SliderControl>();
         sl->min = s.min;
-        sl->max = s.max;
+        sl->max = NearestFit(s, s.max);
         sl->step = s.step;
         sl->value = v && v->type == JsonValue::Type::Number ? v->num : s.min;
-        sl->on_change = [this, addon, setting](double x) { StageAddonValue(addon, setting, JsonValue::MakeNum(x)); };
+        sl->on_change = [this, addon, s](double x) { StageAddonValue(addon, s.id, JsonValue::MakeNum(NearestFit(s, x))); };
         add(sl);
     } else if (s.type == "event") {
         const std::vector<std::string> values{"off", "marker", "clip"};
