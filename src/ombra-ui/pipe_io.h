@@ -6,6 +6,9 @@
 
 namespace ombra_ui {
 
+// For opening the engine's pipe. Whoever created the name can see who connects, but not act as them.
+inline constexpr DWORD kPipeClientFlags = FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
+
 // `io` is a manual-reset event this call may use for its duration. False on a failure, a dropped
 // pipe, the timeout or `stop` (may be null); the transfer is cancelled before it returns.
 inline bool PipeTransfer(HANDLE pipe, HANDLE io, HANDLE stop, bool write, char* data, DWORD size, DWORD* done,

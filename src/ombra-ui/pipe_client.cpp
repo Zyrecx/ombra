@@ -32,7 +32,7 @@ bool PipeClient::Connect(DWORD timeout_ms, const std::function<bool()>& keep_wai
     const ULONGLONG deadline = GetTickCount64() + timeout_ms;
     for (;;) {
         HANDLE h = CreateFileW(ombra::Instance().pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+                                OPEN_EXISTING, kPipeClientFlags, nullptr);
         if (h != INVALID_HANDLE_VALUE) {
             pipe_ = h;
             return true;

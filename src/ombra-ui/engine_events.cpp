@@ -37,7 +37,7 @@ public:
     bool Open() {
         if (!io_) return false;
         pipe_ = CreateFileW(ombra::Instance().pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                            OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+                            OPEN_EXISTING, kPipeClientFlags, nullptr);
         return pipe_ != INVALID_HANDLE_VALUE;
     }
 

@@ -144,7 +144,7 @@ public:
         const std::wstring& name = Instance().pipe_name;
         while (true) {
             pipe_ = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                                FILE_FLAG_OVERLAPPED, nullptr);
+                                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
             if (pipe_ != INVALID_HANDLE_VALUE) return Connect::kOk;
             const DWORD err = GetLastError();
             const ULONGLONG now = GetTickCount64();
