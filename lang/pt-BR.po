@@ -366,8 +366,8 @@ msgid "On"
 msgstr "Ligado"
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Save clips from what Ombra keeps, and mark moments in it"
-msgstr "Salvar clipes do que o Ombra guarda e marcar momentos nele"
+msgid "Save clips from Instant Replay, and mark game moments in your clips and recordings"
+msgstr "Salvar clipes do Replay instantâneo e marcar momentos do jogo nos seus clipes e gravações"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Start and stop recordings of its own, and mark moments in them"

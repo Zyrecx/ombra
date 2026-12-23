@@ -423,7 +423,7 @@ msgid "On"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Save clips from what Ombra keeps, and mark moments in it"
+msgid "Save clips from Instant Replay, and mark game moments in your clips and recordings"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
@@ -451,7 +451,7 @@ msgid "Show its progress while it works"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Read your live Counter-Strike 2 match, through a small file Ombra adds to its folder"
+msgid "Read your live Counter-Strike 2 match. Ombra adds a small config file to the Counter-Strike 2 folder for this"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp

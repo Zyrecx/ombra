@@ -368,8 +368,8 @@ msgid "On"
 msgstr "开启"
 
 #: src/ombra-ui/addons_page.cpp
-msgid "Save clips from what Ombra keeps, and mark moments in it"
-msgstr "从 Ombra 缓冲的内容中保存片段，并标记其中的时刻"
+msgid "Save clips from Instant Replay, and mark game moments in your clips and recordings"
+msgstr "从即时回放中保存片段，并在你的片段和录制中标记游戏时刻"
 
 #: src/ombra-ui/addons_page.cpp
 msgid "Start and stop recordings of its own, and mark moments in them"

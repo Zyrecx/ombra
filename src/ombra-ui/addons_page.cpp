@@ -589,14 +589,14 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
 
 // One plain sentence per permission (protocol.h scope names), as browser stores list them.
 AccessCard::Line ScopeLine(const std::string& scope) {
-    if (scope == "clips") return {IconType::Save, Tr(L"Save clips from what " OMBRA_PRODUCT_NAME " keeps, and mark moments in it")};
+    if (scope == "clips") return {IconType::Save, Tr(L"Save clips from Instant Replay, and mark game moments in your clips and recordings")};
     if (scope == "recording") return {IconType::Record, Tr(L"Start and stop recordings of its own, and mark moments in them")};
     if (scope == "observe") return {IconType::Eye, Tr(L"See what " OMBRA_PRODUCT_NAME " is recording, and when games start and end")};
     if (scope == "control") return {IconType::Toggle, Tr(L"Turn Instant Replay on and off")};
     if (scope == "clip_read") return {IconType::Film, Tr(L"Read the clip you use it on")};
     if (scope == "clip_write") return {IconType::Plus, Tr(L"Save a new clip made from it, beside it in Clips")};
     if (scope == "progress") return {IconType::Bell, Tr(L"Show its progress while it works")};
-    if (scope == "cs2_data") return {IconType::Eye, Tr(L"Read your live Counter-Strike 2 match, through a small file " OMBRA_PRODUCT_NAME " adds to its folder")};
+    if (scope == "cs2_data") return {IconType::Eye, Tr(L"Read your live Counter-Strike 2 match. " OMBRA_PRODUCT_NAME " adds a small config file to the Counter-Strike 2 folder for this")};
     return {IconType::Alert, ombra::WideFromUtf8(scope)};  // a newer engine's scope: its name, not nothing
 }
 
