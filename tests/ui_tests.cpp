@@ -2715,6 +2715,30 @@ struct HeadlessDraw {
     }
 };
 
+TEST_CASE("ui: an icon is as see-through as the brush it is drawn with") {
+    HeadlessDraw d(48, 48);
+    REQUIRE(d.ok);
+    struct Icon {
+        float alpha;
+        void Draw(ID2D1DeviceContext* dc, const Theme& t, float) {
+            Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> b;
+            dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, alpha), &b);
+            DrawIcon(dc, t, IconType::Kill, 24, 24, 48, b.Get());
+        }
+    };
+    // The strongest pixel on the row through the middle, where the ring and its ticks cross.
+    const auto strongest = [&](float alpha) {
+        Icon icon{alpha};
+        d.Draw(icon);
+        float most = 0;
+        for (UINT x = 0; x < d.width; ++x) most = (std::max)(most, d.Pixel(x, 24).a);
+        return most;
+    };
+    CHECK(strongest(1.0f) > 0.95f);
+    CHECK(strongest(0.4f) == doctest::Approx(0.4f).epsilon(0.05));
+    CHECK(strongest(1.0f) > 0.95f);  // the icon is shared: the last use's opacity doesn't stay
+}
+
 TEST_CASE("ui: release notes read as headings, bullets and paragraphs") {
     const std::string md =
         "### Added\r\n\r\n- `ombra help` lists every command\r\n  with one line each.\r\n\r\n"

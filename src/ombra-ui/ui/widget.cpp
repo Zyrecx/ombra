@@ -101,6 +101,9 @@ bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, floa
     wchar_t hex[16];
     ColorToSvgHex(color, hex);
     root->SetAttributeValue(L"stroke", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, hex);
+    // On the whole icon, so strokes that cross don't show through each other. Set every time: the
+    // document is shared by every use of the icon.
+    root->SetAttributeValue(L"opacity", color.a);
 
     ComPtr<ID2D1SvgElement> dot;
     if (SUCCEEDED(doc->FindElementById(L"dot", &dot)) && dot) {
