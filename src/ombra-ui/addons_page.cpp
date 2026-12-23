@@ -138,6 +138,8 @@ void SettingsScreen::ApplyAddonsReply(const JsonValue* resp) {
             const JsonValue* updates = o.Find("updates");
             a.updates = !(updates && updates->type == JsonValue::Type::Bool && !updates->b);
             a.full_access = Narrow(o, "access") == "full";
+            a.bundled = Flag(o, "bundled");
+            for (const std::wstring& s : Strings(o, "scopes")) a.scopes.push_back(ombra::NarrowUtf8(s));
             a.clip_actions = Strings(o, "clip_actions");
             a.games = Strings(o, "games");
             if (const auto* sets = o.Find("settings"); sets && sets->type == JsonValue::Type::Array) {
@@ -535,8 +537,9 @@ std::shared_ptr<AddonRow> MakeAddonRow(const AddonView& a, const JsonValue& valu
     row->name = a.name;
     row->tint = AddonTint(a.id);
     row->glyph = a.dev ? IconType::Folder : IconType::Puzzle;
+    row->official = a.bundled || a.catalog;  // the flags, never the author its manifest claims
     if (a.dev) row->by = Tr(L"From a folder");
-    else if (!a.author.empty()) row->by = ombra::TrF(L"by {0}", {a.author});
+    else if (!row->official && !a.author.empty()) row->by = ombra::TrF(L"by {0}", {a.author});
     if (!a.link.empty()) row->by = (row->by.empty() ? L"" : row->by + L"  ·  ") + a.link;
     if (a.full_access) row->tag = Tr(L"Full access");
     row->description = a.description;
@@ -865,7 +868,8 @@ void SettingsScreen::BuildAddonsPage() {
                     },
                     nullptr, true);
             };
-            row->controls.push_back(more);
+            if (!a.bundled) row->controls.push_back(more);
+            else row->menu_gap = std::any_of(addons_.begin(), addons_.end(), [](const AddonView& o) { return !o.dev && !o.bundled; });
             card->rows.push_back(row);
             // An update from its repo, or one pressed here from the catalog: the card opens under
             // the add-on it replaces.
@@ -1594,7 +1598,8 @@ void SettingsScreen::BuildAddonsBrowsePage() {
             using Tone = AddonRow::Tone;
             const auto installed = std::find_if(addons_.begin(), addons_.end(), [&](const AddonView& a) { return a.id == c.id && !a.dev; });
             const std::wstring version = ombra::WideFromUtf8(c.version);
-            const bool newer = installed != addons_.end() && CompareVersions(version, installed->version) > 0;
+            // One that comes with Ombra updates with it.
+            const bool newer = installed != addons_.end() && !installed->bundled && CompareVersions(version, installed->version) > 0;
             auto button = std::make_shared<ButtonControl>();
             button->id = "catalog:" + c.id;
             button->in_row = true;
@@ -1831,6 +1836,32 @@ void SettingsScreen::SeedAddonsForSnapshot() {
     };
     JsonValue list = JsonValue::MakeArray();
 
+    JsonValue events = addon("game-events", "ready", "Game events", "Ombra",
+                             "Marks your kills, deaths and wins in what you record, and can save a clip of the big ones. "
+                             "Counter-Strike 2 for now.");
+    events.Set("bundled", JsonValue::MakeBool(true));
+    events.Set("scopes", strs({"clips", "cs2_data"}));
+    events.Set("games", strs({"Counter-Strike 2"}));
+    {
+        JsonValue sets = JsonValue::MakeArray();
+        for (const auto& [id, title] : {std::pair{"cs2_kill", "Kill"}, {"cs2_3k", "3K"}, {"cs2_4k", "4K"}, {"cs2_ace", "Ace (5K)"},
+                                        {"cs2_death", "Death"}, {"cs2_assist", "Assist"}, {"cs2_match", "Match won or lost"}}) {
+            JsonValue s = setting(id, "dropdown", title, nullptr);
+            s.Set("default", JsonValue::MakeStr(std::string(id) == "cs2_assist" ? "off" : "marker"));
+            JsonValue opts = JsonValue::MakeArray();
+            for (const auto& [v, t] : {std::pair{"off", "Off"}, {"marker", "Marker"}, {"clip", "Clip"}}) {
+                JsonValue o = JsonValue::MakeObject();
+                o.Set("value", JsonValue::MakeStr(v));
+                o.Set("title", JsonValue::MakeStr(t));
+                opts.arr.push_back(o);
+            }
+            s.Set("options", opts);
+            sets.arr.push_back(s);
+        }
+        events.Set("settings", sets);
+    }
+    list.arr.push_back(events);
+
     JsonValue blur = addon("motion-blur", "ready", "Motion blur", "Ombra",
                            "Blends each frame with the frames around it, like a camera's shutter, and saves the clip at 60 fps.");
     blur.Set("clip_actions", strs({"Add motion blur"}));
@@ -1868,6 +1899,7 @@ void SettingsScreen::SeedAddonsForSnapshot() {
 
     JsonValue lol = addon("lol-events", "ready", "League of Legends events", "Ombra",
                           "Clips kills, multikills and objectives on its own.");
+    lol.Set("catalog", JsonValue::MakeBool(true));
     lol.Set("games", strs({"League of Legends"}));
     list.arr.push_back(lol);
 

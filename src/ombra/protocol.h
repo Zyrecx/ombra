@@ -323,11 +323,12 @@
 //                       updates.addons is on), "newer"? (the repo's latest release, or the catalog's newest
 //                       version, when newer than the installed one), "blocked"? (instead of "newer":
 //                       one that needs a newer Ombra) with "needs_ombra" (which; "" when unsaid),
-//                       "clip_actions":[title],
-//                       "games":[string], "settings":[{"id", "type", "title", "description"?,
+//                       "bundled"?:true (comes with Ombra: only its switch and settings change),
+//                       "clip_actions":[title], "games":[name to show, "*" for any],
+//                       "scopes":[name], "settings":[{"id", "type", "title", "description"?,
 //                       "default", "min"/"max"/"step" | "options":[{"value", "title"}] |
 //                       "max_length"/"required"}]}]}
-//                      Installed add-ons, then the linked developer's while developer.addons is
+//                      Bundled and installed add-ons, then the linked developer's while developer.addons is
 //                      on; text in ui.language. "state": "ready", "outdated" (made for an API version
 //                      this Ombra no longer speaks: no switch, only an update helps; dev: "error" says why),
 //                      "not_allowed", "crashed" (turned off after crashing), "off" (its switch),
@@ -382,7 +383,7 @@
 //                          may take minutes)
 //                   <- {"ok":true, "token", "addon", "name", "author", "version", "description",
 //                       "access":"confined"|"full", "scopes":[string], "clip_actions":[title],
-//                       "games":[string], "settings":number, "replaces"?, "new_scopes"?:[string],
+//                       "games":[as addon_list's], "settings":number, "replaces"?, "new_scopes"?:[string],
 //                       "new_full_access"?:bool} | {"ok":false, "error":string}
 //                      Copies the folder aside (any link or hard-linked file refuses it) and reads
 //                      the copy; text in ui.language. "replaces" (an update: the installed version)

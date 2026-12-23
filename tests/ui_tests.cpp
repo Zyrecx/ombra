@@ -6790,6 +6790,41 @@ TEST_CASE("ui: Add-ons stage settings as a per-add-on diff and switches as addon
     CHECK(screen.AddonsPatchForTest(staged2).obj.empty());
 }
 
+TEST_CASE("ui: an add-on that comes with Ombra is tagged Official and offers no Uninstall") {
+    FakeScreenHost host;
+    SettingsScreen screen(&host);
+    JsonValue config = DefaultConfigJson();
+    screen.InitSchema(RealSpecs(), &config);
+    const JsonValue reply = ombra::ParseJson(R"({"ok":true,"addons":[
+        {"addon":"events","state":"ready","name":"Events","author":"Ombra","bundled":true,"scopes":["clips","cs2_data"],"settings":[]},
+        {"addon":"fake","state":"ready","name":"Fake","author":"Ombra","settings":[]}]})");
+    screen.ApplyAddonsReply(&reply);
+    screen.SetActiveRail(kRailAddons);
+    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    REQUIRE(screen.AddonsForTest().size() == 2);
+    CHECK(screen.AddonsForTest()[0].scopes == std::vector<std::string>{"clips", "cs2_data"});
+
+    auto row = [&](const wchar_t* name) -> std::shared_ptr<AddonRow> {
+        auto card = PageCard(screen, L"Add-ons");
+        REQUIRE(card);
+        for (const auto& r : card->rows)
+            if (auto found = std::dynamic_pointer_cast<AddonRow>(r); found && found->name == name) return found;
+        return nullptr;
+    };
+    auto has_more = [](const AddonRow& r) {
+        return std::any_of(r.controls.begin(), r.controls.end(),
+                           [](const auto& c) { return std::dynamic_pointer_cast<IconButtonControl>(c) != nullptr; });
+    };
+    REQUIRE(row(L"Events"));
+    CHECK(row(L"Events")->official);
+    CHECK(row(L"Events")->by.empty());
+    CHECK_FALSE(has_more(*row(L"Events")));
+    REQUIRE(row(L"Fake"));  // the author it claims proves nothing
+    CHECK_FALSE(row(L"Fake")->official);
+    CHECK(row(L"Fake")->by == L"by Ombra");
+    CHECK(has_more(*row(L"Fake")));
+}
+
 TEST_CASE("ui: a catalog add-on's Update by itself stages as addon_set_updates, and Check now reports") {
     struct AddonHost : FakeScreenHost {
         std::vector<JsonValue> sent;  // addon_set_updates, addon_check_updates, addon_fetch_cancel
@@ -7142,12 +7177,14 @@ TEST_CASE("ui: Browse lists the catalog by group and opens the access card under
     // A version with a build suffix still compares (and doesn't hang the comparison).
     const JsonValue installed = ombra::ParseJson(R"({"ok":true,"addons":[
         {"addon":"blur","state":"ready","name":"Blur","version":"1.0.0+build","settings":[]},
-        {"addon":"up","state":"ready","name":"Uploader","version":"1.0.0","settings":[]}]})");
+        {"addon":"up","state":"ready","name":"Uploader","version":"1.0.0","settings":[]},
+        {"addon":"events","state":"ready","name":"Events","version":"1.0.0","bundled":true,"settings":[]}]})");
     screen.ApplyAddonsReply(&installed);
     const JsonValue catalog = ombra::ParseJson(R"({"ok":true,"addons":[
         {"addon":"blur","version":"1.0.0","group":"playing","name":"Blur"},
         {"addon":"up","version":"1.10.0","group":"clips","name":"Uploader"},
         {"addon":"cap","version":"0.3.1","group":"clips","name":"Captions"},
+        {"addon":"events","version":"1.1.0","group":"playing","name":"Events"},
         {"addon":"odd","version":"2.0","group":"someday","name":"Odd one"}]})");
     screen.ApplyCatalogReply(&catalog);
     screen.SetActiveRail(kRailAddons);
@@ -7167,6 +7204,8 @@ TEST_CASE("ui: Browse lists the catalog by group and opens the access card under
     };
     REQUIRE(row(L"While you play", L"Blur"));
     CHECK(row(L"While you play", L"Blur")->controls.empty());  // installed, same version
+    REQUIRE(row(L"While you play", L"Events"));
+    CHECK(row(L"While you play", L"Events")->controls.empty());  // comes with Ombra: no Update of its own
     CHECK(row(L"More", L"Odd one"));                             // an unknown group lists under More
     REQUIRE(button(row(L"Clips", L"Uploader")));
     CHECK(button(row(L"Clips", L"Uploader"))->label == L"Update");  // 1.10.0 > 1.0.0, number by number

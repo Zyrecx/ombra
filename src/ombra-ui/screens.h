@@ -520,7 +520,9 @@ struct AddonView {
     bool         catalog = false;  // installed from the catalog
     bool         updates = true;   // catalog: whether it updates by itself while updates.addons is on
     bool         full_access = false;
+    bool         bundled = false;  // comes with Ombra: its switch and settings only, never uninstalled
     std::vector<std::wstring> clip_actions, games;
+    std::vector<std::string>  scopes;  // protocol.h names
     std::vector<Setting> settings;
     bool Switchable() const { return state != "not_allowed" && state != "broken" && state != "outdated"; }
     bool Enabled() const { return state != "off" && state != "crashed"; }

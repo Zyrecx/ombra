@@ -160,6 +160,7 @@ public:
     bool on = true;
     bool official = false;       // an "Official" tag in the accent, before `tag`
     bool divider_above = false;  // set by CardContainer between rows
+    bool menu_gap = false;       // no menu button where the list's other rows have one: keeps its place
     std::vector<std::shared_ptr<Widget>> controls;  // left to right, at the trailing edge
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;

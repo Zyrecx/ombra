@@ -1858,6 +1858,25 @@ JsonValue AddonSettingJson(const AddonSetting& s) {
     return out;
 }
 
+JsonValue ScopeNames(AddonScopes set) {
+    JsonValue names = JsonValue::MakeArray();
+    for (uint32_t bit = 1; bit; bit <<= 1)
+        if (set & bit) names.arr.push_back(JsonValue::MakeStr(AddonScopeName(static_cast<AddonScope>(bit))));
+    return names;
+}
+
+// The games an add-on starts with, to show: its manifest names exes. One whose exe says too little
+// goes by its title, any other by the exe's name; kAddonAnyGame stays.
+JsonValue GameTitles(const std::vector<std::string>& exes) {
+    JsonValue titles = JsonValue::MakeArray();
+    for (std::string name : exes) {
+        if (_stricmp(name.c_str(), "cs2.exe") == 0) name = "Counter-Strike 2";
+        else if (name.size() > 4 && _stricmp(name.c_str() + name.size() - 4, ".exe") == 0) name.resize(name.size() - 4);
+        titles.arr.push_back(JsonValue::MakeStr(std::move(name)));
+    }
+    return titles;
+}
+
 }  // namespace
 
 // The Add-ons page: every add-on, what it declares and where it stands. Values are config's.
@@ -1877,6 +1896,7 @@ JsonValue PipeRequest::OnAddonList() {
             entry.Set("state", JsonValue::MakeStr(AddonListStateName(a.state)));
             entry.Set("dev", JsonValue::MakeBool(a.dev));
             if (a.dev) entry.Set("folder", JsonValue::MakeStr(NarrowUtf8(a.dev_folder)));
+            if (a.bundled) entry.Set("bundled", JsonValue::MakeBool(true));
             if (!a.error.empty()) entry.Set("error", JsonValue::MakeStr(a.error));
             if (a.state == AddonListState::kBroken) {
                 list.arr.push_back(std::move(entry));
@@ -1900,9 +1920,8 @@ JsonValue PipeRequest::OnAddonList() {
             JsonValue actions = JsonValue::MakeArray();
             for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
             entry.Set("clip_actions", std::move(actions));
-            JsonValue games = JsonValue::MakeArray();
-            for (const std::string& g : m.games) games.arr.push_back(JsonValue::MakeStr(g));
-            entry.Set("games", std::move(games));
+            entry.Set("games", GameTitles(m.games));
+            entry.Set("scopes", ScopeNames(m.scopes));
             JsonValue settings = JsonValue::MakeArray();
             for (const AddonSetting& s : m.settings) settings.arr.push_back(AddonSettingJson(s));
             entry.Set("settings", std::move(settings));
@@ -1960,15 +1979,6 @@ JsonValue PipeRequest::OnAddonUnlink() {
     return InternalResult(ok, ok ? nullptr : error.c_str());
 }
 
-namespace {
-JsonValue ScopeNames(AddonScopes set) {
-    JsonValue names = JsonValue::MakeArray();
-    for (uint32_t bit = 1; bit; bit <<= 1)
-        if (set & bit) names.arr.push_back(JsonValue::MakeStr(AddonScopeName(static_cast<AddonScope>(bit))));
-    return names;
-}
-}  // namespace
-
 // Install from a folder, or from the catalog ({"addon", "version"} as addon_catalog listed it:
 // downloaded first, so it may take minutes; addon_fetch_cancel ends it). The add-on as its access
 // card shows it, copied aside under "token".
@@ -2016,9 +2026,7 @@ JsonValue AddonOfferJson(const AddonInstallOffer& offer) {
     JsonValue actions = JsonValue::MakeArray();
     for (const AddonClipAction& c : m.clip_actions) actions.arr.push_back(JsonValue::MakeStr(c.title));
     resp.Set("clip_actions", std::move(actions));
-    JsonValue games = JsonValue::MakeArray();
-    for (const std::string& g : m.games) games.arr.push_back(JsonValue::MakeStr(g));
-    resp.Set("games", std::move(games));
+    resp.Set("games", GameTitles(m.games));
     resp.Set("settings", JsonValue::MakeNum(static_cast<double>(m.settings.size())));
     return resp;
 }

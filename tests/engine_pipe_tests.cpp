@@ -608,7 +608,8 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
     std::filesystem::create_directories(dir);
     std::ofstream(dir / "addon.json", std::ios::binary)
         << R"({"id":"pipe-settings","name":"P","version":"1.0.0","author":"T","api":1,"entry":"p.exe",)"
-           R"("triggers":["clip_action"],"clip_actions":[{"id":"go","title":"Go"}],)"
+           R"("triggers":["clip_action","game"],"clip_actions":[{"id":"go","title":"Go"}],"scopes":["clips"],)"
+           R"("games":["cs2.exe","League of Legends.exe"],)"
            R"("settings":[{"id":"amount","type":"number","title":"Amount","min":0,"max":1,"default":1}]})";
     const auto set = [&](const char* addons) {
         JsonValue patch = JsonValue::MakeObject();
@@ -619,24 +620,41 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
 
     CHECK(IsBool(set(R"({"pipe-settings":{"amount":0.5}})").Find("ok"), false));  // no host
     AddonHost host([](HANDLE pipe, PipeCaller) { CloseHandle(pipe); return false; }, [] { return std::wstring(); });
+    const std::filesystem::path shipped = TestOutputPath(L"pipe-bundled-addons");
+    std::filesystem::create_directories(shipped / "pipe-bundled");
+    std::ofstream(shipped / "pipe-bundled" / "addon.json", std::ios::binary)
+        << R"({"id":"pipe-bundled","name":"B","version":"1.0.0","author":"T","api":1,"entry":"b.exe",)"
+           R"("triggers":["game"],"games":["*"]})";
+    std::ofstream(shipped / "pipe-bundled" / "b.exe", std::ios::binary) << "x";
+    host.SetBundledRoot(shipped.wstring());
     host.Scan();
     rig.api.addons = &host;
     rig.raw_store["addons"] = ParseJson(R"({"kept":{"x":1}})");
 
     // The Add-ons page draws its settings from addon_list's declarations.
-    bool            listed = false;
+    bool            listed = false, bundled = false;
     const JsonValue list   = rig.Request("addon_list");
     for (const JsonValue& a : list.Find("addons")->arr) {
+        if (a.Find("addon")->str == "pipe-bundled") {
+            bundled = true;
+            CHECK(IsBool(a.Find("bundled"), true));
+            CHECK(a.Find("state")->str == "ready");
+            CHECK(WriteJsonCompact(*a.Find("games")) == R"(["*"])");
+        }
         if (a.Find("addon")->str != "pipe-settings") continue;
         listed = true;
         CHECK(a.Find("state")->str == "not_allowed");
         CHECK(a.Find("name")->str == "P");
         CHECK(a.Find("access")->str == "confined");
+        CHECK(a.Find("bundled") == nullptr);
+        CHECK(WriteJsonCompact(*a.Find("scopes")) == R"(["clips"])");
+        CHECK(WriteJsonCompact(*a.Find("games")) == R"(["Counter-Strike 2","League of Legends"])");
         CHECK(WriteJsonCompact(*a.Find("clip_actions")) == R"(["Go"])");
         CHECK(WriteJsonCompact(*a.Find("settings")) ==
               R"([{"id":"amount","type":"number","title":"Amount","default":1,"min":0,"max":1,"step":0}])");
     }
     CHECK_MESSAGE(listed, WriteJsonCompact(list));
+    CHECK_MESSAGE(bundled, WriteJsonCompact(list));
 
     CHECK(IsBool(set(R"({"pipe-settings":{"amount":0.5}})").Find("ok"), true));
     CHECK(stored() == R"({"kept":{"x":1},"pipe-settings":{"amount":0.5}})");

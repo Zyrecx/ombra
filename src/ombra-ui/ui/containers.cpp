@@ -334,6 +334,7 @@ float AddonRow::ControlsWidth(const LayoutContext& ctx) const {
     float w = 0;
     for (const auto& k : controls)
         if (k && k->visible) w += k->Measure(LayoutConstraints{}, ctx).width + (w > 0 ? gap : 0.0f);
+    if (menu_gap) w += gap + ctx.theme->size.control_sm() * ctx.dpi_scale;  // IconButtonControl's side
     return w;
 }
 
