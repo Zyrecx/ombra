@@ -659,4 +659,32 @@ TEST_CASE("audio hub: a clip's audio ends where the stream format changes, and a
     }
 }
 
+TEST_CASE("audio hub: a +497 day QPC delta does not overflow FrameAt or stall recovery") {
+    constexpr int64_t kFreq   = 10'000'000;
+    constexpr int64_t kOrigin = 1'000'000;
+    constexpr int64_t kPacket = 480;
+    // 2^32 * 10 ms: d * 48000 exceeds INT64_MAX (2.06e19 > 9.22e18).
+    constexpr int64_t kJump = int64_t{4294967296} * (kFreq / 100);
+    auto qpc_at = [](int64_t frame) { return kOrigin + frame * kFreq / kRate; };
+    std::vector<int16_t> packet(kPacket * 2, 1000);
+
+    AudioTrackHub hub(kOrigin, kFreq, 192, AudioTrackHub::SizeFor(10.0, 192, 0));
+    hub.SetSources({{"A", "a"}}, false);
+
+    // One +497.1 day packet followed by a -497.1 day packet (dropped before origin, no wrap to positive)
+    // and then normal paced audio.
+    hub.Append(0, packet.data(), packet.size(), kOrigin + kJump);
+    hub.Append(0, packet.data(), packet.size(), kOrigin - kJump);
+    for (int64_t f = 0; f < kRate; f += kPacket) {
+        hub.Append(0, packet.data(), packet.size(), qpc_at(f));
+        hub.EncodeThrough(qpc_at(f + kPacket));
+    }
+    const auto l = hub.GetLosses();
+    CHECK(l.overrun_frames == 0);
+    CHECK(l.late_frames == 0);
+    const auto tracks = hub.Collect(qpc_at(0), qpc_at(kRate));
+    REQUIRE(tracks.size() == 1);
+    CHECK(tracks[0].frames.size() > 30);
+}
+
 }  // namespace ombra::test
