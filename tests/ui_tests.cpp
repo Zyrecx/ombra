@@ -8400,6 +8400,171 @@ TEST_CASE("overlay: Esc on a one-button modal acknowledges it") {
     CHECK(cancelled == 1);
 }
 
+TEST_CASE("clips: full screen covers the header, goes back a step at a time, and clears the picture at rest") {
+    const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 60; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(folder + L"\\Desktop 2026-10-19 10-00-00.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+
+    static double now;
+    now = 10000.0;
+    motion::SetClockForTest([] { return now; });
+    struct Clock { ~Clock() { motion::SetClockForTest(nullptr); } } restore;
+
+    OverlayHost host;
+    REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
+    host.SwitchScreen(ActiveScreen::Clips);
+    ClipsScreen* clips = host.GetClipsScreen();
+    REQUIRE(clips);
+    for (int i = 0; i < 500 && clips->ClipCount() == 0; ++i) {  // the list comes from a worker
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        Sleep(10);
+    }
+    REQUIRE(clips->ClipCount() >= 1);
+    clips->OpenClipForTest(0);
+    REQUIRE(clips->PlayerOpen());
+    clips->SetPlayingForTest(true);
+    host.RenderForDriver();
+
+    const auto at = [](D2D1_POINT_2F p) { return MAKELPARAM(static_cast<int>(p.x), static_cast<int>(p.y)); };
+    const auto mid = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+    const auto move = [&](D2D1_POINT_2F p) { host.DispatchForDriver(WM_MOUSEMOVE, 0, at(p)); };
+    const auto click = [&](D2D1_POINT_2F p) {
+        move(p);
+        host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at(p));
+        host.DispatchForDriver(WM_LBUTTONUP, 0, at(p));
+    };
+    const D2D1_POINT_2F back = mid(host.HeaderButtonBounds(false));
+    const D2D1_POINT_2F video = mid(clips->VideoRectForTest());
+
+    // The rim around the full-screen button isn't the video.
+    const D2D1_RECT_F box = clips->FullButtonBoxForTest();
+    click(D2D1::Point2F(box.left + 1.0f, (box.top + box.bottom) / 2));
+    CHECK(clips->PlayingForTest());
+    CHECK_FALSE(clips->FullScreen());
+
+    // A double-click changes the size and leaves the clip playing; one click only pauses it.
+    click(video);
+    CHECK_FALSE(clips->PlayingForTest());
+    CHECK_FALSE(clips->FullScreen());
+    now += 100;
+    click(video);
+    CHECK(clips->PlayingForTest());
+    REQUIRE(clips->FullScreen());
+    now += 100;
+    click(video);  // a third press is a click of its own
+    CHECK(clips->FullScreen());
+    CHECK_FALSE(clips->PlayingForTest());
+    now += 5000;
+    click(video);
+    CHECK(clips->FullScreen());
+    CHECK(clips->PlayingForTest());
+
+    host.RenderForDriver();
+    const D2D1_RECT_F all = clips->VideoRectForTest();
+    CHECK(all.left == 0.0f);
+    CHECK(all.top == 0.0f);
+    CHECK(all.right == 1280.0f);
+    CHECK(all.bottom == 720.0f);
+
+    // The header isn't there: a press where Back was is a press on the video.
+    click(back);
+    CHECK(clips->PlayerOpen());
+    CHECK(clips->FullScreen());
+    CHECK_FALSE(clips->PlayingForTest());
+    now += 5000;
+    clips->OnFrameTimer();
+    CHECK_FALSE(clips->PointerHidden());  // paused, the bar stays
+    click(back);
+    REQUIRE(clips->PlayingForTest());
+
+    // At rest the bar and the pointer go; a move that moves nothing doesn't bring them back.
+    now += 1900;
+    clips->OnFrameTimer();
+    CHECK_FALSE(clips->PointerHidden());
+    now += 200;
+    CHECK(clips->OnFrameTimer());
+    CHECK(clips->PointerHidden());
+    move(back);
+    CHECK(clips->PointerHidden());
+    CHECK(host.CursorForTest() == CursorKind::Hidden);
+    move(D2D1::Point2F(back.x - 5.0f, back.y));
+    CHECK_FALSE(clips->PointerHidden());
+    CHECK(host.CursorForTest() == CursorKind::Arrow);
+
+    // Over the bar it stays.
+    host.RenderForDriver();
+    move(mid(clips->BarRectForTest()));
+    now += 9000;
+    clips->OnFrameTimer();
+    CHECK_FALSE(clips->PointerHidden());
+
+    // The volume's slider opens above the bar, and holds it up all the same.
+    const VolumeControl& volume = clips->VolumeForTest();
+    const D2D1_POINT_2F speaker = mid(volume.bounds);
+    move(speaker);
+    REQUIRE(volume.Shown());
+    const D2D1_POINT_2F slider = D2D1::Point2F(speaker.x, clips->BarRectForTest().top - 10.0f);
+    move(slider);
+    REQUIRE(volume.Shown());
+    now += 9000;
+    clips->OnFrameTimer();
+    CHECK_FALSE(clips->PointerHidden());
+    // Held, neither key moves it away or changes its level.
+    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at(slider));
+    const double level = volume.value;
+    CHECK(level < 1.0);
+    host.DispatchForDriver(WM_KEYDOWN, 'F', 0);
+    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(clips->FullScreen());
+    CHECK(volume.value == level);
+    host.DispatchForDriver(WM_LBUTTONUP, 0, at(slider));
+
+    // Gone to another monitor, the pointer holds nothing up; a hidden control takes no press.
+    host.DispatchForDriver(WM_MOUSELEAVE, 0, 0);
+    CHECK_FALSE(volume.Shown());
+    now += 2100;
+    clips->OnFrameTimer();
+    REQUIRE(clips->PointerHidden());
+    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at(speaker));
+    host.DispatchForDriver(WM_LBUTTONUP, 0, at(speaker));
+    CHECK_FALSE(clips->PlayingForTest());  // a press on the video
+    now += 5000;
+    click(back);
+    REQUIRE(clips->PlayingForTest());
+
+    // A result is shown for as long as it lasts, also when it comes with the bar hidden.
+    now += 2100;
+    clips->OnFrameTimer();
+    REQUIRE(clips->PointerHidden());
+    clips->SetStatusForTest(L"Copied");
+    clips->OnFrameTimer();
+    CHECK_FALSE(clips->PointerHidden());
+    now += 4900;
+    clips->OnFrameTimer();
+    CHECK_FALSE(clips->PointerHidden());
+
+    // Held, F changes the size once.
+    host.DispatchForDriver(WM_KEYDOWN, 'F', 1 << 30);
+    CHECK(clips->FullScreen());
+
+    // Esc: full screen, then the clip, then the overlay's own.
+    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK_FALSE(clips->FullScreen());
+    CHECK(clips->PlayerOpen());
+    host.DispatchForDriver(WM_KEYDOWN, 'F', 0);
+    CHECK(clips->FullScreen());
+    clips->Leave();
+    CHECK_FALSE(clips->FullScreen());
+    clips->OpenClipForTest(0);
+    CHECK_FALSE(clips->FullScreen());
+    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK_FALSE(clips->PlayerOpen());
+}
+
 TEST_CASE("overlay: the header's Back leaves an open clip for the grid, then the grid for Home") {
     const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
     CreateDirectoryW(folder.c_str(), nullptr);

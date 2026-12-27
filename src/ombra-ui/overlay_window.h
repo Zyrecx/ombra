@@ -106,6 +106,10 @@ public:
     bool ModalOpen() const { return active_modal_ && active_modal_->visible; }
     void PasteText(const std::wstring& text);  // into the field in use, if any
     bool PopupOpen() const { return active_popup_ && active_popup_->visible; }
+    bool Covered() const override { return PopupOpen() || (active_modal_ && active_modal_->visible); }
+    // A clip fills the view: no header is drawn, and none of it can be reached.
+    bool ClipFullScreen() const;
+    CursorKind CursorForTest() const { return cursor_; }
     float DpiScale() const { return dpi_scale_; }
 
     // ScreenHost implementation
@@ -166,6 +170,7 @@ public:
     void RunAsync(std::function<void()> work) override;
     UiPost UiPoster() override;
     ID3D11Device* VideoDevice() override;
+    void RefreshHiddenCursor();  // the pointer goes and comes back with the player's bar, without a mouse move
     void SetFrameTimer(bool on) override;
     void SetMeterTimer(bool on) override;
     void SetHotkeysSuspended(bool suspended) override;

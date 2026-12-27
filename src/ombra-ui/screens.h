@@ -259,6 +259,8 @@ public:
     // A modal built by the caller (Home's "What's new" NotesSheet), shown and answered like
     // ShowModal's: its on_confirm / on_cancel run once it closes.
     virtual void ShowSheet(std::unique_ptr<ModalDialog> sheet) { (void)sheet; }
+    // A modal or a menu is open over the screen.
+    virtual bool Covered() const { return false; }
     // A menu of `options` against `anchor` (view pixels). `on_select` gets the pick (never -1);
     // `on_close` runs after any close, a pick or a dismissal (Esc, a click outside).
     virtual void ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std::wstring>& options,

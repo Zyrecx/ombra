@@ -190,6 +190,7 @@ const ClipShortcut kClipShortcuts[] = {
     {VK_DOWN,       L"\u2193", ClipAction::NextMarker, L"Next marker"},
     {'I',           L"I",      ClipAction::StartHere, L"Start here"},
     {'O',           L"O",      ClipAction::EndHere,   L"End here"},
+    {'F',           L"F",      ClipAction::FullScreen, L"Full screen"},
     {VK_ESCAPE,     L"Esc",    ClipAction::Close,     L"Back to clips"},
 };
 const size_t kClipShortcutCount = sizeof(kClipShortcuts) / sizeof(kClipShortcuts[0]);
@@ -284,6 +285,14 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
         else if (edited) SaveTrimmed(SaveMode::CopyThenClipboard);
         else CopyToClipboard(clips_[selected_].path);
     };
+    full_btn_.glyph = step_back_btn_.glyph = step_fwd_btn_.glyph = IconButtonControl::Glyph::Icon;
+    full_btn_.on_click = [this] { SetFullScreen(!full_screen_); };
+    step_back_btn_.icon = IconType::StepBack;
+    step_back_btn_.tooltip = Tr(L"Previous frame");
+    step_back_btn_.on_click = [this] { RunAction(ClipAction::PrevFrame); };
+    step_fwd_btn_.icon = IconType::StepForward;
+    step_fwd_btn_.tooltip = Tr(L"Next frame");
+    step_fwd_btn_.on_click = [this] { RunAction(ClipAction::NextFrame); };
     show_btn_.label = Tr(L"Show in folder");
     show_btn_.icon = IconType::Folder;
     show_btn_.on_click = [this] { if (selected_ >= 0) ShowInFolder(clips_[selected_].path); };
@@ -328,6 +337,7 @@ const std::vector<ClipsScreen::KeyRow>& ClipsScreen::KeyRows() {
         {{key(ClipAction::Back5), key(ClipAction::Forward5)}, Tr(L"Skip 5 s"), ClipAction::Forward5, false, L""},
         {{key(ClipAction::PrevFrame), key(ClipAction::NextFrame)}, Tr(L"Step a frame"), ClipAction::NextFrame, false, L""},
         {{key(ClipAction::PrevMarker), key(ClipAction::NextMarker)}, Tr(L"Jump to a marker"), ClipAction::NextMarker, false, L""},
+        {{key(ClipAction::FullScreen)}, Tr(L"Full screen"), ClipAction::FullScreen, false, L""},
         {{key(ClipAction::StartHere)}, Tr(L"Start here"), ClipAction::StartHere, true, Tr(L"Trim")},
         {{key(ClipAction::EndHere)}, Tr(L"End here"), ClipAction::EndHere, false, L""},
         {{key(ClipAction::Close)}, Tr(L"Back to clips"), ClipAction::Close, true, L""},
@@ -384,7 +394,9 @@ std::vector<Control*> ClipsScreen::Buttons() {
         for (const auto& b : run_cancel_btns_) out.push_back(b.get());
         return out;
     }
-    std::vector<Control*> out{&close_btn_, &play_btn_, &volume_, &speed_select_, &save_split_, &copy_btn_, &show_btn_,
+    if (full_screen_)
+        return {&play_btn_, &volume_, &speed_select_, &step_back_btn_, &step_fwd_btn_, &copy_btn_, &full_btn_};
+    std::vector<Control*> out{&close_btn_, &full_btn_, &play_btn_, &volume_, &speed_select_, &save_split_, &copy_btn_, &show_btn_,
                               &delete_btn_, &store_btn_, &cancel_export_btn_};
     for (const auto& c : track_chips_) out.push_back(c.get());
     return out;
@@ -886,6 +898,7 @@ void ClipsScreen::OpenClip(int index) {
                                     nullptr, nullptr, ModalButtons{N_(L"OK"), L""});
         return;
     }
+    full_screen_ = bar_hidden_ = pressed_ = false;
     selected_ = index;
     status_.clear();
     drag_ = Drag::None;
@@ -962,6 +975,8 @@ void ClipsScreen::LoadPlayer() {
 
 void ClipsScreen::CloseClip() {
     if (drag_ == Drag::In || drag_ == Drag::Out) KeepEdit();  // closed mid-drag
+    full_screen_ = bar_hidden_ = pressed_ = false;
+    video_press_ms_ = -1e9;
     if (player_) player_->Close();
     frame_bitmap_.Reset();
     selected_ = -1;
@@ -980,7 +995,46 @@ void ClipsScreen::SetStatus(const std::wstring& text) {
     if (host_) host_->RequestRepaint();
 }
 
+void ClipsScreen::SetFullScreen(bool on) {
+    if (on == full_screen_ || drag_ != Drag::None || (on && (selected_ < 0 || !PlayerReady()))) return;
+    // The controls that go with this layout keep no hover for when it comes back.
+    // One still held would take the move as a drag, so it only loses its hover.
+    for (Control* b : Buttons()) {
+        if (pressed_) b->hovered = false;
+        else b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
+    }
+    marker_hover_ = key_hover_ = -1;
+    full_screen_ = on;
+    WakeBar();
+    if (host_) host_->RequestRepaint();
+}
+
+bool ClipsScreen::BarPinned() const {
+    // A copy's progress and result are read here; the volume's slider opens above the bar.
+    if (export_.active || busy_ || motion::NowMs() < status_until_ || volume_.Shown()) return true;
+    return !PlayingNow() || pressed_ || drag_ != Drag::None || (pointer_ && PointIn(bar_rect_, *pointer_)) ||
+           (host_ && host_->Covered());
+}
+
+bool ClipsScreen::WakeBar() {
+    bar_since_ = motion::NowMs();
+    const bool was = bar_hidden_;
+    bar_hidden_ = false;
+    return was;
+}
+
+bool ClipsScreen::RestBar() {
+    constexpr double kRestMs = 2000.0;  // hides, never waited on: long enough to reach for a control, short enough to clear the picture
+    if (!full_screen_) return false;
+    if (BarPinned()) return WakeBar();
+    if (bar_hidden_ || motion::NowMs() - bar_since_ < kRestMs) return false;
+    bar_hidden_ = true;
+    marker_hover_ = -1;
+    return true;
+}
+
 void ClipsScreen::TogglePlay() {
+    if (playing_for_test_) playing_for_test_ = !*playing_for_test_;
     if (!player_) return;
     step_frame_ = -1;
     if (player_->Playing()) player_->Pause();
@@ -1009,7 +1063,11 @@ void ClipsScreen::RunAction(ClipAction a) {
         case ClipAction::NextMarker: JumpMarker(+1); break;
         case ClipAction::StartHere: SetStartHere(); break;
         case ClipAction::EndHere: SetEndHere(); break;
-        case ClipAction::Close: CloseClip(); return;
+        case ClipAction::FullScreen: SetFullScreen(!full_screen_); break;
+        case ClipAction::Close:  // one step back
+            if (full_screen_) SetFullScreen(false);
+            else CloseClip();
+            return;
     }
     if (host_) host_->RequestRepaint();
 }
@@ -1701,6 +1759,13 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
         return;
     }
 
+    full_btn_.icon = full_screen_ ? IconType::Minimize : IconType::Maximize;
+    full_btn_.tooltip = full_screen_ ? Tr(L"Leave full screen") : Tr(L"Full screen");
+    if (full_screen_) {
+        LayoutFullScreen(ctx);
+        return;
+    }
+
     // Player: title row, video, timeline, transport + actions, status line.
     const float title_h = TitleBlockDip(z) * s;
     const D2D1_SIZE_F cb = close_btn_.Measure(LayoutConstraints{}, ctx);
@@ -1712,6 +1777,11 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     if (vh > avail_h) { vh = avail_h; vw = vh * 16.0f / 9.0f; }
     const float vx = bounds.left + (W - vw) * 0.5f;
     video_rect_ = D2D1::RectF(vx, bounds.top + title_h, vx + vw, bounds.top + title_h + vh);
+    {
+        const float b = z.control() * s, in = (z.space_sm() + z.space_xs()) * s;  // its box's padding, then the gap
+        full_btn_.bounds = D2D1::RectF(video_rect_.right - in - b, video_rect_.bottom - in - b, video_rect_.right - in, video_rect_.bottom - in);
+        full_btn_.visible = PlayerReady();
+    }
     float y = video_rect_.bottom + z.space_sm() * s;
     // Inset by the handle's half-width so a handle at either end stays inside the panel.
     const float inset = z.space_sm() * s;
@@ -1795,7 +1865,116 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     keys_card_ = D2D1::RectF(card_rect_.right + gap, card_rect_.top, card_rect_.right + gap + cw, card_rect_.bottom);
 }
 
+// The video is the whole view; its controls sit on one panel near the bottom.
+void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
+    const Sizes& z = ctx.theme->size;
+    const float s = ctx.dpi_scale;
+    video_rect_ = card_rect_;
+    keys_card_ = {};
+    key_row_rects_.clear();
+    UpdateActionLabels();
+    const float bh = z.control() * s, pad = z.space_lg() * s, gap = z.space_xs() * s;
+    const float view_w = card_rect_.right - card_rect_.left;
+    const float w = (std::min)(1200.0f * s, view_w - 2.0f * z.space_xl() * s);
+    const float h = z.space_sm() * s + bh + z.space_xs() * s + bh + z.space_md() * s;
+    const float left = std::round(card_rect_.left + (view_w - w) * 0.5f), bottom = card_rect_.bottom - z.space_xl() * s;
+    bar_rect_ = D2D1::RectF(left, bottom - h, left + w, bottom);
+    timeline_rect_ = D2D1::RectF(left + pad + gap, bar_rect_.top + z.space_sm() * s, bar_rect_.right - pad - gap, bar_rect_.top + z.space_sm() * s + bh);
+
+    const float cy = timeline_rect_.bottom + z.space_xs() * s;
+    float x = left + pad - gap;
+    const auto place = [&](Control& c, float cw) {
+        c.visible = true;
+        c.bounds = D2D1::RectF(x, cy, x + cw, cy + bh);
+        x += cw + gap;
+    };
+    place(play_btn_, bh);
+    place(volume_, volume_.Measure(LayoutConstraints{}, ctx).width);
+    // Room for the hundredths it shows paused, so nothing moves on play and pause.
+    const double dur = clips_[selected_].duration_s;
+    std::wstring widest = FormatPrecise(dur) + L" / " + FormatDuration(dur);
+    for (wchar_t& c : widest)
+        if (c >= L'0' && c <= L'9') c = L'0';
+    x += z.space_sm() * s + ctx.theme->MeasureText(ctx.theme->Font(TypeRole::Body), widest).width + z.space_md() * s;
+    place(speed_select_, speed_select_.Measure(LayoutConstraints{}, ctx).width);
+    const double rate = player_ ? player_->Rate() : 1.0;
+    for (int i = 0; i < static_cast<int>(std::size(kPreviewRates)); ++i)
+        if (kPreviewRates[i] == rate) speed_select_.selected = i;
+    place(step_back_btn_, bh);
+    place(step_fwd_btn_, bh);
+
+    float r = bar_rect_.right - pad + gap;
+    full_btn_.visible = true;
+    full_btn_.bounds = D2D1::RectF(r - bh, cy, r, cy + bh);
+    r -= bh + z.space_sm() * s;
+    copy_btn_.visible = true;
+    copy_btn_.bounds = D2D1::RectF(r - copy_btn_.Measure(LayoutConstraints{}, ctx).width, cy, r, cy + bh);
+}
+
+void ClipsScreen::DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme) {
+    const float s = s_;
+    const paint::Paint p{dc, theme, s};
+    const ColorRoles& c = theme.color;
+    const Sizes& z = theme.size;
+    DrawVideo(dc, theme, 0.0f);
+    if (bar_hidden_) return;
+
+    const float r = z.radius_panel() * s;
+    p.Fill(bar_rect_, r, c.panel);
+    p.CardEdge(bar_rect_, r);
+
+    const double dur = clips_[selected_].duration_s;
+    const float tcy = paint::Cy(timeline_rect_), th = 2.0f * s;
+    const D2D1_RECT_F track = D2D1::RectF(timeline_rect_.left, tcy - th, timeline_rect_.right, tcy + th);
+    p.Fill(track, th, c.line_strong);
+    if (dur > 0.0) {
+        // Only the kept part plays: it shows which one that is, but isn't dragged here.
+        if (Trimmed()) p.Fill(D2D1::RectF(TimelineX(trim_in_), track.top, TimelineX(trim_out_), track.bottom), 0.0f, c.accent_line);
+        const float px = TimelineX(player_ ? player_->Position() : 0.0), from = Trimmed() ? TimelineX(trim_in_) : track.left;
+        if (px > from) p.Fill(D2D1::RectF(from, track.top, px, track.bottom), th, c.text);
+        DrawMarkers(dc, theme, track);
+        p.Circle(px, tcy, 6.0f * s, c.text);
+    }
+
+    const bool ready = PlayerReady();
+    play_btn_.icon = PlayingNow() ? IconType::Pause : IconType::Play;
+    volume_.value = player_ ? player_->Volume() : 1.0;
+    volume_.muted = player_ && player_->Muted();
+    copy_btn_.enabled = !busy_ && !export_.active;
+    full_btn_.enabled = true;
+    for (Control* b : std::initializer_list<Control*>{&play_btn_, &volume_, &speed_select_, &step_back_btn_, &step_fwd_btn_}) b->enabled = ready;
+    p.Text(Readout(), TypeRole::Body,
+           D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.bounds.left, play_btn_.bounds.bottom), c.text);
+    for (Control* b : Buttons()) b->Draw(dc, theme, s);
+
+    // What Copy is doing, or did.
+    std::wstring note;
+    if (export_.active) {
+        note = export_.finishing ? std::wstring(Tr(L"Finishing…"))
+                                 : TrF(L"Saving {0}%", {std::to_wstring(export_.total ? export_.done * 100 / export_.total : 0)});
+    } else if (motion::NowMs() < status_until_) {
+        note = status_;
+    }
+    if (!note.empty())
+        p.Text(note, TypeRole::Caption, D2D1::RectF(step_fwd_btn_.bounds.right + z.space_md() * s, copy_btn_.bounds.top,
+                                                    copy_btn_.bounds.left - z.space_md() * s, copy_btn_.bounds.bottom),
+               c.text2, {TextAlign::Trailing, false, true});
+}
+
+std::wstring ClipsScreen::Readout() const {
+    const double known = selected_ >= 0 ? clips_[selected_].duration_s : 0.0;
+    const double dur = known > 0 ? known : (player_ ? player_->Duration() : 0.0);
+    // Paused, it shows hundredths: a frame step has to visibly move it.
+    const bool paused = player_ && !player_->Playing() && fps_ > 0.0;
+    const double pos = paused ? CurrentFrame() / fps_ : (player_ ? player_->Position() : 0.0);
+    return (paused ? FormatPrecise(pos) : FormatDuration(pos)) + L" / " + FormatDuration(dur);
+}
+
 void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
+    if (full_screen_ && selected_ >= 0) {
+        DrawFullScreen(dc, theme);
+        return;
+    }
     const float s = dpi_scale;
     const paint::Paint p{dc, theme, s};
     const ColorRoles& c = theme.color;
@@ -1927,47 +2106,15 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
            c.text3, {TextAlign::Leading, false, true});
     close_btn_.Draw(dc, theme, s);
 
-    const float rad = z.radius_card() * s;
-    p.Fill(video_rect_, rad, D2D1::ColorF(0, 0, 0, 1));
+    DrawVideo(dc, theme, z.radius_card() * s);
     const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
-    if (player_ && player_->Frame() && st == ClipPlayer::State::Ready) {
-        if (!frame_bitmap_ || frame_bitmap_generation_ != player_->FrameGeneration()) {
-            frame_bitmap_.Reset();
-            ComPtr<IDXGISurface> surface;
-            if (SUCCEEDED(player_->Frame()->QueryInterface(IID_PPV_ARGS(&surface)))) {
-                const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-                    D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-                dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &frame_bitmap_);
-            }
-            frame_bitmap_generation_ = player_->FrameGeneration();
-        }
-        if (frame_bitmap_) {
-            const D2D1_SIZE_F bs = frame_bitmap_->GetSize();
-            const float bw = video_rect_.right - video_rect_.left, bh = video_rect_.bottom - video_rect_.top;
-            const float k = (std::min)(bw / bs.width, bh / bs.height);
-            const float dw = bs.width * k, dh = bs.height * k;
-            const D2D1_RECT_F dst = D2D1::RectF(video_rect_.left + (bw - dw) * 0.5f, video_rect_.top + (bh - dh) * 0.5f,
-                                                video_rect_.left + (bw + dw) * 0.5f, video_rect_.top + (bh + dh) * 0.5f);
-            dc->DrawBitmap(frame_bitmap_.Get(), dst, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
-        }
-    } else {
-        // On the black video box in either theme: light text, not a theme colour.
-        std::wstring msg;
-        if (export_.active && export_.replace) msg = Tr(L"Replacing the original…");
-        else if (needs_extension_ == ombra::VideoCodec::HEVC)
-            msg = Tr(L"This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions.");
-        else if (needs_extension_) msg = Tr(L"This clip is AV1. Windows plays it with Microsoft's free AV1 Video Extension.");
-        else if (!player_) msg = Tr(L"Preview isn't available on this graphics device.");
-        else if (st == ClipPlayer::State::Failed) {
-            // clip_player.cpp's two: "Playback stopped with an error", "This clip can't be played (error N, 0x...)".
-            const std::wstring& e = player_->Error();
-            const std::wstring head = N_(L"This clip can't be played");
-            msg = e.rfind(head, 0) == 0 ? Tr(head) + e.substr(head.size()) : Tr(e);
-        } else msg = Tr(L"Loading…");
-        const float cy = paint::Cy(video_rect_), m = z.space_lg() * s;
-        p.Text(msg, TypeRole::Body, D2D1::RectF(video_rect_.left + m, cy - LineHeight(TypeRole::Body) * s, video_rect_.right - m, cy),
-               D2D1::ColorF(1, 1, 1, 0.75f), {TextAlign::Center});
-        if (needs_extension_) store_btn_.Draw(dc, theme, s);
+    if (full_btn_.visible) {  // on its own box, as the header's buttons: the video under it can be any colour
+        const float pad = z.space_xs() * s, r = z.control_radius(z.control() * s, s) + pad;
+        const D2D1_RECT_F& b = full_btn_.bounds;
+        full_box_ = D2D1::RectF(b.left - pad, b.top - pad, b.right + pad, b.bottom + pad);
+        p.Fill(full_box_, r, c.card);
+        p.Stroke(full_box_, r, c.line);
+        full_btn_.Draw(dc, theme, s);
     }
 
     // Timeline: kept range, keyframe ticks, trim handles, playhead.
@@ -2008,10 +2155,7 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
     volume_.enabled = play_btn_.enabled;
     volume_.Draw(dc, theme, s);
 
-    // Paused, the readout shows hundredths: a frame step has to visibly move it.
-    const bool paused = player_ && !player_->Playing() && fps_ > 0.0;
-    const double pos = paused ? CurrentFrame() / fps_ : (player_ ? player_->Position() : 0.0);
-    p.Text((paused ? FormatPrecise(pos) : FormatDuration(pos)) + L" / " + FormatDuration(dur), TypeRole::Body,
+    p.Text(Readout(), TypeRole::Body,
            D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, save_split_.bounds.left, play_btn_.bounds.bottom),
            c.text);
 
@@ -2077,6 +2221,53 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
     if (!status_.empty() && motion::NowMs() < status_until_) {
         const float tw = p.TextW(status_, TypeRole::Caption);
         p.Text(status_, TypeRole::Caption, D2D1::RectF(bounds_.right - tw - 1.0f, y, bounds_.right, cb), c.text2);
+    }
+}
+
+void ClipsScreen::DrawVideo(ID2D1DeviceContext* dc, const Theme& theme, float radius) {
+    const float s = s_;
+    const paint::Paint p{dc, theme, s};
+    const Sizes& z = theme.size;
+    p.Fill(video_rect_, radius, D2D1::ColorF(0, 0, 0, 1));
+    const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
+    if (player_ && player_->Frame() && st == ClipPlayer::State::Ready) {
+        if (!frame_bitmap_ || frame_bitmap_generation_ != player_->FrameGeneration()) {
+            frame_bitmap_.Reset();
+            ComPtr<IDXGISurface> surface;
+            if (SUCCEEDED(player_->Frame()->QueryInterface(IID_PPV_ARGS(&surface)))) {
+                const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
+                    D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+                dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &frame_bitmap_);
+            }
+            frame_bitmap_generation_ = player_->FrameGeneration();
+        }
+        if (frame_bitmap_) {
+            const D2D1_SIZE_F bs = frame_bitmap_->GetSize();
+            const float bw = video_rect_.right - video_rect_.left, bh = video_rect_.bottom - video_rect_.top;
+            const float k = (std::min)(bw / bs.width, bh / bs.height);
+            const float dw = bs.width * k, dh = bs.height * k;
+            const D2D1_RECT_F dst = D2D1::RectF(video_rect_.left + (bw - dw) * 0.5f, video_rect_.top + (bh - dh) * 0.5f,
+                                                video_rect_.left + (bw + dw) * 0.5f, video_rect_.top + (bh + dh) * 0.5f);
+            dc->DrawBitmap(frame_bitmap_.Get(), dst, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
+        }
+    } else {
+        // On the black video box in either theme: light text, not a theme colour.
+        std::wstring msg;
+        if (export_.active && export_.replace) msg = Tr(L"Replacing the original…");
+        else if (needs_extension_ == ombra::VideoCodec::HEVC)
+            msg = Tr(L"This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions.");
+        else if (needs_extension_) msg = Tr(L"This clip is AV1. Windows plays it with Microsoft's free AV1 Video Extension.");
+        else if (!player_) msg = Tr(L"Preview isn't available on this graphics device.");
+        else if (st == ClipPlayer::State::Failed) {
+            // clip_player.cpp's two: "Playback stopped with an error", "This clip can't be played (error N, 0x...)".
+            const std::wstring& e = player_->Error();
+            const std::wstring head = N_(L"This clip can't be played");
+            msg = e.rfind(head, 0) == 0 ? Tr(head) + e.substr(head.size()) : Tr(e);
+        } else msg = Tr(L"Loading…");
+        const float cy = paint::Cy(video_rect_), m = z.space_lg() * s;
+        p.Text(msg, TypeRole::Body, D2D1::RectF(video_rect_.left + m, cy - LineHeight(TypeRole::Body) * s, video_rect_.right - m, cy),
+               D2D1::ColorF(1, 1, 1, 0.75f), {TextAlign::Center});
+        if (needs_extension_) store_btn_.Draw(dc, theme, s);
     }
 }
 
@@ -2193,20 +2384,26 @@ ClipsScreen::Hit ClipsScreen::HitAt(D2D1_POINT_2F pt) const {
         return h;
     }
     const float grab = 10.0f * s_;
+    if (full_screen_ && bar_hidden_) return {Hit::Video, 0};
     if (pt.y >= timeline_rect_.top && pt.y <= timeline_rect_.bottom) {
-        if (std::abs(pt.x - TimelineX(trim_in_)) <= grab) return {Hit::InHandle, 0};
-        if (std::abs(pt.x - TimelineX(trim_out_)) <= grab) return {Hit::OutHandle, 0};
+        if (!full_screen_ && std::abs(pt.x - TimelineX(trim_in_)) <= grab) return {Hit::InHandle, 0};
+        if (!full_screen_ && std::abs(pt.x - TimelineX(trim_out_)) <= grab) return {Hit::OutHandle, 0};
         for (size_t i = 0; i < marker_groups_.size(); ++i)
             if (PointIn(marker_groups_[i].icon, pt)) return {Hit::Marker, static_cast<int>(i)};
         if (pt.x >= timeline_rect_.left - grab && pt.x <= timeline_rect_.right + grab) return {Hit::Timeline, 0};
     }
+    if (full_screen_ && PointIn(bar_rect_, pt)) return h;
+    // The rim around the button is the button's, not a press on the video.
+    if (!full_screen_ && full_btn_.visible && PointIn(full_box_, pt)) return h;
     if (PointIn(video_rect_, pt)) return {Hit::Video, 0};
     return h;
 }
 
 bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
+    // Windows also sends moves without one (a window appearing, a repaint): they don't bring the bar back.
+    const bool moved = !pointer_ || pointer_->x != pt.x || pointer_->y != pt.y;
     pointer_ = pt;
-    bool rep = false;
+    bool rep = moved && WakeBar();
     for (Control* b : Buttons()) rep |= b->OnMouseMove(pt);
     if (selected_ < 0 && bar_.Drag(pt, scroll_y_)) {
         hover_tile_ = -1;
@@ -2250,13 +2447,15 @@ bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
 }
 
 CursorKind ClipsScreen::CursorAt(D2D1_POINT_2F pt) const {
+    if (PointerHidden()) return CursorKind::Hidden;
     if (drag_ == Drag::In || drag_ == Drag::Out) return CursorKind::Move;
     for (Control* b : const_cast<ClipsScreen*>(this)->Buttons()) {
         if (b->visible && b->CursorAt(pt) != CursorKind::Arrow) return b->CursorAt(pt);
     }
     const Hit h = HitAt(pt);
     switch (h.kind) {
-        case Hit::Tile: case Hit::Timeline: case Hit::Marker: case Hit::Video:
+        case Hit::Video: return full_screen_ ? CursorKind::Arrow : CursorKind::Hand;  // a hand over the whole screen is in the way
+        case Hit::Tile: case Hit::Timeline: case Hit::Marker:
             return CursorKind::Hand;
         case Hit::InHandle: case Hit::OutHandle: return CursorKind::Move;
         default: return CursorKind::Arrow;
@@ -2280,7 +2479,9 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
         }
         return false;
     }
+    pressed_ = true;
     for (Control* b : Buttons()) {
+        if (PointerHidden()) break;  // none is drawn
         if (b->OnMouseDown(pt)) return true;
     }
     for (size_t i = 0; i < key_row_rects_.size(); ++i) {
@@ -2289,8 +2490,9 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
             return true;
         }
     }
-    if (!player_ || player_->GetState() != ClipPlayer::State::Ready) return false;
+    if (!PlayerReady()) return false;
     const Hit h = HitAt(pt);
+    if (!player_ && h.kind != Hit::Video) return false;
     switch (h.kind) {
         case Hit::InHandle: drag_ = Drag::In; break;
         case Hit::OutHandle: drag_ = Drag::Out; break;
@@ -2302,7 +2504,18 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
             break;
         // A seek, no scrub: a pixel of jitter would move the playhead off the marker.
         case Hit::Marker: SeekToMarker(marker_groups_[h.index].members.front()); break;
-        case Hit::Video: TogglePlay(); return true;
+        case Hit::Video: {
+            // The first press acts at once; a second one undoes it, so a double-click only changes the size.
+            const double now = motion::NowMs();
+            const bool twice = now - video_press_ms_ <= GetDoubleClickTime() &&
+                               std::abs(pt.x - video_press_at_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) * 0.5f &&
+                               std::abs(pt.y - video_press_at_.y) <= GetSystemMetrics(SM_CYDOUBLECLK) * 0.5f;
+            video_press_ms_ = twice ? -1e9 : now;  // a third press starts over
+            video_press_at_ = pt;
+            TogglePlay();
+            if (twice) SetFullScreen(!full_screen_);
+            return true;
+        }
         default: return false;
     }
     if (drag_ == Drag::In || drag_ == Drag::Out) player_->Pause();
@@ -2310,7 +2523,17 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
     return true;
 }
 
+bool ClipsScreen::PointerLeft() {
+    if (pressed_ || drag_ != Drag::None) return false;  // the release says where it went
+    pointer_.reset();
+    bool rep = false;
+    for (Control* b : Buttons()) rep |= b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
+    return rep;
+}
+
 bool ClipsScreen::OnMouseUp(D2D1_POINT_2F pt) {
+    pressed_ = false;
+    WakeBar();
     bool released = false;
     for (Control* b : Buttons()) released |= b->OnMouseUp(pt);
     released |= bar_.Release();
@@ -2338,6 +2561,9 @@ bool ClipsScreen::OnKeyDown(UINT vk) {
     }
     for (const ClipShortcut& k : kClipShortcuts) {
         if (k.vk == vk) {
+            // Not under a held control: the switch would move it away mid-drag.
+            if (pressed_ && (k.action == ClipAction::FullScreen || (k.action == ClipAction::Close && full_screen_))) return true;
+            WakeBar();
             RunAction(k.action);
             return true;
         }
@@ -2354,12 +2580,19 @@ void ClipsScreen::OnMouseWheel(float delta) {
 }
 
 bool ClipsScreen::OnFrameTimer() {
-    if (selected_ < 0 || !player_) return false;
+    if (selected_ < 0) return false;
+    const bool bar = RestBar();
+    if (!player_) return bar;
     const UINT w = static_cast<UINT>(video_rect_.right - video_rect_.left);
     const UINT h = static_cast<UINT>(video_rect_.bottom - video_rect_.top);
     // Tick runs once per display refresh; repaint only for a new video frame (the time readout and
     // playhead move with it), not every refresh: 120 renders/s for a 30 fps clip on a 120 Hz panel.
-    bool changed = player_->Tick(w, h);
+    bool changed = player_->Tick(w, h) || bar;
+    // It stopped (an error, a save replacing the file): the panel says so and has what to do next.
+    if (full_screen_ && (player_->GetState() == ClipPlayer::State::Failed || player_->GetState() == ClipPlayer::State::Empty)) {
+        SetFullScreen(false);
+        changed = true;
+    }
     if (player_->GetState() == ClipPlayer::State::Ready) {
         ClipEntry& c = clips_[selected_];
         // A clip whose details hadn't loaded yet when it was opened: take the engine's duration.

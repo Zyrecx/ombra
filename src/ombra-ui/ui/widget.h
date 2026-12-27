@@ -74,8 +74,12 @@ enum class IconType {
     EyeOff,    // the header's HUD button while add-ons' panels are off
     Layout,    // the header's button to arrange them
     Switch,    // a panel's: to another of what it shows
+    Maximize,  // Clips player: full screen
+    Minimize,  // Clips player: leave full screen
+    StepBack,  // Clips player: previous frame
+    StepForward,
 };
-constexpr int kIconTypeCount = static_cast<int>(IconType::Switch) + 1;
+constexpr int kIconTypeCount = static_cast<int>(IconType::StepForward) + 1;
 
 // Mirrors ombra::ApplyTier (config.h) without pulling the engine header into the UI layer --
 // screens.cpp maps the schema's "apply" string onto this.
@@ -119,7 +123,7 @@ struct LiveElapsed {
 
 // What the pointer should look like over a spot: a hand over anything a click acts on, a move
 // cursor over something you drag. The overlay asks after every mouse move (OverlayHost::UpdateCursor).
-enum class CursorKind { Arrow, Hand, Move, IBeam };
+enum class CursorKind { Arrow, Hand, Move, IBeam, Hidden };  // Hidden: a clip playing full screen, mouse at rest
 
 // What an audio source is doing right now (the engine's audio_status, AudioSourceState). None: no
 // report for this card (engine down, a source not saved yet, a live-only session) -- no tag drawn.

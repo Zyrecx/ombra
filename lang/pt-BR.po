@@ -1274,6 +1274,14 @@ msgid "Copy"
 msgstr "Copiar"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Previous frame"
+msgstr "Quadro anterior"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Next frame"
+msgstr "Próximo quadro"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Show in folder"
 msgstr "Mostrar na pasta"
 
@@ -1304,6 +1312,10 @@ msgstr "Avançar um quadro"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Jump to a marker"
 msgstr "Ir para um marcador"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Full screen"
+msgstr "Tela cheia"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Start here"
@@ -1509,6 +1521,19 @@ msgid "All"
 msgstr "Todos"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Leave full screen"
+msgstr "Sair da tela cheia"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Finishing…"
+msgstr "Finalizando…"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saving {0}%"
+msgstr "Salvando {0}%"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Looking for clips…"
 msgstr "Procurando clipes…"
 
@@ -1526,6 +1551,30 @@ msgstr "Nenhum clipe ainda"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Saved replays show up here."
 msgstr "Os replays salvos aparecem aqui."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replacing {0}%"
+msgstr "Substituindo {0}%"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Keeps {0} – {1}  ({2})"
+msgstr "Mantém {0} – {1}  ({2})"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Drag the ends of the timeline to trim"
+msgstr "Arraste as pontas da linha do tempo para cortar"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0}  ·  starts between keyframes: saving re-encodes"
+msgstr "{0}  ·  começa entre quadros-chave: salvar recodifica"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saves and copies leave out: {0}"
+msgstr "Salvar e copiar deixam de fora: {0}"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions."
@@ -1547,39 +1596,6 @@ msgstr "Este clipe não pode ser reproduzido"
 #: src/ombra-ui/screens.cpp
 msgid "Loading…"
 msgstr "Carregando…"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Finishing…"
-msgstr "Finalizando…"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Replacing {0}%"
-msgstr "Substituindo {0}%"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saving {0}%"
-msgstr "Salvando {0}%"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Keeps {0} – {1}  ({2})"
-msgstr "Mantém {0} – {1}  ({2})"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Drag the ends of the timeline to trim"
-msgstr "Arraste as pontas da linha do tempo para cortar"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "{0}  ·  starts between keyframes: saving re-encodes"
-msgstr "{0}  ·  começa entre quadros-chave: salvar recodifica"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saves and copies leave out: {0}"
-msgstr "Salvar e copiar deixam de fora: {0}"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
@@ -5061,6 +5077,3 @@ msgstr "Ontem {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
-
-#~ msgid "Started, saved, recovered after a crash."
-#~ msgstr "Iniciada, salva, recuperada após um travamento."

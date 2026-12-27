@@ -32,7 +32,7 @@ namespace ombra_ui {
 
 // The player's keyboard shortcuts, one table: OnKeyDown dispatches from it and anything that
 // lists the keys draws from it, so the two can't disagree.
-enum class ClipAction { PlayPause, Back5, Forward5, PrevFrame, NextFrame, PrevMarker, NextMarker, StartHere, EndHere, Close };
+enum class ClipAction { PlayPause, Back5, Forward5, PrevFrame, NextFrame, PrevMarker, NextMarker, StartHere, EndHere, FullScreen, Close };
 struct ClipShortcut {
     UINT        vk;
     const wchar_t* key;    // as drawn
@@ -153,6 +153,21 @@ public:
     size_t ClipCount() const { return clips_.size(); }
     bool PlayerOpen() const { return selected_ >= 0; }
     void CloseClip();  // back to the grid
+    // The open clip fills the overlay: Layout gets the whole view, and the host draws no header.
+    bool FullScreen() const { return full_screen_; }
+    void SetFullScreen(bool on);
+    // Full screen, playing, mouse at rest: the bar and the pointer are gone.
+    bool PointerHidden() const { return full_screen_ && bar_hidden_; }
+    void PointerAt(D2D1_POINT_2F pt) { pointer_ = pt; }  // it moved over a menu or a modal on top
+    bool PointerLeft();                                  // the overlay; true to repaint
+    // A ready player without a video device: `playing` is what it is doing.
+    void SetPlayingForTest(bool playing) { playing_for_test_ = playing; }
+    bool PlayingForTest() const { return PlayingNow(); }
+    D2D1_RECT_F VideoRectForTest() const { return video_rect_; }
+    D2D1_RECT_F BarRectForTest() const { return bar_rect_; }
+    const VolumeControl& VolumeForTest() const { return volume_; }
+    D2D1_RECT_F FullButtonBoxForTest() const { return full_box_; }
+    void SetStatusForTest(const std::wstring& text) { SetStatus(text); }
     int SelectedForTest() const { return selected_; }
     void OpenClipForTest(int index) { OpenClip(index); }
     // A refresh's reply holding these of the current entries, in this order.
@@ -373,6 +388,9 @@ private:
     ButtonControl     open_folder_btn_;
     IconButtonControl close_btn_;
     IconButtonControl play_btn_;
+    IconButtonControl full_btn_;                  // on the video's corner, or the bar's right end
+    D2D1_RECT_F full_box_{};                      // the card behind it in the corner, as drawn
+    IconButtonControl step_back_btn_, step_fwd_btn_;  // the full-screen bar's
     SelectControl     sort_select_;
     SelectControl     speed_select_;
     SplitButtonControl save_split_;  // Save trimmed; its arrow also offers Replace original
@@ -390,6 +408,24 @@ private:
     int          key_hover_ = -1;
     float KeysCardFlow(ID2D1DeviceContext* dc, const Theme& t, float s, bool draw);
     std::vector<Control*> Buttons();
+
+    bool        full_screen_ = false;
+    bool        bar_hidden_ = false;
+    bool        pressed_ = false;       // a mouse button went down here and isn't up yet
+    double      bar_since_ = 0.0;       // the last thing that keeps the bar up, motion::NowMs
+    D2D1_RECT_F bar_rect_{};
+    double      video_press_ms_ = -1e9;  // for the double-click
+    D2D1_POINT_2F video_press_at_{};
+    std::optional<bool> playing_for_test_;
+    bool PlayerReady() const { return playing_for_test_ || (player_ && player_->GetState() == ClipPlayer::State::Ready); }
+    bool PlayingNow() const { return playing_for_test_ ? *playing_for_test_ : player_ && player_->Playing(); }
+    bool BarPinned() const;
+    bool WakeBar();   // true if it was hidden
+    bool RestBar();   // true if it just hid
+    void LayoutFullScreen(const LayoutContext& ctx);
+    void DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme);
+    void DrawVideo(ID2D1DeviceContext* dc, const Theme& theme, float radius);
+    std::wstring Readout() const;  // position / length
 };
 
 }  // namespace ombra_ui

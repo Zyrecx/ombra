@@ -1260,6 +1260,14 @@ msgid "Copy"
 msgstr "复制"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Previous frame"
+msgstr "上一帧"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Next frame"
+msgstr "下一帧"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Show in folder"
 msgstr "在文件夹中显示"
 
@@ -1290,6 +1298,10 @@ msgstr "逐帧步进"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Jump to a marker"
 msgstr "跳到标记处"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Full screen"
+msgstr "全屏"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Start here"
@@ -1494,6 +1506,19 @@ msgid "All"
 msgstr "全部"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Leave full screen"
+msgstr "退出全屏"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Finishing…"
+msgstr "正在完成…"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saving {0}%"
+msgstr "正在保存 {0}%"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Looking for clips…"
 msgstr "正在查找片段…"
 
@@ -1510,6 +1535,30 @@ msgstr "还没有片段"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Saved replays show up here."
 msgstr "保存的回放会显示在这里。"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replacing {0}%"
+msgstr "正在替换 {0}%"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Keeps {0} – {1}  ({2})"
+msgstr "保留 {0} – {1}（{2}）"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Drag the ends of the timeline to trim"
+msgstr "拖动时间轴两端进行裁剪"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0}  ·  starts between keyframes: saving re-encodes"
+msgstr "{0}  ·  起点不在关键帧上：保存时将重新编码"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saves and copies leave out: {0}"
+msgstr "保存和复制时排除：{0}"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions."
@@ -1531,39 +1580,6 @@ msgstr "无法播放此片段"
 #: src/ombra-ui/screens.cpp
 msgid "Loading…"
 msgstr "正在加载…"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Finishing…"
-msgstr "正在完成…"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Replacing {0}%"
-msgstr "正在替换 {0}%"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saving {0}%"
-msgstr "正在保存 {0}%"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Keeps {0} – {1}  ({2})"
-msgstr "保留 {0} – {1}（{2}）"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Drag the ends of the timeline to trim"
-msgstr "拖动时间轴两端进行裁剪"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "{0}  ·  starts between keyframes: saving re-encodes"
-msgstr "{0}  ·  起点不在关键帧上：保存时将重新编码"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saves and copies leave out: {0}"
-msgstr "保存和复制时排除：{0}"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
@@ -5034,6 +5050,3 @@ msgstr "昨天 {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{0} {1} {2}"
-
-#~ msgid "Started, saved, recovered after a crash."
-#~ msgstr "开始、保存、崩溃后恢复。"

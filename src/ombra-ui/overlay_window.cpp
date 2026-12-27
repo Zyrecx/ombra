@@ -476,6 +476,10 @@ LPCWSTR CursorResource(CursorKind c) {
         default:                return IDC_ARROW;
     }
 }
+
+void ShowCursorKind(CursorKind c) {
+    SetCursor(c == CursorKind::Hidden ? nullptr : LoadCursorW(nullptr, CursorResource(c)));
+}
 }  // namespace
 
 
@@ -817,9 +821,13 @@ void OverlayHost::ActivateScreen(ActiveScreen screen) {
     if (in_key_down_) FocusAfterSwitch(from);
 }
 
+bool OverlayHost::ClipFullScreen() const {
+    return active_screen_ == ActiveScreen::Clips && clips_screen_ && clips_screen_->FullScreen();
+}
+
 std::vector<Control*> OverlayHost::HeaderStops() {
     std::vector<Control*> stops;
-    if (active_screen_ == ActiveScreen::Setup || active_screen_ == ActiveScreen::Hud) return stops;
+    if (ClipFullScreen() || active_screen_ == ActiveScreen::Setup || active_screen_ == ActiveScreen::Hud) return stops;
     rec_pills_.AppendStops(stops);
     if (HudShown()) stops.push_back(&hud_btn_);
     if (HudEditShown()) stops.push_back(&hud_edit_btn_);
@@ -967,7 +975,7 @@ void OverlayHost::TellHeader() {
 }
 
 bool OverlayHost::OverPanels(D2D1_POINT_2F pt) const {
-    if (headless_tex_ || active_screen_ == ActiveScreen::Hud || (active_modal_ && active_modal_->visible) ||
+    if (headless_tex_ || ClipFullScreen() || active_screen_ == ActiveScreen::Hud || (active_modal_ && active_modal_->visible) ||
         (active_popup_ && active_popup_->visible) || rec_pills_.HitTest(pt))
         return false;
     if (theme_.screen_frame) {
@@ -986,7 +994,7 @@ POINT OverlayHost::OnDesktop(D2D1_POINT_2F pt) const {
 // A press takes the keys from wherever Tab left them; the screen clears its own when it gets it.
 bool OverlayHost::HeaderMouseDown(D2D1_POINT_2F pt) {
     ClearHeaderFocus();
-    if (active_screen_ == ActiveScreen::Hud) return false;  // it has no header
+    if (active_screen_ == ActiveScreen::Hud || ClipFullScreen()) return false;  // no header
     if (!close_btn_.OnMouseDown(pt) && !hud_btn_.OnMouseDown(pt) && !hud_edit_btn_.OnMouseDown(pt) && !bell_btn_.OnMouseDown(pt) && !NavButton().OnMouseDown(pt) &&
         !rec_pills_.OnMouseDown(pt))
         return false;
@@ -2224,6 +2232,16 @@ void OverlayHost::SetMeterTimer(bool on) {
 void OverlayHost::SetFrameTimer(bool on) {
     frame_demand_.clips = on;
     UpdateFrameClock();
+    if (!on) RefreshHiddenCursor();  // the clip closed: no tick follows
+}
+
+void OverlayHost::RefreshHiddenCursor() {
+    if (!hwnd_ || headless_tex_ || !clips_screen_ || active_screen_ != ActiveScreen::Clips ||
+        clips_screen_->PointerHidden() == (cursor_ == CursorKind::Hidden))
+        return;
+    POINT at{};
+    if (GetCursorPos(&at) && WindowFromPoint(at) == hwnd_ && ScreenToClient(hwnd_, &at))
+        UpdateCursor(D2D1::Point2F(static_cast<float>(at.x), static_cast<float>(at.y)));
 }
 
 void OverlayHost::UpdateFrameClock() {
@@ -2244,6 +2262,8 @@ void OverlayHost::UpdateCursor(D2D1_POINT_2F pt) {
         c = active_popup_->CursorAt(pt);
     } else if (active_screen_ == ActiveScreen::Hud) {
         c = hud_screen_->CursorAt(pt);
+    } else if (ClipFullScreen()) {
+        c = clips_screen_->CursorAt(pt);
     } else if (close_btn_.CursorAt(pt) != CursorKind::Arrow ||
                hud_btn_.CursorAt(pt) != CursorKind::Arrow ||
                hud_edit_btn_.CursorAt(pt) != CursorKind::Arrow ||
@@ -2264,7 +2284,7 @@ void OverlayHost::UpdateCursor(D2D1_POINT_2F pt) {
     }
     if (c != cursor_) {
         cursor_ = c;
-        SetCursor(LoadCursorW(nullptr, CursorResource(c)));
+        ShowCursorKind(c);
     }
 }
 
@@ -2574,13 +2594,17 @@ HRESULT OverlayHost::DrawFrame() {
     // Screen frame goes under everything else so the header and panel sit on top of it.
     // Arranging the panels has neither it nor the header: they'd cover the spots panels stand in.
     const bool arranging = active_screen_ == ActiveScreen::Hud;
-    if (!arranging) DrawScreenFrame(view_w, view_h);
+    const bool full = ClipFullScreen();
+    if (!arranging && !full) DrawScreenFrame(view_w, view_h);
 
     // Shared floating header (brand + gear/back + close pill) for both screens. Content row sizing
     // is the phase-1 percentage-of-view-width formula (ContentWidth); a visible panel background
     // only exists when ui.panel_attach is on (drawn per screen below).
     if (arranging) hud_btn_.bounds = hud_edit_btn_.bounds = {};
-    else {
+    else if (full) {
+        boxes_.push_back(D2D1::RectF(0.0f, 0.0f, view_w, view_h));  // panels go behind the video
+        TellHeader();
+    } else {
         DrawFloatingHeader(view_w, view_h);
         TellHeader();  // not without one: arranging hides the panels, which needn't go back first
     }
@@ -2653,6 +2677,13 @@ HRESULT OverlayHost::DrawFrame() {
         if (settings_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos)) {
             DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tooltip_text, tooltip_pos);
         }
+    } else if (full) {
+        clips_screen_->Layout(D2D1::RectF(0.0f, 0.0f, view_w, view_h), dpi_scale_);
+        clips_screen_->Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        std::wstring tooltip_text;
+        D2D1_POINT_2F tooltip_pos{};
+        if (!clips_screen_->PointerHidden() && clips_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
+            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tooltip_text, tooltip_pos);
     } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
         // Wider than Settings and as tall as the screen allows: the preview is the point.
         const float pad = PanelPadding();
@@ -2701,7 +2732,7 @@ HRESULT OverlayHost::DrawFrame() {
     {
         std::wstring tip;
         D2D1_POINT_2F at{};
-        const bool covered = (active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible);
+        const bool covered = (active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible) || full;
         const IconButtonControl* hud = hud_btn_.hovered ? &hud_btn_ : hud_edit_btn_.hovered ? &hud_edit_btn_ : nullptr;
         if (!covered && HudEditShown() && hud) {
             const D2D1_RECT_F& b = hud->bounds;
@@ -3086,6 +3117,7 @@ void OverlayHost::Hide() {
     if (settings_screen_) settings_screen_->StopMeters();
     if (setup_screen_) setup_screen_->CancelShortcutRecording();
     if (clips_screen_) clips_screen_->Leave();
+    cursor_ = CursorKind::Arrow;
     if (hud_screen_) hud_screen_->Close();
     hud_left_.reset();
     hud_from_.clear();
@@ -3547,6 +3579,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
             } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
+                if (vk == 'F' && (lp & (1 << 30))) return 0;  // held, the size changes once
                 if (clips_screen_->OnKeyDown(vk)) {
                     RenderFrame();
                     return 0;
@@ -3594,16 +3627,15 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             // Signed: with the mouse captured a drag can pass the window's left or top edge.
             const D2D1_POINT_2F pt = D2D1::Point2F(static_cast<float>(static_cast<short>(LOWORD(lp))),
                                                    static_cast<float>(static_cast<short>(HIWORD(lp))));
-            bool rep = hud_btn_.OnMouseMove(pt);
-            rep |= hud_edit_btn_.OnMouseMove(pt);
-            rep |= bell_btn_.OnMouseMove(pt);
-            rep |= gear_btn_.OnMouseMove(pt);
-            rep |= back_btn_.OnMouseMove(pt);
-            rep |= close_btn_.OnMouseMove(pt);
+            const bool full = ClipFullScreen();
+            const D2D1_POINT_2F header_pt = full ? D2D1::Point2F(-1e6f, -1e6f) : pt;  // not drawn: nothing to light
+            bool rep = false;
+            for (IconButtonControl* b : {&hud_btn_, &hud_edit_btn_, &bell_btn_, &gear_btn_, &back_btn_, &close_btn_}) rep |= b->OnMouseMove(header_pt);
             // Under a modal or an open flyout the pills don't light.
             const bool covered = (active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible) ||
-                                 active_screen_ == ActiveScreen::Hud;
+                                 active_screen_ == ActiveScreen::Hud || full;
             rep |= rec_pills_.OnMouseMove(covered ? D2D1::Point2F(-1e6f, -1e6f) : pt);
+            if (full && Covered()) clips_screen_->PointerAt(pt);
             if (active_modal_ && active_modal_->visible) {
                 rep |= active_modal_->OnMouseMove(pt);
             } else if (active_popup_ && active_popup_->visible) {
@@ -3621,7 +3653,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             UpdateCursor(pt);
             panel_pointer_.Move(OnDesktop(pt), !mouse_pressed_ && OverPanels(pt));
-            if (panel_pointer_.Over()) {
+            if (panel_pointer_.Over() || full) {
                 TRACKMOUSEEVENT leave{sizeof(leave), TME_LEAVE, hwnd, 0};
                 TrackMouseEvent(&leave);
             }
@@ -3631,7 +3663,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT) {
-                SetCursor(LoadCursorW(nullptr, CursorResource(cursor_)));
+                ShowCursorKind(cursor_);
                 return TRUE;
             }
             break;
@@ -3826,6 +3858,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_MOUSELEAVE:
             if (!panel_pointer_.Pressing()) panel_pointer_.Leave();
+            if (ClipFullScreen() && clips_screen_->PointerLeft()) RenderFrame();
             return 0;
 
         case WM_CLOSE:
@@ -3902,6 +3935,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (!hwnd_) return 0;  // one of them closed the overlay
                 const bool clips_frame = frame_demand_.clips && active_screen_ == ActiveScreen::Clips && clips_screen_ &&
                                          clips_screen_->OnFrameTimer();
+                RefreshHiddenCursor();
                 if (frame_demand_.PaintOnTick(clips_frame)) RenderFrame();
                 return 0;
             }

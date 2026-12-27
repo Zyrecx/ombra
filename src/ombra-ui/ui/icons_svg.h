@@ -158,6 +158,22 @@ inline constexpr const char* kIconSvgMusic =
 inline constexpr const char* kIconSvgSwitch =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" /></svg>)svg";
 
+// IconType::Maximize -- Clips player: full screen (lucide-static "maximize").
+inline constexpr const char* kIconSvgMaximize =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3" /> <path d="M21 8V5a2 2 0 0 0-2-2h-3" /> <path d="M3 16v3a2 2 0 0 0 2 2h3" /> <path d="M16 21h3a2 2 0 0 0 2-2v-3" /></svg>)svg";
+
+// IconType::Minimize -- Clips player: leave full screen (lucide-static "minimize").
+inline constexpr const char* kIconSvgMinimize =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3" /> <path d="M21 8h-3a2 2 0 0 1-2-2V3" /> <path d="M3 16h3a2 2 0 0 1 2 2v3" /> <path d="M16 21v-3a2 2 0 0 1 2-2h3" /></svg>)svg";
+
+// IconType::StepBack -- Clips player: previous frame (lucide-static "step-back").
+inline constexpr const char* kIconSvgStepBack =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.971 4.285A2 2 0 0 1 17 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" /> <path d="M21 20V4" /></svg>)svg";
+
+// IconType::StepForward -- Clips player: next frame (lucide-static "step-forward").
+inline constexpr const char* kIconSvgStepForward =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.029 4.285A2 2 0 0 0 7 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /> <path d="M3 4v16" /></svg>)svg";
+
 // IconType::Trash -- Clips: delete to the Recycle Bin (lucide-static "trash-2").
 inline constexpr const char* kIconSvgTrash =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"> <path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /> </svg>)svg";
@@ -288,6 +304,10 @@ inline const char* IconSvgSource(IconType icon) {
         case IconType::SkipForward: return kIconSvgSkipForward;
         case IconType::Music:    return kIconSvgMusic;
         case IconType::Switch:   return kIconSvgSwitch;
+        case IconType::Maximize: return kIconSvgMaximize;
+        case IconType::Minimize: return kIconSvgMinimize;
+        case IconType::StepBack: return kIconSvgStepBack;
+        case IconType::StepForward: return kIconSvgStepForward;
         case IconType::Trash:    return kIconSvgTrash;
         case IconType::Copy:     return kIconSvgCopy;
         case IconType::Film:     return kIconSvgFilm;

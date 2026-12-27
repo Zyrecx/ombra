@@ -1274,6 +1274,14 @@ msgid "Copy"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Previous frame"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Next frame"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Show in folder"
 msgstr ""
 
@@ -1303,6 +1311,10 @@ msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Jump to a marker"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Full screen"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1509,6 +1521,19 @@ msgid "All"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Leave full screen"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Finishing…"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saving {0}%"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Looking for clips…"
 msgstr ""
 
@@ -1525,6 +1550,30 @@ msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Saved replays show up here."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Replacing {0}%"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Keeps {0} – {1}  ({2})"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Drag the ends of the timeline to trim"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0}  ·  starts between keyframes: saving re-encodes"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saves and copies leave out: {0}"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1546,39 +1595,6 @@ msgstr ""
 #: src/ombra-ui/clips_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Loading…"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Finishing…"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Replacing {0}%"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saving {0}%"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Keeps {0} – {1}  ({2})"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Drag the ends of the timeline to trim"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "{0}  ·  starts between keyframes: saving re-encodes"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saves and copies leave out: {0}"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
