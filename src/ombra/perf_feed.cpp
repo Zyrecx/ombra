@@ -329,6 +329,11 @@ void CALLBACK PerfFeed::OnTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER)
     static_cast<PerfFeed*>(context)->Tick();
 }
 
+// The first numbers come this soon after an add-on asks, so a panel that comes back with its game isn't empty for
+// a second. Shorter, and one frame more or less would show: +-4 fps at any rate with this.
+// A game read for the first time gets its GPU load one read later: the first tells which GPU it is on.
+static constexpr DWORD kFirstMs = 250;
+
 void PerfFeed::Tick() {
     struct GameRead {
         std::shared_ptr<Game> game;
@@ -355,6 +360,7 @@ void PerfFeed::Tick() {
     std::lock_guard<std::mutex> lock(mutex_);
     ticking_ = false;
     if (stopped_) return;
+    bool any = false;  // sent: the others' numbers keep their full second
     for (auto& [run, c] : clients_) {
         const auto it = std::find_if(reads.begin(), reads.end(), [&](const GameRead& r) { return r.game == c.game; });
         if (it == reads.end() || std::exchange(c.fresh, false)) continue;
@@ -367,8 +373,9 @@ void PerfFeed::Tick() {
         mine.gpu_memory_clock = only(PerfNumber::kGpuMemoryClock, it->reading.gpu_memory_clock);
         mine.dropped          = only(PerfNumber::kDropped, dropped);
         publish_(c.addon, c.want, mine);
+        any = true;
     }
-    if (!clients_.empty() && timer_) ArmLocked(period_ms_);
+    if (!clients_.empty() && timer_) ArmLocked(any ? period_ms_ : (std::min)(kFirstMs, period_ms_));
 }
 
 }  // namespace ombra

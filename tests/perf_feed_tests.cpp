@@ -239,6 +239,30 @@ TEST_CASE("numbers: add-ons share one reader, each gets its own, and it all stop
     CHECK(rig.feed.Clients() == 0);
 }
 
+TEST_CASE("numbers: the first ones don't wait a whole period, the next do") {
+    World      world;
+    std::mutex mutex;
+    int        sent = 0;
+    PerfFeed   feed{std::make_unique<FakeSource>(world),
+                  [&](const std::string&, PerfNumbers, const PerfReading&) {
+                      std::lock_guard<std::mutex> lock(mutex);
+                      ++sent;
+                  },
+                  [] { return std::optional<double>(3); }, 60'000};
+    const auto count = [&] {
+        std::lock_guard<std::mutex> lock(mutex);
+        return sent;
+    };
+    for (int round = 1; round <= 2; ++round) {
+        feed.Set(1, "one", nullptr, Bit(PerfNumber::kDropped));
+        for (int i = 0; i < 1000 && count() < round; ++i) Sleep(5);
+        CHECK(count() == round);
+        Sleep(300);
+        CHECK(count() == round);
+        feed.Set(1, "one", nullptr, 0);  // the game went behind something, and comes back
+    }
+}
+
 TEST_CASE("numbers: a game that can't be opened is tried again when asked again, and the next on its own") {
     FeedRig rig;
     rig.world.refuses  = true;
