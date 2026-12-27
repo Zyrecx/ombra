@@ -2500,7 +2500,7 @@ void OverlayHost::DrawFloatingHeader(float view_w, float view_h) {
     const float pill_w = btn_sz * buttons + pill_pad * (buttons + 1.0f);
     const float pill_h = btn_sz + pill_pad * 2.0f;
     const D2D1_RECT_F pill_rect = D2D1::RectF(view_w - margin - pill_w, margin, view_w - margin, margin + pill_h);
-    const float pill_r = (z.radius_control() + z.space_xs()) * dpi_scale_;
+    const float pill_r = z.control_radius(btn_sz, dpi_scale_) + pill_pad;
     p.Fill(pill_rect, pill_r, theme_.color.card);
     p.Stroke(pill_rect, pill_r, theme_.color.line);
     boxes_.push_back(pill_rect);
