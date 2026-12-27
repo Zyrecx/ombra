@@ -8,6 +8,7 @@
 // own clips folder, whatever output.root says.
 
 #include "ombra-ui/clip_player.h"
+#include "ombra/clip_edits.h"
 #include "ombra/clip_file.h"
 #include "ombra/marker.h"
 #include "ombra-ui/screens.h"
@@ -162,6 +163,19 @@ public:
     }
     std::wstring OpenPathForTest() const { return selected_ >= 0 ? clips_[selected_].path : std::wstring(); }
     void SetTrimForTest(double in, double out) { trim_in_ = in; trim_out_ = out; }
+    // As a handle's release or a track chip's click leaves it.
+    void EditForTest(double in, double out, std::vector<bool> tracks) {
+        trim_in_ = in;
+        trim_out_ = out;
+        track_on_ = std::move(tracks);
+        KeepEdit();
+    }
+    ombra::ClipEdit EditNowForTest() const { return {trim_in_, trim_out_, track_on_}; }
+    void ForgetDetailsForTest(int index) {
+        clips_[index].duration_s = 0.0;
+        clips_[index].keyframes_s.clear();
+        clips_[index].info_loaded = false;
+    }
     double ClipDurationForTest(int index) const { return clips_[index].duration_s; }
     const std::wstring& StatusForTest() const { return status_; }
     // A frame-exact save shown as running at done/total on the open clip (no child process).
@@ -216,6 +230,8 @@ private:
     void RunAction(ClipAction a);
     void StepFrame(int dir);
     int64_t CurrentFrame() const;  // the frame on screen (or the one a step is heading to)
+    void KeepEdit();        // stores the open clip's edit, or drops it when nothing is edited
+    void LoadPlayer();      // the open clip into the player, with its edit
     void SetStartHere();
     void SetEndHere();
     void ReplaceOriginal();
@@ -310,6 +326,7 @@ private:
     // The clip's codec when Windows has no decoder for it (AV1 or HEVC): the store button's notice.
     std::optional<ombra::VideoCodec> needs_extension_;
     double       trim_in_ = 0.0, trim_out_ = 0.0;
+    ombra::ClipEdits edits_;           // every clip's unsaved edit, on disk
     double       fps_ = 0.0;           // the open clip's, 0 unknown
     int64_t      step_frame_ = -1;     // the frame the last step went to, -1 after any other seek or play
     enum class Drag { None, Scrub, In, Out } drag_ = Drag::None;

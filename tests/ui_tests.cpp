@@ -7590,11 +7590,18 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
         REQUIRE(MoveFileW(dated.c_str(), b.c_str()));
         clips.Open(L"");
     }
+    ombra::ClipEdits edits;
+    edits.Load();
+    edits.Keep(b, {0.1, 0.4, {}});
+    clips.Open(L"");
     prompt = rename_prompt();
     prompt->SetText(L"Menu clutch");
     prompt->OnKeyDown(VK_RETURN);
     CHECK_FALSE(prompt->visible);
     const std::wstring renamed = sandbox + L"\\Menu clutch.mp4";
+    edits.Load();
+    CHECK(edits.Find(renamed) == ombra::ClipEdit{0.1, 0.4, {}});  // its unsaved edit goes along
+    edits.Drop(renamed);
     CHECK(GetFileAttributesW(b.c_str()) == INVALID_FILE_ATTRIBUTES);
     CHECK(GetFileAttributesW(renamed.c_str()) != INVALID_FILE_ATTRIBUTES);
     {
@@ -7915,6 +7922,118 @@ TEST_CASE("clips: Replace original swaps in the trim under the original's name a
     CHECK(GetFileAttributesW((sandbox + L"\\Replace 2026-11-06 10-00-00 (trim).mp4").c_str()) == INVALID_FILE_ATTRIBUTES);
     CHECK(std::filesystem::path(clips.OpenPathForTest()).filename() == std::filesystem::path(path).filename());
     CHECK(clips.StatusForTest().rfind(L"Replaced the original", 0) == 0);
+}
+
+TEST_CASE("clips: an unsaved edit outlives the overlay, and a save, a replace or a new file ends it") {
+    const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(sandbox.c_str(), nullptr);
+    const std::wstring path = sandbox + L"\\Kept 2026-12-27 10-00-00.mp4";
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < fx.aus.size(); ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    DeleteFileW(ombra::ClipEditsPath().c_str());
+
+    FakeScreenHost host;
+    const auto index_of = [](const ClipsScreen& c, const std::wstring& p) {
+        for (int i = 0; i < static_cast<int>(c.ClipCount()); ++i)
+            if (c.ClipPathForTest(i) == p) return i;
+        return -1;
+    };
+    // The clip's edit as a new overlay process would show it.
+    const auto reopened = [&](const std::wstring& p, bool details = true) {
+        ClipsScreen c(&host);
+        c.Open(L"");
+        const int i = index_of(c, p);
+        REQUIRE(i >= 0);
+        if (!details) c.ForgetDetailsForTest(i);
+        c.OpenClipForTest(i);
+        return c.EditNowForTest();
+    };
+    const double dur = reopened(path).out;
+    REQUIRE(dur > 2.5);
+    const auto edit = [&](double in, double out) {
+        ClipsScreen c(&host);
+        c.Open(L"");
+        c.OpenClipForTest(index_of(c, path));
+        c.EditForTest(in, out, {});
+        c.Leave();
+    };
+
+    // A third of a second has no short decimal form: it must come back exactly.
+    const ombra::ClipEdit kept{1.0 / 3.0, 2.0, {}}, whole{0.0, dur, {}};
+    edit(kept.in, kept.out);
+    CHECK(reopened(path) == kept);
+    CHECK(reopened(path, false) == kept);  // before the grid has read its length
+    edit(0.0, dur);  // put back to the whole clip
+    CHECK(reopened(path) == whole);
+
+    SetNativeWindowSink([](const std::wstring&) {});
+    {
+        ClipsScreen c(&host);
+        c.Open(L"");
+        c.OpenClipForTest(index_of(c, path));
+        c.EditForTest(1.0, 2.0, {});
+        c.OpenSaveMenuForTest();
+        host.dropdown_pick(0);  // Save trimmed
+        CHECK(c.StatusForTest().rfind(L"Saved", 0) == 0);
+    }
+    CHECK(reopened(path) == whole);
+
+    edit(1.0, 2.0);
+    {
+        ClipsScreen c(&host);
+        c.Open(L"");
+        c.OpenClipForTest(index_of(c, path));
+        c.OpenSaveMenuForTest();
+        host.dropdown_pick(1);  // Replace original
+        CHECK(c.EditNowForTest().in == 0.0);
+    }
+    SetNativeWindowSink(nullptr);
+    CHECK(reopened(path).in == 0.0);
+
+    // Another file under the same name, as an export that outlived the overlay leaves it.
+    edit(0.25, 0.75);
+    CHECK(reopened(path).in == 0.25);
+    REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    CHECK(reopened(path) == whole);
+
+    // A switched-off track, on a clip kept whole.
+    ombra::MuxAudioTrack desktop, mic;
+    desktop.name = "Desktop";
+    mic.name = "Mic";
+    for (ombra::MuxAudioTrack* t : {&desktop, &mic}) {
+        t->asc = {0x11, 0x90};
+        for (int i = 0; i < 10; ++i) t->frames.push_back({{0x21, 0x10, 0x04, 0x60, 0x8c, 0x1c}});
+    }
+    REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus, {desktop, mic}));
+    {
+        ClipsScreen c(&host);
+        c.Open(L"");
+        c.OpenClipForTest(index_of(c, path));
+        REQUIRE(c.EditNowForTest().tracks == std::vector<bool>{true, true});
+        c.EditForTest(0.0, c.EditNowForTest().out, {true, false});
+    }
+    CHECK(reopened(path).tracks == std::vector<bool>{true, false});
+
+    // A file that can't be read right now isn't taken for an empty one and written over.
+    ombra::ClipEdits edits;
+    {
+        const HANDLE h = CreateFileW(ombra::ClipEditsPath().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        REQUIRE(h != INVALID_HANDLE_VALUE);
+        edits.Load();
+        CHECK_FALSE(edits.Find(path));
+        CloseHandle(h);
+    }
+    const std::wstring copy = sandbox + L"\\Kept 2026-12-27 10-00-00 (trim).mp4";
+    REQUIRE(GetFileAttributesW(copy.c_str()) != INVALID_FILE_ATTRIBUTES);
+    edits.Keep(copy, {0.0, 0.5, {}});
+    edits.Load();
+    CHECK(edits.Find(path));
+    CHECK(edits.Find(copy));
+    DeleteFileW(ombra::ClipEditsPath().c_str());
+    DeleteFileW(copy.c_str());
+    DeleteFileW(path.c_str());
 }
 
 // Not a check: the design-language inventory. Walks every Settings

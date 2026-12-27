@@ -33,7 +33,8 @@ public:
     bool Init(ID3D11Device* device);
     bool Initialized() const { return engine_ != nullptr; }
 
-    // Starts loading `path`, paused at the first frame. State() turns Ready or Failed.
+    // Starts loading `path`, paused at the first frame. State() turns Ready or Failed. A Seek, a
+    // Play or a SetAudioTrackEnabled before then takes effect once it is Ready.
     void Open(const std::wstring& path);
     void Close();  // stops and unloads; the engine stays for the next Open
 
@@ -106,6 +107,8 @@ private:
     double       rate_ = 1.0;
     std::vector<DWORD> audio_streams_;       // engine stream index of each audio track
     std::vector<bool>  audio_enabled_;
+    std::vector<bool>  audio_wanted_;        // choices made while loading; past its end: on
+    double             start_at_ = 0.0;      // a seek asked for while loading
     double       loop_start_ = 0.0, loop_end_ = 0.0;
 
     // Playback pacing, logged when a stretch of playback ends (pause, seek, close): frames shown,

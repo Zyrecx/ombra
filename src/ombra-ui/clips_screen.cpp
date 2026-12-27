@@ -397,6 +397,7 @@ void ClipsScreen::Open(const std::wstring& root) {
     root_ = inst.isolated ? inst.data_dir + L"\\clips" : root;
     selected_ = -1;
     scroll_y_ = 0.0f;
+    edits_.Load();
     ApplyRuns({}, std::nullopt);  // nothing from an earlier visit; the answer below fills it
     runs_ended_.reset();
     runs_missed_ = 0;
@@ -890,9 +891,7 @@ void ClipsScreen::OpenClip(int index) {
     drag_ = Drag::None;
     marker_groups_.clear();
     marker_hover_ = -1;
-    const ClipEntry& c = clips_[index];
-    trim_in_ = 0.0;
-    trim_out_ = c.duration_s;
+    ClipEntry& c = clips_[index];
     needs_extension_.reset();
 
     if (!player_ && !player_failed_init_) {
@@ -915,7 +914,21 @@ void ClipsScreen::OpenClip(int index) {
         w.resize(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, n.data(), static_cast<int>(n.size()), w.data(), static_cast<int>(w.size()))));
         track_names_.push_back(w.empty() ? N_(L"Audio") : w);
     }
+    if (info_ok && c.duration_s <= 0.0) {  // opened before its details came
+        c.duration_s = info.duration_s;
+        c.keyframes_s = info.keyframes_s;
+        c.markers = MarkersOf(info);
+    }
+    trim_in_ = 0.0;
+    trim_out_ = c.duration_s;
     track_on_.assign(track_names_.size(), true);
+    if (const std::optional<ombra::ClipEdit> kept = info_ok ? edits_.Find(c.path) : std::nullopt;
+        kept && kept->tracks.size() == track_on_.size() && kept->in >= 0.0 && kept->in < kept->out &&
+        kept->out <= c.duration_s + 0.01) {
+        trim_in_ = kept->in;
+        trim_out_ = (std::min)(kept->out, c.duration_s);
+        track_on_ = kept->tracks;
+    }
     if (player_) {
         const bool av1 = info.codec == ombra::VideoCodec::AV1, hevc = info.codec == ombra::VideoCodec::HEVC;
         if (info_ok && (av1 || hevc) && !ClipPlayer::HasDecoder(av1 ? MFVideoFormat_AV1 : MFVideoFormat_HEVC)) {
@@ -923,8 +936,7 @@ void ClipsScreen::OpenClip(int index) {
             store_btn_.label = Tr(hevc ? L"Get the HEVC Video Extensions" : L"Get the AV1 Video Extension");
             player_->Close();
         } else {
-            player_->Open(c.path);
-            player_->SetLoop(0.0, 0.0);
+            LoadPlayer();
         }
     }
     if (host_) {
@@ -933,7 +945,23 @@ void ClipsScreen::OpenClip(int index) {
     }
 }
 
+void ClipsScreen::KeepEdit() {
+    if (selected_ < 0) return;
+    const std::wstring& path = clips_[selected_].path;
+    if (Trimmed() || TracksOff()) edits_.Keep(path, {trim_in_, trim_out_, track_on_});
+    else edits_.Drop(path);
+}
+
+void ClipsScreen::LoadPlayer() {
+    if (!player_ || selected_ < 0) return;
+    player_->Open(clips_[selected_].path);
+    player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
+    for (size_t i = 0; i < track_on_.size(); ++i) player_->SetAudioTrackEnabled(i, track_on_[i]);
+    if (Trimmed()) player_->Seek(trim_in_);
+}
+
 void ClipsScreen::CloseClip() {
+    if (drag_ == Drag::In || drag_ == Drag::Out) KeepEdit();  // closed mid-drag
     if (player_) player_->Close();
     frame_bitmap_.Reset();
     selected_ = -1;
@@ -1024,20 +1052,22 @@ void ClipsScreen::JumpMarker(int dir) {
 
 // Start at the playhead, on the frame on screen (a start between keyframes re-encodes on save).
 void ClipsScreen::SetStartHere() {
-    if (!player_ || selected_ < 0) return;
+    if (!player_ || player_->GetState() != ClipPlayer::State::Ready || selected_ < 0) return;
     trim_in_ = fps_ > 0.0 ? CurrentFrame() / fps_ : player_->Position();
     if (trim_in_ > trim_out_ - 0.5) trim_out_ = clips_[selected_].duration_s;
     player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
+    KeepEdit();
 }
 
 // End at the playhead, keeping the frame on screen: a trim keeps the frames that start before its
 // end time (TrimClip), so the end is that frame's end.
 void ClipsScreen::SetEndHere() {
-    if (!player_ || selected_ < 0) return;
+    if (!player_ || player_->GetState() != ClipPlayer::State::Ready || selected_ < 0) return;
     const double dur = clips_[selected_].duration_s;
     const double end = fps_ > 0.0 ? (CurrentFrame() + 1) / fps_ : player_->Position();
     trim_out_ = std::clamp(end, trim_in_ + 0.5, dur);
     player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
+    KeepEdit();
 }
 
 void ClipsScreen::ReplaceOriginal() {
@@ -1144,8 +1174,8 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
         ombra::Log::Warn("clips: trim failed: %s", r.error.c_str());
         if (r.error == "cancelled") SetStatus(Tr(L"Cancelled"));
         else SetStatus(Tr(d.replace ? L"Couldn't replace the original" : L"Couldn't save the copy"));
-        if (d.replace && d.gen == generation_ && selected_ >= 0 && clips_[selected_].path == d.src && player_)
-            player_->Open(d.src);  // closed for the export
+        if (d.replace && d.gen == generation_ && selected_ >= 0 && clips_[selected_].path == d.src)
+            LoadPlayer();  // closed for the export
         return;
     }
     const std::wstring name = std::filesystem::path(d.dst).filename().wstring();
@@ -1154,6 +1184,7 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
         const bool replaced = d.replaced >= 0 ? d.replaced == 1 : ReplaceWithTrim(d.src, d.dst);
         if (replaced) {
             last_trim_ = {};
+            edits_.Drop(d.src);
             if (on_src) {
                 ClipEntry& c = clips_[selected_];
                 WIN32_FILE_ATTRIBUTE_DATA attr{};
@@ -1177,10 +1208,12 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
             return;
         }
         // Both files stay when the original couldn't go: the trim under its own name.
-        if (player_ && on_src) player_->Open(d.src);
+        if (on_src) LoadPlayer();
         SetStatus(TrF(L"Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept", {name}));
     } else {
         last_trim_ = {d.src, d.a, d.out_saved, d.tracks, d.dst};
+        // Saved, so no longer kept, unless it was changed while the save ran.
+        if (edits_.Find(d.src) == ombra::ClipEdit{d.a, d.out_saved, d.tracks}) edits_.Drop(d.src);
         if (d.then_copy) CopyToClipboard(d.dst);
         else SetStatus(TrF(L"Saved {0} ({1})", {name, FormatDuration(r.end_s - r.start_s)}));
     }
@@ -1259,7 +1292,7 @@ void ClipsScreen::StartExport(const SaveDone& d, double end_s) {
         ombra::Log::Warn("clips: could not start %ls (%lu)", exe.c_str(), GetLastError());
         CloseHandle(rd);
         CloseHandle(cancel);
-        if (d.replace && player_) player_->Open(d.src);
+        if (d.replace) LoadPlayer();
         SetStatus(Tr(L"Couldn't start the trim"));
         return;
     }
@@ -1409,11 +1442,12 @@ void ClipsScreen::DeleteClip(const std::wstring& path) {
         NativeWindowBlocked(L"Recycle Bin: " + path);  // --drive reports it; an isolated instance deletes
         const bool ok = ombra::RecycleClip(path, host_->OwnerWindow());
         if (!ok) {
-            if (open && player_) player_->Open(path);
+            if (open) LoadPlayer();
             SetStatus(Tr(L"Couldn't delete the clip"));
             return;
         }
         if (open) CloseClip();
+        edits_.Drop(path);
         for (size_t i = 0; i < clips_.size(); ++i) {
             if (clips_[i].path != path) continue;
             clips_.erase(clips_.begin() + static_cast<ptrdiff_t>(i));
@@ -1467,6 +1501,7 @@ void ClipsScreen::RenameClip(const std::wstring& path, const std::wstring& name)
     if (target == path) return;
     ClipEntry& c = clips_[index];
     c.path = target;
+    edits_.Move(path, target);
     // At the top of a listed folder (any spelling of it), the game comes from the name.
     const std::filesystem::path parent = std::filesystem::path(target).parent_path();
     for (const std::wstring& root : ListedRoots(root_)) {
@@ -1712,6 +1747,7 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
                 if (i >= track_on_.size()) return;
                 track_on_[i] = on;
                 if (player_) player_->SetAudioTrackEnabled(i, on);
+                KeepEdit();
                 UpdateActionLabels();
                 if (host_) host_->RequestRepaint();
             };
@@ -2283,7 +2319,10 @@ bool ClipsScreen::OnMouseUp(D2D1_POINT_2F pt) {
         return released;
     }
     if (drag_ == Drag::Scrub && resume_after_scrub_ && player_) player_->Play();
-    if ((drag_ == Drag::In || drag_ == Drag::Out) && player_) SeekTo(trim_in_);
+    if (drag_ == Drag::In || drag_ == Drag::Out) {
+        if (player_) SeekTo(trim_in_);
+        KeepEdit();
+    }
     drag_ = Drag::None;
     if (host_) host_->RequestRepaint();
     return true;

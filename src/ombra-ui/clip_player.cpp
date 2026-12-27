@@ -96,6 +96,8 @@ void ClipPlayer::Open(const std::wstring& path) {
     play_when_ready_ = false;
     audio_streams_.clear();
     audio_enabled_.clear();
+    audio_wanted_.clear();
+    start_at_ = 0.0;
     error_.clear();
     have_frame_ = false;
     loop_start_ = loop_end_ = 0.0;
@@ -148,6 +150,7 @@ bool ClipPlayer::Playing() const {
 }
 
 void ClipPlayer::Seek(double seconds) {
+    if (state_ == State::Loading) start_at_ = (std::max)(0.0, seconds);
     if (!engine_ || state_ != State::Ready) return;
     LogPacing();
     const double t = std::clamp(seconds, 0.0, Duration());
@@ -184,6 +187,11 @@ void ClipPlayer::SetRate(double rate) {
 }
 
 void ClipPlayer::SetAudioTrackEnabled(size_t index, bool enabled) {
+    if (state_ == State::Loading) {
+        if (index >= audio_wanted_.size()) audio_wanted_.resize(index + 1, true);
+        audio_wanted_[index] = enabled;
+        return;
+    }
     if (!engine_ex_ || index >= audio_streams_.size() || audio_enabled_[index] == enabled) return;
     audio_enabled_[index] = enabled;
     engine_ex_->SetStreamSelection(audio_streams_[index], enabled);
@@ -272,12 +280,14 @@ bool ClipPlayer::Tick(UINT max_w, UINT max_h) {
         }
         if (ready < MF_MEDIA_ENGINE_READY_HAVE_CURRENT_DATA) return false;
         state_ = State::Ready;
+        for (size_t i = 0; i < audio_wanted_.size(); ++i) SetAudioTrackEnabled(i, audio_wanted_[i]);
         if (play_when_ready_) {
             play_when_ready_ = false;
             if (selection_dirty_) engine_ex_->ApplyStreamSelections();
             selection_dirty_ = selection_pending_ = false;  // from 0 either way
             engine_->Play();
         }
+        if (start_at_ > 0.0) Seek(start_at_);  // after Play, which can start over from 0 (selection_pending_)
         changed = true;
     }
     if (state_ != State::Ready) return changed;

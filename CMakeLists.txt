@@ -155,6 +155,7 @@ add_library(ombra_core STATIC
     src/ombra/av1.cpp
     src/ombra/hevc.cpp
     src/ombra/clip_file.cpp
+    src/ombra/clip_edits.cpp
     src/ombra/clip_ops.cpp
     src/ombra/clip_reencode.cpp
     src/ombra/mux.cpp
@@ -459,6 +460,7 @@ add_executable(ombra-ui WIN32
     src/ombra/games.cpp
     src/ombra/display_id.cpp
     src/ombra/hud_layout.cpp
+    src/ombra/clip_edits.cpp
     src/ombra/clip_ops.cpp
     src/ombra/clip_file.cpp
     src/ombra/marker.cpp
