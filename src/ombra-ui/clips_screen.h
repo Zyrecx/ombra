@@ -177,6 +177,7 @@ public:
         ApplyList(std::move(next));
     }
     std::wstring OpenPathForTest() const { return selected_ >= 0 ? clips_[selected_].path : std::wstring(); }
+    void StartRangeAtForTest(double at) { StartRangeAt(at); }
     void SetTrimForTest(double in, double out) { trim_in_ = in; trim_out_ = out; }
     // As a handle's release or a track chip's click leaves it.
     void EditForTest(double in, double out, std::vector<bool> tracks) {
@@ -270,6 +271,7 @@ private:
     void CancelExport();
     void SaveFinished(const SaveDone& d);
     bool Trimmed() const;
+    void StartRangeAt(double at);  // at least half a second stays
     bool TracksOff() const;  // some audio track switched off: left out of saves and copies
     std::wstring OffTrackNames() const;
     void UpdateActionLabels();

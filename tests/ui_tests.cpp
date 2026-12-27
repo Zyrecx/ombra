@@ -7960,6 +7960,19 @@ TEST_CASE("clips: an unsaved edit outlives the overlay, and a save, a replace or
         c.Leave();
     };
 
+    {  // Start here on the last frame still leaves something to save.
+        ClipsScreen c(&host);
+        c.Open(L"");
+        c.OpenClipForTest(index_of(c, path));
+        c.StartRangeAtForTest(dur - 0.01);
+        CHECK(c.EditNowForTest() == ombra::ClipEdit{dur - 0.5, dur, {}});
+        c.SetTrimForTest(0.0, 1.5);
+        c.StartRangeAtForTest(1.2);  // too close to the end that was set: to the clip's end
+        CHECK(c.EditNowForTest() == ombra::ClipEdit{1.2, dur, {}});
+        c.SetTrimForTest(0.0, dur);
+        c.Leave();
+    }
+
     // A third of a second has no short decimal form: it must come back exactly.
     const ombra::ClipEdit kept{1.0 / 3.0, 2.0, {}}, whole{0.0, dur, {}};
     edit(kept.in, kept.out);

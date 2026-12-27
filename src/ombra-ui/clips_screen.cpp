@@ -1109,10 +1109,16 @@ void ClipsScreen::JumpMarker(int dir) {
 }
 
 // Start at the playhead, on the frame on screen (a start between keyframes re-encodes on save).
+void ClipsScreen::StartRangeAt(double at) {
+    const double dur = clips_[selected_].duration_s;
+    // At the clip's very end there would be nothing left to keep.
+    trim_in_ = (std::max)(0.0, (std::min)(at, dur - 0.5));
+    if (trim_in_ > trim_out_ - 0.5) trim_out_ = dur;
+}
+
 void ClipsScreen::SetStartHere() {
     if (!player_ || player_->GetState() != ClipPlayer::State::Ready || selected_ < 0) return;
-    trim_in_ = fps_ > 0.0 ? CurrentFrame() / fps_ : player_->Position();
-    if (trim_in_ > trim_out_ - 0.5) trim_out_ = clips_[selected_].duration_s;
+    StartRangeAt(fps_ > 0.0 ? CurrentFrame() / fps_ : player_->Position());
     player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
     KeepEdit();
 }
