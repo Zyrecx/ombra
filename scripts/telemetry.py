@@ -18,6 +18,7 @@ import glob
 import os
 import re
 import statistics
+import sys
 
 ROOT = os.path.join(os.environ.get("OMBRA_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "Ombra"))
 TEL = os.path.join(ROOT, "telemetry")
@@ -181,6 +182,7 @@ def log_problems(day):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # game names and paths when piped
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=3)
     ap.add_argument("--date", help="YYYYMMDD; overrides --days")
