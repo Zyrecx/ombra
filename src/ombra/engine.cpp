@@ -1998,6 +1998,7 @@ int RunEngine(int argc, wchar_t** argv) {
         addon_host->SetHudLayout(ParseHudLayout(cfg_result.raw.at("ui.hud_layout")));
         addon_host->SetPanelsOn(ReadLiveConfig(cfg, [](const Config& c) { return c.ui_panels; }));
         g_addon_triggers.Attach(addon_host.get());
+        controller.SetFrontChangedSink([host = addon_host.get()] { host->FrontChanged(); });
         pipe_api.addons = addon_host.get();
         addon_catalog   = std::make_unique<AddonCatalogService>(*addon_host);
         pipe_api.addon_catalog = addon_catalog.get();
@@ -2348,6 +2349,7 @@ int RunEngine(int argc, wchar_t** argv) {
     exit_watch->Step("add-ons stop");
     if (addon_catalog) addon_catalog->Stop();  // a download holds its request's connection
     g_addon_triggers.Attach(nullptr);
+    controller.SetFrontChangedSink(nullptr);
     if (addon_host) addon_host->Stop();
     exit_watch->Step("pipe server stop");
     if (pipe_server) pipe_server->Stop();

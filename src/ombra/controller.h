@@ -163,6 +163,9 @@ public:
     // "game" trigger (AddonHost::SetGame). Set before Start.
     using GameProcessSink = std::function<void(const std::wstring& exe_path, const std::wstring& name, DWORD pid)>;
     void SetGameProcessSink(GameProcessSink sink) { game_process_sink_ = std::move(sink); }
+    // Called on the pump thread (the one Start and the window procedure run on) at every change of the
+    // window in front, before anything is known of it. It must only wake something. Set on that thread.
+    void SetFrontChangedSink(std::function<void()> sink) { front_changed_sink_ = std::move(sink); }
     // Called once per change, on whichever thread made it: the Instant Replay switch (UserEnabled),
     // and whether footage is being kept (the supervisors' armed state). Set before Start.
     using ChangeSink = std::function<void(bool on)>;
@@ -253,6 +256,7 @@ private:
     HWND                   foreground_game_window_ = nullptr;  // the focused game's window, while one is
     ChangeSink             replay_sink_;
     ChangeSink             buffering_sink_;
+    std::function<void()>  front_changed_sink_;  // pump thread only
     ReachSink              reach_sink_;
     // The pipe's thread and the worker both switch: a change and what its sink is told happen
     // together, so the last event told is the state now.

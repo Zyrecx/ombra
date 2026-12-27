@@ -19,6 +19,7 @@
 #include <cmath>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 namespace ombra_ui {
 
@@ -27,6 +28,7 @@ namespace {
 constexpr UINT  kPicturePx   = 256;   // the long side a picture is kept at
 constexpr size_t kRefusedMax = 64;
 constexpr DWORD kFollowMs    = 1000;  // how often the game's window is looked at
+constexpr DWORD kSettleMs    = 200;   // and once this soon after the panels came: its window may be on its way back
 constexpr DWORD kCoveredMs   = 500;   // how often a display a program fills is looked at
 constexpr DWORD kHungMs      = 10000; // a line not taken by then: the drawing hangs
 constexpr wchar_t kPanelWindowClass[] = L"OmbraPanelWindow";
@@ -271,7 +273,7 @@ public:
     }
 
     void Set(const ombra::PanelFeed& feed) {
-        if (pid_ != feed.game_pid || !any_) look_at_ = 0;
+        if (pid_ != feed.game_pid || !any_) look_at_ = 0, settling_ = true;
         pid_ = feed.game_pid;
         any_ = !feed.panels.empty();
         std::map<std::string, ombra::PanelFeed> by_device;
@@ -280,6 +282,7 @@ public:
         for (const auto& [device, part] : by_device) {
             const auto [side, added] = sides_.try_emplace(device);
             if (added) side->second.theme = theme_;
+            if (added && device.empty()) look_at_ = 0, settling_ = true;
             side->second.board.Set(part);
         }
         placed_ = false;
@@ -290,7 +293,7 @@ public:
         const ULONGLONG now  = GetTickCount64();
         const bool      look = any_ && (now >= look_at_ || (game_ && !IsWindow(game_)));
         if (look) {
-            look_at_ = now + kFollowMs;
+            look_at_ = now + (std::exchange(settling_, false) ? kSettleMs : kFollowMs);
             PickGame();
             FollowSettings();
         }
@@ -427,7 +430,7 @@ private:
         return GetMonitorInfoW(MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST), &mi) && ombra::WideFromUtf8(device) == mi.szDevice;
     }
 
-    // The displays a program fills. The engine takes their panels down, but looks only once a second: its
+    // The displays a program fills. The engine takes their panels down, but a moment later: its
     // rule, at the moment something comes to the front.
     const std::vector<std::string>& Covered() {
         const HWND      front = GetForegroundWindow();
@@ -713,6 +716,7 @@ private:
     uint32_t             pid_  = 0;
     HWND                 game_ = nullptr;
     ULONGLONG            look_at_      = 0;  // when its window is picked again
+    bool                 settling_     = false;  // the look after the next one comes early
     bool                 any_          = false;  // the last feed has panels
     uint64_t             config_saved_ = 0;      // the settings the theme is of
     bool                 light_        = false, themed_ = false;

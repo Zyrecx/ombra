@@ -356,7 +356,10 @@ void CALLBACK BufferController::WinEventProcThunk(HWINEVENTHOOK /*hook*/, DWORD 
                                                   LONG /*id_child*/, DWORD /*thread_id*/, DWORD /*event_time*/) {
     // id_object != OBJID_WINDOW filters out sub-element events EVENT_SYSTEM_FOREGROUND can carry.
     if (event != EVENT_SYSTEM_FOREGROUND || id_object != OBJID_WINDOW || !hwnd) return;
-    if (BufferController* self = self_for_hook_.load(std::memory_order_acquire)) self->Wake(hwnd);
+    BufferController* self = self_for_hook_.load(std::memory_order_acquire);
+    if (!self) return;
+    self->Wake(hwnd);
+    if (self->front_changed_sink_) self->front_changed_sink_();
 }
 
 // Runs on the pump thread when `foreground` is set: latch and wake, nothing else.

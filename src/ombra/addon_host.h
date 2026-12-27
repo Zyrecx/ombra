@@ -449,7 +449,11 @@ public:
     // The panels of the add-ons that can run (while a game runs: in that game), and any that are up. Those
     // are the ones a manifest lists, an add-on has up, or the user's layout names. Starts nothing.
     AddonPanelList ListPanels() const;
-    // The screen, looked at once a second while a panel is up, by default; tests answer themselves.
+    // The window in front changed: a panel comes or goes now, not at the next look. Any thread; waits for nothing.
+    void FrontChanged() {
+        if (PanelWatch* watch = nudged_.load(std::memory_order_acquire)) watch->Nudge();
+    }
+    // The screen, looked at while a panel is up, once a second and after FrontChanged, by default; tests answer themselves.
     // Before the first run.
     void SetPanelLook(PanelWatch::Look look, DWORD period_ms) {
         look_for_panels_ = std::move(look);
@@ -639,6 +643,7 @@ private:
     PanelWatch::Look                              look_for_panels_ = LookForPanels;
     DWORD                                         panel_period_ms_ = 1000;
     std::unique_ptr<PanelWatch>                   panel_watch_;  // as perf_, by the first panel
+    std::atomic<PanelWatch*>                      nudged_{nullptr};  // panel_watch_, readable without mutex_
     PanelProcess::Launch                          launch_panels_;
     PanelProcess::Prepare                         prepare_panels_;
     PanelProcess::Times                           panel_times_;

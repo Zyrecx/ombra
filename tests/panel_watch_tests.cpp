@@ -16,6 +16,7 @@ struct Rig {
     size_t                   at = 0;
     std::vector<std::string> told;
     std::atomic<int>         looked{0};
+    const DWORD              period;
     PanelWatch               watch{[this](uint32_t) {
                              std::lock_guard<std::mutex> lock(mutex);
                              ++looked;
@@ -26,8 +27,12 @@ struct Rig {
                              std::lock_guard<std::mutex> lock(mutex);
                              told.push_back(now ? PanelsShownName(now->game) : "");
                          },
-                         5};
-    explicit Rig(std::vector<PanelScreen> l) : looks(std::move(l)) {}
+                         period};
+    explicit Rig(std::vector<PanelScreen> l, DWORD period_ms = 5) : looks(std::move(l)), period(period_ms) {}
+    size_t Told() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return told.size();
+    }
     void WaitLooks(int n) {
         for (int i = 0; i < 1000 && looked < n; ++i) Sleep(5);
         REQUIRE(looked >= n);
@@ -36,14 +41,106 @@ struct Rig {
 
 }  // namespace
 
-TEST_CASE("panel watch: hidden at once, back only when it lasts") {
+TEST_CASE("panel watch: hidden and back at once") {
     using enum PanelsShown;
-    Rig rig({kShown, kShown, kBehind, kShown, kBehind, kShown, kShown, kFullscreen, kNoGame});
+    Rig rig({kShown, kShown, kBehind, kShown, kBehind, kNoGame});
     CHECK_FALSE(rig.watch.Now());
     rig.watch.Watch(7);
-    rig.WaitLooks(10);
+    rig.WaitLooks(8);
     rig.watch.Stop();
-    CHECK(rig.told == std::vector<std::string>{"shown", "behind", "shown", "fullscreen", "no_game"});
+    CHECK(rig.told == std::vector<std::string>{"shown", "behind", "shown", "behind", "no_game"});
+}
+
+TEST_CASE("panel watch: over a game that had its display to itself, back only when it lasts") {
+    using enum PanelsShown;
+    Rig rig({kFullscreen, kBehind, kShown, kFullscreen, kBehind, kShown, kShown, kBehind, kShown, kNoGame});
+    rig.watch.Watch(7);
+    rig.WaitLooks(12);
+    rig.watch.Stop();
+    CHECK(rig.told == std::vector<std::string>{"fullscreen", "behind", "fullscreen", "behind", "shown", "behind", "shown", "no_game"});
+}
+
+TEST_CASE("panel watch: a change of the window in front is looked at now, and once more") {
+    using enum PanelsShown;
+    Rig rig({kShown, kShown, kBehind, kShown}, 60'000);  // no timed look within the test
+    rig.watch.Nudge();  // rests: nothing to look at
+    Sleep(20);
+    CHECK(rig.looked == 0);
+    rig.watch.Watch(7);
+    rig.WaitLooks(1);
+    rig.watch.Nudge();
+    rig.WaitLooks(3);  // the second one finds the window gone
+    for (int i = 0; i < 400 && rig.Told() < 2; ++i) Sleep(5);
+    rig.watch.Nudge();
+    rig.WaitLooks(5);
+    Sleep(300);
+    CHECK(rig.looked == 5);
+    rig.watch.Stop();
+    rig.watch.Nudge();
+    CHECK(rig.told == std::vector<std::string>{"shown", "behind", "shown"});
+}
+
+TEST_CASE("panel watch: a change during a look is looked at after it") {
+    std::atomic<int>  looked{0};
+    std::atomic<bool> go{false};
+    PanelWatch        watch([&](uint32_t) {
+                         if (++looked == 1)
+                             while (!go) Sleep(1);
+                         return PanelScreen(PanelsShown::kShown);
+                     },
+                     [] {}, 60'000);
+    watch.Watch(7);
+    for (int i = 0; i < 1000 && !looked; ++i) Sleep(5);
+    watch.Nudge();
+    go = true;
+    for (int i = 0; i < 400 && looked < 3; ++i) Sleep(5);
+    watch.Stop();
+    CHECK(looked == 3);
+}
+
+TEST_CASE("panel watch: looks close together don't take a display off, uncover one or show over a fullscreen game") {
+    PanelScreen both = PanelsShown::kFullscreen, less = PanelsShown::kShown;
+    both.displays = {ActiveDisplay{"#A#1", "", "one", false, {}}, ActiveDisplay{"#B#1", "", "two", false, {}}};
+    both.covered  = {"two"};
+    less.displays = {both.displays[0]};
+    Rig rig({both, less}, 60'000);
+    rig.watch.Watch(7);
+    rig.WaitLooks(1);
+    for (int n = 3; n <= 7; n += 2) {
+        rig.watch.Nudge();
+        rig.WaitLooks(n);
+    }
+    Sleep(20);
+    const std::optional<PanelScreen> now = rig.watch.Now();
+    rig.watch.Stop();
+    CHECK(now == both);
+    CHECK(rig.told.size() == 1);
+}
+
+TEST_CASE("panel watch: what has to last still comes while the window in front keeps changing") {
+    PanelScreen film = PanelsShown::kFullscreen, free = PanelsShown::kShown;
+    film.covered = {"two"};
+    Rig rig({film, free}, 400);
+    rig.watch.Watch(7);
+    rig.WaitLooks(1);
+    for (int i = 0; i < 60 && rig.Told() < 2; ++i) {  // closer together than a period
+        rig.watch.Nudge();
+        Sleep(50);
+    }
+    const std::optional<PanelScreen> now = rig.watch.Now();
+    rig.watch.Stop();
+    CHECK(now == free);
+}
+
+TEST_CASE("panel watch: a game not yet seen without its display to itself comes back only when it lasts") {
+    using enum PanelsShown;
+    for (const PanelsShown away : {kNoGame, kBehind}) {
+        Rig rig({away, kShown, kFullscreen});
+        rig.watch.Watch(7);
+        rig.WaitLooks(5);
+        rig.watch.Stop();
+        CHECK(rig.told == std::vector<std::string>{PanelsShownName(away), "fullscreen"});
+    }
 }
 
 TEST_CASE("panel watch: rests without a game, and tells anew about another") {
@@ -66,13 +163,13 @@ TEST_CASE("panel watch: rests without a game, and tells anew about another") {
 }
 
 TEST_CASE("panel watch: a display that comes or goes is told at once, also while the game's return waits") {
-    PanelScreen alone = PanelsShown::kBehind, both = PanelsShown::kShown;
+    PanelScreen alone = PanelsShown::kFullscreen, both = PanelsShown::kShown;
     both.displays = {ActiveDisplay{"#B#1", "", "two", false, {}}};
     Rig rig({alone, both, both});
     rig.watch.Watch(7);
     rig.WaitLooks(5);
     rig.watch.Stop();
-    CHECK(rig.told == std::vector<std::string>{"behind", "behind", "shown"});
+    CHECK(rig.told == std::vector<std::string>{"fullscreen", "fullscreen", "shown"});
 }
 
 TEST_CASE("panel watch: a display is off once two looks miss it, and a look without any says nothing") {

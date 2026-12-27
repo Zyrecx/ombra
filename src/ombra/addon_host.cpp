@@ -1720,6 +1720,7 @@ void AddonHost::PanelsMovedLocked() {
     }
     if (!panel_watch_ && pid) {
         panel_watch_ = std::make_unique<PanelWatch>(look_for_panels_, [this] { PanelsChanged(); }, panel_period_ms_);
+        nudged_.store(panel_watch_.get(), std::memory_order_release);
     }
     if (panel_watch_) panel_watch_->Watch(pid);
     TellAndDrawLocked(std::move(placed));
