@@ -133,7 +133,6 @@ float NotesSheet::Flow(Canvas* canvas, const Theme& t, float s, float x, float t
 // As ModalDialog, wider, with the notes between the title and the buttons. The card grows with
 // them up to the window less a margin; past that the notes scroll and the rest stays put.
 void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
@@ -177,11 +176,10 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
 
     view_ = D2D1::RectF(left, y, right, y + body_h);
     scroll_ = std::clamp(scroll_, 0.0f, MaxScroll());
-    dc->PushAxisAlignedClip(view_, D2D1_ANTIALIAS_MODE_ALIASED);
-    const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-    Flow(&canvas, t, s, left, view_.top - scroll_, text_w - bar_room);
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), view_);
-    dc->PopAxisAlignedClip();
+    {
+        const auto clip = canvas.Clip(view_, Edge::Hard);
+        Flow(&canvas, t, s, left, view_.top - scroll_, text_w - bar_room);
+    }
     const float bar_cx = right - bar_room * 0.5f + z.space_xs() * s;
     bar_.Place(bar_cx, view_.top, body_h, content_h_, z.control_xs() * s, bar_room * 0.5f);
     p.ScrollThumb(bar_cx, view_.top, body_h, content_h_, scroll_);
