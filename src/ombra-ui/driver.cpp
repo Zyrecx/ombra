@@ -626,6 +626,7 @@ private:
                     r.fraction = arg(3) == "-" || i > 0 ? -1.0 : std::atoi(arg(3).c_str()) / 100.0;
                     runs.push_back(std::move(r));
                 }
+                cs->HoldAddonRunsForTest();
                 cs->SetAddonRunsForTest(std::move(runs));
                 return Settle();
             }
@@ -637,6 +638,7 @@ private:
             if (arg(1) == "addonfail") {  // fixture addonfail N ACTION ["REASON"]: add-on N's last run on the first clip failed
                 ClipsScreen* cs = host_.GetClipsScreen();
                 if (!cs || !cs->ClipCount()) return Fail("fixture addonfail: clips first");
+                cs->HoldAddonRunsForTest();
                 cs->SetAddonFailuresForTest({{"test.addon" + arg(2), arg(3), cs->ClipPathForTest(0), ombra::WideFromUtf8(Unquote(arg(4)))}});
                 return Settle();
             }

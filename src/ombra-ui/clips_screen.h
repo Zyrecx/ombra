@@ -277,6 +277,8 @@ public:
         return D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f);
     }
     // As if addon_runs had answered `runs`.
+    // `--drive`: the sample runs and failures stay, whatever the engine answers or misses.
+    void HoldAddonRunsForTest() { runs_held_ = true; }
     void SetAddonRunsForTest(std::vector<ClipAddonRun> runs) { ApplyRuns(std::move(runs), runs_ended_); }
     void SetAddonFailuresForTest(std::vector<ClipAddonFailure> failures) { addon_failures_ = std::move(failures); }
     bool EditedMarkForTest(int i) const { return clips_[i].edited; }
@@ -441,6 +443,7 @@ private:
     int          hover_tile_ = -1;
     std::optional<D2D1_POINT_2F> pointer_;  // the last mouse move: the menu key's tile is under it
     std::vector<ClipAddonRun> runs_;
+    bool         runs_held_ = false;  // HoldAddonRunsForTest
     bool         runs_pending_ = false;
     int          runs_missed_ = 0;              // unanswered polls in a row
     std::optional<uint64_t> runs_ended_;        // the engine's count at the last answer

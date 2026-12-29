@@ -392,7 +392,7 @@ void ClipsScreen::OnStatusTick() {
 }
 
 void ClipsScreen::RequestRuns() {
-    if (!host_) return;
+    if (!host_ || runs_held_) return;
     if (runs_pending_) {
         runs_again_ = true;
         return;
@@ -402,6 +402,7 @@ void ClipsScreen::RequestRuns() {
     req.Set("type", ombra::JsonValue::MakeStr("addon_runs"));
     host_->RequestAsync(std::move(req), 1000, [this](std::optional<ombra::JsonValue> resp) {
         runs_pending_ = false;
+        if (runs_held_) return;
         const bool again = std::exchange(runs_again_, false);
         if (again) RequestRuns();
         else runs_known_ = true;
