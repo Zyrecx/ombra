@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include "support/media_probe.h"
 #include "support/process.h"
 #include "support/test_env.h"
 
@@ -47,7 +48,7 @@ TEST_CASE("clip player: the first Play after a seek starts there, not over from 
     const std::wstring clip = TestOutputPath(L"clip_player\\two_tracks.mp4");
     std::filesystem::create_directories(std::filesystem::path(clip).parent_path());
     const ProcessResult made = RunProcess(
-        L"ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=30:duration=12 "
+        Quote(FfmpegPath()) + L" -nostdin -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=30:duration=12 "
         L"-f lavfi -i sine=frequency=440:duration=12 -f lavfi -i sine=frequency=660:duration=12 "
         L"-map 0:v -map 1:a -map 2:a -c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p -c:a aac " + Quote(clip));
     REQUIRE(made.exit_code == 0);
@@ -87,7 +88,7 @@ TEST_CASE("clip player: a clip faster than the screen doesn't freeze after a see
     const std::wstring clip = TestOutputPath(L"clip_player\\fast.mp4");
     std::filesystem::create_directories(std::filesystem::path(clip).parent_path());
     const ProcessResult made = RunProcess(
-        L"ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc2=size=1920x1080:rate=120:duration=8 "
+        Quote(FfmpegPath()) + L" -nostdin -loglevel error -y -f lavfi -i testsrc2=size=1920x1080:rate=120:duration=8 "
         L"-f lavfi -i sine=frequency=440:duration=8 -c:v libx264 -preset ultrafast -bf 0 -g 240 -pix_fmt yuv420p -c:a aac " + Quote(clip));
     REQUIRE(made.exit_code == 0);
 
@@ -163,7 +164,7 @@ TEST_CASE("clip player: the mix has each track at its own level, in file order")
     std::filesystem::create_directories(std::filesystem::path(clip).parent_path());
     // The last track needs resampling, as a clip from another program can.
     const ProcessResult made = RunProcess(
-        L"ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=30:duration=6 "
+        Quote(FfmpegPath()) + L" -nostdin -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=30:duration=6 "
         L"-f lavfi -i sine=frequency=400:r=48000:duration=6 -f lavfi -i sine=frequency=800:r=48000:duration=6 "
         L"-f lavfi -i sine=frequency=1600:r=44100:duration=6 -map 0:v -map 1:a -map 2:a -map 3:a "
         L"-c:v libx264 -bf 0 -g 30 -pix_fmt yuv420p -c:a aac " + Quote(clip));
