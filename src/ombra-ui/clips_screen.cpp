@@ -706,17 +706,6 @@ void ClipsScreen::Leave() {
     if (host_) host_->SetFrameTimer(false);
 }
 
-void ClipsScreen::ReleaseDeviceResources() {
-    if (player_) player_->Close();
-    DropStripPictures();  // no wait for a picture being read: only a change to the file needs that
-    player_.reset();
-    player_failed_init_ = false;
-    frame_bitmap_.Reset();
-    addon_rows_.clear();  // their pictures
-    clips_.clear();
-    selected_ = -1;
-}
-
 void ClipsScreen::WaitForWrites(DWORD timeout_ms) {
     const ULONGLONG until = GetTickCount64() + timeout_ms;
     while (writes_->load() > 0 && GetTickCount64() < until) Sleep(20);

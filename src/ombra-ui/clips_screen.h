@@ -129,8 +129,6 @@ public:
     std::optional<ombra::LeftClip> Left() const;  // the open clip, as the user leaves it
     // Leaving it (another screen, or the overlay hiding): stops playback, unloads the clip.
     void Leave();
-    // Before the overlay's D3D11 device goes away.
-    void ReleaseDeviceResources();
     // Blocks up to `timeout_ms` while a trim is still being written (the process is about to end).
     void WaitForWrites(DWORD timeout_ms);
 
