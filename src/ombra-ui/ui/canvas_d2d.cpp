@@ -125,10 +125,23 @@ ID2D1Bitmap1* Image::On(ID2D1DeviceContext* dc) {
     return bitmap_.Get();
 }
 
-bool Canvas::Draw(Image& image, const Rect& r, const Rect* from) {
+bool Canvas::Draw(Image& image, const Rect& r, float radius, float opacity, Scaling scaling, const Rect* from) {
     ID2D1Bitmap1* const bitmap = image.On(dc_);
     if (!bitmap) return false;
-    dc_->DrawBitmap(bitmap, r, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR, from);
+    const auto mode = scaling == Scaling::Smooth ? D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC : D2D1_INTERPOLATION_MODE_LINEAR;
+    if (radius <= 0) {
+        dc_->DrawBitmap(bitmap, r, opacity, mode, from);
+        return true;
+    }
+    const Rect part = from ? *from : D2D1::RectF(0, 0, image.size().width, image.size().height);
+    const float sx = (r.right - r.left) / (part.right - part.left), sy = (r.bottom - r.top) / (part.bottom - part.top);
+    ComPtr<ID2D1BitmapBrush1> brush;
+    dc_->CreateBitmapBrush(bitmap, D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, mode),
+                           D2D1::BrushProperties(opacity), &brush);
+    if (!brush) return false;
+    brush->SetTransform(D2D1::Matrix3x2F::Scale(sx, sy) *
+                        D2D1::Matrix3x2F::Translation(r.left - part.left * sx, r.top - part.top * sy));
+    dc_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush.Get());
     return true;
 }
 

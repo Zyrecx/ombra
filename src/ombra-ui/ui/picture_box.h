@@ -29,7 +29,7 @@ struct PictureBox {
               float opacity = 1.0f);
 
 private:
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;  // `picture`, built on the first Draw
+    std::shared_ptr<Image> image_;  // `picture`, built on the first Draw
 };
 
 // Whether a picture (by its FileIcon::luminance) needs that tile on `surface`.

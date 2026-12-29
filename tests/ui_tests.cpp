@@ -3452,7 +3452,8 @@ TEST_CASE("canvas: a part of a picture fills the box") {
     struct Part {
         std::shared_ptr<Image> image;
         const Rect*            from = nullptr;
-        void Draw(Canvas& canvas, const Theme&, float) { canvas.Draw(*image, {10, 10, 30, 30}, from); }
+        float                  radius = 0, opacity = 1;
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Draw(*image, {10, 10, 30, 30}, radius, opacity, Scaling::Linear, from); }
     };
     std::vector<uint8_t> bgra;  // red on the left half, blue on the right
     for (int y = 0; y < 8; ++y)
@@ -3471,6 +3472,41 @@ TEST_CASE("canvas: a part of a picture fills the box") {
     Near(h.Pixel(27, 20), 0, 0, 1);
     CHECK(h.Pixel(9, 20).a == 0);
     CHECK(h.Pixel(30, 20).a == 0);
+    CHECK(h.Pixel(10, 10).a == 1);
+    part.opacity = 0.5f;
+    h.Draw(part);
+    CHECK(h.Pixel(20, 20).a == doctest::Approx(0.5).epsilon(0.02));
+    part.radius = 8;  // the same part, its corners cut
+    h.Draw(part);
+    CHECK(h.Pixel(20, 20).a == doctest::Approx(0.5).epsilon(0.02));
+    CHECK(h.Pixel(10, 10).a == 0);
+    part.opacity = 1;
+    h.Draw(part);
+    Near(h.Pixel(12, 20), 0, 0, 1);
+    Near(h.Pixel(27, 20), 0, 0, 1);
+    CHECK(h.Pixel(9, 20).a == 0);
+    CHECK(h.Pixel(30, 20).a == 0);
+}
+
+TEST_CASE("ui: a picture in its box is drawn again on another device") {
+    HeadlessDraw h(40, 40), other(40, 40);
+    REQUIRE(h.ok);
+    REQUIRE(other.ok);
+    struct Boxed {
+        PictureBox box;
+        void Draw(Canvas& canvas, const Theme& t, float s) { box.Draw(canvas, t, s, {10, 10, 30, 30}, t.color.card); }
+    };
+    // Shorter than its size says: the glyph's box stands in, a faint tint.
+    Boxed red{{std::make_shared<const FileIcon>(FileIcon{L"red.png", 1, 1, {0, 0, 255, 255}}), IconType::Puzzle, AddonTint("a")}},
+        cut{{std::make_shared<const FileIcon>(FileIcon{L"cut.png", 2, 2, {0, 0, 255, 255}}), IconType::Puzzle, AddonTint("a")}};
+    for (HeadlessDraw* d : {&h, &other}) {
+        d->Draw(red);
+        Near(d->Pixel(13, 20), 1, 0, 0);
+        CHECK(d->Pixel(13, 20).a == 1);
+        CHECK(d->Pixel(10, 10).a < 0.5f);
+        d->Draw(cut);
+        CHECK(d->Pixel(13, 20).a < 0.5f);
+    }
 }
 
 TEST_CASE("ui: an icon is as see-through as the colour it is drawn with") {

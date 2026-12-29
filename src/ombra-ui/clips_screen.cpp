@@ -2616,7 +2616,7 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
             const float k = (std::max)(slot / bs.width, (r.bottom - r.top) / bs.height);
             const float sw = slot / k, sh = (r.bottom - r.top) / k;
             const Rect from = D2D1::RectF((bs.width - sw) * 0.5f, (bs.height - sh) * 0.5f, (bs.width + sw) * 0.5f, (bs.height + sh) * 0.5f);
-            canvas.Draw(*strip_pics_[i], D2D1::RectF(x0, r.top, x0 + slot, r.bottom), &from);
+            canvas.Draw(*strip_pics_[i], D2D1::RectF(x0, r.top, x0 + slot, r.bottom), 0, 1, Scaling::Linear, &from);
         }
         if (edit_.Removed(part)) {
             shade(b.left, b.right);

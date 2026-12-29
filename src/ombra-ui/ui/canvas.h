@@ -28,6 +28,7 @@ using Color = D2D1_COLOR_F;
 using Size  = D2D1_SIZE_F;
 
 enum class Edge { Hard, Smooth };  // a clip's edge between two pixels: on a whole one, or blended
+enum class Scaling { Linear, Smooth };  // Smooth: for a small picture drawn at another size than its own
 
 // A picture: pixels, put on the graphics device at its first draw and again if the device changes.
 class Image {
@@ -95,9 +96,10 @@ public:
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);
 
-    // The picture, or only its part `from` (in the picture's own pixels), stretched over `r`. False if
-    // it couldn't be drawn (Image::FromPixels).
-    bool Draw(Image& image, const Rect& r, const Rect* from = nullptr);
+    // The picture, or only its part `from` (in the picture's own pixels), stretched over `r`, with round
+    // corners if `radius` isn't 0. False if it couldn't be drawn (Image::FromPixels).
+    bool Draw(Image& image, const Rect& r, float radius = 0, float opacity = 1, Scaling scaling = Scaling::Linear,
+              const Rect* from = nullptr);
 
     // Laid out in `r` by the font's options, not cut at its edges. g_draw_probe (ui/draw_probe.h) sees
     // this text; text drawn another way needs DrawProbe::Note. Nothing for a null font.
