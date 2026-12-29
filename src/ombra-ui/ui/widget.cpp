@@ -14,18 +14,7 @@ using Microsoft::WRL::ComPtr;
 
 void DrawIcon(Canvas& canvas, const Theme& theme, IconType icon, float cx, float cy, float size,
               const Color& c, const Color* dot_color) {
-    if (icon == IconType::None) return;
-    if (DrawSvgIcon(canvas.native(), theme, icon, cx, cy, size, c, dot_color)) return;
-
-    // The two without an SVG.
-    const float hs = size * 0.5f;
-    if (icon == IconType::Toggle) {
-        canvas.Fill(D2D1::RectF(cx - hs * 0.7f, cy - hs, cx - hs * 0.2f, cy + hs), 0, c);
-        canvas.Fill(D2D1::RectF(cx + hs * 0.2f, cy - hs, cx + hs * 0.7f, cy + hs), 0, c);
-    } else if (icon == IconType::Plus) {
-        canvas.Line(D2D1::Point2F(cx - hs * 0.8f, cy), D2D1::Point2F(cx + hs * 0.8f, cy), c, 1.6f);
-        canvas.Line(D2D1::Point2F(cx, cy - hs * 0.8f), D2D1::Point2F(cx, cy + hs * 0.8f), c, 1.6f);
-    }
+    if (icon != IconType::None) DrawSvgIcon(canvas.native(), theme, icon, cx, cy, size, c, dot_color);
 }
 
 

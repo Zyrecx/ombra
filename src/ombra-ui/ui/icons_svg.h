@@ -17,8 +17,6 @@
 // attribute via ID2D1SvgElement::SetAttributeValue(..., D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, ...)
 // with the caller's real brush color on every draw, before the document is drawn. All ten icons
 // share the same 24x24 viewBox, 2px stroke, round cap/join -- Lucide's default style, unmodified.
-//
-// IconType::Toggle and Plus have no entry here: widget.cpp's DrawIcon draws them.
 
 #include "ombra-ui/ui/widget.h"
 
@@ -93,6 +91,14 @@ inline constexpr const char* kIconSvgKeyboard =
 // IconType::Sliders -- Settings rail's Advanced icon (lucide-static "sliders-horizontal").
 inline constexpr const char* kIconSvgSliders =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4" /><line x1="10" x2="3" y1="4" y2="4" /><line x1="21" x2="12" y1="12" y2="12" /><line x1="8" x2="3" y1="12" y2="12" /><line x1="21" x2="16" y1="20" y2="20" /><line x1="12" x2="3" y1="20" y2="20" /><line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" /><line x1="16" x2="16" y1="18" y2="22" /></svg>)svg";
+
+// IconType::Toggle -- the permission to turn Instant Replay on and off (lucide-static "toggle-right").
+inline constexpr const char* kIconSvgToggle =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="15" cy="12" r="3" /><rect width="20" height="14" x="2" y="5" rx="7" /></svg>)svg";
+
+// IconType::Plus (lucide-static "plus").
+inline constexpr const char* kIconSvgPlus =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 5v14" /></svg>)svg";
 
 // IconType::Bell -- Settings rail's Notifications icon (lucide-static "bell").
 inline constexpr const char* kIconSvgBell =
@@ -354,8 +360,9 @@ inline const char* IconSvgSource(IconType icon) {
         case IconType::Puzzle:   return kIconSvgPuzzle;
         case IconType::Globe:    return kIconSvgGlobe;
         case IconType::AppWindow: return kIconSvgAppWindow;
+        case IconType::Toggle:   return kIconSvgToggle;
+        case IconType::Plus:     return kIconSvgPlus;
         case IconType::None:
-        case IconType::Toggle:
         default:
             return nullptr;
     }

@@ -174,7 +174,7 @@ void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
 // to `dot_color` (or `color`, matching the rest of the icon, if `dot_color` is null) via
 // its own `fill` attribute -- this is what lets Record's center dot turn red independently of its
 // ring once `dot_active` is set (ActionTileControl, containers.cpp).
-// Returns false if this icon has no SVG (DrawIcon draws those itself) or it failed to load.
+// Returns false if this icon has no SVG or it failed to load.
 bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy,
                  float size, const Color& color, const Color* dot_color) {
     ID2D1SvgDocument* doc = GetOrCreateSvgIcon(dc, theme, icon);
