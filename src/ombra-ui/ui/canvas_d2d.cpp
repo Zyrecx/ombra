@@ -165,6 +165,33 @@ void Canvas::FillPath(const Path& path, const Color& c, const Rect* within) {
     if (geometry) dc_->FillGeometry(geometry.Get(), Brush(dc_, c).Get());
 }
 
+void Canvas::FillExcept(const Rect& r, std::span<const Hole> holes, const Color& c) {
+    ComPtr<ID2D1Factory>           factory;
+    ComPtr<ID2D1RectangleGeometry> whole;
+    dc_->GetFactory(&factory);
+    if (holes.empty()) return Fill(r, 0, c);
+    // A step that fails draws nothing: a fill over what a hole should show is worse than none.
+    if (FAILED(factory->CreateRectangleGeometry(r, &whole))) return;
+    ComPtr<ID2D1Geometry> left = whole;
+    for (const Hole& h : holes) {
+        ComPtr<ID2D1Geometry> hole;
+        if (!h.outline.steps.empty()) {
+            hole = GeometryOf(factory.Get(), h.outline);
+        } else {
+            ComPtr<ID2D1RoundedRectangleGeometry> box;
+            factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(h.box, h.radius, h.radius), &box);
+            hole = box;
+        }
+        ComPtr<ID2D1PathGeometry> rest;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (!hole || FAILED(factory->CreatePathGeometry(&rest)) || FAILED(rest->Open(&sink)) ||
+            FAILED(left->CombineWithGeometry(hole.Get(), D2D1_COMBINE_MODE_EXCLUDE, nullptr, sink.Get())) || FAILED(sink->Close()))
+            return;
+        left = rest;
+    }
+    dc_->FillGeometry(left.Get(), Brush(dc_, c).Get());
+}
+
 void Canvas::StrokePath(const Path& path, const Color& c, float w) {
     ComPtr<ID2D1Factory> factory;
     dc_->GetFactory(&factory);

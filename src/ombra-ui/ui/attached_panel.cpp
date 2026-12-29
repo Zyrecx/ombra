@@ -4,8 +4,6 @@
 
 namespace ombra_ui {
 
-using Microsoft::WRL::ComPtr;
-
 CornerShapes AttachedCornerShapes(PanelEdge edge) {
     using S = CornerShape;
     switch (edge) {
@@ -99,27 +97,11 @@ Path CornerPanelPath(const Rect& c, bool right, bool bottom, float corner_radius
     return path;
 }
 
-ComPtr<ID2D1Geometry> BuildScreenFramePath(ID2D1Factory* factory, const D2D1_RECT_F& screen,
-                                           float thickness, float radius) {
-    if (!factory) return nullptr;
+Hole ScreenFrameHole(const Rect& screen, float thickness, float radius) {
     const float t = (std::max)(0.0f, thickness);
-    D2D1_RECT_F inner = D2D1::RectF(screen.left + t, screen.top + t, screen.right - t, screen.bottom - t);
-    const float cap = (std::min)(inner.right - inner.left, inner.bottom - inner.top) * 0.5f;
-    const float r = std::clamp(radius, 0.0f, (std::max)(0.0f, cap));
-
-    ComPtr<ID2D1RectangleGeometry> outer_geo;
-    ComPtr<ID2D1RoundedRectangleGeometry> inner_geo;
-    if (FAILED(factory->CreateRectangleGeometry(screen, &outer_geo)) || !outer_geo) return nullptr;
-    if (FAILED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(inner, r, r), &inner_geo)) || !inner_geo) {
-        return nullptr;
-    }
-    // Even-odd over {outer, inner}: filled where exactly one contains the point, i.e. the ring.
-    ID2D1Geometry* parts[2] = {outer_geo.Get(), inner_geo.Get()};
-    ComPtr<ID2D1GeometryGroup> group;
-    if (FAILED(factory->CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, parts, 2, &group)) || !group) return nullptr;
-    ComPtr<ID2D1Geometry> out;
-    group.As(&out);
-    return out;
+    const Rect  in{screen.left + t, screen.top + t, screen.right - t, screen.bottom - t};
+    const float cap = (std::min)(in.right - in.left, in.bottom - in.top) * 0.5f;
+    return {in, std::clamp(radius, 0.0f, (std::max)(0.0f, cap)), {}};
 }
 
 }  // namespace ombra_ui

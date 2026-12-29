@@ -932,38 +932,19 @@ static double ScrimLeadMs() {
     return 2000.0 * static_cast<double>(info.qpcRefreshPeriod) / static_cast<double>(freq.QuadPart);
 }
 
-void OverlayHost::DrawScrim(float view_w, float view_h) {
+void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
     bright_ = CardsToPress();
-    const D2D1_RECT_F            all = D2D1::RectF(0, 0, view_w, view_h);
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(d2d_context_->CreateSolidColorBrush(theme_.color.scrim, &brush))) return;
-    ComPtr<ID2D1Factory>           factory;
-    ComPtr<ID2D1RectangleGeometry> whole;
-    d2d_context_->GetFactory(&factory);
-    if (bright_.empty() || FAILED(factory->CreateRectangleGeometry(all, &whole))) return d2d_context_->FillRectangle(all, brush.Get());
-    ComPtr<ID2D1Geometry> scrim = whole;
-    const double          now   = motion::NowMs();
+    std::vector<Hole> holes;
+    const double      now = motion::NowMs();
     for (const PanelCard& c : bright_) {
         const bool moving = c.Moving(now);
         if (moving) motion::KeepRunning();
-        const RECT        r  = moving ? c.Now(now + ScrimLeadMs()) : c.at;
-        const D2D1_RECT_F at = D2D1::RectF(static_cast<float>(r.left - bounds_.left), static_cast<float>(r.top - bounds_.top),
-                                           static_cast<float>(r.right - bounds_.left), static_cast<float>(r.bottom - bounds_.top));
-        ComPtr<ID2D1Geometry> card;
-        if (c.spot >= 0) {
-            card = GeometryOf(factory.Get(), AttachedToastPath(static_cast<ToastSpot>(c.spot), at, c.radius));
-        } else {
-            ComPtr<ID2D1RoundedRectangleGeometry> round;
-            factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(at, c.radius, c.radius), &round);
-            card = round;
-        }
-        ComPtr<ID2D1PathGeometry> rest;
-        ComPtr<ID2D1GeometrySink> sink;
-        if (card && SUCCEEDED(factory->CreatePathGeometry(&rest)) && SUCCEEDED(rest->Open(&sink)) &&
-            SUCCEEDED(scrim->CombineWithGeometry(card.Get(), D2D1_COMBINE_MODE_EXCLUDE, nullptr, sink.Get())) && SUCCEEDED(sink->Close()))
-            scrim = rest;
+        const RECT r  = moving ? c.Now(now + ScrimLeadMs()) : c.at;
+        const Rect at = D2D1::RectF(static_cast<float>(r.left - bounds_.left), static_cast<float>(r.top - bounds_.top),
+                                    static_cast<float>(r.right - bounds_.left), static_cast<float>(r.bottom - bounds_.top));
+        holes.push_back({at, c.radius, c.spot >= 0 ? AttachedToastPath(static_cast<ToastSpot>(c.spot), at, c.radius) : Path{}});
     }
-    d2d_context_->FillGeometry(scrim.Get(), brush.Get());
+    canvas.FillExcept(D2D1::RectF(0, 0, view_w, view_h), holes, theme_.color.scrim);
 }
 
 // After the header is drawn, while `boxes_` holds nothing else.
@@ -2419,27 +2400,14 @@ float OverlayHost::MaxContentHeight(float view_h) const {
     return view_h - 32.0f * dpi_scale_ - kContentMinTopDip * dpi_scale_ - 2.0f * PanelPadding();
 }
 
-void OverlayHost::DrawScreenFrame(float view_w, float view_h) {
-    if (!d2d_context_ || !d2d_factory_ || !theme_.screen_frame) return;
-    auto geo = BuildScreenFramePath(d2d_factory_.Get(), D2D1::RectF(0.0f, 0.0f, view_w, view_h),
-                                    theme_.screen_frame_thickness * dpi_scale_,
-                                    theme_.screen_frame_radius * dpi_scale_);
-    if (!geo) return;
-    D2D1_COLOR_F color = SurfaceFill();
+void OverlayHost::DrawScreenFrame(Canvas& canvas, float view_w, float view_h) {
+    if (!theme_.screen_frame) return;
+    Color color = SurfaceFill();
     if (theme_.screen_frame_color == ScreenFrameColor::Contrast) color = theme_.color.text;
     else if (theme_.screen_frame_color == ScreenFrameColor::Accent) color = theme_.color.accent;
-    ComPtr<ID2D1SolidColorBrush> brush;
-    d2d_context_->CreateSolidColorBrush(color, &brush);
-    d2d_context_->FillGeometry(geo.Get(), brush.Get());
-}
-
-void OverlayHost::DrawAttachedPanel(const AttachedPanelGeometry& g) {
-    if (!d2d_context_ || !d2d_factory_) return;
-    auto geo = GeometryOf(d2d_factory_.Get(), AttachedPanelPath(g));
-    if (!geo) return;
-    ComPtr<ID2D1SolidColorBrush> fill, border;
-    d2d_context_->CreateSolidColorBrush(SurfaceFill(), &fill);
-    d2d_context_->FillGeometry(geo.Get(), fill.Get());
+    const Rect screen = D2D1::RectF(0.0f, 0.0f, view_w, view_h);
+    const Hole inside = ScreenFrameHole(screen, theme_.screen_frame_thickness * dpi_scale_, theme_.screen_frame_radius * dpi_scale_);
+    canvas.FillExcept(screen, {&inside, 1}, color);
 }
 
 namespace {
@@ -2602,14 +2570,14 @@ HRESULT OverlayHost::DrawFrame() {
 
     // Full-screen scrim: dims the whole monitor behind the overlay, not just any one element's own
     // footprint. Shared by both screens regardless of their chrome model.
-    DrawScrim(view_w, view_h);
+    DrawScrim(canvas, view_w, view_h);
 
     boxes_.clear();
     // Screen frame goes under everything else so the header and panel sit on top of it.
     // Arranging the panels has neither it nor the header: they'd cover the spots panels stand in.
     const bool arranging = active_screen_ == ActiveScreen::Hud;
     const bool full = ClipFullScreen();
-    if (!arranging && !full) DrawScreenFrame(view_w, view_h);
+    if (!arranging && !full) DrawScreenFrame(canvas, view_w, view_h);
 
     // Shared floating header (brand + gear/back + close pill) for both screens. Content row sizing
     // is the phase-1 percentage-of-view-width formula (ContentWidth); a visible panel background
@@ -2634,7 +2602,7 @@ HRESULT OverlayHost::DrawFrame() {
                                 home_screen_->ColumnHeight(dpi_scale_) <= MaxContentHeight(view_h));
         const D2D1_SIZE_F box = home_screen_->Measure(row_w, row_h, dpi_scale_, MaxContentHeight(view_h));
         const Placement place = ComputePlacement(box.width, box.height, view_w, view_h);
-        if (place.attached) DrawAttachedPanel(place.panel);
+        if (place.attached) canvas.FillPath(AttachedPanelPath(place.panel), SurfaceFill());
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
 
         home_screen_->Layout(place.content, dpi_scale_);
@@ -2682,7 +2650,7 @@ HRESULT OverlayHost::DrawFrame() {
             boxes_.push_back(D2D1::RectF(place.content.left - (card_left ? card_extra : 0), place.content.top,
                                          place.content.right + (card_left ? 0 : card_extra), place.content.bottom));
 
-        if (place.attached) DrawAttachedPanel(place.panel);
+        if (place.attached) canvas.FillPath(AttachedPanelPath(place.panel), SurfaceFill());
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
         settings_screen_->Draw(canvas, theme_, dpi_scale_);
 
@@ -2713,7 +2681,7 @@ HRESULT OverlayHost::DrawFrame() {
         const float row_h = (std::min)(MaxContentHeight(view_h),
                                        ClipsScreen::PanelHeightFor(row_w - clips_screen_->SidebarColumn(row_w, theme_, dpi_scale_), theme_, dpi_scale_));
         const Placement place = ComputePlacement(row_w, row_h, view_w, view_h);
-        if (place.attached) DrawAttachedPanel(place.panel);
+        if (place.attached) canvas.FillPath(AttachedPanelPath(place.panel), SurfaceFill());
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
         clips_screen_->Layout(place.content, dpi_scale_);
         clips_screen_->Draw(canvas, theme_, dpi_scale_);
@@ -2727,7 +2695,7 @@ HRESULT OverlayHost::DrawFrame() {
         const float row_w = ContentWidth(view_w) - 2.0f * pad;
         const float row_h = (std::min)(kSettingsRowMaxHeightDip * dpi_scale_, MaxContentHeight(view_h));
         const Placement place = ComputePlacement(row_w, row_h, view_w, view_h);
-        if (place.attached) DrawAttachedPanel(place.panel);
+        if (place.attached) canvas.FillPath(AttachedPanelPath(place.panel), SurfaceFill());
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
         // A step is laid out to a fixed height with its buttons at the foot, and setup doesn't
         // scroll. A panel shorter than that (1920x1080 at 200%: 406 DIP) draws the step smaller,

@@ -2720,24 +2720,6 @@ TEST_CASE("ui: every notification position in the config has its own place") {
     CHECK(ParseToastSpot("nonsense") == ToastSpot::TopRight);
 }
 
-TEST_CASE("ui: screen frame is a ring with rounded inner corners") {
-    auto factory = MakeD2DFactory();
-    REQUIRE(factory);
-    const D2D1_RECT_F screen = D2D1::RectF(0, 0, 1000, 600);
-    // thickness 0: only the corner spandrels are filled.
-    auto corners = BuildScreenFramePath(factory.Get(), screen, 0.0f, 24.0f);
-    REQUIRE(corners);
-    CHECK(Filled(corners.Get(), 1.0f, 1.0f));
-    CHECK(Filled(corners.Get(), 999.0f, 599.0f));
-    CHECK_FALSE(Filled(corners.Get(), 500.0f, 300.0f));
-    CHECK_FALSE(Filled(corners.Get(), 500.0f, 1.0f));  // straight edges stay open
-    // thickness 8: the whole border is filled too.
-    auto ring = BuildScreenFramePath(factory.Get(), screen, 8.0f, 24.0f);
-    REQUIRE(ring);
-    CHECK(Filled(ring.Get(), 500.0f, 3.0f));
-    CHECK_FALSE(Filled(ring.Get(), 500.0f, 300.0f));
-}
-
 // --- FlexWidget layout (headless: no dc, fixed-size stub leaves) ---------------------------------
 
 namespace {
@@ -3357,6 +3339,66 @@ TEST_CASE("canvas: a clip cuts at its box, moves with the offset and ends with i
     CHECK(h.Pixel(69, 5).a == 1);
     CHECK(h.Pixel(70, 5).a == 0);  // a hard edge falls on a whole pixel
     Near(h.Pixel(90, 35), 0, 0, 1);
+}
+
+TEST_CASE("canvas: a fill leaves its holes open, also where they overlap or reach outside it") {
+    HeadlessDraw h(120, 60);
+    REQUIRE(h.ok);
+    struct Dimmed {
+        void Draw(Canvas& canvas, const Theme&, float) {
+            Path triangle;
+            triangle.Move({80, 10});
+            triangle.Line({100, 10});
+            triangle.Line({80, 30});
+            triangle.Close();
+            const std::vector<Hole> holes{{{10, 10, 40, 40}, 10, {}}, {{30, 10, 60, 40}, 0, {}}, {{}, 0, triangle}, {{90, 40, 200, 200}, 0, {}}};
+            const auto              moved = canvas.Offset(10, 0);
+            canvas.FillExcept({0, 0, 100, 50}, holes, D2D1::ColorF(1, 0, 0, 0.5f));
+        }
+    } dimmed;
+    h.Draw(dimmed);
+    const auto open = [&](UINT x, UINT y) { return h.Pixel(x, y).a == 0; };
+    CHECK(h.Pixel(15, 5).a == doctest::Approx(0.5).epsilon(0.01));
+    CHECK_FALSE(open(20, 10));  // the round corner
+    CHECK(open(30, 25));
+    CHECK(open(45, 25));        // in both holes
+    CHECK(open(65, 25));
+    CHECK_FALSE(open(75, 25));
+    CHECK(open(92, 12));        // the outline
+    CHECK_FALSE(open(108, 28));
+    CHECK(open(105, 45));       // the hole over the edge
+    CHECK(open(5, 5));          // and nothing beside the fill
+    CHECK(open(50, 55));
+}
+
+TEST_CASE("ui: the screen frame leaves a rounded box open, at most as round as it is wide") {
+    const Rect screen{0, 0, 1000, 600};
+    const Hole corners = ScreenFrameHole(screen, 0, 24);  // no border: only the corners are filled
+    CHECK(corners.box.left == 0);
+    CHECK(corners.box.bottom == 600);
+    CHECK(corners.radius == 24);
+    const Hole ring = ScreenFrameHole(screen, 8, 24);
+    CHECK(ring.box.left == 8);
+    CHECK(ring.box.right == 992);
+    CHECK(ScreenFrameHole(screen, 8, 5000).radius == 292);
+    CHECK(ScreenFrameHole(screen, -5, 24).box.top == 0);
+
+    HeadlessDraw h(200, 100);
+    REQUIRE(h.ok);
+    struct Frame {
+        float thickness;
+        void  Draw(Canvas& canvas, const Theme&, float) {
+            const Rect all{0, 0, 200, 100};
+            const Hole inside = ScreenFrameHole(all, thickness, 24);
+            canvas.FillExcept(all, {&inside, 1}, D2D1::ColorF(1, 0, 0));
+        }
+    } bare{0}, border{8};
+    h.Draw(bare);
+    for (const auto [x, y] : {std::pair{1u, 1u}, {198u, 1u}, {1u, 98u}, {198u, 98u}}) CHECK(h.Pixel(x, y).a == 1);
+    for (const auto [x, y] : {std::pair{100u, 0u}, {100u, 99u}, {0u, 50u}, {199u, 50u}, {100u, 50u}}) CHECK(h.Pixel(x, y).a == 0);
+    h.Draw(border);
+    for (const auto [x, y] : {std::pair{100u, 7u}, {100u, 92u}, {7u, 50u}, {192u, 50u}, {9u, 9u}}) CHECK(h.Pixel(x, y).a == 1);
+    for (const auto [x, y] : {std::pair{100u, 8u}, {100u, 91u}, {8u, 50u}, {191u, 50u}}) CHECK(h.Pixel(x, y).a == 0);
 }
 
 TEST_CASE("canvas: text outside a clip reads as hidden") {

@@ -76,6 +76,13 @@ public:
     std::vector<Step> steps;
 };
 
+// A part that FillExcept leaves out: the outline if it has one, else the box with its corners.
+struct Hole {
+    Rect  box{};
+    float radius = 0;
+    Path  outline;
+};
+
 struct GradientStop {
     float at;  // 0 to 1
     Color color;
@@ -165,6 +172,7 @@ public:
     void Fill(const Rect& r, float radius, const Color& c);
     void FillEllipse(Point centre, float r, const Color& c);
     void FillPath(const Path& path, const Color& c, const Rect* within = nullptr);  // `within`: only the part inside it
+    void FillExcept(const Rect& r, std::span<const Hole> holes, const Color& c);    // holes may overlap, and reach outside `r`
     void StrokePath(const Path& path, const Color& c, float w);                     // round ends and corners
     void FillGradient(const Rect& r, float radius, Point from, Point to, std::span<const GradientStop> stops);
     void Stroke(const Rect& r, float radius, const Color& c, float w, bool dashed = false);

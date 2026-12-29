@@ -258,8 +258,7 @@ private:
     D2D1_COLOR_F SurfaceFill() const;
     float PanelPadding() const;             // an attached panel's padding around the content, 0 floating
     float MaxContentHeight(float view_h) const;  // the tallest content ComputePlacement fits
-    void DrawScreenFrame(float view_w, float view_h);
-    void DrawAttachedPanel(const AttachedPanelGeometry& g);
+    void DrawScreenFrame(Canvas& canvas, float view_w, float view_h);
     void DrawBrandLogo(float cx, float cy, float size);
     // The mark, rendered once per ring colour (Theme::PickedRgb) on this device.
     ComPtr<ID2D1Bitmap> logo_bmp_;
@@ -550,7 +549,7 @@ private:
     std::vector<PanelCard>   CardsToPress() const;
     std::vector<RECT>        header_told_;  // to the panels (SetHeaderParts)
     void                     TellHeader();
-    void                     DrawScrim(float view_w, float view_h);
+    void                     DrawScrim(Canvas& canvas, float view_w, float view_h);
     bool     mouse_pressed_ = false;  // the left button went down here and hasn't come up
     uint64_t home_refresh_generation_ = 0;
 };
