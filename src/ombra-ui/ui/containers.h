@@ -89,7 +89,7 @@ private:
     Geometry g_;
     D2D1_RECT_F tag_rect_{};  // last Draw's
     bool tag_hovered_ = false;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> icon_bitmap_;  // `icon` on this device, built on the first Draw
+    std::shared_ptr<Image> icon_image_;  // `icon`, from the first Draw
 };
 
 // A table of switches in a card (Notifications' events x Popup/Sound): a line above, a caption
@@ -259,7 +259,7 @@ private:
     bool OnHead(D2D1_POINT_2F pt) const;                // the first line, but its switch
     D2D1_RECT_F help_{};   // last Arrange's
     bool head_hovered_ = false;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> icon_bitmap_;  // `icon` on this device, built on the first Draw
+    std::shared_ptr<Image> icon_image_;  // `icon`, from the first Draw
 };
 
 // A box and its label, the whole line clickable: a consent the user gives on purpose ("I trust
@@ -829,7 +829,7 @@ protected:
     void Press(D2D1_POINT_2F pt) override;
 private:
     void Toggle();
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
+    std::shared_ptr<Image> thumb_;
     D2D1_RECT_F hide_rect_{};
 };
 

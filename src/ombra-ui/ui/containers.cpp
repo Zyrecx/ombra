@@ -216,7 +216,6 @@ D2D1_RECT_F SettingRow::GripRect() const {
 }
 
 void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, !enabled ? 0.4f : lifted ? 0.3f : 1.0f};
     const ColorRoles& c = t.color;
@@ -233,18 +232,14 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
         const float text_x = g_.text_x - (mark != IconType::None ? MarkWidth(z, s) : 0.0f);
         const float cx = r.left + text_x - z.space_md() * s - box * 0.5f, cy = Cy(r);
         if (icon && !icon->bgra.empty()) {
-            if (!icon_bitmap_) {
-                const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-                dc->CreateBitmap(D2D1::SizeU(icon->w, icon->h), icon->bgra.data(), icon->w * 4, &props, &icon_bitmap_);
-            }
-            if (icon_bitmap_) {
-                // Aspect-fit. Steam's cached icons are 32 px, drawn larger above 100%: cubic keeps
+            if (!icon_image_) icon_image_ = Image::FromPixels(icon->w, icon->h, icon->bgra, false, true);
+            if (icon_image_) {
+                // Aspect-fit. Steam's cached icons are 32 px, drawn larger above 100%: Smooth keeps
                 // that soft rather than blocky.
-                const D2D1_SIZE_F bs = icon_bitmap_->GetSize();
+                const Size bs = icon_image_->size();
                 const float k = (std::min)(box / bs.width, box / bs.height), hw = bs.width * k * 0.5f, hh = bs.height * k * 0.5f;
-                dc->DrawBitmap(icon_bitmap_.Get(), D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh),
-                               p.op * (faded ? 0.35f : 1.0f), D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                canvas.Draw(*icon_image_, D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh), 0,
+                            p.op * (faded ? 0.35f : 1.0f), Scaling::Smooth);
             }
         } else {
             DrawIcon(canvas, t, glyph, cx, cy, box * 0.6f, p.A(faded ? c.text_off : c.text2));
@@ -1222,7 +1217,6 @@ void GameSettingsRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx)
 }
 
 void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const bool running = !on || on->on;
     const Paint full{&canvas, t, s}, p{&canvas, t, s, running ? 1.0f : 0.5f};
@@ -1231,24 +1225,17 @@ void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
     const float pad = z.card_padding() * s, head_h = GameHeadHeight(z, s), cy = bounds.top + head_h * 0.5f;
     const float ib = z.control_lg() * s, rad = z.radius_control() * s;
     const auto box = D2D1::RectF(bounds.left + pad, cy - ib * 0.5f, bounds.left + pad + ib, cy + ib * 0.5f);
-    if (icon && !icon->bgra.empty() && !icon_bitmap_) {
-        const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        dc->CreateBitmap(D2D1::SizeU(icon->w, icon->h), icon->bgra.data(), icon->w * 4, &props, &icon_bitmap_);
-    }
-    ComPtr<ID2D1BitmapBrush1> picture;
-    if (icon_bitmap_)
-        dc->CreateBitmapBrush(icon_bitmap_.Get(),
-                              D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC),
-                              D2D1::BrushProperties(running ? 1.0f : 0.4f), &picture);
-    if (picture) {
+    if (icon && !icon->bgra.empty() && !icon_image_)
+        icon_image_ = Image::FromPixels(icon->w, icon->h, icon->bgra, false, true);
+    bool drawn = false;
+    if (icon_image_) {
         // Aspect-fit, with the corners of the add-on's own picture above it.
-        const D2D1_SIZE_F bs = icon_bitmap_->GetSize();
+        const Size bs = icon_image_->size();
         const float k = (std::min)(ib / bs.width, ib / bs.height), w = bs.width * k, h = bs.height * k;
         const float x = box.left + (ib - w) * 0.5f, y = box.top + (ib - h) * 0.5f;
-        picture->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(x, y));
-        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), rad, rad), picture.Get());
-    } else {
+        drawn = canvas.Draw(*icon_image_, D2D1::RectF(x, y, x + w, y + h), rad, running ? 1.0f : 0.4f, Scaling::Smooth);
+    }
+    if (!drawn) {
         p.Fill(box, rad, c.HoverLayer());
         DrawIcon(canvas, t, IconType::Gamepad2, (box.left + box.right) * 0.5f, cy, ib * 0.6f, p.A(c.text2));
     }
@@ -2175,7 +2162,6 @@ void RecordingSources::AppendChildren(std::vector<Widget*>& out) const {
 // --- Monitor diagram ----------------------------------------------------------------------------
 
 void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     hide_rect_ = {};
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
@@ -2184,28 +2170,16 @@ void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const D2D1_RECT_F& r = bounds;
     const float rad = z.radius_control() * s;
 
-    if (!thumb_bgra.empty() && !bitmap_ && thumb_w && thumb_h) {
-        const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-                                                   D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-        dc->CreateBitmap(D2D1::SizeU(thumb_w, thumb_h), thumb_bgra.data(), thumb_w * 4, &props, &bitmap_);
-        thumb_bgra.clear();
-        thumb_bgra.shrink_to_fit();
-    }
+    if (!thumb_bgra.empty() && !thumb_) thumb_ = Image::FromPixels(thumb_w, thumb_h, std::move(thumb_bgra), true, false);
     p.Fill(r, rad, c.raised);
-    if (bitmap_) {
+    bool on_picture = false;
+    if (thumb_) {
         // The capture has the screen's own shape, so it fills the box; a chosen screen at full
         // strength, the others faded back.
-        ComPtr<ID2D1Factory> f;
-        dc->GetFactory(&f);
-        ComPtr<ID2D1RoundedRectangleGeometry> clip;
-        if (SUCCEEDED(f->CreateRoundedRectangleGeometry(D2D1::RoundedRect(r, rad, rad), &clip))) {
-            dc->PushLayer(D2D1::LayerParameters1(r, clip.Get()), nullptr);
-            dc->DrawBitmap(bitmap_.Get(), r, p.op * (selected ? 1.0f : 0.4f), D2D1_INTERPOLATION_MODE_LINEAR);
-            dc->PopLayer();
-        }
-    } else if (selected) {
-        p.Fill(r, rad, c.accent_soft);
+        const auto clip = canvas.ClipRound(r, rad);
+        on_picture = canvas.Draw(*thumb_, r, 0, p.op * (selected ? 1.0f : 0.4f));
     }
+    if (!on_picture && selected) p.Fill(r, rad, c.accent_soft);
     p.Fill(r, rad, pressed ? c.PressedLayer() : c.HoverLayer(Hover()));
     if (selected) p.Stroke(r, rad, c.accent, 2.0f);
     else p.Stroke(r, rad, c.line_strong);
@@ -2222,7 +2196,6 @@ void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const auto label = D2D1::RectF(cx - label_w / 2, r.bottom - z.space_xs() * s - label_h, cx + label_w / 2,
                                    r.bottom - z.space_xs() * s);
     const auto ink = D2D1::ColorF(1, 1, 1);
-    const bool on_picture = bitmap_ != nullptr;
     if (on_picture) p.Fill(label, z.radius_control() * s, D2D1::ColorF(0, 0, 0, 0.6f));
     const float ty = label.top + z.space_xxs() * s;
     const TextOpts trim{TextAlign::Center, false, true};
