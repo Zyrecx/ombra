@@ -939,8 +939,7 @@ void SoftShadow::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F
 
 void DrawTooltip(Canvas& canvas, const Theme& t, float s, const std::wstring& tip, D2D1_POINT_2F anchor,
                  bool below) {
-    ID2D1DeviceContext* const dc = canvas.native();
-    if (!dc || tip.empty()) return;
+    if (tip.empty()) return;
     const size_t tab = tip.find(L'\t');
     const std::wstring text = tip.substr(0, tab), key = tab == std::wstring::npos ? L"" : tip.substr(tab + 1);
     const Sizes& z = t.size;
@@ -958,19 +957,18 @@ void DrawTooltip(Canvas& canvas, const Theme& t, float s, const std::wstring& ti
     const float rad = z.radius_control() * s;
     p.Fill(r, rad, t.color.raised);
     p.Stroke(r, rad, t.color.line_strong);
-    if (g_draw_probe) g_draw_probe->Occlude(dc, r);  // floats above the page
+    if (g_draw_probe) g_draw_probe->Occlude(canvas.Origin(), r);  // floats above the page
     p.Text(text, TypeRole::Caption, D2D1::RectF(r.left + px, r.top + (h - std::ceil(m.height)) * 0.5f, r.right - px - key_w, r.bottom), t.color.text, wrap);
     if (!key.empty()) p.Keys({key}, r.right - key_w, (r.top + r.bottom) * 0.5f, key_h, true, true);
 }
 
 void Popup::DrawSurface(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const Sizes& z = t.size;
     shadow_.Draw(canvas, t, s, bounds, z.radius_card() * s);
     const Paint p{&canvas, t, s};
     p.Fill(bounds, z.radius_card() * s, t.color.raised);
     p.Stroke(bounds, z.radius_card() * s, t.color.line_strong);
-    if (g_draw_probe) g_draw_probe->Occlude(dc, bounds);  // text under the popup can't be seen or clicked
+    if (g_draw_probe) g_draw_probe->Occlude(canvas.Origin(), bounds);  // text under the popup can't be seen or clicked
 }
 
 void MenuPopup::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -1821,7 +1819,7 @@ void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
         p.Bar(caret_x_[caret_], r, c.text);
     }
     dc->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, clip);
+    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), clip);
     if (text.empty()) p.Text(placeholder, TypeRole::Body, D2D1::RectF(left, r.top, limit, r.bottom), c.text3, {TextAlign::Leading, false, true});
     p.Text(suffix, TypeRole::Body, D2D1::RectF(limit, r.top, r.right - px, r.bottom), c.text3, {TextAlign::Trailing});
     if (focus_visible) p.Focus(r, rad);

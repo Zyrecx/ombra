@@ -523,7 +523,7 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
         }
     }
     dc->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, addon_view_);
+    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), addon_view_);
     p.ScrollThumb(side_card_.right - z.space_md() * s * 0.5f, addon_view_.top + sm, addon_view_.bottom - addon_view_.top - 2.0f * sm,
                   addon_content_h_, addon_scroll_);
 

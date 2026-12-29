@@ -1307,7 +1307,7 @@ void HudScreen::DrawSettings(const AddonView& a, float top, float h) {
 
     in_view_end_ = live_.size();
     dc_->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc_, clip);
+    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas_->Origin(), clip);
     const float cx = card_.right - kCardPad * 0.5f * cs_, view_h = view_.bottom - view_.top;
     p.ScrollThumb(cx, view_.top, view_h, content_h_, scroll_);
     bar_.Place(cx, view_.top, view_h, content_h_, theme_->size.control_xs() * cs_, kCardPad * 0.5f * cs_);

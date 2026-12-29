@@ -10,16 +10,10 @@ DrawProbe* g_draw_probe = nullptr;
 
 namespace {
 
-// The layout box in view pixels: the widgets draw under translations (scroll areas) and the
-// overlay never rotates, so mapping two corners is exact.
-D2D1_RECT_F ToView(ID2D1RenderTarget* rt, const D2D1_RECT_F& r) {
-    D2D1_MATRIX_3X2_F m;
-    rt->GetTransform(&m);
-    auto map = [&m](float x, float y) {
-        return D2D1::Point2F(x * m._11 + y * m._21 + m._31, x * m._12 + y * m._22 + m._32);
-    };
-    const D2D1_POINT_2F a = map(r.left, r.top), b = map(r.right, r.bottom);
-    return D2D1::RectF((std::min)(a.x, b.x), (std::min)(a.y, b.y), (std::max)(a.x, b.x), (std::max)(a.y, b.y));
+D2D1_RECT_F ToView(D2D1_POINT_2F origin, const D2D1_RECT_F& r) {
+    // Text squeezed into less than no room has its corners swapped.
+    return D2D1::RectF((std::min)(r.left, r.right) + origin.x, (std::min)(r.top, r.bottom) + origin.y,
+                       (std::max)(r.left, r.right) + origin.x, (std::max)(r.top, r.bottom) + origin.y);
 }
 
 // `own_layout`: the trimming check below changes the layout, so only on one made for measuring.
@@ -49,19 +43,18 @@ void Measure(IDWriteTextLayout* layout, float box_w, float box_h, DrawnText& t, 
 
 }  // namespace
 
-void DrawProbe::Record(ID2D1RenderTarget* rt, const wchar_t* s, UINT32 n, IDWriteTextFormat* fmt,
-                       const D2D1_RECT_F& r) {
+void DrawProbe::Record(D2D1_POINT_2F origin, const std::wstring& s, IDWriteTextFormat* fmt, const D2D1_RECT_F& r) {
     DrawnText t;
-    t.text.assign(s, n);
-    t.rect = ToView(rt, r);
+    t.text = s;
+    t.rect = ToView(origin, r);
     const float w = (std::max)(0.0f, r.right - r.left), h = (std::max)(0.0f, r.bottom - r.top);
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-    if (dwrite_ && fmt && SUCCEEDED(dwrite_->CreateTextLayout(s, n, fmt, w, h, &layout))) Measure(layout.Get(), w, h, t, true);
+    if (dwrite_ && fmt && SUCCEEDED(dwrite_->CreateTextLayout(s.c_str(), static_cast<UINT32>(s.size()), fmt, w, h, &layout))) Measure(layout.Get(), w, h, t, true);
     texts.push_back(std::move(t));
 }
 
-void DrawProbe::Occlude(ID2D1RenderTarget* rt, const D2D1_RECT_F& r) {
-    const D2D1_RECT_F v = ToView(rt, r);
+void DrawProbe::Occlude(D2D1_POINT_2F origin, const D2D1_RECT_F& r) {
+    const D2D1_RECT_F v = ToView(origin, r);
     for (DrawnText& t : texts) {
         if (t.rect.left < v.right && t.rect.right > v.left && t.rect.top < v.bottom && t.rect.bottom > v.top)
             t.occluded = true;
@@ -75,8 +68,8 @@ void DrawProbe::MoveSince(size_t first, float x, float y) {
     }
 }
 
-void DrawProbe::ClipSince(size_t first, ID2D1RenderTarget* rt, const D2D1_RECT_F& r) {
-    const D2D1_RECT_F v = ToView(rt, r);
+void DrawProbe::ClipSince(size_t first, D2D1_POINT_2F origin, const D2D1_RECT_F& r) {
+    const D2D1_RECT_F v = ToView(origin, r);
     for (size_t i = first; i < texts.size(); ++i) {
         DrawnText& t = texts[i];
         if (t.rect.left >= v.right || t.rect.right <= v.left || t.rect.top >= v.bottom || t.rect.bottom <= v.top) {
@@ -91,10 +84,10 @@ void DrawProbe::ClipSince(size_t first, ID2D1RenderTarget* rt, const D2D1_RECT_F
     }
 }
 
-void DrawProbe::Note(ID2D1RenderTarget* rt, const std::wstring& s, const D2D1_RECT_F& r) {
+void DrawProbe::Note(D2D1_POINT_2F origin, const std::wstring& s, const D2D1_RECT_F& r) {
     DrawnText t;
     t.text = s;
-    t.rect = ToView(rt, r);
+    t.rect = ToView(origin, r);
     texts.push_back(std::move(t));
 }
 

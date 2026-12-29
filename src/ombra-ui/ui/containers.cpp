@@ -586,7 +586,7 @@ void RowList::Draw(Canvas& canvas, const Theme& t, float s) {
     const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
     for (const auto& r : rows)
         if (r && r->bounds.bottom > bounds.top && r->bounds.top < bounds.bottom) r->Draw(canvas, t, s);
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, bounds);  // a row cut in half isn't hidden, one scrolled out is
+    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), bounds);  // a row cut in half isn't hidden, one scrolled out is
     dc->PopAxisAlignedClip();
     // Rows scrolled under the header: a hairline marks where they go.
     if (scroll_y > 0) p.Line(bounds.left, bounds.top + 0.5f * s, bounds.right, bounds.top + 0.5f * s, t.color.line, 1.0f);
@@ -791,7 +791,7 @@ void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
         p.Text(open_text, TypeRole::Caption,
                D2D1::RectF(box_.left + box_pad_, ty, box_.right - box_pad_ - z.space_sm() * s, ty + g_.text_h + 1), c.text2,
                {TextAlign::Leading, true, false, false});
-        if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, clip);
+        if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), clip);
         dc->PopAxisAlignedClip();
         p.ScrollThumb(box_.right - box_pad_, inner_top, inner_bottom - inner_top, g_.text_h, text_scroll);
         p.Text(open_note, TypeRole::Caption, note_, c.text3, {TextAlign::Leading, false, true});
@@ -2738,14 +2738,13 @@ bool ToastPositionControl::OnKeyDown(UINT vk) {
 // The old dialog's shape: 400 DIP wide, sized to its text (an Auto-Tune result runs to several
 // paragraphs), buttons sized to their labels.
 void ModalDialog::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     using namespace paint;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     p.Fill(bounds, 0, D2D1::ColorF(0, 0, 0, 0.6f));  // the overlay behind recedes; the same in both themes
-    if (g_draw_probe) g_draw_probe->Occlude(dc, bounds);  // nothing behind it can be read or clicked
+    if (g_draw_probe) g_draw_probe->Occlude(canvas.Origin(), bounds);  // nothing behind it can be read or clicked
 
     const float pad = z.space_xl() * s, card_w = 400 * s, text_w = card_w - 2 * pad;
     const TextOpts wrap{TextAlign::Leading, true, false, false};

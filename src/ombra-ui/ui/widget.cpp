@@ -82,7 +82,7 @@ void ScrollAreaWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale)
         }
     }
     dc->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, clip);
+    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), clip);
 
     // Centred in the strip the page leaves free on its right.
     const paint::Paint p{&canvas, theme, dpi_scale};

@@ -140,7 +140,7 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     const Sizes& z = t.size;
     s_ = s;
     p.Fill(bounds, 0, D2D1::ColorF(0, 0, 0, 0.6f));
-    if (g_draw_probe) g_draw_probe->Occlude(dc, bounds);
+    if (g_draw_probe) g_draw_probe->Occlude(canvas.Origin(), bounds);
 
     const float margin = z.space_xl() * s, pad = z.card_padding() * 1.25f * s;
     const float view_w = bounds.right - bounds.left, view_h = bounds.bottom - bounds.top;
@@ -180,7 +180,7 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     dc->PushAxisAlignedClip(view_, D2D1_ANTIALIAS_MODE_ALIASED);
     const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
     Flow(&canvas, t, s, left, view_.top - scroll_, text_w - bar_room);
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, view_);
+    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), view_);
     dc->PopAxisAlignedClip();
     const float bar_cx = right - bar_room * 0.5f + z.space_xs() * s;
     bar_.Place(bar_cx, view_.top, body_h, content_h_, z.control_xs() * s, bar_room * 0.5f);

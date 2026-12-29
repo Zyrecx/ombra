@@ -76,7 +76,7 @@ void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, co
     IDWriteTextFormat* const format = FormatOf(font);
     if (!format) return;
     const UINT32 n = static_cast<UINT32>(s.size());
-    if (g_draw_probe) g_draw_probe->Record(dc_, s.c_str(), n, format, r);
+    if (g_draw_probe) g_draw_probe->Record(at_, s, format, r);
     dc_->DrawTextW(s.c_str(), n, format, r, Brush(dc_, c).Get());
 }
 

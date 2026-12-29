@@ -361,7 +361,7 @@ void PanelView::DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b
     const float left = (b.at.left + b.at.right - icon - gap - text) / 2, middle = (b.at.top + b.at.bottom) / 2;
     if (icon > 0) DrawIcon(canvas, t, PanelIcon(n.icon), left + icon / 2, middle, icon, p.A(ink));
     if (!b.text) return;
-    if (g_draw_probe) g_draw_probe->Note(dc, ombra::WideFromUtf8(n.text), b.at);
+    if (g_draw_probe) g_draw_probe->Note(canvas.Origin(), ombra::WideFromUtf8(n.text), b.at);
     dc->DrawTextLayout(D2D1::Point2F(std::round(left + icon + gap), std::round(middle - std::ceil(m.height) / 2)), b.text.Get(), p.B(ink).Get(),
                        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
@@ -393,7 +393,7 @@ void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
             const float left = r.left + (n.text_align == Align::kCenter ? (w - most) / 2 : n.text_align == Align::kEnd ? w - most : 0.0f);
             b.text->SetMaxWidth(most);
             b.text->SetMaxHeight((std::max)(h, b.h));
-            if (g_draw_probe) g_draw_probe->Note(dc, ombra::WideFromUtf8(n.text), r);
+            if (g_draw_probe) g_draw_probe->Note(canvas.Origin(), ombra::WideFromUtf8(n.text), r);
             // Whole pixels, or small text blurs.
             dc->DrawTextLayout(D2D1::Point2F(std::round(left), std::round(r.top + (h - b.h) / 2)), b.text.Get(),
                                p.B(ColorOf(n.color, t, true)).Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);

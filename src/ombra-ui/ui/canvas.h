@@ -61,8 +61,8 @@ public:
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);
 
-    // Laid out in `r` by the font's options, not cut at its edges. All of a widget's text goes through
-    // here: g_draw_probe (ui/draw_probe.h) sees no other. Nothing for a null font.
+    // Laid out in `r` by the font's options, not cut at its edges. g_draw_probe (ui/draw_probe.h) sees
+    // this text; text drawn another way needs DrawProbe::Note. Nothing for a null font.
     void Text(const std::wstring& s, const TextFont* font, const Rect& r, const Color& c);
 
     // For drawing that has no call here yet. Leave its transform, target and text settings alone.
