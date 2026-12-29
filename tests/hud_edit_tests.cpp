@@ -54,6 +54,23 @@ TEST_CASE("hud edit: a panel moves to a spot and within it") {
     CHECK_FALSE(e.Dirty());
 }
 
+TEST_CASE("hud edit: a panel stepped to another spot and back is no edit") {
+    HudEdit e({}, "", kThree);
+    e.Step(2, "top_left", "top_right");
+    CHECK(e.Get(2).spot == "top_left");
+    CHECK(e.Dirty());
+    e.Step(2, "top_right", "top_right");
+    CHECK(e.Get(2).spot.empty());
+    CHECK_FALSE(e.Dirty());
+
+    // One saved in that very spot stays named.
+    HudEdit named(Layout(R"([{"game":"","panels":[{"addon":"y","id":"c","spot":"top_right"}]}])"), "", {kThree[2]});
+    named.Step(0, "top_left", "top_right");
+    named.Step(0, "top_right", "top_right");
+    CHECK(named.Get(0).spot == "top_right");
+    CHECK_FALSE(named.Dirty());
+}
+
 TEST_CASE("hud edit: two panels trade places, and back is no edit") {
     HudEdit e(Layout(R"([{"game":"","panels":[{"addon":"x","id":"a"},{"addon":"off","id":"z"},{"addon":"x","id":"b","spot":"top_left"},{"addon":"y","id":"c"}]}])"),
               "", kThree);

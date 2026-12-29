@@ -82,6 +82,14 @@ void HudEdit::Move(size_t panel, const std::string& spot, std::optional<size_t> 
     list.insert(to, std::move(moved));
 }
 
+void HudEdit::Step(size_t panel, const std::string& spot, const std::string& unnamed) {
+    if (panel >= panels_.size()) return;
+    Move(panel, spot, std::nullopt);
+    if (spot != unnamed) return;
+    for (const HudPlace& was : ombra::ArrangeHud(saved_, game_, panels_))
+        if (was.panel == panel && was.how.spot.empty()) Find(Edited(), panels_[panel])->spot.clear();
+}
+
 void HudEdit::Swap(size_t a, size_t b) {
     if (a >= panels_.size() || b >= panels_.size()) return;
     std::vector<HudPanel>& list = Edited();

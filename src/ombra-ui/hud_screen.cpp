@@ -1631,7 +1631,7 @@ bool HudScreen::OnKeyDown(UINT vk) {
     else if (vk == VK_DOWN && at % 2 == 0) ++at;
     else return vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN;
     if (toast) toast_.Set("ui.toast_position", JsonValue::MakeStr(kSpots[at].key));
-    else edit_.Move(i, kSpots[at].key, std::nullopt);
+    else edit_.Step(i, kSpots[at].key, kSpots[IndexOf(DefaultSpot())].key);
     return true;
 }
 
