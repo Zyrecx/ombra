@@ -507,7 +507,9 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
         const D2D1_RECT_F& cancel = cancel_export_btn_.bounds;
         const D2D1_RECT_F bar = D2D1::RectF(side_foot_.left, cancel.top, cancel.left - sm, cancel.bottom);
         const uint32_t pct = export_.total ? export_.done * 100 / export_.total : 0;
-        const std::wstring what = export_.finishing ? std::wstring(Tr(L"Finishing…"))
+        const bool another = selected_ < 0 || export_.src != clips_[selected_].path;
+        const std::wstring what = another ? std::wstring(Tr(L"Working on another clip"))
+                                : export_.finishing ? std::wstring(Tr(L"Finishing…"))
                                                     : TrF(export_.replace ? L"Replacing {0}%" : L"Saving {0}%", {std::to_wstring(pct)});
         DrawProgressBar(dc, p, theme, bar, z.control_radius(bar.bottom - bar.top, s), export_.total ? static_cast<double>(export_.done) / export_.total : 0.0, what, 0.0f);
     }
