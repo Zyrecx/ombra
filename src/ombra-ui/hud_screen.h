@@ -269,7 +269,6 @@ private:
 
     // Only during Draw.
     Canvas*             canvas_ = nullptr;
-    ID2D1DeviceContext* dc_    = nullptr;  // canvas_'s own
     Theme*              theme_ = nullptr;
     D2D1_RECT_F         area_{};          // of the window's own display
     float               s_ = 1, cs_ = 1;  // its scale; the card's, smaller where it wouldn't fit

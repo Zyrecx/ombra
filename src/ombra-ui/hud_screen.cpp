@@ -1,7 +1,6 @@
 #include "ombra-ui/hud_screen.h"
 
 #include "ombra-ui/toast_window.h"
-#include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/config.h"
 #include "ombra/hud_layout.h"
@@ -571,15 +570,7 @@ void HudScreen::DrawSpot(const D2D1_RECT_F& r, float s, const std::wstring& name
     if (target) {
         p.Stroke(r, radius, c, 2.0f);
     } else {
-        Microsoft::WRL::ComPtr<ID2D1Factory> factory;
-        dc_->GetFactory(&factory);
-        Microsoft::WRL::ComPtr<ID2D1StrokeStyle> dash;
-        const float dashes[] = {4.0f, 3.0f};
-        factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
-                                                               D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_CUSTOM),
-                                   dashes, 2, &dash);
-        dc_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), p.B(D2D1::ColorF(c.r, c.g, c.b, 0.55f)).Get(), 1.25f * s,
-                                  dash.Get());
+        canvas_->Stroke(r, radius, D2D1::ColorF(c.r, c.g, c.b, 0.55f), 1.25f * s, true);
     }
     // On its own dark chip: the game shows through the spot.
     const float cx = (r.left + r.right) * 0.5f, cy = (r.top + r.bottom) * 0.5f;
@@ -596,7 +587,6 @@ void HudScreen::Draw(Canvas& canvas, Theme& theme, const D2D1_RECT_F& area, cons
 }
 
 void HudScreen::Draw(Canvas& canvas, Theme& theme, HudDisplays displays) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (displays.sides.empty()) return;
     if (displays.game >= displays.sides.size()) displays.game = 0;
     // One went or came: what a drag knows about the others is about places that are gone.
@@ -605,7 +595,6 @@ void HudScreen::Draw(Canvas& canvas, Theme& theme, HudDisplays displays) {
     };
     if (drag_ && !std::equal(displays.sides.begin(), displays.sides.end(), shows_.sides.begin(), shows_.sides.end(), same)) drag_->others.reset();
     canvas_ = &canvas;
-    dc_    = dc;
     theme_ = &theme;
     shows_ = std::move(displays);
     area_  = shows_.sides[0].area;
@@ -668,15 +657,12 @@ void HudScreen::Draw(Canvas& canvas, Theme& theme, HudDisplays displays) {
     }
     theme.SetFontScale(s_);
     canvas_ = nullptr;
-    dc_    = nullptr;
     theme_ = nullptr;
 }
 
 void HudScreen::DrawSide(Canvas& canvas, Theme& theme, size_t side) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (side >= shows_.sides.size()) return;
     canvas_ = &canvas;
-    dc_    = dc;
     theme_ = &theme;
     const D2D1_RECT_F& at = shows_.sides[side].bounds;
     {
@@ -685,16 +671,14 @@ void HudScreen::DrawSide(Canvas& canvas, Theme& theme, size_t side) {
     }
     theme.SetFontScale(s_);
     canvas_ = nullptr;
-    dc_    = nullptr;
     theme_ = nullptr;
 }
 
 void HudScreen::DrawStage(size_t side, const D2D1_RECT_F& card) {
-    ID2D1DeviceContext* const dc    = dc_;
-    Theme&                    theme = *theme_;
-    const HudDisplay&         at    = shows_.sides[side];
-    const D2D1_RECT_F&        area  = at.area;
-    const float               s     = at.scale;
+    Theme&             theme = *theme_;
+    const HudDisplay&  at    = shows_.sides[side];
+    const D2D1_RECT_F& area  = at.area;
+    const float        s     = at.scale;
     const bool moving = aimed_.has_value(), moving_toast = moving && drag_ && drag_->panel == kToast;
     const bool sample = sample_shown_ && side == shows_.game;
     theme.SetFontScale(s);
@@ -708,12 +692,11 @@ void HudScreen::DrawStage(size_t side, const D2D1_RECT_F& card) {
     if (sample) {
         // Drawn while dragged too, for its shape; then only the outline of where it lands shows.
         if (moving_toast) {
-            D2D1_LAYER_PARAMETERS nothing = D2D1::LayerParameters();
-            nothing.opacity = 0;
-            dc->PushLayer(nothing, nullptr);
+            const auto unseen = canvas_->Fade(0);
+            sample_.Draw(*canvas_, theme, s);
+        } else {
+            sample_.Draw(*canvas_, theme, s);
         }
-        sample_.Draw(*canvas_, theme, s);
-        if (moving_toast) dc->PopLayer();
     }
 
     for (const Spot& spot : kSpots) {
@@ -1185,13 +1168,16 @@ void HudScreen::DrawSettings(const AddonView& a, float top, float h) {
     content_h_ = content * cs_;
     scroll_    = std::clamp(scroll_, 0.0f, ScrollMax());
 
+    const float cx = card_.right - kCardPad * 0.5f * cs_, view_h = view_.bottom - view_.top;
+    p.ScrollThumb(cx, view_.top, view_h, content_h_, scroll_);
+    bar_.Place(cx, view_.top, view_h, content_h_, theme_->size.control_xs() * cs_, kCardPad * 0.5f * cs_);
+
     // Room for a focus ring at the ends of the list.
     const float       ring = 4 * cs_;
     const D2D1_RECT_F clip = D2D1::RectF(view_.left, view_.top - (scroll_ <= 0 ? ring : 0), view_.right,
                                          view_.bottom + (scroll_ >= ScrollMax() ? ring : 0));
-    dc_->PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-    in_view_first_           = live_.size();
+    const auto        inside = canvas_->Clip(clip, Edge::Smooth);
+    in_view_first_ = live_.size();
 
     float y = top - scroll_ / cs_;
     for (const auto* s : here) {
@@ -1306,11 +1292,6 @@ void HudScreen::DrawSettings(const AddonView& a, float top, float h) {
     }
 
     in_view_end_ = live_.size();
-    dc_->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas_->Origin(), clip);
-    const float cx = card_.right - kCardPad * 0.5f * cs_, view_h = view_.bottom - view_.top;
-    p.ScrollThumb(cx, view_.top, view_h, content_h_, scroll_);
-    bar_.Place(cx, view_.top, view_h, content_h_, theme_->size.control_xs() * cs_, kCardPad * 0.5f * cs_);
 }
 
 bool HudScreen::Reaches(const Control& c, D2D1_POINT_2F pt) const {
