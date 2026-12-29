@@ -88,6 +88,8 @@
 //     Click it as `hud`; `fixture rec` keeps it
 //   fixture arrange [game] [none] [off] [away] [target:game|window]: arranging four made-up panels, one with no sample and one hidden,
 //     with a game running (none: no panels at all; away: one is on a display that is off; target: capture.target)
+//   fixture arrange file:PATH: the panels of a JSON file instead: "panels" as the engine's addon_panels answers, "layout" as
+//     ui.hud_layout. Pictures are looked for beside the file
 //   fixture run GAME|"GAME"|- TARGET MODE [off]: the status Capture > Video reads (- = no game running)
 //   fixture export PCT: the open clip shows a frame-exact save at PCT%
 //   fixture leftclip keep|open: the user switches away with this clip open | the next overlay opens on Home
@@ -593,7 +595,13 @@ private:
             }
             if (arg(1) == "arrange") {
                 const auto has = [&](const char* word) { return std::find(w.begin() + 2, w.end(), word) != w.end(); };
-                return ArrangeFixture(has("game"), has("none"), has("off"), has("away"), has("target:game") ? "game" : has("target:window") ? "window" : "monitor");
+                std::string file;
+                for (const std::string& a : w) {
+                    if (!Unquote(a).starts_with("file:")) continue;
+                    file = Unquote(a).substr(5);
+                    if (file.empty()) return Fail("fixture arrange file:PATH: no path");
+                }
+                return ArrangeFixture(file, has("game"), has("none"), has("off"), has("away"), has("target:game") ? "game" : has("target:window") ? "window" : "monitor");
             }
             if (arg(1) == "run") return RunFixture(Unquote(arg(2)), arg(3), arg(4), arg(5));
             if (arg(1) == "export") {  // fixture export PCT: the open clip shows a frame-exact save at PCT
@@ -1686,8 +1694,8 @@ private:
         }
     }
 
-    void ArrangeFixture(bool game, bool none, bool off, bool away, const char* target) {
-        const auto panels = ombra::ParseJson(none ? R"({"panels":[]})" : R"({"panels":[
+    void ArrangeFixture(const std::string& file, bool game, bool none, bool off, bool away, const char* target) {
+        auto panels = ombra::ParseJson(none ? R"({"panels":[]})" : R"({"panels":[
             {"addon":"example.score","id":"score","name":"Match stats","title":"Score","folder":"","up":false,"panel":{"panel":"score","layout":{"column":[
                 {"text":"Match point","size":12},{"text":"13 : 9","size":22}]}}},
             {"addon":"example.score","id":"feed","name":"Match stats","title":"Kill feed","folder":"","up":false,"panel":{"panel":"feed","layout":{"column":[
@@ -1696,9 +1704,29 @@ private:
                 {"text":"1:24","size":22}]}}},
             {"addon":"example.plain","id":"plain","name":"Crosshair tips","folder":"","up":false,"desktop":true}]})");
         const std::string score = away ? R"("top_left","display":"\\\\?\\DISPLAY#CCC0003#3","display_name":"DELL U2723QE")" : R"("top_left")";
-        const auto layout = ombra::ParseJson(R"([{"game":"","panels":[{"addon":"example.score","id":"score","spot":)" + score + R"(},
+        auto layout = ombra::ParseJson(R"([{"game":"","panels":[{"addon":"example.score","id":"score","spot":)" + score + R"(},
             {"addon":"example.score","id":"feed","spot":"top_right"},{"addon":"example.timer","id":"timer","spot":"top_center","hidden":true},
             {"addon":"example.plain","id":"plain","spot":"bottom_left"}]}])");
+        if (!file.empty()) {
+            const std::filesystem::path path(ombra::WideFromUtf8(file));
+            std::ifstream     in(path, std::ios::binary);
+            if (!in) return Fail(("fixture arrange: can't open " + file).c_str());
+            const std::string text{std::istreambuf_iterator<char>(in), {}};
+            ombra::JsonValue  given;
+            try {
+                given = ombra::ParseJson(text);
+            } catch (const std::string& e) {
+                return Fail(("fixture arrange: " + file + ": " + e).c_str());
+            }
+            const auto *list = given.Find("panels"), *spots = given.Find("layout");
+            if (!list || list->type != ombra::JsonValue::Type::Array || !spots) return Fail(("fixture arrange: no panels and layout in " + file).c_str());
+            panels = ombra::JsonValue::MakeObject();
+            layout = *spots;
+            ombra::JsonValue all = *list;
+            const std::wstring folder = std::filesystem::absolute(path).parent_path().wstring();
+            for (ombra::JsonValue& p : all.arr) p.Set("folder", ombra::JsonValue::MakeStr(Narrow(folder)));
+            panels.Set("panels", std::move(all));
+        }
         ombra::JsonValue reply = panels, config = ombra::JsonValue::MakeObject(), flat = ombra::SerializeConfigFlat(ombra::Config{});
         if (game) {
             ombra::JsonValue g = ombra::JsonValue::MakeObject();
