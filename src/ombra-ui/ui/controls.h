@@ -79,28 +79,6 @@ protected:
     void Press(D2D1_POINT_2F pt) override;
 };
 
-// A Secondary button with a second hit area at its right end: the main area runs `on_click`, the
-// arrow calls `on_menu`, whose owner shows the other actions and clears `open` when the menu closes.
-class SplitButtonControl : public Control {
-public:
-    std::wstring label;
-    IconType icon = IconType::None;
-    bool open = false;
-    std::function<void()> on_click;
-    std::function<void()> on_menu;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnKeyDown(UINT vk) override;  // Space/Enter the action, Down the menu
-protected:
-    void Press(D2D1_POINT_2F pt) override;
-private:
-    enum Part { kNone = -1, kAction = 0, kArrow = 1 };
-    float arrow_w_ = 28.0f;  // pixels, from the last Measure
-    int hovered_part_ = kNone, pressed_part_ = kNone;
-    int PartAt(D2D1_POINT_2F pt) const;
-};
-
 // Action as a glyph in a square: no fill or outline at rest, the hover layer under the mouse.
 // Remove turns red on hover like a danger button. Icon draws `icon` (play, close, a speaker).
 class IconButtonControl : public Control {
