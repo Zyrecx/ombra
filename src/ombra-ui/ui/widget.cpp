@@ -2,7 +2,6 @@
 #include "ombra-ui/ui/paint.h"
 #include "ombra/i18n.h"
 
-#include <wrl/client.h>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
@@ -10,11 +9,9 @@
 
 namespace ombra_ui {
 
-using Microsoft::WRL::ComPtr;
-
 void DrawIcon(Canvas& canvas, const Theme& theme, IconType icon, float cx, float cy, float size,
               const Color& c, const Color* dot_color) {
-    if (icon != IconType::None) DrawSvgIcon(canvas.native(), theme, icon, cx, cy, size, c, dot_color);
+    if (icon != IconType::None) canvas.Icon(theme, icon, cx, cy, size, c, dot_color);
 }
 
 
@@ -64,14 +61,10 @@ D2D1_RECT_F ScrollAreaWidget::ClipRect(const Theme& theme, float dpi_scale) cons
 }
 
 void ScrollAreaWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
 
-    const D2D1_RECT_F clip = ClipRect(theme, dpi_scale);
-    dc->PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-
     {
+        const auto clip = canvas.Clip(ClipRect(theme, dpi_scale), Edge::Smooth);
         const auto scrolled = canvas.Offset(0.0f, -scroll_y);
         for (auto& child : children) {
             if (child && child->visible) {
@@ -81,8 +74,6 @@ void ScrollAreaWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale)
             }
         }
     }
-    dc->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), clip);
 
     // Centred in the strip the page leaves free on its right.
     const paint::Paint p{&canvas, theme, dpi_scale};

@@ -34,12 +34,6 @@ struct Paint {
     float op = 1.0f;
 
     D2D1_COLOR_F A(D2D1_COLOR_F c, float a = 1.0f) const { c.a *= a * op; return c; }
-    // For drawing the canvas has no call for yet.
-    ComPtr<ID2D1SolidColorBrush> B(const D2D1_COLOR_F& c) const {
-        ComPtr<ID2D1SolidColorBrush> b;
-        canvas->native()->CreateSolidColorBrush(A(c), &b);
-        return b;
-    }
     // Direct2D draws an ellipse when a radius passes half the box; a pill caps at half.
     static float Cap(const D2D1_RECT_F& r, float radius) {
         return (std::min)(radius, (std::min)(r.right - r.left, r.bottom - r.top) * 0.5f);

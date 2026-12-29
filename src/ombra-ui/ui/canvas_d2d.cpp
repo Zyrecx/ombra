@@ -390,9 +390,8 @@ void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
 // its own `fill` attribute -- this is what lets Record's center dot turn red independently of its
 // ring once `dot_active` is set (ActionTileControl, containers.cpp).
 // Returns false if this icon has no SVG or it failed to load.
-bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy,
-                 float size, const Color& color, const Color* dot_color) {
-    ID2D1SvgDocument* doc = GetOrCreateSvgIcon(dc, theme, icon);
+bool Canvas::Icon(const Theme& theme, IconType icon, float cx, float cy, float size, const Color& color, const Color* dot_color) {
+    ID2D1SvgDocument* doc = GetOrCreateSvgIcon(dc_, theme, icon);
     if (!doc) return false;
 
     ComPtr<ID2D1SvgElement> root;
@@ -414,7 +413,7 @@ bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, floa
     }
 
     D2D1_MATRIX_3X2_F old_xf;
-    dc->GetTransform(&old_xf);
+    dc_->GetTransform(&old_xf);
     const float scale = size / 24.0f;
     // The icon's corner on a whole device pixel: off the grid, a symmetric glyph anti-aliases
     // unevenly (Close's "\" came out sharp and its "/" soft, one arm a pixel longer; 2026-11-06).
@@ -424,9 +423,9 @@ bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, floa
         y0 = std::round(y0 + old_xf.dy) - old_xf.dy;
     }
     D2D1_MATRIX_3X2_F icon_xf = D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(x0, y0);
-    dc->SetTransform(icon_xf * old_xf);
+    dc_->SetTransform(icon_xf * old_xf);
     theme.svg_ctx5->DrawSvgDocument(doc);
-    dc->SetTransform(old_xf);
+    dc_->SetTransform(old_xf);
     return true;
 }
 

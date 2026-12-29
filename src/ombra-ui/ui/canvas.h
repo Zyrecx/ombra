@@ -186,8 +186,9 @@ public:
     // Its box's corner at `at`; emoji in colour. `cut`: nothing outside the box. g_draw_probe needs a Note.
     void Text(const TextLayout& text, Point at, const Color& c, bool cut);
 
-    // For drawing that has no call here yet. Leave its transform, target and text settings alone.
-    ID2D1DeviceContext* native() const { return dc_; }
+    // The icon's embedded SVG in colour `c`, its corner on a whole pixel; an id="dot" part takes
+    // `dot_color` if given. False if the icon has no SVG, or it failed to load.
+    bool Icon(const Theme& theme, IconType icon, float cx, float cy, float size, const Color& c, const Color* dot_color);
 
 private:
     void Move(Point at);
@@ -197,10 +198,5 @@ private:
     Point                                          at_{};
     Microsoft::WRL::ComPtr<IDWriteRenderingParams> text_;
 };
-
-// The icon's embedded SVG in colour `c`, its corner on a whole pixel; an id="dot" part takes
-// `dot_color` if given. False if the icon has no SVG, or it failed to load.
-bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy, float size,
-                 const Color& c, const Color* dot_color);
 
 }  // namespace ombra_ui
