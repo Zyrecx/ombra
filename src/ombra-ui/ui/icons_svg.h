@@ -18,9 +18,7 @@
 // with the caller's real brush color on every draw, before the document is drawn. All ten icons
 // share the same 24x24 viewBox, 2px stroke, round cap/join -- Lucide's default style, unmodified.
 //
-// IconType::Toggle has no entry here (the on/off pill is drawn by SwitchControl directly, not as an
-// icon glyph -- this IconType value is effectively unused today) and falls back to widget.cpp's
-// hand-drawn switch, same as any icon whose SVG fails to parse on an older Windows version.
+// IconType::Toggle and Plus have no entry here: widget.cpp's DrawIcon draws them.
 
 #include "ombra-ui/ui/widget.h"
 
@@ -291,8 +289,7 @@ inline constexpr const char* kIconSvgAppWindow =
 inline constexpr const char* kIconSvgPuzzle =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"> <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" /> </svg>)svg";
 
-// IconType -> embedded SVG source, or nullptr if this icon has no SVG (falls back to widget.cpp's
-// hand-drawn switch in DrawIcon).
+// IconType -> embedded SVG source, or nullptr if this icon has no SVG (DrawIcon draws it).
 inline const char* IconSvgSource(IconType icon) {
     switch (icon) {
         case IconType::Save:     return kIconSvgSave;

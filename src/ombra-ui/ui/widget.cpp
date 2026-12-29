@@ -12,136 +12,19 @@ namespace ombra_ui {
 
 using Microsoft::WRL::ComPtr;
 
-// Shared with toast_window.cpp (a short-lived popup process with no widget/hover/click machinery
-// of its own) -- declared in widget.h so both draw call sites can reuse the same rounded-rect/icon
-// primitives instead of a duplicate copy. Everything else in this file's helper block stays
-// file-local; only these two needed to cross the file boundary.
-void DrawRoundedBox(ID2D1DeviceContext* dc, const D2D1_RECT_F& rect, float radius,
-                    ID2D1Brush* fill, ID2D1Brush* border, float border_width) {
-    if (!dc) return;
-    const float clamped_r = (std::min)(radius, (std::min)(rect.right - rect.left, rect.bottom - rect.top) * 0.5f);
-    D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rect, clamped_r, clamped_r);
-    if (fill) dc->FillRoundedRectangle(&rr, fill);
-    if (border && border_width > 0.0f) dc->DrawRoundedRectangle(&rr, border, border_width);
-}
-
-namespace {
-
-ComPtr<ID2D1SolidColorBrush> Brush(ID2D1DeviceContext* dc, const D2D1_COLOR_F& col) {
-    ComPtr<ID2D1SolidColorBrush> b;
-    dc->CreateSolidColorBrush(col, &b);
-    return b;
-}
-
-}  // namespace
-
 void DrawIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy, float size,
              ID2D1Brush* brush, const D2D1_COLOR_F* dot_color) {
     if (!dc || !brush || icon == IconType::None) return;
     if (DrawSvgIcon(dc, theme, icon, cx, cy, size, brush, dot_color)) return;
 
+    // The two without an SVG.
     const float hs = size * 0.5f;
-    switch (icon) {
-        case IconType::Save: {
-            D2D1_RECT_F body = D2D1::RectF(cx - hs, cy - hs, cx + hs, cy + hs);
-            dc->DrawRoundedRectangle(D2D1::RoundedRect(body, 1.5f, 1.5f), brush, 1.6f);
-            D2D1_RECT_F top = D2D1::RectF(cx - hs * 0.45f, cy - hs, cx + hs * 0.45f, cy - hs * 0.15f);
-            dc->FillRectangle(&top, brush);
-            break;
-        }
-        case IconType::Replay: {
-            // Fallback only (SVG unavailable) -- a ~300-degree ring standing in for a circular
-            // "replay" arrow, same arc-geometry technique DrawNavBar's connected-corner uses.
-            ComPtr<ID2D1Factory> factory;
-            dc->GetFactory(&factory);
-            ComPtr<ID2D1PathGeometry> geo;
-            if (factory && SUCCEEDED(factory->CreatePathGeometry(&geo)) && geo) {
-                ComPtr<ID2D1GeometrySink> sink;
-                if (SUCCEEDED(geo->Open(&sink)) && sink) {
-                    const float r = hs * 0.85f;
-                    const float start_ang = -0.4f, sweep = 5.0f;
-                    D2D1_POINT_2F p0 = D2D1::Point2F(cx + r * std::cos(start_ang), cy + r * std::sin(start_ang));
-                    D2D1_POINT_2F p1 = D2D1::Point2F(cx + r * std::cos(start_ang + sweep), cy + r * std::sin(start_ang + sweep));
-                    sink->BeginFigure(p0, D2D1_FIGURE_BEGIN_HOLLOW);
-                    sink->AddArc(D2D1::ArcSegment(p1, D2D1::SizeF(r, r), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
-                    sink->EndFigure(D2D1_FIGURE_END_OPEN);
-                    sink->Close();
-                    dc->DrawGeometry(geo.Get(), brush, 1.6f);
-                }
-            }
-            dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), hs * 0.12f, hs * 0.12f), brush);
-            break;
-        }
-        case IconType::Camera: {
-            D2D1_RECT_F body = D2D1::RectF(cx - hs, cy - hs * 0.45f, cx + hs, cy + hs * 0.85f);
-            dc->DrawRoundedRectangle(D2D1::RoundedRect(body, 2.0f, 2.0f), brush, 1.6f);
-            dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + hs * 0.2f), hs * 0.4f, hs * 0.4f), brush, 1.6f);
-            break;
-        }
-        case IconType::Toggle: {
-            D2D1_RECT_F left = D2D1::RectF(cx - hs * 0.7f, cy - hs, cx - hs * 0.2f, cy + hs);
-            D2D1_RECT_F right = D2D1::RectF(cx + hs * 0.2f, cy - hs, cx + hs * 0.7f, cy + hs);
-            dc->FillRectangle(&left, brush);
-            dc->FillRectangle(&right, brush);
-            break;
-        }
-        case IconType::Folder: {
-            D2D1_RECT_F body = D2D1::RectF(cx - hs, cy - hs * 0.35f, cx + hs, cy + hs * 0.85f);
-            dc->DrawRoundedRectangle(D2D1::RoundedRect(body, 2.0f, 2.0f), brush, 1.6f);
-            D2D1_RECT_F tab = D2D1::RectF(cx - hs, cy - hs * 0.75f, cx - hs * 0.15f, cy - hs * 0.35f);
-            dc->FillRectangle(&tab, brush);
-            break;
-        }
-        case IconType::Settings: {
-            float r_outer = hs * 0.55f;
-            dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r_outer, r_outer), brush, 2.5f);
-            for (int i = 0; i < 6; ++i) {
-                float ang = static_cast<float>(i) * 3.14159265f / 3.0f;
-                float x0 = cx + std::cos(ang) * r_outer, y0 = cy + std::sin(ang) * r_outer;
-                float x1 = cx + std::cos(ang) * hs * 0.9f, y1 = cy + std::sin(ang) * hs * 0.9f;
-                dc->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1), brush, 3.0f);
-            }
-            break;
-        }
-        case IconType::Close: {
-            dc->DrawLine(D2D1::Point2F(cx - hs * 0.7f, cy - hs * 0.7f),
-                         D2D1::Point2F(cx + hs * 0.7f, cy + hs * 0.7f), brush, 1.6f);
-            dc->DrawLine(D2D1::Point2F(cx + hs * 0.7f, cy - hs * 0.7f),
-                         D2D1::Point2F(cx - hs * 0.7f, cy + hs * 0.7f), brush, 1.6f);
-            break;
-        }
-        case IconType::Plus: {
-            dc->DrawLine(D2D1::Point2F(cx - hs * 0.8f, cy), D2D1::Point2F(cx + hs * 0.8f, cy), brush, 1.6f);
-            dc->DrawLine(D2D1::Point2F(cx, cy - hs * 0.8f), D2D1::Point2F(cx, cy + hs * 0.8f), brush, 1.6f);
-            break;
-        }
-        case IconType::Check: {
-            dc->DrawLine(D2D1::Point2F(cx - hs * 0.7f, cy),
-                         D2D1::Point2F(cx - hs * 0.1f, cy + hs * 0.6f), brush, 2.0f);
-            dc->DrawLine(D2D1::Point2F(cx - hs * 0.1f, cy + hs * 0.6f),
-                         D2D1::Point2F(cx + hs * 0.8f, cy - hs * 0.6f), brush, 2.0f);
-            break;
-        }
-        case IconType::Alert: {
-            dc->DrawLine(D2D1::Point2F(cx, cy - hs * 0.8f), D2D1::Point2F(cx + hs, cy + hs * 0.8f), brush, 1.6f);
-            dc->DrawLine(D2D1::Point2F(cx + hs, cy + hs * 0.8f), D2D1::Point2F(cx - hs, cy + hs * 0.8f), brush, 1.6f);
-            dc->DrawLine(D2D1::Point2F(cx - hs, cy + hs * 0.8f), D2D1::Point2F(cx, cy - hs * 0.8f), brush, 1.6f);
-            break;
-        }
-        case IconType::Record: {
-            dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), hs * 0.85f, hs * 0.85f), brush, 1.6f);
-            dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), hs * 0.42f, hs * 0.42f), brush);
-            break;
-        }
-        case IconType::Back: {
-            dc->DrawLine(D2D1::Point2F(cx + hs * 0.5f, cy - hs * 0.7f),
-                         D2D1::Point2F(cx - hs * 0.35f, cy), brush, 1.8f);
-            dc->DrawLine(D2D1::Point2F(cx - hs * 0.35f, cy),
-                         D2D1::Point2F(cx + hs * 0.5f, cy + hs * 0.7f), brush, 1.8f);
-            break;
-        }
-        default:
-            break;
+    if (icon == IconType::Toggle) {
+        dc->FillRectangle(D2D1::RectF(cx - hs * 0.7f, cy - hs, cx - hs * 0.2f, cy + hs), brush);
+        dc->FillRectangle(D2D1::RectF(cx + hs * 0.2f, cy - hs, cx + hs * 0.7f, cy + hs), brush);
+    } else if (icon == IconType::Plus) {
+        dc->DrawLine(D2D1::Point2F(cx - hs * 0.8f, cy), D2D1::Point2F(cx + hs * 0.8f, cy), brush, 1.6f);
+        dc->DrawLine(D2D1::Point2F(cx, cy - hs * 0.8f), D2D1::Point2F(cx, cy + hs * 0.8f), brush, 1.6f);
     }
 }
 

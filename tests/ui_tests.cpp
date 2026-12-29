@@ -3339,6 +3339,28 @@ TEST_CASE("ui: an icon is as see-through as the brush it is drawn with") {
     CHECK(strongest(1.0f) > 0.95f);  // the icon is shared: the last use's opacity doesn't stay
 }
 
+TEST_CASE("ui: every icon draws") {
+    HeadlessDraw d(48, 48);
+    REQUIRE(d.ok);
+    struct Icon {
+        IconType type;
+        void Draw(Canvas& canvas, const Theme& t, float) {
+            Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> b;
+            canvas.native()->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), &b);
+            DrawIcon(canvas.native(), t, type, 24, 24, 48, b.Get());
+        }
+    };
+    for (int i = 1; i <= static_cast<int>(IconType::Redo); ++i) {
+        CAPTURE(i);
+        Icon icon{static_cast<IconType>(i)};
+        d.Draw(icon);
+        float most = 0;
+        for (UINT y = 0; y < d.height; ++y)
+            for (UINT x = 0; x < d.width; ++x) most = (std::max)(most, d.Pixel(x, y).a);
+        CHECK(most > 0.9f);
+    }
+}
+
 TEST_CASE("ui: release notes read as headings, bullets and paragraphs") {
     const std::string md =
         "### Added\r\n\r\n- `ombra help` lists every command\r\n  with one line each.\r\n\r\n"

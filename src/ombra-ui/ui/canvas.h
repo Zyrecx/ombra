@@ -72,7 +72,7 @@ private:
 };
 
 // The icon's embedded SVG in `brush`'s colour, its corner on a whole pixel; an id="dot" part takes
-// `dot_color` if given. False without a usable SVG: the caller draws a plainer one.
+// `dot_color` if given. False if the icon has no SVG.
 bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy, float size,
                  ID2D1Brush* brush, const D2D1_COLOR_F* dot_color);
 

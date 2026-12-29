@@ -123,9 +123,7 @@ void SoftShadow::Render(ID2D1DeviceContext* dc, const Theme& t, float s, float w
 namespace {
 
 // Lazily creates (and caches on `theme`, see theme.h's ResetIconCache comment) the SVG document
-// for `icon`. Returns nullptr -- and the caller must fall back to DrawIcon's hand-drawn shapes --
-// on anything from "pre-1709 Windows, no ID2D1DeviceContext5" to "malformed SVG"; this codebase's
-// standing posture is that one bad icon shouldn't blank a tile.
+// for `icon`; null without one.
 ID2D1SvgDocument* GetOrCreateSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon) {
     const int idx = static_cast<int>(icon);
     if (idx < 0) return nullptr;
@@ -171,7 +169,7 @@ void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
 // to `dot_color` (or `brush`'s color, matching the rest of the icon, if `dot_color` is null) via
 // its own `fill` attribute -- this is what lets Record's center dot turn red independently of its
 // ring once `dot_active` is set (ActionTileControl, containers.cpp).
-// Returns false if there's no usable SVG for this icon, so the caller can fall back.
+// Returns false if this icon has no SVG: DrawIcon draws those itself.
 bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy,
                  float size, ID2D1Brush* brush, const D2D1_COLOR_F* dot_color) {
     ID2D1SvgDocument* doc = GetOrCreateSvgIcon(dc, theme, icon);

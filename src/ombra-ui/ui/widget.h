@@ -12,8 +12,6 @@
 
 namespace ombra_ui {
 
-// Values are also used as an index into Theme's SVG icon cache (canvas_d2d.cpp's GetOrCreateSvgIcon) --
-// keep None first and don't renumber existing entries without checking that array's size.
 enum class IconType {
     None,
     Save,
@@ -85,8 +83,6 @@ enum class IconType {
     Undo,      // Clips player: the last edit
     Redo,
 };
-constexpr int kIconTypeCount = static_cast<int>(IconType::Forward) + 1;
-
 // Mirrors ombra::ApplyTier (config.h) without pulling the engine header into the UI layer --
 // screens.cpp maps the schema's "apply" string onto this.
 enum class ApplyKind {
@@ -95,11 +91,7 @@ enum class ApplyKind {
     Realloc
 };
 
-// Shared rounded-rect/icon draw primitives (widget.cpp) -- exposed here so toast_window.cpp's
-// non-interactive popup card can reuse the same visuals instead of a duplicate copy. Every other
-// widget.cpp draw helper stays file-local; these are the only ones crossing the file boundary.
-void DrawRoundedBox(ID2D1DeviceContext* dc, const D2D1_RECT_F& rect, float radius,
-                    ID2D1Brush* fill, ID2D1Brush* border = nullptr, float border_width = 1.0f);
+// `dot_color` is for the dot in Replay and Record; null gives it the icon's own.
 void DrawIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy, float size,
              ID2D1Brush* brush, const D2D1_COLOR_F* dot_color = nullptr);
 // "640 MB", "1.25 GB", "214.3 GB": the Memory card's and the disk buffer's sizes.
