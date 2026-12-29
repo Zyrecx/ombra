@@ -527,13 +527,9 @@ bool ToastWindow::StartBarOnce(double delay_sec) {
     if (SUCCEEDED(hr)) {
         gfx_.dc->SetTarget(target.Get());
         gfx_.dc->BeginDraw();
-        gfx_.dc->SetTransform(D2D1::Matrix3x2F::Identity());
-        ComPtr<ID2D1SolidColorBrush> brush;
-        gfx_.dc->CreateSolidColorBrush(card.Hue(theme_), &brush);
-        if (brush)
-            gfx_.dc->FillRectangle(D2D1::RectF(static_cast<float>(at.x), static_cast<float>(at.y),
-                                                    static_cast<float>(at.x + w), static_cast<float>(at.y + h)),
-                                        brush.Get());
+        Canvas(gfx_.dc.Get(), theme_.TextRendering())
+            .Fill(D2D1::RectF(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.x + w),
+                              static_cast<float>(at.y + h)), 0, card.Hue(theme_));
         hr = gfx_.dc->EndDraw();
         gfx_.dc->SetTarget(surface_.bitmap.Get());
     }
