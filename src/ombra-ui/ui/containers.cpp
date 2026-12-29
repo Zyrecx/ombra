@@ -1312,7 +1312,6 @@ float TileControl::ExtrasHeight(const Sizes& z, float s) const {
 }
 
 void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     action_rect_ = hide_rect_ = {};
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
@@ -1337,59 +1336,29 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     if (pic) {
         const auto box = D2D1::RectF(r.left + pad, y, r.right - pad, y + (r.right - r.left - 2 * pad) * 9 / 16);
         const float ir = z.radius_control() * s;
-        if (!thumb_bgra.empty() && !bitmap_ && thumb_w && thumb_h) {
-            const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-                                                       D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-            dc->CreateBitmap(D2D1::SizeU(thumb_w, thumb_h), thumb_bgra.data(), thumb_w * 4, &props, &bitmap_);
-            thumb_bgra.clear();
-            thumb_bgra.shrink_to_fit();
-        }
-        if (bitmap_) {
+        if (!thumb_bgra.empty() && !thumb_) thumb_ = Image::FromPixels(thumb_w, thumb_h, std::move(thumb_bgra), true, false);
+        q.Fill(box, ir, c.panel);
+        const float cx = (box.left + box.right) / 2, cy = Cy(box), bw = box.right - box.left, bh = box.bottom - box.top;
+        bool drawn = false;
+        if (thumb_) {
             // Aspect-fit: a 16:10 display or a portrait window keeps its shape, letterboxed.
-            q.Fill(box, ir, c.panel);
-            const D2D1_SIZE_F bs = bitmap_->GetSize();
-            const float bw = box.right - box.left, bh = box.bottom - box.top;
+            const Size bs = thumb_->size();
             const float k = (std::min)(bw / bs.width, bh / bs.height), dw = bs.width * k, dh = bs.height * k;
             const auto dst = D2D1::RectF(box.left + (bw - dw) / 2, box.top + (bh - dh) / 2,
                                          box.left + (bw + dw) / 2, box.top + (bh + dh) / 2);
-            ComPtr<ID2D1Factory> f;
-            dc->GetFactory(&f);
-            ComPtr<ID2D1RoundedRectangleGeometry> clip;
-            if (SUCCEEDED(f->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, ir, ir), &clip))) {
-                dc->PushLayer(D2D1::LayerParameters1(box, clip.Get()), nullptr);
-                dc->DrawBitmap(bitmap_.Get(), dst, q.op, D2D1_INTERPOLATION_MODE_LINEAR);
-                dc->PopLayer();
-            }
-        } else if (thumb_from || thumb_to) {
-            const Rgb a = RgbFromHex(thumb_from), b = RgbFromHex(thumb_to);
-            ComPtr<ID2D1GradientStopCollection> stops;
-            const D2D1_GRADIENT_STOP gs[2] = {{0.0f, q.A(D2D1::ColorF(a.r, a.g, a.b))}, {1.0f, q.A(D2D1::ColorF(b.r, b.g, b.b))}};
-            ComPtr<ID2D1LinearGradientBrush> grad;
-            if (SUCCEEDED(dc->CreateGradientStopCollection(gs, 2, &stops)) &&
-                SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(
-                    D2D1::Point2F(box.left, box.top), D2D1::Point2F(box.right, box.bottom)), stops.Get(), &grad)))
-                dc->FillRoundedRectangle(D2D1::RoundedRect(box, ir, ir), grad.Get());
-        } else if (picture_glyph != IconType::None) {
-            q.Fill(box, ir, c.panel);
+            const auto clip = canvas.ClipRound(box, ir);
+            drawn = canvas.Draw(*thumb_, dst, 0, q.op);
+        }
+        if (!drawn && picture_glyph != IconType::None) {
             if (!dimmed) q.Fill(box, ir, c.accent_soft);
-            const float cx = (box.left + box.right) / 2, cy = Cy(box), side = (box.bottom - box.top) * 0.4f;
-            if (picture_icon && !picture_icon->bgra.empty() && !icon_bitmap_) {
-                const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-                dc->CreateBitmap(D2D1::SizeU(picture_icon->w, picture_icon->h), picture_icon->bgra.data(),
-                                 picture_icon->w * 4, &props, &icon_bitmap_);
-            }
-            if (icon_bitmap_) {
-                const float h = side / 2;
-                dc->DrawBitmap(icon_bitmap_.Get(), D2D1::RectF(cx - h, cy - h, cx + h, cy + h), q.op,
-                               D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            } else {
+            const float side = bh * 0.4f, h = side / 2;
+            if (picture_icon && !picture_icon->bgra.empty() && !icon_image_)
+                icon_image_ = Image::FromPixels(picture_icon->w, picture_icon->h, picture_icon->bgra, false, true);
+            if (!icon_image_ ||
+                !canvas.Draw(*icon_image_, D2D1::RectF(cx - h, cy - h, cx + h, cy + h), 0, q.op, Scaling::Smooth))
                 DrawIcon(canvas, t, picture_glyph, cx, cy, side, q.A(dimmed ? c.text3 : c.text));
-            }
-        } else {
-            q.Fill(box, ir, c.panel);
-            DrawIcon(canvas, t, IconType::Camera, (box.left + box.right) / 2, Cy(box), (box.bottom - box.top) * 0.16f,
-                     q.A(c.text3));
+        } else if (!drawn) {
+            DrawIcon(canvas, t, IconType::Camera, cx, cy, bh * 0.16f, q.A(c.text3));
         }
         mark_box = box;
         y = box.bottom + z.space_sm() * s;

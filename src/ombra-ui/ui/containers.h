@@ -469,9 +469,7 @@ public:
     std::wstring title, detail;
     bool selected = false;
     bool multi = false;
-    uint32_t thumb_from = 0, thumb_to = 0;  // 0xRRGGBB gradient standing in for a capture
-                                            // thumbnail (the gallery)
-    // The capture itself (a display, a window): BGRA, aspect-fit into the 16:9 box. The bitmap is
+    // The capture itself (a display, a window): BGRA, aspect-fit into the 16:9 box. The picture is
     // built on the first Draw and the bytes dropped, so a tile holds one or the other.
     std::vector<uint8_t> thumb_bgra;
     uint32_t thumb_w = 0, thumb_h = 0;
@@ -503,10 +501,10 @@ protected:
     void Press(D2D1_POINT_2F pt) override;
 private:
     void Choose();
-    bool HasPicture() const { return picture || thumb_from || thumb_to || !thumb_bgra.empty() || bitmap_; }
+    bool HasPicture() const { return picture || !thumb_bgra.empty() || thumb_; }
     static float ChipHeight(const Sizes& z, float s);
     float ExtrasHeight(const Sizes& z, float s) const;  // pixels: chips and note, 0 without them
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_, icon_bitmap_;
+    std::shared_ptr<Image> thumb_, icon_image_;  // `thumb_bgra` and `picture_icon`, from the first Draw
     D2D1_RECT_F action_rect_{}, hide_rect_{};  // last Draw's; empty when not drawn
 };
 
