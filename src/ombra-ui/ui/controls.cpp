@@ -2074,7 +2074,11 @@ namespace {
 
 UINT (*g_held_mods_source)() = nullptr;
 
-UINT ModsHeldNow() {
+std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
+
+}  // namespace
+
+UINT HeldMods() {
     if (g_held_mods_source) return g_held_mods_source();
     UINT mods = 0;
     if (GetKeyState(VK_CONTROL) & 0x8000) mods |= MOD_CONTROL;
@@ -2083,10 +2087,6 @@ UINT ModsHeldNow() {
     if ((GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000)) mods |= MOD_WIN;
     return mods;
 }
-
-std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
-
-}  // namespace
 
 void SetHeldModsSourceForTest(UINT (*source)()) { g_held_mods_source = source; }
 
@@ -2116,7 +2116,7 @@ void KeyCaptureControl::SetRecordingStateForSnapshot(UINT held_mods, const std::
 
 void KeyCaptureControl::OnCaptureKey(UINT vk, bool down) {
     if (!recording_) return;
-    held_mods_ = ModsHeldNow();
+    held_mods_ = HeldMods();
     if (!down || ombra::IsModifierVk(vk)) return;
     if ((vk == VK_ESCAPE || (vk == VK_BACK && can_clear)) && held_mods_ == 0) {
         EndRecording();

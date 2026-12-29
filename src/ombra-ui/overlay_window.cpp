@@ -3346,8 +3346,7 @@ void OverlayHost::DecideForegroundChanges() {
     LASTINPUTINFO last{sizeof(last), 0};
     const bool have_input_time = GetLastInputInfo(&last) != FALSE;
     const DWORD system_input_ms = last.dwTime;
-    const bool switch_key_held = switch_key_down_ && (GetKeyState(VK_MENU) < 0 || GetKeyState(VK_LWIN) < 0 ||
-                                                      GetKeyState(VK_RWIN) < 0);
+    const bool switch_key_held = switch_key_down_ && (HeldMods() & (MOD_ALT | MOD_WIN));
     for (const PendingForeground& c : changes) {
         if (!hwnd_) return;
         const HWND game = prev_foreground_;
@@ -3519,7 +3518,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SYSKEYDOWN:
             // Shift+F10 (F10 is a system key): opened here, not by DefWindowProc's WM_CONTEXTMENU
             // on the release, which would first put the window in menu mode.
-            if (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0 && GetKeyState(VK_MENU) >= 0 && OnContextMenu(std::nullopt)) {
+            if (wp == VK_F10 && (HeldMods() & (MOD_SHIFT | MOD_ALT)) == MOD_SHIFT && OnContextMenu(std::nullopt)) {
                 RenderFrame();
                 return 0;
             }
@@ -3602,7 +3601,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 break;
             }
-            if (vk == VK_TAB && GetKeyState(VK_CONTROL) >= 0 && MoveKeyFocus(GetKeyState(VK_SHIFT) < 0)) {
+            if (vk == VK_TAB && !(HeldMods() & MOD_CONTROL) && MoveKeyFocus(HeldMods() & MOD_SHIFT)) {
                 RenderFrame();
                 return 0;
             }
@@ -3636,7 +3635,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
             } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
-                if (clips_screen_->OnKeyDown(vk, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, (lp & (1 << 30)) != 0)) {
+                if (clips_screen_->OnKeyDown(vk, HeldMods() & MOD_CONTROL, HeldMods() & MOD_SHIFT, (lp & (1 << 30)) != 0)) {
                     RenderFrame();
                     return 0;
                 }

@@ -70,6 +70,12 @@ namespace {
 
 using ombra::JsonValue;
 
+// The modifiers every key handler here sees (MOD_*), never the real keyboard's: SetKeyboardState
+// doesn't hold, a key pressed in another app while the tests run overwrites it.
+UINT g_test_mods = 0;
+[[maybe_unused]] const bool g_test_mods_set = (SetHeldModsSourceForTest([] { return g_test_mods; }), true);
+void HoldShift(bool on) { g_test_mods = on ? MOD_SHIFT : 0; }
+
 // Overrides PipeClient::Request (made virtual for exactly this) to serve fixed responses per
 // request "type" instead of touching a real pipe, and counts calls per type so tests can assert
 // on request volume -- the "no pipe calls on the UI thread" half of the item, read as a
@@ -4914,11 +4920,6 @@ TEST_CASE("ui: every stop on every Settings page has an id of its own") {
 }
 
 namespace {
-void HoldShift(bool on) {  // this thread's key state, which GetKeyState reads
-    BYTE keys[256] = {};
-    if (on) keys[VK_SHIFT] = 0x80;
-    SetKeyboardState(keys);
-}
 }  // namespace
 
 TEST_CASE("ui: Tab goes round every stop of a Settings page and Shift+Tab back, each in view") {
@@ -6122,21 +6123,18 @@ TEST_CASE("ui: a driver too old for AV1 says the driver, not the GPU, lacks it")
 namespace {
 
 // Shortcuts (and their troubleshooting), laid out, with the default config.
-UINT g_test_mods = 0;  // what HotkeysPage's recording sees held
-
 struct HotkeysPage {
     FakeScreenHost host;
     SettingsScreen screen{&host};
     HotkeysPage() {
         g_test_mods = 0;
-        SetHeldModsSourceForTest([] { return g_test_mods; });
         const auto specs = RealSpecs();
         const auto config = DefaultConfigJson();
         screen.InitSchema(specs, &config);
         screen.SetActiveRail(kRailShortcuts);
         screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
     }
-    ~HotkeysPage() { SetHeldModsSourceForTest(nullptr); }
+    ~HotkeysPage() { g_test_mods = 0; }
 };
 
 }  // namespace
@@ -6161,8 +6159,7 @@ TEST_CASE("ui: General page has one shortcut row per action and the method in it
     CHECK(p.screen.ShortcutRowForTest("hotkeys.overlay").row->note.empty());
 }
 
-// Keys only: modifiers come from GetKeyState, which a test can't hold down, so these use keys the
-// rule accepts bare (F13-F24) and refuses bare (letters).
+// Keys only, no modifiers: these use keys the rule accepts bare (F13-F24) and refuses bare (letters).
 TEST_CASE("ui: recording a shortcut suspends the engine's hotkeys, refuses bad combos, commits a good one") {
     HotkeysPage p;
     auto row = p.screen.ShortcutRowForTest("hotkeys.save_replay").capture;
@@ -6264,14 +6261,12 @@ TEST_CASE("ui: Backspace takes no shortcut away where the field can't be cleared
     c.validate = [](const std::wstring&) { return std::wstring(L"no"); };
     bool committed = false;
     c.on_commit = [&](const std::wstring&) { committed = true; };
-    SetHeldModsSourceForTest([]() -> UINT { return 0; });
     c.BeginRecording();
     c.OnCaptureKey(VK_BACK, true);
     CHECK_FALSE(committed);
     CHECK(c.Recording());
     c.OnCaptureKey(VK_ESCAPE, true);
     CHECK_FALSE(c.Recording());
-    SetHeldModsSourceForTest(nullptr);
 }
 
 TEST_CASE("ui: with every shortcut off, Settings doesn't claim they work and says how to open the overlay") {

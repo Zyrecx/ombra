@@ -650,8 +650,9 @@ private:
     std::wstring error_;
 };
 
-// Where KeyCaptureControl reads the held modifiers (MOD_*). Unset: the keyboard state. The ui tests
-// set it, so a key held on the machine running them can't change what they record.
+// The modifiers held down (MOD_*), from the keyboard state. Every key handler asks here: the ui tests
+// set the source, so a key held on the machine running them can't change what they see.
+UINT HeldMods();
 void SetHeldModsSourceForTest(UINT (*source)());
 
 // Colour: preset swatches plus a custom one with its hex; the chosen one has a ring.

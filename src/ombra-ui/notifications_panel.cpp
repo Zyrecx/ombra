@@ -645,7 +645,7 @@ bool NotificationsPanel::OnKeyDown(UINT vk) {
     if (vk == VK_ESCAPE) {
         Close();
     } else if (vk == VK_TAB) {
-        if (GetKeyState(VK_CONTROL) >= 0) MoveKey(GetKeyState(VK_SHIFT) < 0);
+        if (const UINT mods = HeldMods(); !(mods & MOD_CONTROL)) MoveKey(mods & MOD_SHIFT);
     } else if ((vk == VK_SPACE || vk == VK_RETURN) && key_) {
         const Stop on = *key_;
         // The wheel or a new entry took it out of view: show it first, never act on it unseen.

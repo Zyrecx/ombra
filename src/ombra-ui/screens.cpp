@@ -7426,7 +7426,7 @@ bool SettingsScreen::OnChar(wchar_t ch) {
 }
 
 bool SettingsScreen::OnKeyDown(UINT vk) {
-    if (vk == VK_TAB && GetKeyState(VK_CONTROL) >= 0) return MoveFocus(GetKeyState(VK_SHIFT) < 0);
+    if (vk == VK_TAB && !(HeldMods() & MOD_CONTROL)) return MoveFocus(HeldMods() & MOD_SHIFT);
     if (auto tf = FocusedTemplateField()) {
         if (vk == VK_RETURN || vk == VK_ESCAPE) {
             key_place_ = PlaceOfFocus();  // Tab goes on from the field
