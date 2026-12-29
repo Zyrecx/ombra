@@ -77,6 +77,7 @@ std::vector<Control*> ClipsScreen::SidebarControls() {
     for (const auto& r : addon_rows_) {
         for (const auto& b : r->buttons) out.push_back(b.get());
         out.push_back(&r->cancel);
+        out.push_back(&r->setting);
     }
     return out;
 }
@@ -168,6 +169,11 @@ void ClipsScreen::SyncAddonRows() {
                         return;
                     }
             };
+            row->setting.label = AddonWhy("needs_setting");
+            row->setting.on_click = [this, addon = a.addon] {
+                const std::string id = addon;  // leaving closes the clip, and its rows may go with it
+                if (host_ && selected_ >= 0) host_->OpenAddonSetting(id, clips_[selected_].path);
+            };
             addon_rows_.push_back(std::move(row));
         }
     }
@@ -187,6 +193,7 @@ void ClipsScreen::SyncAddonRows() {
         r.running = -1;
         r.fraction = -1;
         r.cancel.visible = mine;
+        r.setting.visible = false;
         if (mine) {
             r.running = 0;
             for (size_t k = 0; k < r.ids.size(); ++k)
@@ -197,19 +204,20 @@ void ClipsScreen::SyncAddonRows() {
         } else if (IsStarting(a.addon)) {
             r.note = Tr(L"Starting…");
         } else if (const std::wstring why = AddonWhy(a.state); !why.empty()) {
-            r.note = why;
+            r.setting.visible = a.state == "needs_setting";
+            r.note = r.setting.visible ? std::wstring() : why;
         } else if (run) {
             r.note = Tr(L"Working on another clip");
         } else if (here || export_.active || busy_) {
             r.note = Tr(L"The clip is in use");
         } else {
-            r.note = Tr(L"Ready");  // always a line, so the name stays put when a run starts
+            r.note.clear();
         }
-        const bool can = CanStart(a);
+        const bool can = CanStart(a), blocked = !AddonWhy(a.state).empty();
         for (size_t k = 0; k < r.buttons.size(); ++k) {
             r.buttons[k]->label = a.actions[k].second;
             r.buttons[k]->enabled = can;
-            r.buttons[k]->visible = static_cast<int>(k) != r.running;
+            r.buttons[k]->visible = static_cast<int>(k) != r.running && !blocked;
         }
     }
 }
@@ -317,26 +325,32 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
         if (SizeRefused()) text(Tr(L"The clip is too long for that size"), TypeRole::Caption, cb, SideText::Tone::Warning);
         else text(SizeDetail(), TypeRole::Caption, cb);
         if (!addon_rows_.empty()) {
-            const float two = lb + cb;
             divider();
             text(Tr(L"Add-ons"), TypeRole::Label, lb, SideText::Tone::Plain);
             text(Tr(Edited() ? L"They use the saved clip, not your edits" : L"This clip stays as it is"), TypeRole::Caption, cb,
                  Edited() ? SideText::Tone::Warning : SideText::Tone::Quiet);
             y += md;
             for (const auto& row : addon_rows_) {
-                row->head = D2D1::RectF(l, y, r, y + two);
-                y += two + sm;
+                row->head = D2D1::RectF(l, y, r, y + z.space_xl() * s);
+                if (row->setting.visible) {  // its chevron on the column's edge, the box past it
+                    const D2D1_SIZE_F link = measure(row->setting);
+                    const float mid = (row->head.top + row->head.bottom) * 0.5f, end = r + sm;
+                    row->setting.bounds = D2D1::RectF(end - link.width, std::round(mid - link.height * 0.5f), end, std::round(mid + link.height * 0.5f));
+                }
+                y = row->head.bottom;
                 for (size_t k = 0; k < row->buttons.size(); ++k) {
                     ButtonControl& b = *row->buttons[k];
+                    if (!b.visible && static_cast<int>(k) != row->running) continue;  // one that can't run has none
+                    y += xs;
                     b.bounds = D2D1::RectF(l, y, r, y + ch);
                     const bool fits = t.MeasureText(t.Font(TypeRole::Label), b.label).width <= w - 2.0f * sm;
                     b.tooltip = fits ? std::wstring() : b.label;
                     if (static_cast<int>(k) == row->running) row->cancel.bounds = D2D1::RectF(r - ch, y, r, y + ch);
-                    y += ch + xs;
+                    y += ch;
                 }
-                y += z.space_lg() * s - xs;
+                y += md;
             }
-            y -= z.space_lg() * s;
+            y -= md;
         }
         return y + md - top;
     };
@@ -424,7 +438,7 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
     const paint::Paint p{dc, theme, s};
     const Sizes& z = theme.size;
     const ColorRoles& c = theme.color;
-    const float lb = LineHeight(TypeRole::Label) * s, sm = z.space_sm() * s;
+    const float sm = z.space_sm() * s;
     const TextOpts line{TextAlign::Leading, false, true};
     const float rad = z.radius_card() * s;
     p.Fill(side_card_, rad, c.card);
@@ -451,12 +465,18 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
     size_tiles_.enabled = size_mb_.enabled = format_.enabled = ready;
     for (Control* b : std::initializer_list<Control*>{&shape_tiles_, &size_tiles_, &size_mb_, &format_}) b->Draw(dc, theme, s);
     for (const auto& r : addon_rows_) {
-        const float box = z.app_icon() * s, top = std::round(paint::Cy(r->head) - box * 0.5f);
+        const float box = std::round(z.app_icon_sm() * s), top = std::round(paint::Cy(r->head) - box * 0.5f);
         r->picture.Draw(dc, theme, s, D2D1::RectF(r->head.left, top, r->head.left + box, top + box), c.card, r->usable ? 1.0f : 0.4f);
         const float x = r->head.left + box + sm;
         const D2D1_COLOR_F ink = r->usable ? c.text : c.text3;
-        p.Text(r->name, TypeRole::Label, D2D1::RectF(x, r->head.top, r->head.right, r->head.top + lb), ink, line);
-        p.Text(r->note, TypeRole::Caption, D2D1::RectF(x, r->head.top + lb, r->head.right, r->head.bottom), c.text3, line);
+        // The note keeps its width up to 60% of the line; the name trims.
+        const float room = r->head.right - x;
+        const float name_end = r->setting.visible ? r->setting.bounds.left : r->head.right;
+        const float nw = r->note.empty() ? 0.0f : (std::min)(p.TextW(r->note, TypeRole::Caption) + 1.0f, room * 0.6f);
+        p.Text(r->name, TypeRole::Label, D2D1::RectF(x, r->head.top, name_end - (nw > 0.0f ? nw + sm : 0.0f), r->head.bottom), ink, line);
+        if (nw > 0.0f)
+            p.Text(r->note, TypeRole::Caption, D2D1::RectF(r->head.right - nw, r->head.top, r->head.right, r->head.bottom), c.text3, {TextAlign::Trailing, false, true});
+        r->setting.Draw(dc, theme, s);
         for (size_t k = 0; k < r->buttons.size(); ++k) {
             ButtonControl& b = *r->buttons[k];
             if (static_cast<int>(k) != r->running) {

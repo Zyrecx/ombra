@@ -87,14 +87,19 @@ bool WaitsForCs2(const AddonView& a, const JsonValue& values) {
            });
 }
 
-// Required text and template settings left empty, as the staged values stand: the first one's title.
-std::wstring MissingSetting(const AddonView& a, const JsonValue& values) {
+// The first required text or template setting left empty, as the staged values stand.
+const AddonView::Setting* FirstMissing(const AddonView& a, const JsonValue& values) {
     for (const auto& s : a.settings) {
         if ((s.type != "text" && s.type != "template") || !s.required) continue;
         const JsonValue* v = ValueOf(values, s);
-        if (!v || v->type != JsonValue::Type::String || v->str.empty()) return s.title;
+        if (!v || v->type != JsonValue::Type::String || v->str.empty()) return &s;
     }
-    return {};
+    return nullptr;
+}
+
+std::wstring MissingSetting(const AddonView& a, const JsonValue& values) {
+    const auto* s = FirstMissing(a, values);
+    return s ? s->title : std::wstring();
 }
 
 }  // namespace
@@ -191,6 +196,7 @@ void SettingsScreen::FetchAddonsAsync() {
         if (gen != addons_generation_) return;
         ApplyAddonsReply(resp ? &*resp : nullptr);
         RebuildGroupRows(current_dpi_scale_);
+        ShowMissingSetting();
         if (host_) host_->RequestRepaint();
     });
 }
@@ -557,12 +563,43 @@ std::shared_ptr<TextFieldControl> SettingsScreen::FocusedAddonTextField() const 
 }
 
 void SettingsScreen::OpenAddonPage(const std::string& id) {
+    addon_ask_.clear();
     addon_page_ = id;
     addon_open_games_.clear();
     addon_access_open_ = false;
     addon_text_edit_.reset();
     scroll_area_.scroll_y = 0;
     RebuildGroupRows(current_dpi_scale_);
+    if (host_) host_->RequestRepaint();
+}
+
+void SettingsScreen::OpenMissingSetting(const std::string& id) {
+    ShowPage(kRailAddons, 0);
+    OpenAddonPage(id);
+    addon_ask_ = id;
+}
+
+void SettingsScreen::ShowMissingSetting() {
+    if (!addons_fetched_ || addons_pending_) return;  // the reply calls it again
+    const std::string id = std::exchange(addon_ask_, {});
+    if (id.empty() || rail_.selected != kRailAddons || (!addon_page_.empty() && addon_page_ != id)) return;
+    const auto a = std::find_if(addons_.begin(), addons_.end(), [&](const AddonView& x) { return x.id == id; });
+    if (a == addons_.end()) return;
+    if (addon_page_ != id) OpenAddonPage(id);  // a page asked for before the list was in shows the list meanwhile
+    const JsonValue all = StagedAddonValues();
+    const JsonValue* mine = all.Find(id);
+    const auto* missing = FirstMissing(*a, mine && mine->type == JsonValue::Type::Object ? *mine : JsonValue::MakeObject());
+    if (!missing) return;
+    const std::string setting = missing->id;
+    std::string game_switch;
+    for (const AddonView::Game& g : a->game_settings)
+        if (std::find(g.settings.begin(), g.settings.end(), setting) != g.settings.end()) {
+            addon_open_games_.insert(g.exe);
+            game_switch = g.switch_id;
+        }
+    RebuildGroupRows(current_dpi_scale_);
+    // Under a game that is off the field takes no keys: its switch comes first.
+    if (!FocusById("addon:" + id + ":" + setting) && !game_switch.empty()) FocusById("addon:" + id + ":" + game_switch);
     if (host_) host_->RequestRepaint();
 }
 
@@ -2444,6 +2481,7 @@ void SettingsScreen::SeedAddonsForSnapshot() {
     ApplyAddonsReply(&resp);
     current_config_.Set("developer.addons", JsonValue::MakeBool(true));
     RebuildGroupRows(current_dpi_scale_);
+    ShowMissingSetting();
 }
 
 bool SettingsScreen::SeedAddonsReplyForSnapshot(const JsonValue& reply) {

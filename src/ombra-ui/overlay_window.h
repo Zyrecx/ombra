@@ -118,6 +118,7 @@ public:
     void OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) override;
     void SwitchScreen(ActiveScreen screen) override;
     void OpenNotificationSettings() override;
+    void OpenAddonSetting(const std::string& addon, const std::wstring& clip) override;
     void ArrangeAddon(const std::string& addon, const std::wstring& name) override;
     void LeaveHud() override;
     void RefreshStatusNow() override;
@@ -446,6 +447,7 @@ private:
     bool              hud_editable_ = false;  // the engine answers
     // Left for the notification settings: what Back opens the HUD editor with.
     std::optional<HudScreen::Edits> hud_left_;
+    std::wstring clip_left_;  // left for an add-on's setting: the clip Back opens again
     // The add-on whose page the HUD editor was opened from, to go back to; and one it is being opened for.
     std::string hud_from_;
     std::optional<std::pair<std::string, std::wstring>> hud_pick_;  // id, name

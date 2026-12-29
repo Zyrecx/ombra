@@ -245,6 +245,8 @@ public:
     virtual void SwitchScreen(ActiveScreen screen) = 0;
     // From the HUD editor to Settings' notifications; Back there returns to the editor as it was left.
     virtual void OpenNotificationSettings() {}
+    // From an open clip to the setting an add-on can't run without; Back there returns to `clip`.
+    virtual void OpenAddonSetting(const std::string& addon, const std::wstring& clip) { (void)addon; (void)clip; }
     // Arranges the panels of one add-on, from its page; leaving the editor comes back there.
     virtual void ArrangeAddon(const std::string& addon, const std::wstring& name) { (void)addon; (void)name; }
     virtual void LeaveHud() { SwitchScreen(ActiveScreen::Home); }
@@ -692,6 +694,10 @@ public:
     const std::vector<AddonView>& AddonsForTest() const { return addons_; }
     // The add-on whose own settings page is open ("" for the list); opening rebuilds.
     void OpenAddonPage(const std::string& id);
+    // Its page; ShowMissingSetting, once Settings shows, puts the keys on the first required setting left
+    // empty, or the list does when it comes in.
+    void OpenMissingSetting(const std::string& id);
+    void ShowMissingSetting();
     bool FocusById(const std::string& id);     // the control the keys can reach; false: none
     void ReturnToAddon(const std::string& id);  // back from arranging its panels, the keys on what opened that
     const std::string& OpenAddonPageForTest() const { return addon_page_; }
@@ -1236,6 +1242,7 @@ private:
     // fetch in flight; rows that miss it set `game_icons_skipped_`, and its reply rebuilds the page
     // so they are asked for then.
     std::map<std::pair<std::wstring, UINT>, std::shared_ptr<const FileIcon>> game_icons_;
+    std::string  addon_ask_;  // OpenMissingSetting's add-on, until shown
     std::vector<std::wstring> missing_addon_icons_;  // what the Add-ons page being built still has to load
     std::map<std::wstring, double> addon_icon_times_;  // each picture's `icon_time` in the last reply naming it
     std::set<std::wstring> outdated_icons_;  // changed since the fetch in flight began: its copy is dropped

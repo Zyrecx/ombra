@@ -825,7 +825,9 @@ void OverlayHost::ActivateScreen(ActiveScreen screen) {
     if (screen == ActiveScreen::Hud && client_) HoldPanels();
     ClearHeaderFocus();
     ClearScreenFocus();
-    if (in_key_down_) FocusAfterSwitch(from);
+    // A clip about to open again takes the keys itself.
+    if (in_key_down_ && !(screen == ActiveScreen::Clips && !clip_left_.empty())) FocusAfterSwitch(from);
+    if (screen != ActiveScreen::Settings) clip_left_.clear();
 }
 
 bool OverlayHost::ClipFullScreen() const {
@@ -1136,6 +1138,13 @@ void OverlayHost::OpenNotificationSettings() {
     SwitchScreen(ActiveScreen::Settings);
 }
 
+void OverlayHost::OpenAddonSetting(const std::string& addon, const std::wstring& clip) {
+    settings_screen_->OpenMissingSetting(addon);
+    SwitchScreen(ActiveScreen::Settings);
+    settings_screen_->ShowMissingSetting();  // after: switching takes the keys off everything
+    clip_left_ = clip;
+}
+
 void OverlayHost::ArrangeAddon(const std::string& addon, const std::wstring& name) {
     hud_pick_.emplace(addon, name);
     SwitchScreen(ActiveScreen::Hud);
@@ -1148,6 +1157,7 @@ void OverlayHost::LeaveHud() {
 }
 
 void OverlayHost::BackFromSettings() {
+    if (active_screen_ == ActiveScreen::Settings && !clip_left_.empty()) return SwitchScreen(ActiveScreen::Clips);
     // With the engine gone the HUD editor can't open: only edits are worth staying for.
     const bool hud = active_screen_ == ActiveScreen::Settings && hud_left_ && (hud_left_->dirty || (client_ && client_->Connected()));
     SwitchScreen(hud ? ActiveScreen::Hud : ActiveScreen::Home);
@@ -1259,8 +1269,9 @@ void OverlayHost::SwitchScreen(ActiveScreen screen) {
         });
         return;
     }
+    const std::wstring clip = clip_left_;  // ActivateScreen forgets it
     ActivateScreen(screen);
-    if (screen == ActiveScreen::Clips && clips_screen_ && home_screen_) clips_screen_->Open(home_screen_->OutputFolder());
+    if (screen == ActiveScreen::Clips && clips_screen_ && home_screen_) clips_screen_->Open(home_screen_->OutputFolder(), clip);
     if (screen == ActiveScreen::Setup && setup_screen_) setup_screen_->Open(nullptr, nullptr);
 
     // Settings can change values (buffer.seconds, hotkeys, ...) that Home displays -- Home only
@@ -3139,6 +3150,7 @@ void OverlayHost::Hide() {
     cursor_ = CursorKind::Arrow;
     if (hud_screen_) hud_screen_->Close();
     hud_left_.reset();
+    clip_left_.clear();
     hud_from_.clear();
     panels_hold_.reset();
     panel_pointer_.Leave();
@@ -3534,7 +3546,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     RenderFrame();
                     return 0;
                 }
-                if (hud_left_) {
+                if (hud_left_ || !clip_left_.empty()) {
                     BackFromSettings();
                     return 0;
                 }

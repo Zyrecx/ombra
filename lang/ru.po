@@ -1242,6 +1242,7 @@ msgstr "{0} ГБ"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/ui/widget.cpp
 msgid "{0} MB"
@@ -1645,6 +1646,11 @@ msgid "Custom"
 msgstr "Своё"
 
 #: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/screens.cpp
+msgid "MB"
+msgstr "МБ"
+
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "New clip"
 msgstr "Новый клип"
 
@@ -1669,10 +1675,6 @@ msgstr "Запуск…"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Working on another clip"
 msgstr "Занято другим клипом"
-
-#: src/ombra-ui/clips_sidebar.cpp
-msgid "Ready"
-msgstr "Готово к запуску"
 
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Leave this track out"
@@ -2893,10 +2895,6 @@ msgid_plural "{0} sources"
 msgstr[0] "{0} источник"
 msgstr[1] "{0} источника"
 msgstr[2] "{0} источников"
-
-#: src/ombra-ui/screens.cpp
-msgid "MB"
-msgstr "МБ"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp
@@ -5203,24 +5201,5 @@ msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
 
-#~ msgid "Save trimmed"
-#~ msgstr "Сохранить обрезку"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "The {0} track's audio can't be joined across a deleted part. Switch it off first."
-#~ msgstr "Звук дорожки «{0}» нельзя соединить через удалённую часть. Сначала отключите её."
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "The trimmed clip takes the name {0}. The original goes to the Recycle Bin."
-#~ msgstr "Обрезанный клип получит имя {0}. Оригинал отправится в корзину."
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "Save without {0}"
-#~ msgstr "Сохранить без: {0}"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "Save without {0} track"
-#~ msgid_plural "Save without {0} tracks"
-#~ msgstr[0] "Сохранить без {0} дорожки"
-#~ msgstr[1] "Сохранить без {0} дорожек"
-#~ msgstr[2] "Сохранить без {0} дорожек"
+#~ msgid "Ready"
+#~ msgstr "Готово к запуску"

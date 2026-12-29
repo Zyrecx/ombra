@@ -91,9 +91,9 @@
 //   fixture export PCT: the open clip shows a frame-exact save at PCT%
 //   fixture addonrun N PCT|- ["TEXT"]: the grid's first N clips show add-on runs (the first at
 //                    PCT% with TEXT, the rest without progress)
-//   fixture addonactions [plain]: the tile menu's Add-ons submenu lists sample add-ons (one ready, one
+//   fixture addonactions [plain|long|few]: the tile menu's Add-ons submenu lists sample add-ons (one ready, one
 //                    needing a setting, one turned off, one crashed, one outdated), the first three
-//                    with a picture (plain: none)
+//                    with a picture (plain: none; long: the first with names too long; few: two, both ready)
 //   fixture av1: this PC encodes AV1 (a file size then offers the format)
 //   fixture markers [few]: the open clip gets a sample match's markers (few: two)
 //   fixture sent [empty]: nine made-up records of what was sent (every kind; failed, unconfirmed)
@@ -625,9 +625,13 @@ private:
                     list[0].name = L"An add-on whose name is far too long for one line of the column";
                     list[0].actions[0].second = L"An action whose title is also too long for its button here";
                 }
+                if (arg(2) == "few") {  // two that can start
+                    list.resize(2);
+                    list[1].state = "ready";
+                }
                 list[0].icon = L"sample:full";
                 list[1].icon = L"sample:dark";
-                list[2].icon = L"sample:white";
+                if (list.size() > 2) list[2].icon = L"sample:white";
                 std::vector<FileIcon> pictures;
                 if (arg(2) != "plain")
                     for (const auto& a : list)

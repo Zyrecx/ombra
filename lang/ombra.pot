@@ -1228,6 +1228,7 @@ msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/ui/widget.cpp
 msgid "{0} MB"
@@ -1629,6 +1630,11 @@ msgid "Custom"
 msgstr ""
 
 #: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/screens.cpp
+msgid "MB"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "New clip"
 msgstr ""
 
@@ -1652,10 +1658,6 @@ msgstr ""
 
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Working on another clip"
-msgstr ""
-
-#: src/ombra-ui/clips_sidebar.cpp
-msgid "Ready"
 msgstr ""
 
 #: src/ombra-ui/clips_sidebar.cpp
@@ -2865,10 +2867,6 @@ msgid "{0} source"
 msgid_plural "{0} sources"
 msgstr[0] ""
 msgstr[1] ""
-
-#: src/ombra-ui/screens.cpp
-msgid "MB"
-msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp

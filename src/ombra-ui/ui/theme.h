@@ -122,6 +122,7 @@ struct Sizes {
     float icon() const  { return 14; }
     float glyph() const { return 10; }
     float app_icon() const { return 28; }  // a program's own icon before a list item (a game)
+    float app_icon_sm() const { return 20; }  // an add-on's, before a one-line heading
     bool pill = false;  // ui.corners=round: controls are pills
     float radius_inner() const   { return 4.0f * corners; }  // keycaps, marks inside a control
     float radius_control() const { return 6.0f * corners; }

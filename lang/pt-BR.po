@@ -1228,6 +1228,7 @@ msgstr "{0} GB"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/ui/widget.cpp
 msgid "{0} MB"
@@ -1629,6 +1630,11 @@ msgid "Custom"
 msgstr "Personalizada"
 
 #: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/screens.cpp
+msgid "MB"
+msgstr "MB"
+
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "New clip"
 msgstr "Novo clipe"
 
@@ -1653,10 +1659,6 @@ msgstr "Iniciando…"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Working on another clip"
 msgstr "Trabalhando em outro clipe"
-
-#: src/ombra-ui/clips_sidebar.cpp
-msgid "Ready"
-msgstr "Pronto"
 
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Leave this track out"
@@ -2873,10 +2875,6 @@ msgid "{0} source"
 msgid_plural "{0} sources"
 msgstr[0] "{0} fonte"
 msgstr[1] "{0} fontes"
-
-#: src/ombra-ui/screens.cpp
-msgid "MB"
-msgstr "MB"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/screens.cpp
@@ -5177,23 +5175,5 @@ msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
 
-#~ msgid "Save trimmed"
-#~ msgstr "Salvar cortado"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "The {0} track's audio can't be joined across a deleted part. Switch it off first."
-#~ msgstr "O áudio da faixa {0} não pode ser unido por cima de uma parte excluída. Desative-a primeiro."
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "The trimmed clip takes the name {0}. The original goes to the Recycle Bin."
-#~ msgstr "O clipe cortado fica com o nome {0}. O original vai para a Lixeira."
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "Save without {0}"
-#~ msgstr "Salvar sem {0}"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#~ msgid "Save without {0} track"
-#~ msgid_plural "Save without {0} tracks"
-#~ msgstr[0] "Salvar sem {0} faixa"
-#~ msgstr[1] "Salvar sem {0} faixas"
+#~ msgid "Ready"
+#~ msgstr "Pronto"

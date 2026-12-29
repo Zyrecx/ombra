@@ -373,9 +373,10 @@ std::vector<Control*> ClipsScreen::Buttons() {
 
 // ---- list ----------------------------------------------------------------------------------
 
-void ClipsScreen::Open(const std::wstring& root) {
+void ClipsScreen::Open(const std::wstring& root, const std::wstring& clip) {
     const ombra::InstancePaths& inst = ombra::Instance();
     root_ = inst.isolated ? inst.data_dir + L"\\clips" : root;
+    reopen_ = clip;
     selected_ = -1;
     scroll_y_ = 0.0f;
     edits_.Load();
@@ -688,6 +689,7 @@ void ClipsScreen::DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1
 
 void ClipsScreen::Leave() {
     pointer_.reset();
+    reopen_.clear();
     CloseClip();
     if (host_) host_->SetFrameTimer(false);
 }
@@ -778,6 +780,12 @@ void ClipsScreen::LoadList() {
             std::vector<std::wstring> paths;
             for (const auto& c : clips_) paths.push_back(c.path);
             LoadDetails(gen, std::move(paths));
+            const std::wstring again = std::exchange(reopen_, {});
+            for (size_t i = 0; !again.empty() && selected_ < 0 && i < clips_.size(); ++i)
+                if (_wcsicmp(clips_[i].path.c_str(), again.c_str()) == 0) {
+                    OpenClip(static_cast<int>(i));
+                    break;
+                }
             host_->RequestRepaint();
         });
     });
@@ -3073,14 +3081,14 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
         if (PointerHidden()) break;  // none is drawn
         if (b->OnMouseDown(pt)) return true;
     }
+    if (addon_bar_.Press(pt, addon_scroll_)) {  // first: it lies in the sidebar's margin
+        if (host_) host_->RequestRepaint();
+        return true;
+    }
     if (PointIn(addon_view_, pt)) {
         for (Control* b : SidebarControls())
             if (b->OnMouseDown(pt)) return true;
         return false;
-    }
-    if (addon_bar_.Press(pt, addon_scroll_)) {
-        if (host_) host_->RequestRepaint();
-        return true;
     }
     if (!PlayerReady()) return false;
     const Hit h = HitAt(pt);

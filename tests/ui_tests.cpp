@@ -8790,6 +8790,69 @@ TEST_CASE("clips: an edit, a reset and its undo move nothing in the player's row
     }
 }
 
+TEST_CASE("clips: an add-on that needs a setting links to it, and Back returns to the clip") {
+    const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 30; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(folder + L"\\Desktop 2026-10-19 10-00-00.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    REQUIRE(ombra::MuxWriteMp4(folder + L"\\Desktop 2026-10-19 11-00-00.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    OverlayHost host;
+    REQUIRE(host.StartHeadless(1920, 1080, 1.0f, nullptr));
+    host.SwitchScreen(ActiveScreen::Clips);
+    ClipsScreen* clips = host.GetClipsScreen();
+    const auto wait = [](const std::function<bool()>& done) {  // the list comes from a worker
+        for (int i = 0; i < 500 && !done(); ++i) {
+            MSG m;
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+            Sleep(10);
+        }
+        return done();
+    };
+    REQUIRE(wait([&] { return clips->ClipCount() >= 2; }));
+    clips->OpenClipForTest(1);
+    const std::wstring open = clips->OpenPathForTest();
+    clips->SetAddonActionsForTest({{"a.blur", L"Motion blur", {{"blur", L"Blur motion"}}, "ready"},
+                                   {"clip-uploader", L"Clip uploader", {{"up", L"Upload"}}, "needs_setting"},
+                                   {"a.off", L"Off", {{"go", L"Go"}}, "off"}});
+    host.RenderForDriver();
+    const std::vector<ButtonControl*> buttons = clips->AddonButtonsForTest();
+    REQUIRE(buttons.size() == 3);
+    CHECK(buttons[0]->visible);
+    CHECK_FALSE(buttons[1]->visible);
+    CHECK_FALSE(buttons[2]->visible);
+    CHECK_FALSE(clips->AddonSettingForTest(0).visible);
+    CHECK_FALSE(clips->AddonSettingForTest(2).visible);
+    REQUIRE(clips->AddonSettingForTest(1).visible);
+
+    clips->AddonSettingForTest(1).on_click();
+    CHECK(host.ActiveScreenForTest() == ActiveScreen::Settings);
+    SettingsScreen* settings = host.GetSettingsScreen();
+    settings->SeedAddonsForSnapshot();  // the list, in after the page
+    host.RenderForDriver();
+    CHECK(settings->OpenAddonPageForTest() == "clip-uploader");
+    const auto focused = [&] {
+        for (const Control* c : settings->KeyStopsForTest())
+            if (c->focused) return c->id;
+        return std::string();
+    };
+    CHECK(focused() == "addon:clip-uploader:channel_key");
+
+    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);  // out of the field
+    CHECK(host.ActiveScreenForTest() == ActiveScreen::Settings);
+    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    CHECK(host.ActiveScreenForTest() == ActiveScreen::Clips);
+    CHECK(wait([&] { return clips->OpenPathForTest() == open; }));
+    // Again with the list already in, and a key that acts on the clip, not on the header's Back.
+    host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, 0);
+    CHECK(clips->OpenPathForTest() == open);
+    host.OpenAddonSetting("clip-uploader", open);
+    CHECK(settings->OpenAddonPageForTest() == "clip-uploader");
+    CHECK(focused() == "addon:clip-uploader:channel_key");
+    host.SwitchScreen(ActiveScreen::Home);
+}
+
 TEST_CASE("clips: add-ons in the sidebar leave the video its size, and a run moves nothing") {
     const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
     CreateDirectoryW(folder.c_str(), nullptr);

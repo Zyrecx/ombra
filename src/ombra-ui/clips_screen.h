@@ -118,7 +118,7 @@ public:
     ~ClipsScreen();
 
     // Entering the screen: lists `root` (output.root, expanded) again, back on the grid.
-    void Open(const std::wstring& root);
+    void Open(const std::wstring& root, const std::wstring& clip = {});  // `clip`: opened again once listed
     // Leaving it (another screen, or the overlay hiding): stops playback, unloads the clip.
     void Leave();
     // Before the overlay's D3D11 device goes away.
@@ -211,6 +211,7 @@ public:
     }
     IconButtonControl& RunCancelForTest(size_t run) { return *run_cancel_btns_[run]; }
     IconButtonControl& AddonCancelForTest(size_t row) { return addon_rows_[row]->cancel; }
+    LinkControl& AddonSettingForTest(size_t row) { return addon_rows_[row]->setting; }
     bool DeleteEnabledForTest() const { return delete_btn_.enabled; }
     void DeleteOpenForTest() { if (selected_ >= 0) DeleteClip(clips_[selected_].path); }
     std::pair<int, int> PlaceForTest() const { return {place_.at, place_.count}; }
@@ -304,6 +305,7 @@ private:
     void CancelRun(const ClipAddonRun& run, bool only_this);  // only_this: the clips waiting for it still run
     // The Add-ons submenu's list, asked on entering and after a run ends (a crash may turn one off).
     void RequestAddonActions();
+    std::wstring reopen_;  // opened once the list is in
     void StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path);
     void DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run, size_t slot);
     void OpenClip(int index);
@@ -447,6 +449,7 @@ private:
         std::vector<std::string> ids;  // per button
         std::vector<std::unique_ptr<ButtonControl>> buttons;
         IconButtonControl        cancel;
+        LinkControl              setting;      // in the note's place while it needs one: opens it
         PictureBox               picture;
         std::wstring             name, note;   // note: why it can't start, or what it is doing
         bool                     usable = true;

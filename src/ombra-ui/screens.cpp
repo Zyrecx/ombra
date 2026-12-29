@@ -1538,6 +1538,7 @@ SettingsScreen::SettingsScreen(ScreenHost* host) : host_(host) {
 
 void SettingsScreen::ShowPage(int rail, int subtab) {
     if (rail < 0 || rail >= kRailCount) return;
+    addon_ask_.clear();
     const auto& tabs = kSettingsPages[rail].tabs;
     if (rail != rail_.selected || subtab != subtab_[static_cast<size_t>(rail)]) theme_gallery_open_ = false;
     const bool left_rail = rail != rail_.selected;
@@ -1897,6 +1898,7 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
     ++addons_generation_;
     addons_.clear();
     addon_page_.clear();
+    addon_ask_.clear();
     addon_switches_.clear();
     addon_updates_.clear();
     addon_action_error_.clear();
