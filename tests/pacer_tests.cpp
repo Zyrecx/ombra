@@ -289,6 +289,9 @@ TEST_CASE("auto preset: steps faster only when the slow tail uses most of a fram
     CHECK_FALSE(EncoderOverBudget(EncodeWindow(400, 8.0, 5, 15.0), 60));    // 1% tail: a hitch, not load
     CHECK_FALSE(EncoderOverBudget(EncodeWindow(30, 15.0), 60));             // too little footage
     CHECK_FALSE(EncoderOverBudget(EncodeWindow(400, 15.0), 0));             // no rate, no verdict
+    // Too slow for even half the frames: fewer encodes, but they fill the window.
+    CHECK(EncoderOverBudget(EncodeWindow(150, 40.0), 60));
+    CHECK_FALSE(EncoderOverBudget(EncodeWindow(100, 2.0, 1, 5000.0), 60));  // one long stall, not load
     // 30 fps: the same 15 ms encodes are comfortable.
     CHECK_FALSE(EncoderOverBudget(EncodeWindow(200, 15.0), 30));
 }

@@ -4,6 +4,8 @@
 
 #include "ombra/latency.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 namespace ombra {
@@ -16,12 +18,16 @@ constexpr double kPresetSlowQuantile = 0.95;
 constexpr double kPresetWindowSeconds = 6.0;
 
 // Whether `window` (counters since the last reset) shows an encoder that can't keep up at `fps`.
-// Frames the pacer repeated (duplicates) carry no encode, so they are not counted.
+// Footage is the time its encodes cover, a frame period each or longer if the encode took longer: an
+// encoder too slow for even half the frames has few encodes, and is the one that most needs a verdict.
 inline bool EncoderOverBudget(const TickCounters& window, double fps) {
     if (fps <= 0) return false;
-    const uint64_t encoded = window.encode.Total();
-    if (encoded < static_cast<uint64_t>(fps * kPresetWindowSeconds * 0.5)) return false;
-    return window.encode.Percentile(kPresetSlowQuantile) > 1000.0 / fps * kPresetBudgetShare;
+    const double period_ms = 1000.0 / fps;
+    double covered_ms = 0;
+    for (size_t i = 0; i < LatencyHistogram::kBucketCount; ++i)
+        covered_ms += static_cast<double>(window.encode.counts[i]) * std::max(period_ms, LatencyHistogram::EdgeMs(i));
+    if (covered_ms < kPresetWindowSeconds * 1000.0 * 0.5) return false;
+    return window.encode.Percentile(kPresetSlowQuantile) > period_ms * kPresetBudgetShare;
 }
 
 // Auto only speeds up, after two over-budget windows in a row (the supervisor's); a slower preset

@@ -834,13 +834,13 @@ TEST_CASE("gpu: an encoder that can't change its preset live is reopened at the 
 }
 
 namespace {
-// The real encoder, made slow at p4 and slower: each of those frames takes 15 ms more, past the
+// The real encoder, made slow at p4 and slower: each of those frames takes `extra` more, past the
 // 13.3 ms Auto allows at 60 fps (auto_preset.h). A GPU that can't keep up, without a game.
 class SlowPresetEncoder final : public IVideoEncoder {
 public:
     static constexpr int kFirstSlowPreset = 4;
-    SlowPresetEncoder(std::unique_ptr<IVideoEncoder> inner, std::atomic<int>& live_changes)
-        : inner_(std::move(inner)), live_changes_(live_changes) {}
+    SlowPresetEncoder(std::unique_ptr<IVideoEncoder> inner, std::atomic<int>& live_changes, std::chrono::milliseconds extra)
+        : inner_(std::move(inner)), live_changes_(live_changes), extra_(extra) {}
     bool Open(ID3D11Device* d, uint32_t w, uint32_t h, uint32_t fps, uint32_t kbps, uint32_t key, const EncoderOptions& o) override {
         preset_.store(PresetIndex(o.preset));
         return inner_->Open(d, w, h, fps, kbps, key, o);
@@ -855,7 +855,7 @@ public:
         return r;
     }
     AccessUnit EncodeSlot(uint32_t a, uint32_t b, uint32_t c, uint64_t d) override {
-        if (preset_.load() >= kFirstSlowPreset) std::this_thread::sleep_for(15ms);
+        if (preset_.load() >= kFirstSlowPreset) std::this_thread::sleep_for(extra_);
         return inner_->EncodeSlot(a, b, c, d);
     }
     VideoCodec                  Codec() const override { return inner_->Codec(); }
@@ -871,6 +871,7 @@ public:
 private:
     std::unique_ptr<IVideoEncoder> inner_;
     std::atomic<int>&              live_changes_;
+    const std::chrono::milliseconds extra_;
     std::atomic<int>               preset_{0};
 };
 
@@ -890,11 +891,13 @@ const JsonValue* PresetSlowCondition(const JsonValue& status) {
 TEST_CASE("gpu: a slow preset is reported, and Auto steps it faster live" * doctest::test_suite("gpu")) {
     EncoderBackend want = EncoderBackend::Nvenc;
     EncoderOptions opts;
+    std::chrono::milliseconds extra = 15ms;
     SUBCASE("nvidia") { opts.adapter = "nvidia"; }
     SUBCASE("amd") {
         SetAmfAdapterCaps(AllAmdH264Caps());  // in-process: see gpu_encode_tests.cpp's AmdAdapter()
         opts.adapter = "amd";
         want = EncoderBackend::Amf;
+        extra = 40ms;  // too slow for even half the frames
     }
     opts.preset = "p6";
     std::atomic<int> live_changes{0};
@@ -902,7 +905,7 @@ TEST_CASE("gpu: a slow preset is reported, and Auto steps it faster live" * doct
     BufferController controller(&rig.supervisor);
     rig.ctx.controller = &controller;
     rig.supervisor.SetEncoderFactory([&](EncoderBackend b) -> std::unique_ptr<IVideoEncoder> {
-        return std::make_unique<SlowPresetEncoder>(CreateVideoEncoder(b), live_changes);
+        return std::make_unique<SlowPresetEncoder>(CreateVideoEncoder(b), live_changes, extra);
     });
     rig.Start();
     if (rig.supervisor.CurrentEncodeAdapter().backend != want) {
