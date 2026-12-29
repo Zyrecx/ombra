@@ -25,7 +25,7 @@ public:
     bool pressed = false;
     bool focus_visible = false;  // keyboard focus: draws the ring (a click focuses without one)
     int variant = 0;             // A/B candidates on the gallery --choices sheet; 0 = current pick
-    std::wstring tooltip;        // shown while hovered, anchored above the control
+    std::wstring tooltip;        // shown while hovered, anchored above the control; "text\tkey" draws the key as a keycap
     bool OnMouseDown(D2D1_POINT_2F pt) override;
     bool OnMouseUp(D2D1_POINT_2F pt) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override { return HitTest(pt) ? CursorKind::Hand : CursorKind::Arrow; }
@@ -69,6 +69,7 @@ public:
     // The other faces it takes (Check now -> Cancel while it runs): it is as wide as the widest,
     // so a change of face doesn't move it or its neighbours.
     std::vector<std::pair<std::wstring, IconType>> also;
+    bool trim = false;  // its box is narrower than its label may be: "…"
     std::function<void()> on_click;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
@@ -106,6 +107,7 @@ public:
     enum class Glyph { More, Remove, Add, Reset, Icon };
     Glyph glyph = Glyph::More;
     IconType icon = IconType::None;
+    std::wstring label;  // after the icon, in a toolbar with room for it; its owner sizes the box
     std::function<void()> on_click;
     bool ring_inside = false;  // on a plate too tight for the focus ring outside it (the header)
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
@@ -121,6 +123,7 @@ public:
     std::vector<std::wstring> options;
     int selected = 0;
     int hovered_index = -1;   // set by OnMouseMove; a gallery may set it directly
+    bool fill = false;        // as wide as its bounds
     std::function<void(int)> on_change;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
@@ -157,6 +160,30 @@ private:
     float gap_ = 8.0f; // px between tiles
     float TileHeight(const Theme& t, int i, float tile_w, float s) const;  // px, for a tile `tile_w` px wide
     D2D1_RECT_F TileRect(int i) const;
+    int IndexAt(D2D1_POINT_2F pt) const;
+    void Pick(int i);
+};
+
+// One of a few, as equal tiles: an outline of a picture's shape over its name, or a name and a
+// short line. Both wrap; every tile takes the tallest one's height. Click picks; Left/Right step.
+class ChoiceTilesControl : public Control {
+public:
+    std::vector<std::wstring> options;
+    std::vector<std::wstring> lines;  // one per option, under its name; may be shorter
+    std::vector<float> shapes;        // one per option: width / height of the outline, 0 = corners only (any shape)
+    int selected = 0;
+    int hovered_index = -1;
+    std::function<void(int)> on_change;
+    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnKeyDown(UINT vk) override;
+    D2D1_RECT_F TileRect(int i) const;
+protected:
+    void Press(D2D1_POINT_2F pt) override;
+private:
+    float gap_ = 4.0f;  // px between tiles
+    float NameHeight(const Theme& t, float tile_w, float s) const;  // the tallest name's
     int IndexAt(D2D1_POINT_2F pt) const;
     void Pick(int i);
 };
@@ -428,6 +455,7 @@ public:
     std::wstring suffix;             // after the number ("%")
     std::optional<double> mark;      // a value to find back to: a tick under it, where a drag catches
     bool live = false;               // on_change during a drag too, not only at its end
+    bool plain = false;              // the track alone, as wide as the bounds: its value is shown elsewhere
     std::function<void(double)> on_change;
     std::wstring Format(double v) const;
     double Snap(double v) const;  // clamped to min..max, on the step, rounded to the step's places

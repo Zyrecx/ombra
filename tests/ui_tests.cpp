@@ -31,6 +31,7 @@
 #include "support/h264_fixture.h"
 #include "support/test_env.h"
 #include "ombra/clip_file.h"
+#include "ombra/clip_ops.h"
 #include "ombra/config.h"
 #include "ombra/displays_down.h"
 #include "ombra/mux.h"
@@ -7339,8 +7340,8 @@ TEST_CASE("clips: a marker jump always moves, compared as frames") {
 
 // Every shortcut is dispatched from the one table the shortcuts list draws from.
 TEST_CASE("clips: the shortcut table has one action per key") {
-    std::set<UINT> keys;
-    for (size_t i = 0; i < kClipShortcutCount; ++i) CHECK(keys.insert(kClipShortcuts[i].vk).second);
+    std::set<std::pair<UINT, bool>> keys;
+    for (size_t i = 0; i < kClipShortcutCount; ++i) CHECK(keys.insert({kClipShortcuts[i].vk, kClipShortcuts[i].ctrl}).second);
 }
 
 // Replace: the trim takes the original's name and times; the original goes (here, in the sandbox,
@@ -7380,9 +7381,9 @@ TEST_CASE("clips: the grid sorts without moving the list underneath") {
     for (const std::wstring& p : made) DeleteFileW(p.c_str());
 }
 
-// An add-on run (addon_runs) holds its clip's tile: the tile doesn't open, the grid polls while
-// it shows, and the run's end relists, so the clip it made appears.
-TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists the new clip") {
+// An add-on run (addon_runs) shows on its clip's tile, which still opens; the screen polls while it
+// shows, and the run's end relists, so the clip it made appears.
+TEST_CASE("clips: a clip an add-on is working on opens, and its end lists the new clip") {
     const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
     CreateDirectoryW(sandbox.c_str(), nullptr);
     const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
@@ -7431,8 +7432,8 @@ TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists t
     const auto pos = std::find(grid.begin(), grid.end(), std::filesystem::path(src).filename().wstring());
     REQUIRE(pos != grid.end());
     clips.OnMouseDown(clips.TileCenterForTest(static_cast<int>(pos - grid.begin())));
-    CHECK_FALSE(clips.PlayerOpen());
-    host.asked.clear();  // the click offered to stop the add-on, and the host says yes to every question
+    CHECK(clips.OpenPathForTest() == src);
+    host.asked.clear();
 
     // The run ends having written a clip: the next poll sees it gone and lists the new file.
     const size_t before = clips.ClipCount();
@@ -7443,23 +7444,23 @@ TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists t
     CHECK(polls() == 1);
     CHECK(host.asked.back() == "addon_clip_actions");  // a run's end may have turned its add-on off
     CHECK(clips.ClipCount() == before + 1);
+    CHECK(clips.OpenPathForTest() == src);  // the open clip stays open
+    clips.CloseClip();
     // A cancel sent holds off a second for that run only: the add-on's next clip can be stopped too.
     {
         const std::vector<std::string> asked = host.asked;
-        const auto click = [&](const std::wstring& path) {
-            const std::vector<std::wstring> names = clips.GridNamesForTest(0);
-            const auto at = std::find(names.begin(), names.end(), std::filesystem::path(path).filename().wstring());
-            REQUIRE(at != names.end());
-            clips.OnMouseDown(clips.TileCenterForTest(static_cast<int>(at - names.begin())));
+        const auto press_x = [&] {  // the host says yes to every question
+            IconButtonControl& x = clips.RunCancelForTest(0);
+            if (x.enabled) x.on_click();
             return std::count(host.asked.begin(), host.asked.end(), "addon_cancel");
         };
         host.running = src;
         clips.OnStatusTick();
-        CHECK(click(src) == 1);
-        CHECK(click(src) == 1);
+        CHECK(press_x() == 1);
+        CHECK(press_x() == 1);
         host.running = made;
         clips.OnStatusTick();
-        CHECK(click(made) == 2);
+        CHECK(press_x() == 2);
         host.running.clear();
         clips.OnStatusTick();
         host.asked = asked;
@@ -7473,7 +7474,7 @@ TEST_CASE("clips: a clip an add-on is working on stays shut, and its end lists t
     clips.OnMouseDown(clips.TileCenterForTest(0));
     CHECK(clips.PlayerOpen());  // nothing holds a tile now
     clips.OnStatusTick();
-    CHECK(polls() == 2);  // not polled behind an open clip
+    CHECK(polls() == 3);  // also with a clip open: its column shows them
     clips.Leave();
     DeleteFileW(quick.c_str());
     DeleteFileW(made.c_str());
@@ -7623,7 +7624,7 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     DeleteFileW(taken.c_str());
     clips.Open(L"");
 
-    // An add-on working on the clip: it can't be played, renamed or deleted from the menu.
+    // An add-on working on the clip: it plays, but isn't renamed or deleted from the menu.
     ClipAddonRun run;
     run.addon = "test.blur";
     run.path = b;
@@ -7636,10 +7637,16 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
         clips.OnContextMenu(clips.TileCenterForTest(static_cast<int>(pos - now.begin())));
     }
     REQUIRE(host.menu_count == 6);
-    CHECK_FALSE(host.menu_items[row(L"Play")].enabled);
+    CHECK(host.menu_items[row(L"Play")].enabled);
     CHECK_FALSE(host.menu_items[row(L"Rename")].enabled);
     CHECK_FALSE(host.menu_items[row(L"Delete")].enabled);
     CHECK(host.menu_items[row(L"Show in folder")].enabled);
+    {
+        const ombra::ClipBusyLock lock(b);  // as the engine holds it
+        host.menu_pick(row(L"Play"), -1);
+        CHECK(clips.OpenPathForTest() == b);
+        clips.CloseClip();
+    }
     clips.SetAddonRunsForTest({});
     clips.Leave();
     DeleteFileW(a.c_str());
@@ -7803,10 +7810,11 @@ TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on t
     open_menu();
     CHECK_FALSE(host.menu_items[row(L"Add-ons")].children[1].enabled);
     CHECK(host.menu_items[row(L"Add-ons")].children[1].detail == L"42%");
-    // A click on its tile doesn't open it: it asks whether to stop the add-on (the host says yes).
+    // Its tile's ✕ asks whether to stop the add-on (the host says yes).
+    const auto press_x = [&] { clips.RunCancelForTest(0).on_click(); };
     {
         const int asked = host.modal_count;
-        clips.OnMouseDown(clips.TileCenterForTest(0));
+        press_x();
         CHECK(host.modal_count == asked + 1);
         CHECK(host.last_modal_buttons.confirm == L"Stop it");
         REQUIRE(host.cancels.size() == 1);
@@ -7821,7 +7829,7 @@ TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on t
             queued.more_wait    = true;
             clips.SetAddonRunsForTest({queued});
         };
-        clips.OnMouseDown(clips.TileCenterForTest(0));
+        press_x();
         host.while_modal_open = nullptr;
         CHECK(host.last_modal_note.empty());
         REQUIRE(host.cancels.size() == 2);
@@ -7830,7 +7838,7 @@ TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on t
         clips.SetAddonRunsForTest({});
         run.more_wait = true;
         clips.SetAddonRunsForTest({run});
-        clips.OnMouseDown(clips.TileCenterForTest(0));
+        press_x();
         CHECK_FALSE(host.last_modal_note.empty());
         CHECK(host.cancels.size() == 3);
         CHECK(host.cancel_paths.back().empty());
@@ -7839,15 +7847,50 @@ TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on t
         next.path = sandbox + L"\\elsewhere.mp4";
         host.while_modal_open = [&] { clips.SetAddonRunsForTest({next}); };
         clips.SetAddonRunsForTest({run});
-        clips.OnMouseDown(clips.TileCenterForTest(0));
+        press_x();
         CHECK(host.cancels.size() == 4);
         CHECK(host.cancel_paths.back().empty());
         // Without any waiting, the run it's on now was started apart from the question: left alone.
         run.more_wait = false;
         clips.SetAddonRunsForTest({run});
-        clips.OnMouseDown(clips.TileCenterForTest(0));
+        press_x();
         CHECK(host.cancels.size() == 4);
         host.while_modal_open = nullptr;
+    }
+    // A click on its tile opens it, and the column's ✕ asks the same.
+    clips.SetAddonRunsForTest({});
+    clips.SetAddonRunsForTest({run});
+    {
+        const ombra::ClipBusyLock lock(clip);
+        const int asked = host.modal_count;
+        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.OnMouseDown(clips.TileCenterForTest(0));
+        REQUIRE(clips.OpenPathForTest() == clip);
+        CHECK(host.modal_count == asked);
+        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        REQUIRE(clips.AddonCancelForTest(0).visible);
+        CHECK_FALSE(clips.AddonButtonsForTest()[0]->visible);  // the progress has its place
+        clips.DeleteOpenForTest();                             // the question's answer finds it in use
+        CHECK(GetFileAttributesW(clip.c_str()) != INVALID_FILE_ATTRIBUTES);
+        CHECK(clips.StatusForTest() == L"The clip is in use");
+        const D2D1_RECT_F x = clips.AddonCancelForTest(0).bounds;
+        const size_t      had = host.cancels.size();
+        clips.OnMouseDown(D2D1::Point2F((x.left + x.right) / 2, (x.top + x.bottom) / 2));
+        CHECK(host.cancels.size() == had + 1);
+        CHECK(host.cancels.back() == "a.blur");
+    }
+    clips.SetAddonRunsForTest({});
+    // Done: its button starts it again, on the open clip.
+    {
+        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        ButtonControl& go = *clips.AddonButtonsForTest()[0];
+        REQUIRE((go.visible && go.enabled));
+        for (size_t i = 1; i < clips.AddonButtonsForTest().size(); ++i) CHECK_FALSE(clips.AddonButtonsForTest()[i]->enabled);
+        const size_t had = host.runs_asked.size();
+        clips.OnMouseDown(D2D1::Point2F((go.bounds.left + go.bounds.right) / 2, (go.bounds.top + go.bounds.bottom) / 2));
+        REQUIRE(host.runs_asked.size() == had + 1);
+        CHECK(ombra::WideFromUtf8(host.runs_asked.back().Find("path")->str) == clip);
+        clips.CloseClip();
     }
     // On another clip: off, "Running".
     run.path = sandbox + L"\\elsewhere.mp4";
@@ -7903,11 +7946,8 @@ TEST_CASE("clips: Replace original swaps in the trim under the original's name a
     REQUIRE(dur > 2.5);
     clips.SetTrimForTest(1.0, 2.0);
     host.modal_count = 0;
-    clips.OpenSaveMenuForTest();
-    REQUIRE(host.dropdown_options.size() == 2);
-    CHECK(host.dropdown_options[0] == L"Save trimmed");
-    CHECK(host.dropdown_options[1] == L"Replace original");
-    host.dropdown_pick(1);
+    CHECK(clips.SaveAsForTest().selected == 0);  // a new clip, unless asked
+    clips.SaveForTest(true);
     CHECK(host.modal_count == 1);  // confirmed (the fake host confirms every modal)
     SetNativeWindowSink(nullptr);
 
@@ -7922,6 +7962,64 @@ TEST_CASE("clips: Replace original swaps in the trim under the original's name a
     CHECK(GetFileAttributesW((sandbox + L"\\Replace 2026-11-06 10-00-00 (trim).mp4").c_str()) == INVALID_FILE_ATTRIBUTES);
     CHECK(std::filesystem::path(clips.OpenPathForTest()).filename() == std::filesystem::path(path).filename());
     CHECK(clips.StatusForTest().rfind(L"Replaced the original", 0) == 0);
+}
+
+TEST_CASE("clips: a save that ends after another clip was opened still updates the grid") {
+    const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(sandbox.c_str(), nullptr);
+    const std::wstring path = sandbox + L"\\Away 2026-12-29 10-00-00.mp4", other = sandbox + L"\\Away 2026-12-29 11-00-00.mp4";
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < fx.aus.size(); ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    for (const std::wstring& p : {path, other}) REQUIRE(ombra::MuxWriteMp4(p, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    DeleteFileW(ombra::ClipEditsPath().c_str());
+
+    struct LateHost : FakeScreenHost {
+        bool late = false;
+        std::vector<std::function<void()>> work;
+        void RunAsync(std::function<void()> fn) override {
+            if (late) work.push_back(std::move(fn));
+            else fn();
+        }
+    } host;
+    ClipsScreen clips(&host);
+    clips.Open(L"");
+    const auto index_of = [&](const std::wstring& p) {
+        for (int i = 0; i < static_cast<int>(clips.ClipCount()); ++i)
+            if (clips.ClipPathForTest(i) == p) return i;
+        return -1;
+    };
+    REQUIRE(index_of(path) >= 0);
+    REQUIRE(index_of(other) >= 0);
+    clips.OpenClipForTest(index_of(path));
+    const double dur = clips.ClipDurationForTest(index_of(path));
+    REQUIRE(dur > 2.5);
+    clips.SetTrimForTest(1.0, 2.0);
+    const size_t before = clips.ClipCount();
+    int pick = 0;
+    bool grid = false, reload = false;
+    SUBCASE("replaced") { pick = 1; }
+    SUBCASE("a new clip") {}
+    SUBCASE("a new clip, back in the grid") { grid = true; }
+    SUBCASE("replaced, the list loaded again and the clip open") { pick = 1; reload = true; }
+    SUBCASE("a new clip, the list loaded again and the clip open") { reload = true; }
+    SetNativeWindowSink([](const std::wstring&) {});
+    host.late = true;
+    clips.SaveForTest(pick == 1);
+    REQUIRE(host.work.size() == 1);
+    host.late = false;
+    if (reload) clips.Open(L"");
+    if (grid) clips.CloseClipForTest();
+    else clips.OpenClipForTest(index_of(reload ? path : other));
+    host.work[0]();
+    SetNativeWindowSink(nullptr);
+
+    CHECK(clips.OpenPathForTest() == (grid ? L"" : reload ? path : other));
+    if (reload && pick) CHECK(clips.EditNowForTest().in == 0.0);  // the new file, without the edit that made it
+    CHECK(clips.ClipCount() == before + (pick ? 0 : 1));
+    CHECK(clips.ClipDurationForTest(index_of(path)) == doctest::Approx(pick ? 1.0 : dur).epsilon(0.05));
+    if (!pick) CHECK(clips.ClipDurationForTest(0) == doctest::Approx(1.0).epsilon(0.05));
+    clips.Leave();
 }
 
 TEST_CASE("clips: an unsaved edit outlives the overlay, and a save, a replace or a new file ends it") {
@@ -7981,14 +8079,102 @@ TEST_CASE("clips: an unsaved edit outlives the overlay, and a save, a replace or
     edit(0.0, dur);  // put back to the whole clip
     CHECK(reopened(path) == whole);
 
+    {  // Reset is an edit like the others: undo takes it back, and an edit after an undo drops the redo.
+        ClipsScreen c(&host);
+        c.Open(L"");
+        c.OpenClipForTest(index_of(c, path));
+        ButtonControl& reset = c.ResetButtonForTest();
+        reset.on_click();  // nothing to reset
+        c.UndoForTest();
+        CHECK(c.EditNowForTest() == whole);
+        c.EditForTest(1.0, 2.0, {});
+        reset.on_click();
+        CHECK(c.EditNowForTest() == whole);
+        CHECK(reopened(path) == whole);
+        c.UndoForTest();
+        CHECK(c.EditNowForTest() == ombra::ClipEdit{1.0, 2.0, {}});
+        CHECK(reopened(path) == ombra::ClipEdit{1.0, 2.0, {}});
+        c.UndoForTest();
+        CHECK(c.EditNowForTest() == whole);
+        CHECK(reopened(path) == whole);
+        c.RedoForTest();
+        CHECK(c.EditNowForTest() == ombra::ClipEdit{1.0, 2.0, {}});
+        c.EditForTest(0.5, 2.0, {});
+        c.RedoForTest();
+        CHECK(c.EditNowForTest() == ombra::ClipEdit{0.5, 2.0, {}});
+        c.EditForTest(0.5, 2.0, {});  // nothing changed: no step
+        c.UndoForTest();
+        CHECK(c.EditNowForTest() == ombra::ClipEdit{1.0, 2.0, {}});
+        reset.on_click();
+        c.OpenClipForTest(index_of(c, path));  // another opening has nothing to take back
+        c.UndoForTest();
+        CHECK(c.EditNowForTest() == whole);
+        c.Leave();
+    }
+    CHECK(reopened(path) == whole);
+
+    {  // Split, delete, restore.
+        ClipsScreen c(&host);
+        c.Open(L"");
+        c.OpenClipForTest(index_of(c, path));
+        c.SetPartRemovedForTest(0, true);
+        CHECK(c.EditNowForTest() == whole);
+        CHECK(!c.StatusForTest().empty());  // split first
+        c.SplitAtForTest(1.0);
+        c.SplitAtForTest(1.05);  // too close
+        c.SplitAtForTest(2.0);
+        CHECK(c.EditNowForTest().splits == std::vector<double>{1.0, 2.0});
+        CHECK(c.KeptForTest() == std::vector<ombra::ClipRange>{{0.0, dur}});  // splits alone cut nothing
+        c.SetPartRemovedForTest(1, true);
+        const std::vector<ombra::ClipRange> two{{0.0, 1.0}, {2.0, dur}};
+        CHECK(c.KeptForTest() == two);
+        CHECK(reopened(path) == c.EditNowForTest());
+        CHECK(reopened(path, false) == c.EditNowForTest());
+        c.StartRangeAtForTest(1.2);  // inside the deleted part: the start is the next kept one's
+        CHECK(c.KeptForTest() == std::vector<ombra::ClipRange>{{2.0, dur}});
+        c.SetPartRemovedForTest(2, true);  // the last one kept
+        CHECK(c.KeptForTest() == std::vector<ombra::ClipRange>{{2.0, dur}});
+        c.UndoForTest();
+        CHECK(c.KeptForTest() == two);
+        c.SetPartRemovedForTest(1, false);
+        CHECK(c.KeptForTest() == std::vector<ombra::ClipRange>{{0.0, dur}});
+        c.ResetButtonForTest().on_click();
+        CHECK(c.EditNowForTest() == whole);
+
+        // A track whose audio can't be joined: no cut while it is on, and it stays off while there is one.
+        c.SetTracksForTest({L"Desktop", L"Mic"});
+        c.SetJoinableForTest({true, false});
+        c.SplitAtForTest(1.0);
+        c.SplitAtForTest(2.0);
+        c.SetPartRemovedForTest(1, true);
+        CHECK(c.KeptForTest().size() == 1);
+        CHECK(c.StatusForTest().find(L"Mic") != std::wstring::npos);
+        c.EditForTest(0.0, dur, {true, false});
+        c.SetPartRemovedForTest(1, true);
+        CHECK(c.KeptForTest().size() == 2);
+        c.SetPartRemovedForTest(1, false);
+        c.SetPartRemovedForTest(0, true);  // one part left: nothing to join
+        c.EditForTest(0.0, dur, {true, true});
+        CHECK(c.KeptForTest().size() == 1);
+        c.SetTrimForTest(2.0, dur);  // the first part is trimmed off instead of deleted
+        c.SetPartRemovedForTest(0, false);
+        c.SetPartRemovedForTest(1, true);
+        REQUIRE(c.KeptForTest().size() == 1);
+        c.StartRangeAtForTest(0.0);  // would bring it back, with a join
+        CHECK(c.KeptForTest().size() == 1);
+        CHECK(c.EditNowForTest().in == 2.0);
+        c.ResetButtonForTest().on_click();
+        c.Leave();
+    }
+    CHECK(reopened(path) == whole);
+
     SetNativeWindowSink([](const std::wstring&) {});
     {
         ClipsScreen c(&host);
         c.Open(L"");
         c.OpenClipForTest(index_of(c, path));
         c.EditForTest(1.0, 2.0, {});
-        c.OpenSaveMenuForTest();
-        host.dropdown_pick(0);  // Save trimmed
+        c.SaveForTest(false);
         CHECK(c.StatusForTest().rfind(L"Saved", 0) == 0);
     }
     CHECK(reopened(path) == whole);
@@ -7998,8 +8184,7 @@ TEST_CASE("clips: an unsaved edit outlives the overlay, and a save, a replace or
         ClipsScreen c(&host);
         c.Open(L"");
         c.OpenClipForTest(index_of(c, path));
-        c.OpenSaveMenuForTest();
-        host.dropdown_pick(1);  // Replace original
+        c.SaveForTest(true);
         CHECK(c.EditNowForTest().in == 0.0);
     }
     SetNativeWindowSink(nullptr);
@@ -8411,6 +8596,493 @@ TEST_CASE("overlay: Esc on a one-button modal acknowledges it") {
     host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(confirmed == 0);
     CHECK(cancelled == 1);
+}
+
+TEST_CASE("clips: the timeline's handles, Restore and menu work with the mouse alone, a drag being one step to undo") {
+    const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const std::wstring path = folder + L"\\Desktop 2026-10-19 10-00-00.mp4";
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 180; ++i) aus.push_back({fx.aus[i % 60].annexb, fx.aus[i % 60].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    DeleteFileW(ombra::ClipEditsPath().c_str());
+
+    const auto mid = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+    SUBCASE("handles and Restore") {
+        OverlayHost host;
+        REQUIRE(host.StartHeadless(1920, 1080, 1.0f, nullptr));
+        host.SwitchScreen(ActiveScreen::Clips);
+        ClipsScreen* clips = host.GetClipsScreen();
+        REQUIRE(clips);
+        for (int i = 0; i < 500 && clips->ClipCount() == 0; ++i) {  // the list comes from a worker
+            MSG m;
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+            Sleep(10);
+        }
+        REQUIRE(clips->ClipCount() >= 1);
+        clips->OpenClipForTest(0);
+        clips->SetPlayingForTest(false);
+        const double dur = clips->EditNowForTest().out;
+        REQUIRE(dur > 2.5);
+        clips->SplitAtForTest(1.0);
+        clips->SplitAtForTest(2.0);
+        clips->SetPartRemovedForTest(1, true);
+        const ombra::ClipEdit cut = clips->EditNowForTest();
+        host.RenderForDriver();
+        const std::vector<D2D1_RECT_F> restore = clips->RestoreButtonsForTest();
+        const D2D1_RECT_F strip = clips->StripForTest();
+        REQUIRE(restore.size() == 1);
+        CHECK(restore[0].left > strip.left + (strip.right - strip.left) * 1.0 / dur);
+        CHECK(restore[0].right < strip.left + (strip.right - strip.left) * 2.0 / dur);
+        CHECK(restore[0].top >= strip.top);
+        CHECK(restore[0].bottom <= strip.bottom);
+
+        // Dragging the start: many moves, one step.
+        D2D1_POINT_2F at = D2D1::Point2F(strip.left - 3.0f, mid(strip).y);
+        REQUIRE(clips->OnMouseDown(at));
+        for (int i = 0; i < 10; ++i) {
+            at.x += 8.0f;
+            clips->OnMouseMove(at);
+        }
+        clips->OnMouseUp(at);
+        CHECK(clips->EditNowForTest().in > 0.0);
+        CHECK(clips->EditNowForTest().out == dur);
+        clips->UndoForTest();
+        CHECK(clips->EditNowForTest() == cut);
+
+        host.RenderForDriver();
+        REQUIRE(clips->OnMouseDown(mid(clips->RestoreButtonsForTest().at(0))));
+        clips->OnMouseUp(mid(restore[0]));
+        CHECK(clips->KeptForTest() == std::vector<ombra::ClipRange>{{0.0, dur}});
+        host.RenderForDriver();
+        CHECK(clips->RestoreButtonsForTest().empty());
+        clips->UndoForTest();
+        CHECK(clips->EditNowForTest() == cut);
+        clips->ResetButtonForTest().on_click();
+        host.SwitchScreen(ActiveScreen::Home);
+    }
+    SUBCASE("menu") {
+        FakeScreenHost host;
+        ClipsScreen clips(&host);
+        clips.Open(L"");
+        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.OpenClipForTest(0);
+        clips.SetPlayingForTest(false);
+        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        const double dur = clips.EditNowForTest().out;
+        const D2D1_RECT_F strip = clips.StripForTest();
+        const auto open_at = [&](double t) {
+            const int before = host.menu_count;
+            REQUIRE(clips.OnContextMenu(D2D1::Point2F(static_cast<float>(strip.left + (strip.right - strip.left) * t / dur), mid(strip).y)));
+            REQUIRE(host.menu_count == before + 1);
+        };
+        const auto pick = [&](const wchar_t* label) {
+            for (size_t i = 0; i < host.menu_items.size(); ++i) {
+                if (host.menu_items[i].label != label) continue;
+                CHECK(host.menu_items[i].enabled);
+                host.menu_pick(static_cast<int>(i), -1);
+                return;
+            }
+            FAIL("no such row");
+        };
+        CHECK_FALSE(clips.OnContextMenu(mid(clips.VideoRectForTest())));
+        open_at(1.0);
+        CHECK_FALSE(host.menu_items[1].enabled);  // one part: nothing to delete
+        pick(L"Split here");
+        open_at(2.0);
+        pick(L"Split here");
+        REQUIRE(clips.EditNowForTest().splits.size() == 2);
+        CHECK(std::abs(clips.EditNowForTest().splits[0] - 1.0) < 0.05);
+        open_at(1.5);
+        pick(L"Delete part");
+        CHECK(clips.KeptForTest().size() == 2);
+        open_at(1.5);
+        pick(L"Restore part");
+        CHECK(clips.KeptForTest().size() == 1);
+        open_at(0.5);
+        pick(L"Start here");
+        open_at(2.5);
+        pick(L"End here");
+        CHECK(std::abs(clips.EditNowForTest().in - 0.5) < 0.05);
+        CHECK(std::abs(clips.EditNowForTest().out - 2.5) < 0.05);
+        clips.ResetButtonForTest().on_click();
+        clips.Leave();
+    }
+}
+
+TEST_CASE("clips: an edit, a reset and its undo move nothing in the player's row, at any width") {
+    const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 180; ++i) aus.push_back({fx.aus[i % 60].annexb, fx.aus[i % 60].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(folder + L"\\Desktop 2026-10-19 10-00-00.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+
+    struct Size { int w, h; float dpi; };
+    for (const Size size : {Size{1920, 1080, 1.0f}, Size{1280, 720, 1.0f}, Size{1920, 1080, 2.0f}, Size{2560, 1440, 1.5f}}) {
+        for (const std::vector<std::wstring>& tracks : {std::vector<std::wstring>{}, {L"Desktop", L"Mic"},
+                                                        {L"Game", L"Mic", L"A chat app with a long name"}}) {
+            CAPTURE(size.w);
+            CAPTURE(size.dpi);
+            CAPTURE(tracks.size());
+            OverlayHost host;
+            REQUIRE(host.StartHeadless(size.w, size.h, size.dpi, nullptr));
+            host.SwitchScreen(ActiveScreen::Clips);
+            ClipsScreen* clips = host.GetClipsScreen();
+            REQUIRE(clips);
+            for (int i = 0; i < 500 && clips->ClipCount() == 0; ++i) {  // the list comes from a worker
+                MSG m;
+                while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+                Sleep(10);
+            }
+            REQUIRE(clips->ClipCount() >= 1);
+            clips->OpenClipForTest(0);
+            clips->SetPlayingForTest(true);
+            clips->SetTracksForTest(tracks);
+            const double dur = clips->EditNowForTest().out;
+            REQUIRE(dur > 1.0);
+            const std::vector<bool> all(tracks.size(), true);
+            clips->EditForTest(0.0, dur, all);
+            host.RenderForDriver();
+            ButtonControl& reset = clips->ResetButtonForTest();
+            const auto mid = D2D1::Point2F((reset.bounds.left + reset.bounds.right) / 2, (reset.bounds.top + reset.bounds.bottom) / 2);
+            CHECK_FALSE(reset.visible);
+            CHECK(clips->CursorAt(mid) == CursorKind::Arrow);
+
+            const std::vector<D2D1_RECT_F> row = clips->RowForTest();
+            const auto overlap = [](const D2D1_RECT_F& a, const D2D1_RECT_F& b) {
+                return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            };
+            const bool speed = row[2].right <= row[3].left;
+            for (size_t i = 0; i < row.size(); ++i)
+                for (size_t j = i + 1; j < row.size(); ++j)
+                    if (speed || (i != 2 && j != 2)) CHECK_FALSE(overlap(row[i], row[j]));  // speed gives way
+            CHECK(row.back().bottom <= clips->TimelineForTest().bottom + 80.0f * size.dpi);
+            CHECK(clips->VideoRectForTest().bottom > clips->VideoRectForTest().top + 100.0f);
+
+            const auto same = [&] {
+                host.RenderForDriver();
+                const std::vector<D2D1_RECT_F> now = clips->RowForTest();
+                REQUIRE(now.size() == row.size());
+                for (size_t i = 0; i < row.size(); ++i) CHECK(memcmp(&now[i], &row[i], sizeof(row[i])) == 0);
+            };
+            clips->EditForTest(0.5, dur, all);
+            same();
+            CHECK(reset.visible);
+            reset.on_click();
+            same();
+            CHECK(!reset.visible);
+            for (size_t i = 0; i < tracks.size(); ++i) {
+                std::vector<bool> on = all;
+                on[i] = false;
+                clips->EditForTest(0.0, dur, on);
+                same();
+            }
+            if (!tracks.empty()) {
+                clips->EditForTest(0.0, dur, std::vector<bool>(tracks.size(), false));
+                same();
+            }
+            clips->EditForTest(0.0, dur, all);
+            host.SwitchScreen(ActiveScreen::Home);
+        }
+    }
+}
+
+TEST_CASE("clips: add-ons in the sidebar leave the video its size, and a run moves nothing") {
+    const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 60; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(folder + L"\\Desktop 2026-10-19 10-00-00.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    const std::vector<ClipAddonActions> five = {{"a.blur", L"Motion blur", {{"blur", L"Blur motion"}}},
+                                                {"a.up", L"Upscale", {{"x2", L"Upscale 2x"}, {"x4", L"A title far too long for the column, and then some more"}}},
+                                                {"a.off", L"Off", {{"go", L"Go"}}, "off"},
+                                                {"a.gif", L"GIF maker", {{"go", L"Go"}}, "crashed"},
+                                                {"a.cap", L"Captions", {{"go", L"Go"}}, "outdated"}};
+    struct Size { int w, h; float dpi; };
+    for (const Size size : {Size{1920, 1080, 1.0f}, Size{1280, 720, 1.0f}, Size{1920, 1080, 2.0f}, Size{2560, 1440, 1.5f}}) {
+        CAPTURE(size.w);
+        CAPTURE(size.dpi);
+        OverlayHost host;
+        REQUIRE(host.StartHeadless(size.w, size.h, size.dpi, nullptr));
+        host.SwitchScreen(ActiveScreen::Clips);
+        ClipsScreen* clips = host.GetClipsScreen();
+        REQUIRE(clips);
+        for (int i = 0; i < 500 && clips->ClipCount() == 0; ++i) {  // the list comes from a worker
+            MSG m;
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+            Sleep(10);
+        }
+        REQUIRE(clips->ClipCount() >= 1);
+        clips->OpenClipForTest(0);
+        clips->SetPlayingForTest(true);
+        host.RenderForDriver();
+        const D2D1_RECT_F bare = clips->VideoRectForTest();
+        CHECK(clips->AddonButtonsForTest().empty());
+
+        clips->SetAddonActionsForTest(five);
+        host.RenderForDriver();
+        const D2D1_RECT_F video = clips->VideoRectForTest(), view = clips->AddonViewForTest();
+        CHECK(view.right > view.left);
+        CHECK(view.left > video.right);
+        CHECK(view.bottom > view.top + 100.0f);
+        CHECK(view.right <= size.w);
+        CHECK(video.right - video.left == bare.right - bare.left);
+        CHECK(video.bottom - video.top == bare.bottom - bare.top);
+        CHECK(clips->SidebarForTest().bottom == video.bottom);
+        const std::vector<D2D1_RECT_F> row = clips->RowForTest();
+        for (const D2D1_RECT_F& r : row) CHECK(r.top >= clips->SidebarForTest().bottom);  // under both, the full width
+        for (size_t i = 0; i < row.size(); ++i)
+            for (size_t j = i + 1; j < row.size(); ++j)
+                if (i != 2 && j != 2)  // speed gives way
+                    CHECK_FALSE((row[i].left < row[j].right && row[j].left < row[i].right && row[i].top < row[j].bottom && row[j].top < row[i].bottom));
+
+        std::vector<ButtonControl*> buttons = clips->AddonButtonsForTest();
+        REQUIRE(buttons.size() == 6);
+        CHECK(buttons[0]->tooltip.empty());
+        CHECK_FALSE(buttons[2]->tooltip.empty());
+        std::vector<D2D1_RECT_F> at;
+        for (ButtonControl* b : buttons) at.push_back(b->bounds);
+        // Where each add-on's name is drawn.
+        const auto names = [&] {
+            DrawProbe probe(host.GetTheme().dwrite.Get());
+            g_draw_probe = &probe;
+            host.RenderForDriver();
+            g_draw_probe = nullptr;
+            std::vector<float> ys;
+            for (const DrawnText& d : probe.texts)
+                if (d.text == L"Motion blur" || d.text == L"Upscale") ys.push_back((d.rect.top + d.rect.bottom) * 0.5f);
+            return ys;
+        };
+        const std::vector<float> named = names();
+        CHECK(named.size() == 2);
+        const auto same = [&] {
+            CHECK(names() == named);
+            CHECK(clips->AddonButtonsForTest() == buttons);  // the same controls: hover stays
+            for (size_t i = 0; i < buttons.size(); ++i) CHECK(memcmp(&buttons[i]->bounds, &at[i], sizeof(at[i])) == 0);
+            const D2D1_RECT_F v = clips->VideoRectForTest();
+            CHECK(memcmp(&v, &video, sizeof(v)) == 0);
+        };
+        ClipAddonRun run;
+        run.addon = "a.up";
+        run.action = "x2";
+        run.path = clips->ClipPathForTest(0);
+        clips->SetAddonRunsForTest({run});
+        same();
+        CHECK_FALSE(buttons[0]->enabled);  // one at a time on a clip
+        CHECK(clips->AddonCancelForTest(1).visible);
+        CHECK_FALSE(clips->DeleteEnabledForTest());
+        run.fraction = 0.4;
+        run.text = L"Frame 40 of 100";
+        clips->SetAddonRunsForTest({run});
+        same();
+        run.path = L"C:\\elsewhere.mp4";
+        clips->SetAddonRunsForTest({run});
+        same();
+        CHECK(buttons[0]->enabled);
+        CHECK_FALSE(buttons[1]->enabled);
+        clips->SetAddonRunsForTest({});
+        same();
+        CHECK(buttons[1]->enabled);
+        CHECK(clips->DeleteEnabledForTest());
+
+        clips->SetFullScreen(true);
+        host.RenderForDriver();
+        CHECK(clips->FullScreen());
+        CHECK(clips->AddonViewForTest().right == 0.0f);
+        clips->SetFullScreen(false);
+        clips->SetAddonActionsForTest({});
+        host.SwitchScreen(ActiveScreen::Home);
+    }
+}
+
+TEST_CASE("clips: the crop is dragged on the video, a file size offers its format, and both stay out of each other's way") {
+    DeleteFileW((ombra::Instance().data_dir + L"\\clip-edits.json").c_str());
+    const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 60; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(folder + L"\\Desktop 2026-10-19 10-00-00.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    OverlayHost host;
+    REQUIRE(host.StartHeadless(1920, 1080, 1.0f, nullptr));
+    host.SwitchScreen(ActiveScreen::Clips);
+    ClipsScreen* clips = host.GetClipsScreen();
+    REQUIRE(clips);
+    for (int i = 0; i < 500 && clips->ClipCount() == 0; ++i) {  // the list comes from a worker
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        Sleep(10);
+    }
+    REQUIRE(clips->ClipCount() >= 1);
+    clips->OpenClipForTest(0);
+    clips->SetPlayingForTest(true);
+    host.RenderForDriver();
+    CHECK_FALSE(clips->SaveButtonForTest().enabled);
+    CHECK(clips->CropRectForTest().right == 0.0f);
+
+    clips->ShapeTilesForTest().on_change(2);  // 1:1
+    host.RenderForDriver();
+    CHECK(clips->SaveButtonForTest().enabled);
+    const D2D1_RECT_F r = clips->CropRectForTest(), video = clips->VideoRectForTest();
+    REQUIRE(r.right > r.left);
+    CHECK(std::abs((r.right - r.left) - (r.bottom - r.top)) <= 4.0f);
+    const ombra::ClipCrop was = clips->EditNowForTest().crop;
+    const D2D1_POINT_2F mid{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f};
+    // Moved whole, as one step to undo.
+    CHECK(clips->OnMouseDown(mid));
+    clips->OnMouseMove({mid.x + 40.0f, mid.y});
+    clips->OnMouseMove({mid.x + 80.0f, mid.y});
+    clips->OnMouseUp({mid.x + 80.0f, mid.y});
+    CHECK(clips->EditNowForTest().crop.x > was.x);
+    CHECK(clips->EditNowForTest().crop.w == was.w);
+    clips->UndoForTest();
+    CHECK(clips->EditNowForTest().crop == was);
+    // By a corner: smaller, the other corner where it was.
+    CHECK(clips->OnMouseDown({r.right, r.bottom}));
+    clips->OnMouseMove({r.right - 100.0f, r.bottom - 100.0f});
+    clips->OnMouseUp({r.right - 100.0f, r.bottom - 100.0f});
+    CHECK(clips->EditNowForTest().crop.w < was.w);
+    CHECK(clips->EditNowForTest().crop.x == was.x);
+    CHECK(clips->EditNowForTest().crop.y == was.y);
+    // A press that goes nowhere changes nothing.
+    const ombra::ClipCrop kept = clips->EditNowForTest().crop;
+    CHECK(clips->OnMouseDown({r.left + 60.0f, r.top + 60.0f}));
+    clips->OnMouseUp({r.left + 61.0f, r.top + 60.0f});
+    CHECK(clips->EditNowForTest().crop == kept);
+    CHECK(clips->VideoRectForTest().right == video.right);
+
+    // The format only where there is a choice of one, and at the same place for either size.
+    CHECK_FALSE(clips->FormatForTest().visible);
+    clips->SizeTilesForTest().on_change(1);
+    host.RenderForDriver();
+    CHECK_FALSE(clips->FormatForTest().visible);
+    clips->SetCanEncodeAv1(true);
+    host.RenderForDriver();
+    REQUIRE(clips->FormatForTest().visible);
+    CHECK(clips->FormatForTest().selected == 0);  // the clip's own
+    const D2D1_RECT_F format = clips->FormatForTest().bounds;
+    CHECK_FALSE(clips->SizeMbForTest().visible);
+    clips->SizeTilesForTest().on_change(2);
+    host.RenderForDriver();
+    REQUIRE(clips->SizeMbForTest().visible);
+    CHECK(clips->FormatForTest().bounds.left == format.left);
+    CHECK(clips->FormatForTest().bounds.top == format.top);
+    CHECK(clips->SizeMbForTest().bounds.right <= format.left);
+    clips->FormatForTest().on_change(1);
+    host.RenderForDriver();
+    CHECK(clips->FormatForTest().selected == 1);
+    clips->SizeTilesForTest().on_change(0);
+    host.RenderForDriver();
+    CHECK_FALSE(clips->FormatForTest().visible);
+
+    // An untouched clip has nothing to save at full quality, and does for a size.
+    clips->ShapeTilesForTest().on_change(0);
+    host.RenderForDriver();
+    CHECK_FALSE(clips->SaveButtonForTest().enabled);
+    CHECK(clips->CopyButtonForTest().enabled);
+    clips->SizeTilesForTest().on_change(1);
+    host.RenderForDriver();
+    CHECK(clips->SaveButtonForTest().enabled);
+    clips->CloseClipForTest();
+    clips->OpenClipForTest(0);
+    CHECK(clips->SizeTilesForTest().selected == 0);  // the size is chosen for each clip
+
+    // A level's slider follows the pointer out of the sidebar, and closing the clip under it keeps the level.
+    clips->SetTracksForTest({L"Desktop"});
+    host.RenderForDriver();
+    const D2D1_RECT_F level = clips->LevelForTest(0).bounds;
+    const float level_y = (level.top + level.bottom) * 0.5f;
+    CHECK(clips->OnMouseDown({(level.left + level.right) * 0.5f, level_y}));
+    clips->OnMouseMove({level.right + 300.0f, level_y});
+    CHECK(clips->LevelForTest(0).value == clips->LevelForTest(0).max);
+    clips->OnMouseMove({level.left + (level.right - level.left) * 0.25f, clips->SidebarForTest().bottom + 200.0f});
+    const double quarter = clips->LevelForTest(0).value;
+    CHECK(quarter > 0.0);
+    CHECK(quarter < 100.0);
+    const ombra::ClipEdit held = clips->EditNowForTest();
+    clips->CloseClipForTest();
+    CHECK_FALSE(clips->LevelForTest(0).pressed);
+    ombra::ClipEdits stored;
+    stored.Load();
+    CHECK(stored.Find(clips->ClipPathForTest(0)) == held);
+    DeleteFileW((ombra::Instance().data_dir + L"\\clip-edits.json").c_str());
+}
+
+TEST_CASE("clips: previous and next follow the grid's order and filter, also in full screen") {
+    const std::wstring folder = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < 60; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    for (const wchar_t* name : {L"\\Alpha 2026-10-19 10-00-00.mp4", L"\\Alpha 2026-10-19 11-00-00.mp4", L"\\Beta 2026-10-19 12-00-00.mp4",
+                                L"\\Alpha 2026-10-19 13-00-00.mp4"})
+        REQUIRE(ombra::MuxWriteMp4(folder + name, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+
+    OverlayHost host;
+    REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
+    host.SwitchScreen(ActiveScreen::Clips);
+    ClipsScreen* clips = host.GetClipsScreen();
+    REQUIRE(clips);
+    for (int i = 0; i < 500 && clips->ClipCount() == 0; ++i) {  // the list comes from a worker
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        Sleep(10);
+    }
+    const std::vector<int> order = clips->VisibleForTest();
+    const int n = static_cast<int>(order.size());
+    REQUIRE(n >= 4);
+    const auto key = [&](WPARAM vk) { host.DispatchForDriver(WM_KEYDOWN, vk, 0); };
+
+    clips->OpenClipForTest(order[0]);
+    CHECK(clips->PlaceForTest() == std::pair{0, n});
+    key(VK_PRIOR);  // nothing before the first
+    CHECK(clips->SelectedForTest() == order[0]);
+    for (int i = 1; i < n; ++i) {
+        host.RenderForDriver();
+        const D2D1_RECT_F r = clips->NextClipForTest();
+        const LPARAM at = MAKELPARAM(static_cast<int>((r.left + r.right) / 2), static_cast<int>((r.top + r.bottom) / 2));
+        host.DispatchForDriver(WM_MOUSEMOVE, 0, at);
+        host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at);
+        host.DispatchForDriver(WM_LBUTTONUP, 0, at);
+        CHECK(clips->SelectedForTest() == order[i]);
+        CHECK(clips->PlaceForTest() == std::pair{i, n});
+    }
+    key(VK_NEXT);  // nor after the last
+    CHECK(clips->SelectedForTest() == order[n - 1]);
+    host.DispatchForDriver(WM_KEYDOWN, VK_PRIOR, LPARAM{1} << 30);  // a held key's repeat
+    CHECK(clips->SelectedForTest() == order[n - 1]);
+
+    // Full screen stays, and an edit stays with its clip.
+    clips->SetPlayingForTest(true);
+    key('F');
+    REQUIRE(clips->FullScreen());
+    key(VK_PRIOR);
+    CHECK(clips->FullScreen());
+    CHECK(clips->SelectedForTest() == order[n - 2]);
+
+    // One an add-on works on opens; one a trim holds is passed over.
+    {
+        ClipAddonRun run;
+        run.addon = "a.blur";
+        run.path = clips->ClipPathForTest(order[n - 3]);
+        const ombra::ClipBusyLock busy(run.path);
+        clips->SetAddonRunsForTest({run});
+        key(VK_PRIOR);
+        CHECK(clips->SelectedForTest() == order[n - 3]);
+        CHECK(clips->FullScreen());
+        clips->SetAddonRunsForTest({});
+        key(VK_NEXT);
+        CHECK(clips->SelectedForTest() == order[n - 2]);
+    }
+    {
+        const ombra::ClipBusyLock busy(clips->ClipPathForTest(order[n - 3]));
+        key(VK_PRIOR);
+        CHECK(clips->SelectedForTest() == order[n - 4]);
+        CHECK(clips->FullScreen());
+    }
 }
 
 TEST_CASE("clips: full screen covers the header, goes back a step at a time, and clears the picture at rest") {

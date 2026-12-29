@@ -8,12 +8,15 @@
 //
 // UI thread only. The engine's own threads report through EventNotify, which only sets atomics.
 
+#include "ombra-ui/mix_source.h"
+
 #include <windows.h>
 #include <d3d11.h>
 #include <mfmediaengine.h>
 #include <wrl/client.h>
 
 #include <atomic>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -30,7 +33,8 @@ public:
 
     // `device` must have been created with D3D11_CREATE_DEVICE_VIDEO_SUPPORT; it's made
     // multithread-protected here (the engine decodes on its own threads). False: no preview.
-    bool Init(ID3D11Device* device);
+    // `gains`: the level of each audio track, changed at any time by whoever holds it.
+    bool Init(ID3D11Device* device, std::shared_ptr<TrackGains> gains = std::make_shared<TrackGains>());
     bool Initialized() const { return engine_ != nullptr; }
 
     // Starts loading `path`, paused at the first frame. State() turns Ready or Failed. A Seek, a
@@ -46,6 +50,8 @@ public:
     bool Playing() const;
     void Seek(double seconds);  // exact: lands on the frame showing at `seconds`, not a nearby keyframe
     double Position() const;
+    bool Seeking() const { return engine_ && state_ == State::Ready && engine_->IsSeeking(); }
+    bool Ended() const { return engine_ && state_ == State::Ready && engine_->IsEnded(); }
     double Duration() const;
     void SetMuted(bool muted);
     bool Muted() const { return muted_; }
@@ -54,10 +60,6 @@ public:
     // Preview speed, 1 = normal. Kept across Open like the volume; a save is never affected.
     void SetRate(double rate);
     double Rate() const { return rate_; }
-    // Audio tracks in file order (ClipInfo::audio_track_names). All play by default; a switched-off
-    // track stays off for the rest of this clip.
-    size_t AudioTrackCount() const { return audio_streams_.size(); }
-    void SetAudioTrackEnabled(size_t index, bool enabled);
     // While playing, reaching `end` jumps back to `start` (the trim range plays on a loop).
     void SetLoop(double start, double end) { loop_start_ = start; loop_end_ = end; }
 
@@ -94,20 +96,9 @@ private:
     uint64_t     frame_generation_ = 0;
     bool         muted_ = false;
     bool         have_frame_ = false;  // a frame was transferred since the last Open/Seek
-    bool         streams_selected_ = false;  // every audio track enabled for this source
     bool         play_when_ready_ = false;   // Play() arrived while loading
-    // Audio track choices not yet applied. ApplyStreamSelections while paused leaves every later
-    // paused seek unfinished until Play (IsSeeking stays true, no frame, the clock falls back; a
-    // second seek can spin the engine), so they're applied only when playback starts.
-    bool         selection_dirty_ = false;
-    // ApplyStreamSelections took effect only at the next Play, and that Play started the clip over
-    // from 0: the next Play puts the position back.
-    bool         selection_pending_ = false;
     double       volume_ = 1.0;
     double       rate_ = 1.0;
-    std::vector<DWORD> audio_streams_;       // engine stream index of each audio track
-    std::vector<bool>  audio_enabled_;
-    std::vector<bool>  audio_wanted_;        // choices made while loading; past its end: on
     double             start_at_ = 0.0;      // a seek asked for while loading
     double       loop_start_ = 0.0, loop_end_ = 0.0;
 

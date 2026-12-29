@@ -131,7 +131,8 @@ void ButtonControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
             break;
     }
     if (icon == IconType::None) {
-        p.Text(label, TypeRole::Label, r, ink, {TextAlign::Center});
+        const float in = trim ? t.size.space_sm() * s : 0.0f;
+        p.Text(label, TypeRole::Label, D2D1::RectF(r.left + in, r.top, r.right - in, r.bottom), ink, {TextAlign::Center, false, trim});
     } else if (label.empty()) {
         DrawIcon(dc, t, icon, (r.left + r.right) * 0.5f, Cy(r), t.size.icon() * s, p.B(ink).Get());
     } else {
@@ -259,9 +260,14 @@ void IconButtonControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
         case Glyph::Reset:
             DrawIcon(dc, t, IconType::Replay, cx, cy, t.size.icon() * s, p.B(ink).Get());
             break;
-        case Glyph::Icon:
-            DrawIcon(dc, t, icon, cx, cy, t.size.icon() * s, p.B(ink).Get());
+        case Glyph::Icon: {
+            const float d = t.size.icon() * s, gap = t.size.space_xs() * s;
+            const float text = label.empty() ? 0.0f : p.TextW(label, TypeRole::Body) + 1.0f;
+            const float x = label.empty() ? cx : cx - (gap + text) * 0.5f;
+            DrawIcon(dc, t, icon, x, cy, d, p.B(ink).Get());
+            if (!label.empty()) p.Text(label, TypeRole::Body, D2D1::RectF(x + d * 0.5f + gap, r.top, x + d * 0.5f + gap + text, r.bottom), ink);
             break;
+        }
     }
     if (focus_visible) ring_inside ? p.FocusInside(r, rad) : p.Focus(r, rad);
 }
@@ -537,8 +543,9 @@ void SegmentedControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     p.Stroke(r, rad, c.line_strong);
     float x = r.left + inset;
     const float inner = (std::max)(0.0f, rad - inset);
+    const float k = fill && total_dip_ > 0 ? (r.right - r.left) / total_dip_ : s;  // px per DIP, as IndexAt has it
     for (size_t i = 0; i < options.size(); ++i) {
-        const auto seg = D2D1::RectF(x, r.top + inset, x + seg_w_[i] * s, r.bottom - inset);
+        const auto seg = D2D1::RectF(x, r.top + inset, i + 1 == options.size() && fill ? r.right - inset : x + seg_w_[i] * k, r.bottom - inset);
         const bool sel = static_cast<int>(i) == selected, hov = static_cast<int>(i) == hovered_index;
         const float hv = ItemHover(static_cast<int>(i), hovered_index);
         D2D1_COLOR_F ink = Mix(c.text2, c.text, hv);
@@ -978,24 +985,29 @@ void SoftShadow::Draw(ID2D1DeviceContext* dc, const Theme& t, float s, const D2D
     if (bitmap_) dc->DrawImage(bitmap_.Get(), D2D1::Point2F(r.left - margin_, r.top - margin_ + t.size.space_xs() * s));
 }
 
-void DrawTooltip(ID2D1DeviceContext* dc, const Theme& t, float s, const std::wstring& text, D2D1_POINT_2F anchor,
+void DrawTooltip(ID2D1DeviceContext* dc, const Theme& t, float s, const std::wstring& tip, D2D1_POINT_2F anchor,
                  bool below) {
-    if (!dc || text.empty()) return;
+    if (!dc || tip.empty()) return;
+    const size_t tab = tip.find(L'\t');
+    const std::wstring text = tip.substr(0, tab), key = tab == std::wstring::npos ? L"" : tip.substr(tab + 1);
     const Sizes& z = t.size;
     const TextOpts wrap{TextAlign::Leading, true, false, false};
     IDWriteTextFormat* f = t.Font(TypeRole::Caption, wrap);
     if (!f) return;
     const D2D1_SIZE_F m = t.MeasureText(f, text, 260 * s);
     const float px = z.space_sm() * s, py = z.space_xs() * s;
-    const float w = std::ceil(m.width) + 2 * px, h = std::ceil(m.height) + 2 * py;
+    const Paint p{dc, t, s};
+    const float key_h = key.empty() ? 0.0f : t.size.control_xs() * s;
+    const float key_w = key.empty() ? 0.0f : px + p.KeyW(key, key_h, true);
+    const float w = std::ceil(m.width) + key_w + 2 * px, h = (std::max)(std::ceil(m.height), key_h) + 2 * py;
     const float top = below ? anchor.y + z.space_xs() * s : anchor.y - z.space_xs() * s - h;
     const auto r = D2D1::RectF(anchor.x - w / 2, top, anchor.x + w / 2, top + h);
-    const Paint p{dc, t, s};
     const float rad = z.radius_control() * s;
     p.Fill(r, rad, t.color.raised);
     p.Stroke(r, rad, t.color.line_strong);
     if (g_draw_probe) g_draw_probe->Occlude(dc, r);  // floats above the page
-    p.Text(text, TypeRole::Caption, D2D1::RectF(r.left + px, r.top + py, r.right - px, r.bottom - py), t.color.text, wrap);
+    p.Text(text, TypeRole::Caption, D2D1::RectF(r.left + px, r.top + (h - std::ceil(m.height)) * 0.5f, r.right - px - key_w, r.bottom), t.color.text, wrap);
+    if (!key.empty()) p.Keys({key}, r.right - key_w, (r.top + r.bottom) * 0.5f, key_h, true, true);
 }
 
 void Popup::DrawSurface(ID2D1DeviceContext* dc, const Theme& t, float s) {
@@ -1190,6 +1202,114 @@ std::wstring SliderControl::Format(double v) const {
     return b;
 }
 
+// ---- ChoiceTilesControl
+
+namespace {
+constexpr float kShapeDip = 20.0f;  // the outline's longer side
+}
+
+float ChoiceTilesControl::NameHeight(const Theme& t, float tile_w, float s) const {
+    const TypeRole role = shapes.empty() ? TypeRole::Label : TypeRole::Caption;
+    const TextOpts wrap{TextAlign::Center, true};
+    float h = LineHeight(role) * s;
+    for (const std::wstring& o : options)
+        h = (std::max)(h, std::ceil(t.MeasureText(t.Font(role, wrap), o, tile_w - 2.0f * t.size.space_xs() * s).height));
+    return h;
+}
+
+D2D1_SIZE_F ChoiceTilesControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    const Theme& t = *ctx.theme;
+    const float s = ctx.dpi_scale;
+    gap_ = t.size.space_xs() * s;
+    const float w = c.max_w, n = static_cast<float>((std::max)(size_t{1}, options.size()));
+    float h = NameHeight(t, (w - gap_ * (n - 1)) / n, s) + 2.0f * t.size.space_sm() * s;
+    if (!shapes.empty()) h += (kShapeDip + t.size.space_xs()) * s;
+    if (!lines.empty()) h += LineHeight(TypeRole::Caption) * s;
+    return D2D1::SizeF(w, std::ceil(h));
+}
+
+D2D1_RECT_F ChoiceTilesControl::TileRect(int i) const {
+    const int n = (std::max)(1, static_cast<int>(options.size()));
+    const float tw = (bounds.right - bounds.left - gap_ * (n - 1)) / n, x = bounds.left + i * (tw + gap_);
+    return D2D1::RectF(std::round(x), bounds.top, std::round(x + tw), bounds.bottom);
+}
+
+int ChoiceTilesControl::IndexAt(D2D1_POINT_2F pt) const {
+    for (int i = 0; i < static_cast<int>(options.size()); ++i)
+        if (PointIn(TileRect(i), pt)) return i;
+    return -1;
+}
+
+void ChoiceTilesControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+    if (!visible || options.empty()) return;
+    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const ColorRoles& c = t.color;
+    const Sizes& z = t.size;
+    const TypeRole role = shapes.empty() ? TypeRole::Label : TypeRole::Caption;
+    const TextOpts wrap{TextAlign::Center, true};
+    const float rad = z.radius_control() * s, pad = z.space_sm() * s, in = z.space_xs() * s, edge = z.space_xxs() * s;
+    for (int i = 0; i < static_cast<int>(options.size()); ++i) {
+        const D2D1_RECT_F r = TileRect(i);
+        const bool on = i == selected;
+        p.Fill(r, rad, c.raised);
+        if (on) p.Fill(r, rad, c.accent_soft);
+        p.Fill(r, rad, pressed && i == hovered_index ? c.PressedLayer() : c.HoverLayer(ItemHover(i, hovered_index)));
+        if (on) p.Stroke(r, rad, c.accent, 1.5f);
+        else p.Stroke(r, rad, c.line_strong);
+        const D2D1_COLOR_F ink = on ? c.text : c.text2;
+        float y = r.top + pad;
+        if (i < static_cast<int>(shapes.size())) {
+            const float a = shapes[i], side = kShapeDip * s, cx = (r.left + r.right) * 0.5f, cy = y + side * 0.5f;
+            const float w = a <= 0.0f || a >= 1.0f ? side : side * a, h = a > 1.0f ? side / a : side;
+            const D2D1_RECT_F b = D2D1::RectF(std::round(cx - w * 0.5f), std::round(cy - h * 0.5f), std::round(cx + w * 0.5f), std::round(cy + h * 0.5f));
+            if (a > 0.0f) {
+                p.Stroke(b, z.space_xxs() * s, ink, 1.5f);
+            } else {
+                const float k = side * 0.3f;
+                for (float sx : {0.0f, 1.0f}) {
+                    for (float sy : {0.0f, 1.0f}) {
+                        const float px = sx > 0 ? b.right : b.left, py = sy > 0 ? b.bottom : b.top;
+                        p.Line(px, py, px + (sx > 0 ? -k : k), py, ink, 1.5f);
+                        p.Line(px, py, px, py + (sy > 0 ? -k : k), ink, 1.5f);
+                    }
+                }
+            }
+            y += side + in;
+        }
+        const float line_h = lines.empty() ? 0.0f : LineHeight(TypeRole::Caption) * s, name_h = r.bottom - pad - line_h - y;
+        const float th = (std::min)(name_h, std::ceil(t.MeasureText(t.Font(role, wrap), options[i], r.right - r.left - 2.0f * edge).height));
+        const float ty = y + (name_h - th) * 0.5f;
+        p.Text(options[i], role, D2D1::RectF(r.left + edge, ty, r.right - edge, ty + th + 1), ink, wrap);
+        if (i < static_cast<int>(lines.size()))
+            p.Text(lines[i], TypeRole::Caption, D2D1::RectF(r.left + edge, r.bottom - pad - line_h, r.right - edge, r.bottom - pad),
+                   on ? c.text2 : c.text3, {TextAlign::Center, false, true});
+    }
+    if (focus_visible && selected >= 0 && selected < static_cast<int>(options.size())) p.Focus(TileRect(selected), rad);
+}
+
+void ChoiceTilesControl::Pick(int i) {
+    if (i < 0 || i >= static_cast<int>(options.size()) || i == selected) return;
+    selected = i;
+    if (on_change) on_change(i);
+}
+
+void ChoiceTilesControl::Press(D2D1_POINT_2F pt) { Pick(IndexAt(pt)); }
+
+bool ChoiceTilesControl::OnMouseMove(D2D1_POINT_2F pt) {
+    const int was = hovered_index;
+    Widget::OnMouseMove(pt);
+    hovered_index = hovered ? IndexAt(pt) : -1;
+    return was != hovered_index;
+}
+
+bool ChoiceTilesControl::OnKeyDown(UINT vk) {
+    if (!focused || options.empty()) return false;
+    if (vk == VK_LEFT && selected > 0) Pick(selected - 1);
+    else if (vk == VK_RIGHT && selected + 1 < static_cast<int>(options.size())) Pick(selected + 1);
+    else return false;
+    return true;
+}
+
 double SliderControl::Snap(double v) const {
     v = (std::clamp)(v, min, max);
     if (step > 0) v = (std::min)(max, min + std::round((v - min) / step) * step);
@@ -1209,7 +1329,7 @@ D2D1_SIZE_F SliderControl::Measure(const LayoutConstraints&, const LayoutContext
 
 D2D1_RECT_F SliderControl::Track() const {
     const float cy = Cy(bounds), r = 7 * s_;
-    return D2D1::RectF(bounds.left + r, cy, bounds.left + width_dip * s_ - r, cy);
+    return D2D1::RectF(bounds.left + r, cy, (plain ? bounds.right : bounds.left + width_dip * s_) - r, cy);
 }
 
 void SliderControl::SetFromX(float x) {
@@ -1238,6 +1358,7 @@ void SliderControl::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     p.Circle(x, tr.top, r, c.raised);
     p.Stroke(D2D1::RectF(x - r, tr.top - r, x + r, tr.top + r), r, c.line_strong);
     if (focus_visible) p.Focus(D2D1::RectF(x - r, tr.top - r, x + r, tr.top + r), r);
+    if (plain) return;
     const float vx = bounds.left + (width_dip + t.size.space_md()) * s;
     p.Text(Format(value) + suffix, TypeRole::Body, D2D1::RectF(vx, bounds.top, bounds.right, bounds.bottom), c.text,
            {TextAlign::Trailing, false, true});

@@ -228,6 +228,9 @@ constexpr float kHomeBodyMaxDip  = 620.0f;  // matches kHomeMaxWidthDip's headro
 constexpr float kSettingsRowMaxHeightDip = 560.0f;
 constexpr float kClipsWidthPercent = 0.62f;
 constexpr float kClipsMaxWidthDip  = 1400.0f;
+// An open clip: at 1920x1080 the width its height allows, and room for that on 1440p.
+constexpr float kPlayerWidthPercent = 0.70f;
+constexpr float kPlayerMaxWidthDip  = 1800.0f;
 
 // Minimum clearance between the floating header's bottom edge and the content row below it, used
 // by both Position::Top (the row's actual top) and Position::Center (a floor so a very tall
@@ -473,6 +476,10 @@ LPCWSTR CursorResource(CursorKind c) {
         case CursorKind::Hand:  return IDC_HAND;
         case CursorKind::Move:  return IDC_SIZEALL;
         case CursorKind::IBeam: return IDC_IBEAM;
+        case CursorKind::SizeWe: return IDC_SIZEWE;
+        case CursorKind::SizeNs: return IDC_SIZENS;
+        case CursorKind::SizeNwse: return IDC_SIZENWSE;
+        case CursorKind::SizeNesw: return IDC_SIZENESW;
         default:                return IDC_ARROW;
     }
 }
@@ -1076,6 +1083,11 @@ void OverlayHost::ApplyStatusForTest(const ombra::JsonValue& status) {
 
 void OverlayHost::ApplyStatus(const ombra::JsonValue& status, uint64_t sent_ms) {
     if (home_screen_) home_screen_->UpdateRecording(status, sent_ms);
+    if (const auto* gpus = status.Find("recording_gpus"); gpus && clips_screen_ && gpus->type == ombra::JsonValue::Type::Array)
+        clips_screen_->SetCanEncodeAv1(std::any_of(gpus->arr.begin(), gpus->arr.end(), [](const ombra::JsonValue& g) {
+            const auto* v = g.Find("av1");
+            return v && v->type == ombra::JsonValue::Type::Bool && v->b;
+        }));
     std::vector<RecordingPillsControl::Entry> entries;
     decltype(pill_elapsed_) elapsed;
     const double now = static_cast<double>(GetTickCount64());
@@ -1257,18 +1269,18 @@ void OverlayHost::SwitchScreen(ActiveScreen screen) {
     // Asynchronous: with the engine stalled or gone, a blocking request froze the overlay for seconds,
     // Esc included. No answer says so rather than leaving Home claiming a replay is ready.
     if (screen == ActiveScreen::Home && home_screen_ && client_) {
-        const uint64_t gen = ++home_refresh_generation_;
+        const uint64_t home_gen = ++home_refresh_generation_;
         ombra::JsonValue config_req = ombra::JsonValue::MakeObject();
         config_req.Set("type", ombra::JsonValue::MakeStr("get_config"));
-        RequestAsync(std::move(config_req), 3000, [this, gen](std::optional<ombra::JsonValue> resp) {
-            if (gen != home_refresh_generation_ || !resp || !home_screen_) return;
+        RequestAsync(std::move(config_req), 3000, [this, home_gen](std::optional<ombra::JsonValue> resp) {
+            if (home_gen != home_refresh_generation_ || !resp || !home_screen_) return;
             home_screen_->UpdateState(nullptr, &*resp);
             RequestRepaint();
         });
         ombra::JsonValue status_req = ombra::JsonValue::MakeObject();
         status_req.Set("type", ombra::JsonValue::MakeStr("get_status"));
-        RequestAsync(std::move(status_req), 3000, [this, gen, sent = GetTickCount64()](std::optional<ombra::JsonValue> resp) {
-            if (gen != home_refresh_generation_ || !home_screen_) return;
+        RequestAsync(std::move(status_req), 3000, [this, home_gen, sent = GetTickCount64()](std::optional<ombra::JsonValue> resp) {
+            if (home_gen != home_refresh_generation_ || !home_screen_) return;
             if (resp) {
                 home_screen_->UpdateState(&*resp, nullptr);
                 UpdateHud(*resp, sent);  // an add-on may have come or gone in Settings
@@ -2687,10 +2699,17 @@ HRESULT OverlayHost::DrawFrame() {
     } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
         // Wider than Settings and as tall as the screen allows: the preview is the point.
         const float pad = PanelPadding();
-        const float row_w = (std::min)(std::clamp(view_w * kClipsWidthPercent, kSettingsMinWidthDip * dpi_scale_,
-                                                  kClipsMaxWidthDip * dpi_scale_),
+        const bool player = clips_screen_->PlayerOpen();
+        const float max_w = view_w - 56.0f * dpi_scale_ - 2.0f * pad;
+        const float main_w = (std::min)(std::clamp(view_w * (player ? kPlayerWidthPercent : kClipsWidthPercent),
+                                                  kSettingsMinWidthDip * dpi_scale_,
+                                                  (player ? kPlayerMaxWidthDip : kClipsMaxWidthDip) * dpi_scale_),
                                        view_w - 56.0f * dpi_scale_) - 2.0f * pad;
-        const float row_h = (std::min)(MaxContentHeight(view_h), ClipsScreen::PanelHeightFor(row_w, theme_, dpi_scale_));
+        // An open clip's sidebar goes beside the player where the screen has room; the height
+        // is the player's either way.
+        const float row_w = (std::min)(main_w + clips_screen_->SidebarColumn(1e6f, theme_, dpi_scale_), max_w);
+        const float row_h = (std::min)(MaxContentHeight(view_h),
+                                       ClipsScreen::PanelHeightFor(row_w - clips_screen_->SidebarColumn(row_w, theme_, dpi_scale_), theme_, dpi_scale_));
         const Placement place = ComputePlacement(row_w, row_h, view_w, view_h);
         if (place.attached) DrawAttachedPanel(place.panel);
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
@@ -3579,8 +3598,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
             } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
-                if (vk == 'F' && (lp & (1 << 30))) return 0;  // held, the size changes once
-                if (clips_screen_->OnKeyDown(vk)) {
+                if (clips_screen_->OnKeyDown(vk, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, (lp & (1 << 30)) != 0)) {
                     RenderFrame();
                     return 0;
                 }

@@ -94,6 +94,7 @@
 //   fixture addonactions [plain]: the tile menu's Add-ons submenu lists sample add-ons (one ready, one
 //                    needing a setting, one turned off, one crashed, one outdated), the first three
 //                    with a picture (plain: none)
+//   fixture av1: this PC encodes AV1 (a file size then offers the format)
 //   fixture markers [few]: the open clip gets a sample match's markers (few: two)
 //   fixture sent [empty]: nine made-up records of what was sent (every kind; failed, unconfirmed)
 //     in the sandbox's sent_reports, then Settings; `empty` leaves none
@@ -620,6 +621,10 @@ private:
                 list[2] = {"test.addon2", L"Watermark", {{"stamp", L"Add watermark"}}, "off"};
                 list[3] = {"test.addon3", L"GIF maker", {{"gif", L"Make a GIF"}}, "crashed"};
                 list[4] = {"test.addon4", L"Captions", {{"captions", L"Add captions"}}, "outdated"};
+                if (arg(2) == "long") {
+                    list[0].name = L"An add-on whose name is far too long for one line of the column";
+                    list[0].actions[0].second = L"An action whose title is also too long for its button here";
+                }
                 list[0].icon = L"sample:full";
                 list[1].icon = L"sample:dark";
                 list[2].icon = L"sample:white";
@@ -629,6 +634,12 @@ private:
                         if (!a.icon.empty()) pictures.push_back(SampleAddonPicture(a.icon, 48));
                 cs->SetAddonActionsForTest(std::move(list), std::move(pictures));
                 return Settle();
+            }
+            if (arg(1) == "av1") {  // fixture av1: this PC encodes AV1
+                ClipsScreen* cs = host_.GetClipsScreen();
+                if (!cs) return Fail("fixture av1: clips first");
+                cs->SetCanEncodeAv1(true);
+                return;
             }
             if (arg(1) == "markers") {  // fixture markers [few]: the open clip gets a sample match's markers
                 ClipsScreen* cs = host_.GetClipsScreen();

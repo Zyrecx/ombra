@@ -23,11 +23,26 @@
 #include <cmath>
 #include <cwctype>
 #include <filesystem>
+#include <utility>
 
 namespace ombra_ui {
 
 using ombra::Tr;
 using ombra::TrF;
+
+std::wstring FormatClipLength(double seconds) {
+    const long total = static_cast<long>(std::floor((std::max)(0.0, seconds)));
+    wchar_t buf[32];
+    if (total >= 3600) swprintf_s(buf, L"%ld:%02ld:%02ld", total / 3600, (total / 60) % 60, total % 60);
+    else swprintf_s(buf, L"%ld:%02ld", total / 60, total % 60);
+    return buf;
+}
+
+std::wstring FormatClipBytes(uint64_t bytes) {
+    if (bytes >= (uint64_t{1} << 30))
+        return TrF(L"{0} GB", {ombra::FormatDecimal(double(bytes) / double(uint64_t{1} << 30), 1)});
+    return TrF(L"{0} MB", {ombra::FormatDecimal((std::max)(1.0, double(bytes) / double(1 << 20)), 0)});
+}
 
 namespace {
 
@@ -43,27 +58,13 @@ void Text(ID2D1DeviceContext* dc, const std::wstring& s, IDWriteTextFormat* fmt,
     DrawString(dc, s.c_str(), static_cast<UINT32>(s.size()), fmt, r, Solid(dc, c).Get());
 }
 
-std::wstring FormatDuration(double seconds) {
-    const long total = static_cast<long>(std::floor((std::max)(0.0, seconds)));
-    wchar_t buf[32];
-    if (total >= 3600) swprintf_s(buf, L"%ld:%02ld:%02ld", total / 3600, (total / 60) % 60, total % 60);
-    else swprintf_s(buf, L"%ld:%02ld", total / 60, total % 60);
-    return buf;
-}
-
 // "0:07.40": to the hundredth, so a frame step visibly moves it.
 std::wstring FormatPrecise(double seconds) {
     const double t = (std::max)(0.0, seconds);
     const long cs = static_cast<long>(std::floor(t * 100.0 + 1e-6));
     wchar_t buf[16];
     swprintf_s(buf, L".%02ld", cs % 100);
-    return FormatDuration(t) + buf;
-}
-
-std::wstring FormatBytes(uint64_t bytes) {
-    if (bytes >= (uint64_t{1} << 30))
-        return TrF(L"{0} GB", {ombra::FormatDecimal(double(bytes) / double(uint64_t{1} << 30), 1)});
-    return TrF(L"{0} MB", {ombra::FormatDecimal((std::max)(1.0, double(bytes) / double(1 << 20)), 0)});
+    return FormatClipLength(t) + buf;
 }
 
 // Whether a file name still holds the date and time a save put in it ("YYYY-MM-DD HH-MM-SS", or
@@ -162,13 +163,16 @@ float HeaderDip(const Sizes& z) {
     return (std::max)(LineHeight(TypeRole::Title) + LineHeight(TypeRole::Caption), z.control()) + z.space_md();
 }
 float TileMetaDip(const Sizes& z) { return z.space_sm() + LineHeight(TypeRole::Label) + LineHeight(TypeRole::Caption) + z.space_sm(); }
-float TimelineDip(const Sizes& z) { return z.control(); }
+// The timeline: a band of marker icons, the strip, and its times under it.
+constexpr float kStripDip = 56.0f, kStripMinDip = 32.0f;  // the pictures' height, less where the video needs the room
+float MarkerBandDip(const Sizes& z) { return LineHeight(TypeRole::Caption) + z.space_xs(); }
+float TimesDip(const Sizes& z) { return z.space_sm() + LineHeight(TypeRole::Caption); }
+float TimelineDip(const Sizes& z) { return MarkerBandDip(z) + kStripDip + TimesDip(z); }
 
 // Which marker of a crowded spot is drawn: important first, then an app's, then Ombra's own.
 int MarkerRank(const ombra::FileMarker& m) { return m.important ? 2 : ombra::IsOmbraMarkerType(m.type) ? 0 : 1; }
 float ControlsDip(const Sizes& z) { return z.control() + z.space_sm(); }
-float StatusDip(const Sizes& z) { return LineHeight(TypeRole::Caption) + z.space_xs(); }
-float PlayerBelowDip(const Sizes& z) { return TimelineDip(z) + ControlsDip(z) + StatusDip(z) + z.space_sm(); }
+float PlayerBelowDip(const Sizes& z) { return TimelineDip(z) + ControlsDip(z) + z.space_sm(); }
 
 const Theme& DefaultTheme() {
     static const Theme t;
@@ -190,17 +194,35 @@ const ClipShortcut kClipShortcuts[] = {
     {VK_DOWN,       L"\u2193", ClipAction::NextMarker, L"Next marker"},
     {'I',           L"I",      ClipAction::StartHere, L"Start here"},
     {'O',           L"O",      ClipAction::EndHere,   L"End here"},
+    {'S',           L"S",      ClipAction::Split,     L"Split here"},
+    {VK_DELETE,     L"Del",    ClipAction::DeletePart, L"Delete part"},
+    {'Z',           L"Ctrl+Z", ClipAction::Undo,      L"Undo", true},
+    {'Y',           L"Ctrl+Y", ClipAction::Redo,      L"Redo", true},
     {'F',           L"F",      ClipAction::FullScreen, L"Full screen"},
+    {VK_PRIOR,      L"PgUp",   ClipAction::PrevClip,  L"Previous clip"},
+    {VK_NEXT,       L"PgDn",   ClipAction::NextClip,  L"Next clip"},
     {VK_ESCAPE,     L"Esc",    ClipAction::Close,     L"Back to clips"},
 };
 const size_t kClipShortcutCount = sizeof(kClipShortcuts) / sizeof(kClipShortcuts[0]);
+
+// `text` with the action's key beside it, as DrawTooltip takes them.
+static std::wstring WithKey(const std::wstring& text, ClipAction action) {
+    for (const ClipShortcut& k : kClipShortcuts)
+        if (k.action == action) return text + L"\t" + k.key;
+    return text;
+}
+
+// The shortest part a split can leave, and the shortest one a save writes.
+static constexpr double kMinPartS = 0.1;
+static constexpr size_t kMaxUndo = 200;
 
 // speed_select_'s options, in order.
 static constexpr double kPreviewRates[] = {0.5, 1.0, 1.5, 2.0};
 
 struct ClipsScreen::Hit {
-    enum Kind { None, Tile, Timeline, InHandle, OutHandle, Marker, Video } kind = None;
+    enum Kind { None, Tile, Timeline, InHandle, OutHandle, Marker, Restore, Crop, Video } kind = None;
     int index = -1;
+    int ex = 0, ey = 0;  // Crop: the edges there (DragCrop)
 };
 
 ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
@@ -215,32 +237,19 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
     };
     for (IconButtonControl* b : {&close_btn_, &play_btn_}) b->glyph = IconButtonControl::Glyph::Icon;
     close_btn_.icon = IconType::Close;
-    close_btn_.tooltip = Tr(L"Back to clips");
+    close_btn_.tooltip = WithKey(Tr(L"Back to clips"), ClipAction::Close);
     close_btn_.on_click = [this] { CloseClip(); };
     play_btn_.icon = IconType::Play;
+    play_btn_.tooltip = WithKey(Tr(L"Play / pause"), ClipAction::PlayPause);
     play_btn_.on_click = [this] { TogglePlay(); };
     volume_.on_mute = [this] {
         if (!player_) return;
         player_->SetMuted(!player_->Muted());
         if (host_) host_->RequestRepaint();
     };
-    save_split_.label = Tr(L"Save trimmed");
-    save_split_.icon = IconType::Scissors;
-    save_split_.on_click = [this] { SaveTrimmed(SaveMode::Copy); };
-    save_split_.on_menu = [this] {
-        if (!host_) return;
-        save_split_.open = true;
-        // A pick runs that action once; the main area stays Save trimmed.
-        host_->ShowDropdown(save_split_.bounds, {save_split_.label, Tr(L"Replace original")}, 0,
-                            [this](int i) {
-                                if (i == 0) SaveTrimmed(SaveMode::Copy);
-                                else ReplaceOriginal();
-                            },
-                            [this] {
-                                save_split_.open = false;
-                                if (host_) host_->RequestRepaint();
-                            });
-    };
+    reset_btn_.label = Tr(L"Reset");
+    reset_btn_.on_click = [this] { ResetEdits(); };
+    InitSidebar();
     sort_select_.options = {Tr(L"Newest"), Tr(L"Oldest"), Tr(L"Largest"), Tr(L"Longest"), Tr(L"Game")};
     sort_select_.width_dip = 130.0f;
     sort_select_.on_change = [this](int i) {
@@ -275,24 +284,46 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
     cancel_export_btn_.on_click = [this] { CancelExport(); };
     copy_btn_.label = Tr(L"Copy");
     copy_btn_.icon = IconType::Copy;
+    copy_btn_.also = {{Tr(L"Copy"), IconType::Copy}, {Tr(L"Copy edited"), IconType::Copy}};
     copy_btn_.on_click = [this] {
         if (selected_ < 0) return;
-        // The range just saved needn't be written again.
-        const bool edited = Trimmed() || TracksOff();
-        if (edited && last_trim_.src == clips_[selected_].path && last_trim_.in == trim_in_ && last_trim_.out == trim_out_ &&
-            last_trim_.tracks == track_on_ && GetFileAttributesW(last_trim_.dst.c_str()) != INVALID_FILE_ATTRIBUTES)
-            CopyToClipboard(last_trim_.dst);
-        else if (edited) SaveTrimmed(SaveMode::CopyThenClipboard);
+        if (LastSaveStands()) CopyToClipboard(last_save_.dst);  // needn't be written again
+        else if (SaveChanges()) SaveTrimmed(SaveMode::CopyThenClipboard);
         else CopyToClipboard(clips_[selected_].path);
     };
-    full_btn_.glyph = step_back_btn_.glyph = step_fwd_btn_.glyph = IconButtonControl::Glyph::Icon;
+    undo_btn_.glyph = redo_btn_.glyph = split_btn_.glyph = part_btn_.glyph = full_btn_.glyph = step_back_btn_.glyph = step_fwd_btn_.glyph = start_btn_.glyph = end_btn_.glyph = IconButtonControl::Glyph::Icon;
     full_btn_.on_click = [this] { SetFullScreen(!full_screen_); };
     step_back_btn_.icon = IconType::StepBack;
-    step_back_btn_.tooltip = Tr(L"Previous frame");
+    step_back_btn_.tooltip = WithKey(Tr(L"Previous frame"), ClipAction::PrevFrame);
     step_back_btn_.on_click = [this] { RunAction(ClipAction::PrevFrame); };
     step_fwd_btn_.icon = IconType::StepForward;
-    step_fwd_btn_.tooltip = Tr(L"Next frame");
+    step_fwd_btn_.tooltip = WithKey(Tr(L"Next frame"), ClipAction::NextFrame);
     step_fwd_btn_.on_click = [this] { RunAction(ClipAction::NextFrame); };
+    undo_btn_.icon = IconType::Undo;
+    undo_btn_.tooltip = WithKey(Tr(L"Undo"), ClipAction::Undo);
+    undo_btn_.on_click = [this] { Undo(); };
+    redo_btn_.icon = IconType::Redo;
+    redo_btn_.tooltip = WithKey(Tr(L"Redo"), ClipAction::Redo);
+    redo_btn_.on_click = [this] { Redo(); };
+    split_btn_.icon = IconType::Scissors;
+    split_btn_.tooltip = WithKey(Tr(L"Split here"), ClipAction::Split);
+    split_btn_.on_click = [this] { RunAction(ClipAction::Split); };
+    part_btn_.on_click = [this] {
+        if (PlayerReady()) SetPartRemoved(PartAtPlayhead(), !edit_.Removed(PartAtPlayhead()));
+    };
+    start_btn_.icon = IconType::TrimStart;
+    start_btn_.tooltip = WithKey(Tr(L"Start here"), ClipAction::StartHere);
+    start_btn_.on_click = [this] { RunAction(ClipAction::StartHere); };
+    end_btn_.icon = IconType::TrimEnd;
+    end_btn_.tooltip = WithKey(Tr(L"End here"), ClipAction::EndHere);
+    end_btn_.on_click = [this] { RunAction(ClipAction::EndHere); };
+    prev_clip_btn_.glyph = next_clip_btn_.glyph = IconButtonControl::Glyph::Icon;
+    prev_clip_btn_.icon = IconType::Back;
+    prev_clip_btn_.tooltip = WithKey(Tr(L"Previous clip"), ClipAction::PrevClip);
+    prev_clip_btn_.on_click = [this] { RunAction(ClipAction::PrevClip); };
+    next_clip_btn_.icon = IconType::Forward;
+    next_clip_btn_.tooltip = WithKey(Tr(L"Next clip"), ClipAction::NextClip);
+    next_clip_btn_.on_click = [this] { RunAction(ClipAction::NextClip); };
     show_btn_.label = Tr(L"Show in folder");
     show_btn_.icon = IconType::Folder;
     show_btn_.on_click = [this] { if (selected_ >= 0) ShowInFolder(clips_[selected_].path); };
@@ -326,68 +357,6 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
 
 ClipsScreen::~ClipsScreen() = default;
 
-const std::vector<ClipsScreen::KeyRow>& ClipsScreen::KeyRows() {
-    auto key = [](ClipAction a) {
-        for (size_t i = 0; i < kClipShortcutCount; ++i)
-            if (kClipShortcuts[i].action == a) return std::wstring(kClipShortcuts[i].key);
-        return std::wstring();
-    };
-    static const std::vector<KeyRow> rows = {
-        {{key(ClipAction::PlayPause)}, Tr(L"Play / pause"), ClipAction::PlayPause, true, Tr(L"Playback")},
-        {{key(ClipAction::Back5), key(ClipAction::Forward5)}, Tr(L"Skip 5 s"), ClipAction::Forward5, false, L""},
-        {{key(ClipAction::PrevFrame), key(ClipAction::NextFrame)}, Tr(L"Step a frame"), ClipAction::NextFrame, false, L""},
-        {{key(ClipAction::PrevMarker), key(ClipAction::NextMarker)}, Tr(L"Jump to a marker"), ClipAction::NextMarker, false, L""},
-        {{key(ClipAction::FullScreen)}, Tr(L"Full screen"), ClipAction::FullScreen, false, L""},
-        {{key(ClipAction::StartHere)}, Tr(L"Start here"), ClipAction::StartHere, true, Tr(L"Trim")},
-        {{key(ClipAction::EndHere)}, Tr(L"End here"), ClipAction::EndHere, false, L""},
-        {{key(ClipAction::Close)}, Tr(L"Back to clips"), ClipAction::Close, true, L""},
-    };
-    return rows;
-}
-
-// One flow measures and draws, as MemoryCard's.
-float ClipsScreen::KeysCardFlow(ID2D1DeviceContext* dc, const Theme& t, float s, bool draw) {
-    const paint::Paint p{dc, t, s};
-    const ColorRoles& c = t.color;
-    const Sizes& z = t.size;
-    const float pad = z.card_padding() * s;
-    const float x0 = keys_card_.left + pad, x1 = keys_card_.right - pad;
-    const float label = LineHeight(TypeRole::Label) * s, cap = LineHeight(TypeRole::Caption) * s;
-    const float row_h = z.control_sm() * s;
-    const float key_h = row_h - z.space_xs() * s;
-    float y = keys_card_.top + pad;
-    if (draw) p.Text(Tr(L"Shortcuts"), TypeRole::Label, D2D1::RectF(x0, y, x1, y + label), c.text);
-    y += label;
-    if (draw) p.Text(Tr(L"Click or press"), TypeRole::Caption,
-                     D2D1::RectF(x0, y, x1, y + cap), c.text3);
-    y += cap + z.space_sm() * s;
-    key_row_rects_.clear();
-    const auto& rows = KeyRows();
-    for (size_t i = 0; i < rows.size(); ++i) {
-        const KeyRow& r = rows[i];
-        if (r.group_start && i > 0) {
-            y += z.space_sm() * s;
-            if (draw) p.Fill(D2D1::RectF(x0, y, x1, y + 1 * s), 0, c.line);
-            y += 1 * s + z.space_sm() * s;
-        }
-        if (r.group_start && !r.group.empty()) {
-            if (draw) p.Text(r.group, TypeRole::Caption, D2D1::RectF(x0, y, x1, y + cap), c.text3);
-            y += cap + z.space_xxs() * s;
-        }
-        const D2D1_RECT_F row = D2D1::RectF(x0 - z.space_sm() * s, y, x1 + z.space_sm() * s, y + row_h);
-        key_row_rects_.push_back(row);
-        if (draw) {
-            if (key_hover_ == static_cast<int>(i)) p.Fill(row, z.radius_control() * s, c.HoverLayer());
-            const float kw = p.Keys(r.keys, 0, 0, key_h, false, true);
-            p.Keys(r.keys, x1 - kw, (row.top + row.bottom) * 0.5f, key_h, true, true);
-            p.Text(r.label, TypeRole::Body, D2D1::RectF(x0, row.top, x1 - kw - z.space_sm() * s, row.bottom), c.text,
-                   {TextAlign::Leading, true, true});
-        }
-        y += row_h;
-    }
-    return y + pad;
-}
-
 std::vector<Control*> ClipsScreen::Buttons() {
     if (selected_ < 0) {
         std::vector<Control*> out{&open_folder_btn_, &sort_select_, &filter_chips_};
@@ -395,10 +364,10 @@ std::vector<Control*> ClipsScreen::Buttons() {
         return out;
     }
     if (full_screen_)
-        return {&play_btn_, &volume_, &speed_select_, &step_back_btn_, &step_fwd_btn_, &copy_btn_, &full_btn_};
-    std::vector<Control*> out{&close_btn_, &full_btn_, &play_btn_, &volume_, &speed_select_, &save_split_, &copy_btn_, &show_btn_,
-                              &delete_btn_, &store_btn_, &cancel_export_btn_};
-    for (const auto& c : track_chips_) out.push_back(c.get());
+        return {&play_btn_, &volume_, &speed_select_, &step_back_btn_, &step_fwd_btn_, &prev_clip_btn_, &next_clip_btn_, &copy_btn_, &full_btn_};
+    std::vector<Control*> out{&prev_clip_btn_, &next_clip_btn_, &delete_btn_, &show_btn_, &close_btn_, &full_btn_, &play_btn_, &volume_};
+    for (Control* b : std::initializer_list<Control*>{&speed_select_, &undo_btn_, &redo_btn_, &step_back_btn_, &step_fwd_btn_, &start_btn_, &end_btn_, &split_btn_, &part_btn_, &reset_btn_, &save_as_, &save_btn_, &copy_btn_, &store_btn_, &cancel_export_btn_})
+        out.push_back(b);
     return out;
 }
 
@@ -410,6 +379,7 @@ void ClipsScreen::Open(const std::wstring& root) {
     selected_ = -1;
     scroll_y_ = 0.0f;
     edits_.Load();
+    size_mb_.value = std::clamp(static_cast<double>(edits_.Size().mb), size_mb_.min, size_mb_.max);
     ApplyRuns({}, std::nullopt);  // nothing from an earlier visit; the answer below fills it
     runs_ended_.reset();
     runs_missed_ = 0;
@@ -421,8 +391,7 @@ void ClipsScreen::Open(const std::wstring& root) {
 // ---- add-on runs ---------------------------------------------------------------------------
 
 void ClipsScreen::OnStatusTick() {
-    // The grid shows them; an open clip isn't one a run holds (OpenClip refuses those).
-    if (selected_ < 0) RequestRuns();
+    RequestRuns();  // the grid's tiles and the open clip's add-on column show them
     // The grid's status (a tile menu's Copy) ends here; the player's ends on its frame timer.
     if (selected_ < 0 && !status_.empty() && motion::NowMs() >= status_until_) {
         status_.clear();
@@ -431,17 +400,24 @@ void ClipsScreen::OnStatusTick() {
 }
 
 void ClipsScreen::RequestRuns() {
-    if (runs_pending_ || !host_) return;
+    if (!host_) return;
+    if (runs_pending_) {
+        runs_again_ = true;
+        return;
+    }
     runs_pending_ = true;
     ombra::JsonValue req = ombra::JsonValue::MakeObject();
     req.Set("type", ombra::JsonValue::MakeStr("addon_runs"));
     host_->RequestAsync(std::move(req), 1000, [this](std::optional<ombra::JsonValue> resp) {
         runs_pending_ = false;
+        const bool again = std::exchange(runs_again_, false);
+        if (again) RequestRuns();
         const ombra::JsonValue* arr = resp ? resp->Find("runs") : nullptr;
         if (!arr || arr->type != ombra::JsonValue::Type::Array) {
             // A missed answer keeps the tiles; an engine gone for good (closed, restarting) ran
             // its add-ons down with it, so a few in a row drop them.
-            if (++runs_missed_ >= 3 && !runs_.empty()) {
+            if (++runs_missed_ >= 3 && (!runs_.empty() || !starting_.empty())) {
+                std::erase_if(starting_, [](const Starting& x) { return x.answered; });
                 ApplyRuns({}, std::nullopt);
                 if (host_) host_->RequestRepaint();
             }
@@ -472,6 +448,8 @@ void ClipsScreen::RequestRuns() {
         std::optional<uint64_t> ended;
         if (const ombra::JsonValue* v = resp->Find("ended"); v && v->type == ombra::JsonValue::Type::Number)
             ended = static_cast<uint64_t>(v->num);
+        // This list knows of every start answered before it was asked for.
+        if (!again) std::erase_if(starting_, [](const Starting& x) { return x.answered; });
         ApplyRuns(std::move(runs), ended);
         if (host_) host_->RequestRepaint();
     });
@@ -505,10 +483,16 @@ void ClipsScreen::ApplyRuns(std::vector<ClipAddonRun> runs, std::optional<uint64
     if (relist) RequestAddonActions();  // three crashes turn an add-on off
 }
 
-const ClipAddonRun* ClipsScreen::RunOn(const ClipEntry& clip) const {
+const ClipAddonRun* ClipsScreen::RunOn(const std::wstring& path) const {
     for (const ClipAddonRun& r : runs_)
-        if (_wcsicmp(r.path.c_str(), clip.path.c_str()) == 0) return &r;
+        if (_wcsicmp(r.path.c_str(), path.c_str()) == 0) return &r;
     return nullptr;
+}
+
+// An add-on only reads the clip and writes a new one beside it, so watching meanwhile is safe. A
+// trim may be about to replace the file: opening it would hold it against that.
+bool ClipsScreen::CanOpen(const std::wstring& path) const {
+    return !ombra::ClipBusy(path) || RunOn(path) || (export_.active && export_.src == path);
 }
 
 bool ClipsScreen::Cancelling(const ClipAddonRun& run) const {
@@ -518,7 +502,7 @@ bool ClipsScreen::Cancelling(const ClipAddonRun& run) const {
 void ClipsScreen::AskCancelRun(const ClipAddonRun& asked) {
     const ClipAddonRun run = asked;
     if (!host_ || Cancelling(run)) return;
-    const std::wstring text = Tr(L"You can open the clip when it's done. Stopping it now throws away what it was making, not your clip.");
+    const std::wstring text = Tr(L"Stopping it now throws away what it was making, not your clip.");
     std::wstring note;
     if (run.more_wait) note = Tr(L"It also skips the other saved clips waiting for it.");
     host_->ShowModal(TrF(L"{0} is working on this clip", {run.name}), text, false, [this, run] {
@@ -593,6 +577,7 @@ void ClipsScreen::RequestAddonActions() {
             list.push_back(std::move(entry));
         }
         addon_actions_ = std::move(list);
+        if (host_) host_->RequestRepaint();
         if (load.empty()) return;
         std::map<std::wstring, double> times;
         for (const std::wstring& path : load) times[path] = addon_pictures_[path].time;
@@ -605,13 +590,14 @@ void ClipsScreen::RequestAddonActions() {
                 if (it == addon_pictures_.end() || asked == times.end() || it->second.time != asked->second) continue;
                 it->second.image = std::make_shared<const FileIcon>(std::move(icon));
             }
+            if (host_) host_->RequestRepaint();
         });
     });
 }
 
 void ClipsScreen::StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path) {
     if (!host_) return;
-    starting_.push_back(addon);
+    starting_.push_back({addon});
     ombra::JsonValue req = ombra::JsonValue::MakeObject();
     req.Set("type", ombra::JsonValue::MakeStr("addon_run"));
     req.Set("addon", ombra::JsonValue::MakeStr(addon));
@@ -619,7 +605,8 @@ void ClipsScreen::StartAddonAction(const std::string& addon, const std::string& 
     req.Set("path", ombra::JsonValue::MakeStr(ombra::NarrowUtf8(path)));
     // Starting hashes the add-on's entry and reads the clip: a slow drive takes a moment.
     host_->RequestAsync(std::move(req), 15000, [this, addon](std::optional<ombra::JsonValue> resp) {
-        std::erase(starting_, addon);
+        const auto mine = std::find_if(starting_.begin(), starting_.end(), [&](const Starting& x) { return x.addon == addon; });
+        if (mine != starting_.end()) mine->answered = true;  // gone with the next list of runs, which shows it
         // No answer in time says nothing about whether it started: the runs poll below tells.
         const ombra::JsonValue* ok = resp ? resp->Find("ok") : nullptr;
         if (resp && (!ok || ok->type != ombra::JsonValue::Type::Bool || !ok->b)) {
@@ -628,11 +615,38 @@ void ClipsScreen::StartAddonAction(const std::string& addon, const std::string& 
             const ombra::JsonValue* why = resp ? resp->Find("error") : nullptr;
             ombra::Log::Warn("clips: %s didn't start: %s", addon.c_str(),
                              why && why->type == ombra::JsonValue::Type::String ? why->str.c_str() : "no reason given");
+            if (mine != starting_.end()) starting_.erase(mine);
             SetStatus(Tr(L"Couldn't start the add-on"));
             RequestAddonActions();
         }
-        RequestRuns();  // its tile shows the run at once
+        RequestRuns();  // its tile and the column show the run at once
     });
+}
+
+bool ClipsScreen::IsStarting(const std::string& addon) const {
+    return std::any_of(starting_.begin(), starting_.end(), [&](const Starting& x) { return x.addon == addon; });
+}
+
+// Why addon_run would refuse this add-on now; empty when it wouldn't.
+std::wstring AddonWhy(const std::string& state) {
+    if (state == "ready") return {};
+    if (state == "off") return Tr(L"Turned off");
+    if (state == "crashed") return Tr(L"Turned off after crashing");
+    if (state == "outdated") return Tr(L"Needs an update");
+    if (state == "not_allowed") return Tr(L"Not allowed");
+    if (state == "needs_setting") return Tr(L"Needs a setting");
+    return Tr(L"Unavailable");
+}
+
+std::shared_ptr<const FileIcon> ClipsScreen::AddonImage(const ClipAddonActions& a) const {
+    const auto it = addon_pictures_.find(a.icon);
+    return it != addon_pictures_.end() && it->second.image && !it->second.image->bgra.empty() ? it->second.image : nullptr;
+}
+
+bool ClipsScreen::CanStart(const ClipAddonActions& a) const {
+    return selected_ >= 0 && a.state == "ready" && !busy_ && !export_.active && !IsStarting(a.addon) &&
+           !RunOn(clips_[selected_].path) &&
+           std::none_of(runs_.begin(), runs_.end(), [&](const ClipAddonRun& r) { return r.addon == a.addon; });
 }
 
 // Over the clip's picture, as the duration badge is: a dark scrim and white text in either theme.
@@ -680,9 +694,11 @@ void ClipsScreen::Leave() {
 
 void ClipsScreen::ReleaseDeviceResources() {
     if (player_) player_->Close();
+    DropStripPictures();  // no wait for a picture being read: only a change to the file needs that
     player_.reset();
     player_failed_init_ = false;
     frame_bitmap_.Reset();
+    addon_rows_.clear();  // their pictures
     for (auto& c : clips_) c.thumb.Reset();  // bound to the D2D device; rebuilt from bytes below
     clips_.clear();
     selected_ = -1;
@@ -795,6 +811,7 @@ void ClipsScreen::ApplyList(std::vector<ClipEntry> next) {
     }
     clips_ = std::move(next);
     selected_ = follow;
+    UpdatePlace();
 }
 
 // Duration, keyframes and a thumbnail per clip, posted back in small batches so the grid fills in
@@ -821,8 +838,8 @@ void ClipsScreen::LoadDetails(uint64_t gen, std::vector<std::wstring> paths) {
                         c.info_loaded = true;
                         if (d.info_ok) {
                             // Opened before its details came: the end it was given was 0.
-                            if (selected_ >= 0 && &c == &clips_[selected_] && trim_out_ <= 0.0)
-                                trim_out_ = d.info.duration_s;
+                            if (selected_ >= 0 && &c == &clips_[selected_] && edit_.out <= 0.0)
+                                edit_.out = committed_.out = d.info.duration_s;
                             c.duration_s = d.info.duration_s;
                             c.keyframes_s = std::move(d.info.keyframes_s);
                             c.markers = MarkersOf(d.info);
@@ -832,6 +849,7 @@ void ClipsScreen::LoadDetails(uint64_t gen, std::vector<std::wstring> paths) {
                         c.thumb_h = d.h;
                     }
                 }
+                UpdatePlace();  // Longest sorts by the lengths that just came
                 host_->RequestRepaint();
             });
             batch = std::make_shared<std::vector<Detail>>();
@@ -878,6 +896,8 @@ std::vector<std::wstring> ClipsScreen::GridNamesForTest(int sort) {
 bool ClipsScreen::QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) {
     for (Control* b : Buttons())
         if (b->QueryTooltip(text, anchor)) return true;
+    for (Control* b : SidebarControls())
+        if (b->QueryTooltip(text, anchor)) return true;
     if (selected_ >= 0 && drag_ == Drag::None && marker_hover_ >= 0 && marker_hover_ < static_cast<int>(marker_groups_.size())) {
         const MarkerGroup& g = marker_groups_[marker_hover_];
         if (text) *text = MarkerTooltip(g);
@@ -889,26 +909,61 @@ bool ClipsScreen::QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) {
 
 // ---- player --------------------------------------------------------------------------------
 
+void ClipsScreen::UpdatePlace() {
+    place_ = {};
+    if (selected_ < 0) return;
+    const std::vector<int> vis = Visible();
+    const auto it = std::find(vis.begin(), vis.end(), selected_);
+    if (it != vis.end()) place_ = {static_cast<int>(it - vis.begin()), static_cast<int>(vis.size())};
+}
+
+void ClipsScreen::StepClip(int dir) {
+    if (selected_ < 0 || drag_ != Drag::None) return;
+    const std::vector<int> vis = Visible();
+    const auto it = std::find(vis.begin(), vis.end(), selected_);
+    if (it == vis.end()) return;
+    int at = static_cast<int>(it - vis.begin()) + dir;
+    // A clip that can't open is passed over: trying would only bring up a message. One being
+    // replaced from here would be held open against that.
+    const auto closed = [&](const std::wstring& path) {
+        return !CanOpen(path) || (export_.active && export_.replace && export_.src == path);
+    };
+    while (at >= 0 && at < static_cast<int>(vis.size()) && closed(clips_[vis[at]].path)) at += dir;
+    if (at < 0 || at >= static_cast<int>(vis.size())) return;
+    const bool full = full_screen_, playing = player_ && player_->Playing();
+    video_press_ms_ = -1e9;  // a press on the last clip is no half of a double-click on this one
+    OpenClip(vis[at]);
+    reveal_ = true;
+    // One that needs a codec says so, with its button, in the panel.
+    full_screen_ = full && player_ && !needs_extension_;
+    if (playing && !needs_extension_) player_->Play();
+    WakeBar();
+}
+
 void ClipsScreen::OpenClip(int index) {
     if (index < 0 || index >= static_cast<int>(clips_.size())) return;
-    // An export started from an earlier overlay is still working on it: opening it would hold the
-    // file the export may be about to replace. Or an add-on that started since runs_ was asked for.
-    if (ombra::ClipBusy(clips_[index].path) && !(export_.active && export_.src == clips_[index].path)) {
+    // An export started from an earlier overlay is still working on it, or an add-on that started
+    // since runs_ was asked for (the next answer lets it open).
+    if (!CanOpen(clips_[index].path)) {
         if (host_) host_->ShowModal(Tr(L"This clip is in use"), Tr(L"A trim or an add-on is working on it. It opens again when that's done."), false,
                                     nullptr, nullptr, ModalButtons{N_(L"OK"), L""});
         return;
     }
+    ReleaseSidebar(index != selected_);  // the same one again: its file was replaced, the edit is spent
     full_screen_ = bar_hidden_ = pressed_ = false;
     selected_ = index;
+    UpdatePlace();
     status_.clear();
     drag_ = Drag::None;
+    size_goal_ = SizeGoal::Full;  // a choice for one save, not an edit
+    save_as_.selected = 0;
     marker_groups_.clear();
     marker_hover_ = -1;
     ClipEntry& c = clips_[index];
     needs_extension_.reset();
 
     if (!player_ && !player_failed_init_) {
-        player_ = std::make_unique<ClipPlayer>();
+        player_ = std::make_unique<CutPlayer>();
         if (!player_->Init(host_ ? host_->VideoDevice() : nullptr)) {
             player_.reset();
             player_failed_init_ = true;
@@ -917,9 +972,12 @@ void ClipsScreen::OpenClip(int index) {
             if (ombra::Instance().isolated) player_->SetMuted(true);
         }
     }
-    ombra::ClipInfo info;
+    info_ = {};
+    ombra::ClipInfo& info = info_;
     const bool info_ok = ombra::ReadClipInfo(c.path, info);
     fps_ = info_ok ? info.fps : 0.0;
+    clip_w_ = info.picture_width ? info.picture_width : info.width;
+    clip_h_ = info.picture_height ? info.picture_height : info.height;
     step_frame_ = -1;
     track_names_.clear();
     for (const auto& n : info.audio_track_names) {  // hdlr names are UTF-8
@@ -932,16 +990,20 @@ void ClipsScreen::OpenClip(int index) {
         c.keyframes_s = info.keyframes_s;
         c.markers = MarkersOf(info);
     }
-    trim_in_ = 0.0;
-    trim_out_ = c.duration_s;
-    track_on_.assign(track_names_.size(), true);
+    audio_joinable_ = info.audio_joinable;
+    edit_ = WholeClip();
     if (const std::optional<ombra::ClipEdit> kept = info_ok ? edits_.Find(c.path) : std::nullopt;
-        kept && kept->tracks.size() == track_on_.size() && kept->in >= 0.0 && kept->in < kept->out &&
-        kept->out <= c.duration_s + 0.01) {
-        trim_in_ = kept->in;
-        trim_out_ = (std::min)(kept->out, c.duration_s);
-        track_on_ = kept->tracks;
+        kept && kept->tracks.size() == edit_.tracks.size() && kept->in >= 0.0 && kept->in < kept->out &&
+        kept->out <= c.duration_s + 0.01 && (kept->splits.empty() || kept->splits.back() < c.duration_s) &&
+        !kept->Kept(c.duration_s, kMinPartS).empty()) {
+        edit_ = *kept;
+        edit_.out = (std::min)(kept->out, c.duration_s);
+        if (edit_.crop.On()) edit_.crop = ombra::FitCrop(edit_.crop, clip_w_, clip_h_);
     }
+    committed_ = edit_;
+    undo_.clear();
+    redo_.clear();
+    DropStripPictures();  // another clip's, also when this one can't be played
     if (player_) {
         const bool av1 = info.codec == ombra::VideoCodec::AV1, hevc = info.codec == ombra::VideoCodec::HEVC;
         if (info_ok && (av1 || hevc) && !ClipPlayer::HasDecoder(av1 ? MFVideoFormat_AV1 : MFVideoFormat_HEVC)) {
@@ -958,27 +1020,138 @@ void ClipsScreen::OpenClip(int index) {
     }
 }
 
+ombra::ClipEdit ClipsScreen::WholeClip() const {
+    ombra::ClipEdit e;
+    e.out = selected_ >= 0 ? clips_[selected_].duration_s : 0.0;
+    e.tracks.assign(track_names_.size(), true);
+    return e;
+}
+
+std::vector<ombra::ClipRange> ClipsScreen::Kept() const {
+    return selected_ >= 0 ? edit_.Kept(clips_[selected_].duration_s, kMinPartS) : std::vector<ombra::ClipRange>{};
+}
+
 void ClipsScreen::KeepEdit() {
     if (selected_ < 0) return;
+    if (edit_ != committed_) {
+        if (undo_.size() >= kMaxUndo) undo_.erase(undo_.begin());
+        undo_.push_back(std::move(committed_));
+        redo_.clear();
+        committed_ = edit_;
+    }
+    StoreEdit();
+}
+
+void ClipsScreen::StoreEdit() {
     const std::wstring& path = clips_[selected_].path;
-    if (Trimmed() || TracksOff()) edits_.Keep(path, {trim_in_, trim_out_, track_on_});
+    if (Edited()) edits_.Keep(path, edit_);
     else edits_.Drop(path);
+}
+
+void ClipsScreen::ApplyEdit() {
+    if (!player_) return;
+    player_->SetKept(Cut() ? Kept() : std::vector<ombra::ClipRange>{});
+    for (size_t i = 0; i < edit_.tracks.size(); ++i) player_->SetTrackGain(i, edit_.Heard(i));
+}
+
+// The playhead stays: what changed is where the user is looking.
+void ClipsScreen::StepHistory(std::vector<ombra::ClipEdit>& from, std::vector<ombra::ClipEdit>& to) {
+    if (selected_ < 0 || drag_ != Drag::None || from.empty()) return;
+    to.push_back(std::move(edit_));
+    edit_ = committed_ = std::move(from.back());
+    from.pop_back();
+    ApplyEdit();
+    StoreEdit();
+    if (host_) host_->RequestRepaint();
+}
+
+void ClipsScreen::Undo() { StepHistory(undo_, redo_); }
+void ClipsScreen::Redo() { StepHistory(redo_, undo_); }
+
+// The whole clip with every track again; undo takes that back.
+void ClipsScreen::ResetEdits() {
+    if (selected_ < 0 || busy_ || export_.active || drag_ != Drag::None || !Edited()) return;
+    edit_ = WholeClip();
+    ApplyEdit();
+    KeepEdit();
+    if (host_) host_->RequestRepaint();
+}
+
+double ClipsScreen::PlayheadFrameS() const {
+    return fps_ > 0.0 ? CurrentFrame() / fps_ : player_ ? player_->Position() : 0.0;
+}
+
+void ClipsScreen::SplitAt(double at) {
+    if (selected_ < 0 || drag_ != Drag::None) return;
+    if (std::find(edit_.splits.begin(), edit_.splits.end(), at) != edit_.splits.end()) return;  // a held key
+    if (!edit_.SplitAt(at, kMinPartS)) {
+        SetStatus(Tr(L"Too close to an end or another split"));
+        return;
+    }
+    ApplyEdit();
+    KeepEdit();
+    if (host_) host_->RequestRepaint();
+}
+
+void ClipsScreen::SetPartRemoved(size_t part, bool remove) {
+    if (selected_ < 0 || drag_ != Drag::None || part >= edit_.Parts() || edit_.Removed(part) == remove) return;
+    if (edit_.splits.empty()) {
+        SetStatus(Tr(L"Split the clip first, then delete the part you don't want"));
+        return;
+    }
+    ombra::ClipEdit to = edit_;
+    if (!to.SetRemoved(part, remove, clips_[selected_].duration_s, kMinPartS)) {
+        SetStatus(Tr(L"There would be nothing left"));
+        return;
+    }
+    if (JoinRefused(to)) return;
+    edit_ = std::move(to);
+    ApplyEdit();
+    KeepEdit();
+    if (host_) host_->RequestRepaint();
+}
+
+bool ClipsScreen::JoinRefused(const ombra::ClipEdit& edit) {
+    if (selected_ < 0) return false;
+    const size_t parts = edit.Kept(clips_[selected_].duration_s, kMinPartS).size(), tracks = edit.tracks.size();
+    const ombra::AudioLevels levels{edit.gains, size_goal_ != SizeGoal::Full};
+    for (size_t i = 0; i < tracks && i < audio_joinable_.size(); ++i) {
+        if (audio_joinable_[i] || !ombra::AudioDecoded(i, tracks, parts, &edit.tracks, levels)) continue;
+        SetStatus(TrF(L"The {0} track's audio can only be copied as it is. Leave the track out first.", {Tr(track_names_[i])}));
+        return true;
+    }
+    return false;
 }
 
 void ClipsScreen::LoadPlayer() {
     if (!player_ || selected_ < 0) return;
+    DropStripPictures();  // the file may be another one now
+    if (export_.active && export_.replace && export_.src == clips_[selected_].path) {  // held open, it couldn't be replaced
+        player_->Close();
+        return;  // SaveFinished loads it
+    }
     player_->Open(clips_[selected_].path);
-    player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
-    for (size_t i = 0; i < track_on_.size(); ++i) player_->SetAudioTrackEnabled(i, track_on_[i]);
-    if (Trimmed()) player_->Seek(trim_in_);
+    ApplyEdit();
+    if (Cut()) player_->Seek(Kept().front().start_s);
+}
+
+// The clip goes away under a held slider: its level is kept, and it doesn't go on moving the next clip's.
+void ClipsScreen::ReleaseSidebar(bool keep) {
+    bool held = false;
+    for (Control* b : SidebarControls()) held |= b->OnMouseUp(D2D1::Point2F(-1e6f, -1e6f));
+    if (held && keep && drag_ == Drag::None && edit_ != committed_) KeepEdit();
 }
 
 void ClipsScreen::CloseClip() {
-    if (drag_ == Drag::In || drag_ == Drag::Out) KeepEdit();  // closed mid-drag
+    restore_hover_ = -1;
+    ReleaseSidebar(true);
+    if ((drag_ == Drag::In || drag_ == Drag::Out || drag_ == Drag::Crop) && !JoinRefused(edit_)) KeepEdit();  // closed mid-drag
     full_screen_ = bar_hidden_ = pressed_ = false;
     video_press_ms_ = -1e9;
     if (player_) player_->Close();
+    DropStripPictures();
     frame_bitmap_.Reset();
+    if (selected_ >= 0) last_open_ = clips_[selected_].path;
     selected_ = -1;
     drag_ = Drag::None;
     marker_groups_.clear();
@@ -1003,7 +1176,7 @@ void ClipsScreen::SetFullScreen(bool on) {
         if (pressed_) b->hovered = false;
         else b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
     }
-    marker_hover_ = key_hover_ = -1;
+    marker_hover_ = -1;
     full_screen_ = on;
     WakeBar();
     if (host_) host_->RequestRepaint();
@@ -1038,12 +1211,7 @@ void ClipsScreen::TogglePlay() {
     if (!player_) return;
     step_frame_ = -1;
     if (player_->Playing()) player_->Pause();
-    else {
-        // Play from the trim start when the playhead sits outside the kept range.
-        const double pos = player_->Position();
-        if (Trimmed() && (pos < trim_in_ || pos >= trim_out_ - 0.05)) player_->Seek(trim_in_);
-        player_->Play();
-    }
+    else player_->Play();  // from a kept part, if the playhead sits outside them
     if (host_) host_->RequestRepaint();
 }
 
@@ -1052,18 +1220,37 @@ void ClipsScreen::SeekTo(double seconds) {
     if (player_) player_->Seek(seconds);
 }
 
+// Deleted parts don't count, as in playback; what the ends trim off stays in reach.
+void ClipsScreen::SeekBy(double seconds) {
+    if (!player_ || selected_ < 0) return;
+    ombra::ClipEdit all = edit_;
+    all.in = 0.0;
+    all.out = clips_[selected_].duration_s;
+    const std::vector<ombra::ClipRange> parts = all.Kept(all.out, kMinPartS);
+    const double at = player_->Position();
+    SeekTo(parts.size() < 2 && !edit_.Removed(0) && !edit_.Removed(edit_.Parts() - 1)
+               ? at + seconds
+               : ombra::OutputToSource(parts, (std::max)(0.0, ombra::SourceToOutput(parts, at) + seconds)));
+}
+
 void ClipsScreen::RunAction(ClipAction a) {
     switch (a) {
         case ClipAction::PlayPause: TogglePlay(); break;
-        case ClipAction::Back5: if (player_) SeekTo(player_->Position() - 5.0); break;
-        case ClipAction::Forward5: if (player_) SeekTo(player_->Position() + 5.0); break;
+        case ClipAction::Back5: SeekBy(-5.0); break;
+        case ClipAction::Forward5: SeekBy(5.0); break;
         case ClipAction::PrevFrame: StepFrame(-1); break;
         case ClipAction::NextFrame: StepFrame(+1); break;
         case ClipAction::PrevMarker: JumpMarker(-1); break;
         case ClipAction::NextMarker: JumpMarker(+1); break;
         case ClipAction::StartHere: SetStartHere(); break;
         case ClipAction::EndHere: SetEndHere(); break;
+        case ClipAction::Split: if (PlayerReady()) SplitAt(PlayheadFrameS()); break;
+        case ClipAction::DeletePart: if (PlayerReady()) SetPartRemoved(PartAtPlayhead(), true); break;
+        case ClipAction::Undo: Undo(); break;
+        case ClipAction::Redo: Redo(); break;
         case ClipAction::FullScreen: SetFullScreen(!full_screen_); break;
+        case ClipAction::PrevClip: StepClip(-1); break;
+        case ClipAction::NextClip: StepClip(+1); break;
         case ClipAction::Close:  // one step back
             if (full_screen_) SetFullScreen(false);
             else CloseClip();
@@ -1111,34 +1298,53 @@ void ClipsScreen::JumpMarker(int dir) {
 // Start at the playhead, on the frame on screen (a start between keyframes re-encodes on save).
 void ClipsScreen::StartRangeAt(double at) {
     const double dur = clips_[selected_].duration_s;
+    ombra::ClipEdit to = edit_;
     // At the clip's very end there would be nothing left to keep.
-    trim_in_ = (std::max)(0.0, (std::min)(at, dur - 0.5));
-    if (trim_in_ > trim_out_ - 0.5) trim_out_ = dur;
+    to.in = (std::max)(0.0, (std::min)(at, dur - 0.5));
+    if (to.in > to.out - 0.5) to.out = dur;
+    SetEnds(to);
+}
+
+void ClipsScreen::SetEnds(const ombra::ClipEdit& to) {
+    if (to.Kept(clips_[selected_].duration_s, kMinPartS).empty()) {  // only deleted parts between them
+        SetStatus(Tr(L"There would be nothing left"));
+        return;
+    }
+    if (JoinRefused(to)) return;
+    edit_ = to;
+    ApplyEdit();
+    KeepEdit();
 }
 
 void ClipsScreen::SetStartHere() {
-    if (!player_ || player_->GetState() != ClipPlayer::State::Ready || selected_ < 0) return;
-    StartRangeAt(fps_ > 0.0 ? CurrentFrame() / fps_ : player_->Position());
-    player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
-    KeepEdit();
+    if (!player_ || player_->GetState() != ClipPlayer::State::Ready || selected_ < 0 || drag_ != Drag::None) return;
+    StartRangeAt(PlayheadFrameS());
 }
 
 // End at the playhead, keeping the frame on screen: a trim keeps the frames that start before its
 // end time (TrimClip), so the end is that frame's end.
 void ClipsScreen::SetEndHere() {
-    if (!player_ || player_->GetState() != ClipPlayer::State::Ready || selected_ < 0) return;
+    if (!player_ || player_->GetState() != ClipPlayer::State::Ready || selected_ < 0 || drag_ != Drag::None) return;
     const double dur = clips_[selected_].duration_s;
     const double end = fps_ > 0.0 ? (CurrentFrame() + 1) / fps_ : player_->Position();
-    trim_out_ = std::clamp(end, trim_in_ + 0.5, dur);
-    player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
-    KeepEdit();
+    EndRangeAt((std::min)(end, dur));
+}
+
+void ClipsScreen::EndRangeAt(double end) {
+    ombra::ClipEdit to = edit_;
+    to.out = (std::min)((std::max)(end, to.in + 0.5), clips_[selected_].duration_s);
+    SetEnds(to);
 }
 
 void ClipsScreen::ReplaceOriginal() {
-    if (selected_ < 0 || busy_ || !(Trimmed() || TracksOff()) || !host_) return;
+    if (selected_ < 0 || busy_ || export_.active || !SaveChanges() || !host_) return;
+    if (ClipHeld(clips_[selected_])) {  // an add-on reads it
+        SetStatus(Tr(L"The clip is in use"));
+        return;
+    }
     const std::wstring name = std::filesystem::path(clips_[selected_].path).filename().wstring();
     host_->ShowModal(Tr(L"Replace the original?"),
-                     TrF(L"The trimmed clip takes the name {0}. The original goes to the Recycle Bin.", {name}), true,
+                     TrF(L"The edited clip takes the name {0}. The original goes to the Recycle Bin.", {name}), true,
                      [this] { SaveTrimmed(SaveMode::Replace); }, nullptr, ModalButtons{N_(L"Replace"), N_(L"Cancel")});
 }
 
@@ -1154,67 +1360,80 @@ double ClipsScreen::SnapToKeyframe(double seconds) const {
     return best;
 }
 
-bool ClipsScreen::Trimmed() const {
-    if (selected_ < 0) return false;
-    const double dur = clips_[selected_].duration_s;
-    return trim_in_ > 0.01 || trim_out_ < dur - 0.01;
+bool ClipsScreen::Cut() const {
+    const std::vector<ombra::ClipRange> kept = Kept();
+    if (kept.empty()) return false;  // the length isn't known yet
+    return kept.size() > 1 || kept[0].start_s > 0.01 || kept[0].end_s < clips_[selected_].duration_s - 0.01;
 }
 
+bool ClipsScreen::Changed() const { return Cut() || TracksOff() || edit_.LevelsChanged() || Cropped(); }
+
+bool ClipsScreen::Edited() const { return Changed() || !edit_.splits.empty(); }
+
 bool ClipsScreen::TracksOff() const {
-    return std::find(track_on_.begin(), track_on_.end(), false) != track_on_.end();
+    return std::find(edit_.tracks.begin(), edit_.tracks.end(), false) != edit_.tracks.end();
 }
 
 std::wstring ClipsScreen::OffTrackNames() const {
     std::wstring out;
-    for (size_t i = 0; i < track_on_.size() && i < track_names_.size(); ++i) {
-        if (track_on_[i]) continue;
+    for (size_t i = 0; i < edit_.tracks.size() && i < track_names_.size(); ++i) {
+        if (edit_.tracks[i]) continue;
         if (!out.empty()) out += L", ";
         out += Tr(track_names_[i]);  // "Desktop", "Mic", "Game" are Ombra's; an app's own name stays
     }
     return out;
 }
 
-// The buttons say what a save or copy will contain, so a switched-off track never reads as a
-// preview-only setting.
-void ClipsScreen::UpdateActionLabels() {
-    size_t off = 0;
-    for (bool on : track_on_) off += on ? 0 : 1;
-    if (Trimmed()) save_split_.label = Tr(L"Save trimmed");
-    else if (off == 1) save_split_.label = TrF(L"Save without {0}", {OffTrackNames()});
-    else if (off > 1) save_split_.label = ombra::TrNF(off, L"Save without {0} track", L"Save without {0} tracks", {std::to_wstring(off)});
-    else save_split_.label = Tr(L"Save trimmed");
-    copy_btn_.label = Tr(Trimmed() || off ? L"Copy edited" : L"Copy");
+ClipsScreen::SaveDone ClipsScreen::Planned() const {
+    SaveDone d;
+    if (selected_ < 0) return d;
+    d.src = clips_[selected_].path;
+    d.edit = edit_;
+    d.ranges = Kept();
+    d.max_bytes = MaxBytes();
+    if (d.max_bytes && SizeCodec() != info_.codec) d.codec = SizeCodec();
+    return d;
+}
+
+bool ClipsScreen::LastSaveStands() const {
+    if (!SaveChanges() || last_save_.src.empty()) return false;
+    const SaveDone now = Planned();
+    if (now.src != last_save_.src || now.ranges != last_save_.ranges || now.edit.tracks != last_save_.edit.tracks ||
+        now.max_bytes != last_save_.max_bytes || now.codec != last_save_.codec || now.edit.crop != last_save_.edit.crop)
+        return false;
+    for (size_t i = 0; i < now.edit.tracks.size(); ++i)
+        if (now.edit.Heard(i) != last_save_.edit.Heard(i)) return false;
+    return GetFileAttributesW(last_save_.dst.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
 void ClipsScreen::SaveTrimmed(SaveMode mode) {
-    if (selected_ < 0 || busy_ || export_.active || !(Trimmed() || TracksOff())) return;
+    if (selected_ < 0 || busy_ || export_.active || !SaveChanges() || SizeRefused() || JoinRefused(edit_)) return;
     const bool then_copy = mode == SaveMode::CopyThenClipboard;
     const bool replace = mode == SaveMode::Replace;
     const std::wstring src = clips_[selected_].path;
-    // Replace writes beside the original too: the original goes only once the new file is whole.
-    const std::wstring dst = EditedPath(src, Trimmed() ? L"trim" : L"edit");
-    if (dst.empty()) return;
-    const double a = trim_in_, b = Trimmed() ? trim_out_ : 1e9;  // untrimmed: to the end
-    // What the timeline shows now, for Copy to compare with later. The timeline stays editable
-    // during the write, so the completion below must not read it again.
-    SaveDone d;
-    d.src = src;
-    d.dst = dst;
-    d.a = a;
-    d.out_saved = trim_out_;
-    d.tracks = track_on_;
-    d.then_copy = then_copy;
-    d.replace = replace;
-    d.gen = generation_;
-    if (NeedsReencode()) {
-        StartExport(d, b);
+    if (replace && ClipHeld(clips_[selected_])) {  // since the question came up
+        SetStatus(Tr(L"The clip is in use"));
         return;
     }
+    // Replace writes beside the original too: the original goes only once the new file is whole.
+    const std::wstring dst = EditedPath(src, Cut() ? L"trim" : L"edit");
+    if (dst.empty()) return;
+    // What the timeline shows now, for Copy to compare with later. The timeline stays editable
+    // during the write, so the completion below must not read it again.
+    SaveDone d = Planned();
+    d.dst = dst;
+    d.then_copy = then_copy;
+    d.replace = replace;
+    if (NeedsReencode() || edit_.LevelsChanged() || d.max_bytes) {
+        StartExport(d);
+        return;
+    }
+    const double a = Cut() ? d.ranges[0].start_s : 0.0, b = Cut() ? d.ranges[0].end_s : 1e9;  // uncut: to the end
     busy_ = true;
     SetStatus(Tr(replace ? L"Replacing the original…" : L"Saving a copy…"));
     writes_->fetch_add(1);
-    host_->RunAsync([this, d, b, post = host_->UiPoster(), writes = writes_]() mutable {
-        d.r = ombra::TrimClip(d.src, d.dst, d.a, b, &d.tracks);
+    host_->RunAsync([this, d, a, b, post = host_->UiPoster(), writes = writes_]() mutable {
+        d.r = ombra::TrimClip(d.src, d.dst, a, b, &d.edit.tracks);
         if (d.r.ok && d.replace) {
             ombra::ClipInfo check;  // never trade the original for a file that doesn't read back
             std::string err;
@@ -1237,20 +1456,29 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
     if (!r.ok) {
         ombra::Log::Warn("clips: trim failed: %s", r.error.c_str());
         if (r.error == "cancelled") SetStatus(Tr(L"Cancelled"));
+        else if (r.error == "over the file size") SetStatus(Tr(L"Couldn't get it down to that size"));
         else SetStatus(Tr(d.replace ? L"Couldn't replace the original" : L"Couldn't save the copy"));
-        if (d.replace && d.gen == generation_ && selected_ >= 0 && clips_[selected_].path == d.src)
+        if (d.replace && selected_ >= 0 && clips_[selected_].path == d.src)
             LoadPlayer();  // closed for the export
         return;
     }
     const std::wstring name = std::filesystem::path(d.dst).filename().wstring();
-    const bool on_src = d.gen == generation_ && selected_ >= 0 && clips_[selected_].path == d.src;
+    const std::wstring length = FormatClipLength(d.ranges.size() > 1 ? ombra::RangesLength(d.ranges) : r.end_s - r.start_s);
+    // Before anything looks at the list: recycling can pump messages, and one may change it.
+    const bool replaced = d.replace && (d.replaced >= 0 ? d.replaced == 1 : ReplaceWithTrim(d.src, d.dst));
+    if (loading_) LoadList();  // the one on its way may have looked at the folder before this ended
+    const bool on_src = selected_ >= 0 && clips_[selected_].path == d.src;
+    // The clip it was made from: maybe not the open one any more, and the list may be a newer one.
+    const auto listed = [&](const std::wstring& path) {
+        return std::find_if(clips_.begin(), clips_.end(), [&](const ClipEntry& c) { return c.path == path; });
+    };
+    const auto src = listed(d.src);
     if (d.replace) {
-        const bool replaced = d.replaced >= 0 ? d.replaced == 1 : ReplaceWithTrim(d.src, d.dst);
         if (replaced) {
-            last_trim_ = {};
+            last_save_ = {};
             edits_.Drop(d.src);
-            if (on_src) {
-                ClipEntry& c = clips_[selected_];
+            if (src != clips_.end()) {
+                ClipEntry& c = *src;
                 WIN32_FILE_ATTRIBUTE_DATA attr{};
                 if (GetFileAttributesExW(d.src.c_str(), GetFileExInfoStandard, &attr)) {
                     c.bytes = (uint64_t{attr.nFileSizeHigh} << 32) | attr.nFileSizeLow;
@@ -1265,34 +1493,38 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
                     c.markers.clear();  // the old ones point into footage the file no longer has
                 }
                 c.thumb.Reset();
-                LoadDetails(d.gen, {d.src});
-                OpenClip(selected_);
+                LoadDetails(generation_, {d.src});
+                if (on_src) OpenClip(selected_);
+                else if (selected_ >= 0) UpdatePlace();  // the grid can be sorted by size or length
             }
-            SetStatus(TrF(L"Replaced the original ({0}); the old one is in the Recycle Bin", {FormatDuration(r.end_s - r.start_s)}));
+            SetStatus(TrF(L"Replaced the original ({0}); the old one is in the Recycle Bin", {length}));
             return;
         }
         // Both files stay when the original couldn't go: the trim under its own name.
         if (on_src) LoadPlayer();
         SetStatus(TrF(L"Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept", {name}));
     } else {
-        last_trim_ = {d.src, d.a, d.out_saved, d.tracks, d.dst};
+        last_save_ = d;
         // Saved, so no longer kept, unless it was changed while the save ran.
-        if (edits_.Find(d.src) == ombra::ClipEdit{d.a, d.out_saved, d.tracks}) edits_.Drop(d.src);
+        if (edits_.Find(d.src) == d.edit) edits_.Drop(d.src);
         if (d.then_copy) CopyToClipboard(d.dst);
-        else SetStatus(TrF(L"Saved {0} ({1})", {name, FormatDuration(r.end_s - r.start_s)}));
+        else SetStatus(TrF(L"Saved {0} ({1})", {name, length}));
     }
-    // List it, keeping the player on the clip it was cut from.
-    if (d.gen == generation_ && selected_ >= 0) {
+    // List it, keeping the player on the open clip.
+    if (src != clips_.end() && listed(d.dst) == clips_.end()) {
         ClipEntry e;
         e.path = d.dst;
-        e.game = clips_[selected_].game;
+        e.game = src->game;
         GetSystemTimeAsFileTime(&e.written);
         WIN32_FILE_ATTRIBUTE_DATA attr{};
         if (GetFileAttributesExW(d.dst.c_str(), GetFileExInfoStandard, &attr))
             e.bytes = (uint64_t{attr.nFileSizeHigh} << 32) | attr.nFileSizeLow;
         clips_.insert(clips_.begin(), std::move(e));
-        ++selected_;
-        LoadDetails(d.gen, {d.dst});
+        if (selected_ >= 0) {
+            ++selected_;
+            UpdatePlace();
+        }
+        LoadDetails(generation_, {d.dst});
     }
 }
 
@@ -1301,7 +1533,7 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
 // runs in the same OMBRA_HOME, so --drive exercises it for real; it inherits only its stdout pipe
 // and the cancel event. When the overlay closes the child carries on: the reader just dies with
 // this process, and a reopened overlay finds the source busy (ombra::ClipBusy).
-void ClipsScreen::StartExport(const SaveDone& d, double end_s) {
+void ClipsScreen::StartExport(const SaveDone& d) {
     wchar_t self[MAX_PATH];
     const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::wstring exe(self, n);
@@ -1321,13 +1553,39 @@ void ClipsScreen::StartExport(const SaveDone& d, double end_s) {
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
 
     std::wstring tracks;
-    for (bool on : d.tracks) tracks += on ? L'1' : L'0';
+    for (bool on : d.edit.tracks) tracks += on ? L'1' : L'0';
     wchar_t times[96];
-    swprintf_s(times, L" %.6f %.6f", d.a, end_s);
+    if (d.ranges.empty()) return;
+    const double start_s = d.ranges.front().start_s, end_s = Cut() ? d.ranges.back().end_s : 1e9;  // uncut: to the end
+    swprintf_s(times, L" %.6f %.6f", start_s, end_s);
+    std::wstring parts;
+    if (d.ranges.size() > 1) {
+        for (const ombra::ClipRange& r : d.ranges) {
+            wchar_t part[64];
+            swprintf_s(part, L"%ls%.6f:%.6f", parts.empty() ? L" --parts " : L",", r.start_s, r.end_s);
+            parts += part;
+        }
+    }
     std::wstring cmd = L"\"" + exe + L"\" export \"" + d.src + L"\" \"" + d.dst + L"\"" + times + L" --cancel " +
                        std::to_wstring(reinterpret_cast<uintptr_t>(cancel)) + L" --overlay " +
                        std::to_wstring(reinterpret_cast<uintptr_t>(self_proc));
+    cmd += parts;
     if (!tracks.empty()) cmd += L" --tracks " + tracks;
+    if (d.edit.LevelsChanged()) {
+        for (size_t i = 0; i < d.edit.tracks.size(); ++i) {
+            wchar_t gain[32];
+            swprintf_s(gain, L"%ls%.2f", i ? L"," : L" --gains ", d.edit.Gain(i));
+            cmd += gain;
+        }
+    }
+    if (const ombra::ClipCrop& c = d.edit.crop; Cropped()) {
+        wchar_t crop[64];
+        swprintf_s(crop, L" --crop %u,%u,%u,%u", c.x, c.y, c.w, c.h);
+        cmd += crop;
+    }
+    if (d.max_bytes) cmd += L" --max-bytes " + std::to_wstring(d.max_bytes);
+    if (d.codec) cmd += *d.codec == ombra::VideoCodec::AV1 ? L" --codec av1" : L" --codec h264";
+    if (!NeedsReencode()) cmd += L" --copy-video";
     if (d.replace) cmd += L" --replace";
 
     SIZE_T attr_size = 0;
@@ -1345,7 +1603,7 @@ void ClipsScreen::StartExport(const SaveDone& d, double end_s) {
     si.lpAttributeList = attrs;
     PROCESS_INFORMATION pi{};
     // Replace: the player must not hold the original open when the child recycles it.
-    if (d.replace && player_) player_->Close();
+    if (d.replace) CloseFiles();
     ok = ok && CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE,
                               EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr,
                               nullptr, &si.StartupInfo, &pi);
@@ -1361,7 +1619,7 @@ void ClipsScreen::StartExport(const SaveDone& d, double end_s) {
         return;
     }
     CloseHandle(pi.hThread);
-    ombra::Log::Info("clips: export %ls %.3f-%.3f s%s", d.src.c_str(), d.a, end_s, d.replace ? " (replace)" : "");
+    ombra::Log::Info("clips: export %ls %.3f-%.3f s, %zu part(s)%s", d.src.c_str(), start_s, end_s, d.ranges.size(), d.replace ? " (replace)" : "");
 
     export_ = {};
     export_.active = true;
@@ -1434,10 +1692,12 @@ void ClipsScreen::CancelExport() {
 }
 
 bool ClipsScreen::NeedsReencode() const {
-    if (selected_ < 0 || trim_in_ <= 0.0) return false;
+    const std::vector<ombra::ClipRange> kept = Kept();
+    if (kept.size() > 1 || Cropped()) return true;
+    if (kept.empty() || !Cut() || kept[0].start_s <= 0.0) return false;
     const double eps = fps_ > 0.0 ? 0.5 / fps_ : 0.01;
     for (double k : clips_[selected_].keyframes_s)
-        if (std::abs(k - trim_in_) <= eps) return false;
+        if (std::abs(k - kept[0].start_s) <= eps) return false;
     return true;
 }
 
@@ -1454,7 +1714,8 @@ void ClipsScreen::SetExportForTest(uint32_t done, uint32_t total) {
 // place in the grid and in Explorer). False with both files where they were if the original
 // couldn't be recycled. The player must not hold `src` open.
 bool ClipsScreen::ReplaceWithTrim(const std::wstring& src, const std::wstring& trim) {
-    if (player_ && selected_ >= 0 && clips_[selected_].path == src) player_->Close();  // the engine holds it open
+    if (selected_ >= 0 && clips_[selected_].path == src) CloseFiles();
+    else thumbs_.Release();  // one just closed may still be read
     NativeWindowBlocked(L"Recycle Bin: " + src);  // --drive reports it; an isolated instance deletes
     return ombra::ReplaceWithEdited(src, trim);
 }
@@ -1500,9 +1761,14 @@ void ClipsScreen::DeleteClip(const std::wstring& path) {
     if (!host_) return;
     const std::wstring name = std::filesystem::path(path).filename().wstring();
     host_->ShowModal(Tr(L"Delete this clip?"), TrF(L"{0} goes to the Recycle Bin.", {name}), true, [this, path] {
+        if (RunOn(path) || ombra::ClipBusy(path)) {  // since the question came up
+            SetStatus(Tr(L"The clip is in use"));
+            return;
+        }
         // From the player or a grid tile's menu: only the player holds the file open.
         const bool open = selected_ >= 0 && clips_[selected_].path == path;
-        if (open && player_) player_->Close();
+        if (open) CloseFiles();
+        else thumbs_.Release();  // one just closed may still be read
         NativeWindowBlocked(L"Recycle Bin: " + path);  // --drive reports it; an isolated instance deletes
         const bool ok = ombra::RecycleClip(path, host_->OwnerWindow());
         if (!ok) {
@@ -1518,13 +1784,14 @@ void ClipsScreen::DeleteClip(const std::wstring& path) {
             if (selected_ > static_cast<int>(i)) --selected_;
             break;
         }
+        UpdatePlace();
         hover_tile_ = -1;
         host_->RequestRepaint();
     }, nullptr, ModalButtons{N_(L"Delete"), N_(L"Cancel")});
 }
 
 bool ClipsScreen::ClipHeld(const ClipEntry& clip) const {
-    return RunOn(clip) != nullptr || ombra::ClipBusy(clip.path);
+    return RunOn(clip.path) != nullptr || ombra::ClipBusy(clip.path);
 }
 
 void ClipsScreen::OpenRenamePrompt(const std::wstring& path, D2D1_POINT_2F at) {
@@ -1558,6 +1825,7 @@ void ClipsScreen::RenameClip(const std::wstring& path, const std::wstring& name)
     }
     std::wstring why;
     const std::wstring target = ombra::ClipRenameTarget(path, name, &why);
+    thumbs_.Release();  // the clip just closed may still be read
     if (target.empty() || !ombra::RenameClip(path, target, &why)) {
         SetStatus(Tr(why));
         return;
@@ -1581,8 +1849,56 @@ void ClipsScreen::RenameClip(const std::wstring& path, const std::wstring& name)
     if (host_) host_->RequestRepaint();
 }
 
+// What the buttons do at the playhead, at the point pressed (or the playhead, from the keyboard).
+bool ClipsScreen::OnTimelineMenu(std::optional<D2D1_POINT_2F> pt) {
+    if (full_screen_ || !PlayerReady() || drag_ != Drag::None || clips_[selected_].duration_s <= 0.0) return false;
+    const bool keyboard = !pt;
+    if (keyboard) pt = D2D1::Point2F(TimelineX(player_ ? player_->Position() : 0.0), strip_rect_.top);
+    if (!keyboard) {
+        const Hit h = HitAt(*pt);
+        if (h.kind != Hit::Timeline && h.kind != Hit::InHandle && h.kind != Hit::OutHandle && h.kind != Hit::Marker && h.kind != Hit::Restore) return false;
+    }
+    const double dur = clips_[selected_].duration_s;
+    double at = keyboard ? PlayheadFrameS() : TimelineTime(pt->x);
+    int64_t frame = 0;
+    if (fps_ > 0.0) {
+        const int64_t last = std::max<int64_t>(0, FrameAt(dur, fps_) - 1);
+        frame = (std::min)(keyboard ? CurrentFrame() : FrameAt(at, fps_), last);
+        at = frame / fps_;
+    }
+    const double end = fps_ > 0.0 ? (frame + 1) / fps_ : at;
+    const size_t part = edit_.PartAt(at);
+    const bool gone = edit_.Removed(part);
+
+    std::vector<MenuItem> items(5);
+    items[0].label = Tr(L"Split here");
+    items[0].icon = IconType::Scissors;
+    items[1].label = gone ? Tr(L"Restore part") : Tr(L"Delete part");
+    items[1].icon = gone ? IconType::Replay : IconType::Trash;
+    items[1].enabled = edit_.Parts() > 1;
+    items[2].kind = MenuItem::Kind::Separator;
+    items[3].label = Tr(L"Start here");
+    items[3].icon = IconType::TrimStart;
+    items[4].label = Tr(L"End here");
+    items[4].icon = IconType::TrimEnd;
+    host_->ShowMenu(D2D1::RectF(pt->x, pt->y, pt->x, pt->y), std::move(items),
+                    [this, path = clips_[selected_].path, at, end, part, gone](int row, int) {
+        if (selected_ < 0 || clips_[selected_].path != path || drag_ != Drag::None) return;
+        switch (row) {
+            case 0: SplitAt(at); break;
+            case 1: SetPartRemoved(part, !gone); break;
+            case 3: StartRangeAt(at); break;
+            case 4: EndRangeAt(end); break;
+            default: break;
+        }
+        if (host_) host_->RequestRepaint();
+    });
+    return true;
+}
+
 bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
-    if (selected_ >= 0 || !host_) return false;  // the grid's tiles; the player has its own buttons
+    if (!host_) return false;
+    if (selected_ >= 0) return OnTimelineMenu(pt);
     // The grid has no selection, so the keyboard's menu is the tile under the pointer, opened at
     // the pointer (the tile under it now: a scroll or a filter may have moved it).
     const bool keyboard = !pt;
@@ -1593,10 +1909,8 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     if (h.kind != Hit::Tile || h.index < 0 || h.index >= static_cast<int>(vis.size())) return false;
     const D2D1_POINT_2F at = *pt;
     const ClipEntry& clip = clips_[vis[h.index]];
-    // A clip an add-on is working on stays shut (as its tile's click); neither it nor one a trim is
-    // reading (ClipBusy, maybe from an earlier overlay) is deleted under it. Play on the latter
-    // explains itself (OpenClip).
-    auto busy = [this](const ClipEntry& c) { return RunOn(c) != nullptr; };
+    // Neither a clip an add-on is working on nor one a trim is reading (ClipBusy, maybe from an
+    // earlier overlay) is deleted under it. Play on the latter explains itself (OpenClip).
     auto held = [this](const ClipEntry& c) { return ClipHeld(c); };
 
     enum Act { None, Play, Copy, Show, Rename, AddOns, Delete };
@@ -1617,7 +1931,7 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
         items.push_back(std::move(m));
         acts.push_back(None);
     };
-    add(Play, N_(L"Play"), IconType::Play, !busy(clip), false);
+    add(Play, N_(L"Play"), IconType::Play, true, false);
     add(Copy, N_(L"Copy"), IconType::Copy, true, false);
     add(Show, N_(L"Show in folder"), IconType::Folder, true, false);
     add(Rename, N_(L"Rename"), IconType::Pencil, !held(clip), false);
@@ -1627,10 +1941,7 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     if (!addon_actions_.empty()) {
         add(AddOns, N_(L"Add-ons"), IconType::Puzzle, true, false);
         std::vector<MenuItem>& children = items.back().children;
-        const auto picture = [this](const ClipAddonActions& a) -> std::shared_ptr<const FileIcon> {
-            const auto it = addon_pictures_.find(a.icon);
-            return it != addon_pictures_.end() && it->second.image && !it->second.image->bgra.empty() ? it->second.image : nullptr;
-        };
+        const auto picture = [this](const ClipAddonActions& a) { return AddonImage(a); };
         // Once one add-on has a picture, the others get the puzzle, so the names line up.
         const bool pictures = std::any_of(addon_actions_.begin(), addon_actions_.end(), picture);
         for (const ClipAddonActions& a : addon_actions_) {
@@ -1644,18 +1955,12 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
             const ClipAddonRun* run = nullptr;
             for (const ClipAddonRun& r : runs_)
                 if (r.addon == a.addon) run = &r;
-            const bool starting = std::find(starting_.begin(), starting_.end(), a.addon) != starting_.end();
-            std::wstring why;
-            if (a.state == "off") why = Tr(L"Turned off");
-            else if (a.state == "crashed") why = Tr(L"Turned off after crashing");
-            else if (a.state == "outdated") why = Tr(L"Needs an update");
-            else if (a.state == "not_allowed") why = Tr(L"Not allowed");
-            else if (a.state == "needs_setting") why = Tr(L"Needs a setting");
-            else if (a.state != "ready") why = Tr(L"Unavailable");
+            const bool starting = IsStarting(a.addon);
+            const std::wstring why = AddonWhy(a.state);
             for (const auto& [id, title] : a.actions) {
                 MenuItem m;
                 m.label = title;
-                m.enabled = why.empty() && !run && !starting && !busy(clip) && !held(clip);
+                m.enabled = why.empty() && !run && !starting && !held(clip);
                 if (!why.empty()) m.detail = why;
                 else if (run && run->action == id && _wcsicmp(run->path.c_str(), clip.path.c_str()) == 0 && run->fraction >= 0)
                     m.detail = std::to_wstring(static_cast<int>(run->fraction * 100.0 + 0.5)) + L"%";
@@ -1672,20 +1977,20 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
 
     // By path, not index: a refresh may reorder or drop clips while the menu is open.
     host_->ShowMenu(D2D1::RectF(at.x, at.y, at.x, at.y), std::move(items),
-                    [this, path = clip.path, at, acts, child_acts, busy, held](int row, int child) {
+                    [this, path = clip.path, at, acts, child_acts, held](int row, int child) {
         if (row < 0 || row >= static_cast<int>(acts.size()) || selected_ >= 0) return;
         int index = -1;
         for (size_t i = 0; i < clips_.size() && index < 0; ++i)
             if (clips_[i].path == path) index = static_cast<int>(i);
         if (index < 0) return;
         switch (acts[row]) {
-            case Play: if (!busy(clips_[index])) OpenClip(index); break;
+            case Play: OpenClip(index); break;
             case Copy: CopyToClipboard(path); break;
             case Show: ShowInFolder(path); break;
             case Rename: if (!held(clips_[index])) OpenRenamePrompt(path, at); break;
             case AddOns:
                 if (child >= 0 && child < static_cast<int>(child_acts.size()) && !child_acts[child].first.empty() &&
-                    !busy(clips_[index]) && !held(clips_[index]))
+                    !held(clips_[index]))
                     StartAddonAction(child_acts[child].first, child_acts[child].second, path);
                 break;
             case Delete: if (!held(clips_[index])) DeleteClip(path); break;
@@ -1705,6 +2010,46 @@ float ClipsScreen::PanelHeightFor(float width, const Theme& theme, float dpi_sca
     return (width - 2.0f * pad) * 9.0f / 16.0f + chrome;
 }
 
+void ClipsScreen::MeasureRow(const LayoutContext& ctx) {
+    const Theme& t = *ctx.theme;
+    const double known = clips_[selected_].duration_s, dur = known > 0 ? known : (player_ ? player_->Duration() : 0.0);
+    // Its widest form for this clip, so a short one doesn't reserve room for an hour. Every digit
+    // becomes 0: digit widths differ. Length not known yet: assume long.
+    std::wstring readout = dur > 0 ? FormatPrecise(dur) + L" / " + FormatClipLength(dur) : std::wstring(L"00:00.00 / 00:00");
+    for (wchar_t& ch : readout)
+        if (ch >= L'0' && ch <= L'9') ch = L'0';
+    // The readout's own width stands for the font and the scale.
+    const float readout_w = t.MeasureText(t.Font(TypeRole::Body), readout).width;
+    std::wstring key = std::to_wstring(readout_w) + L"|" + std::to_wstring(ctx.dpi_scale) + L"|" + std::to_wstring(place_.count);
+    if (key == row_widths_.key) return;
+    row_widths_ = {key, readout_w, 0.0f};
+
+    const std::wstring widest(std::to_wstring(place_.count).size(), L'0');
+    row_widths_.place = std::ceil(t.MeasureText(t.Font(TypeRole::Body), TrF(L"{0} of {1}", {widest, widest})).width);
+}
+
+float ClipsScreen::LayoutPlace(float right, float y, float h, const Sizes& z) {
+    prev_clip_btn_.visible = next_clip_btn_.visible = place_.count > 1;
+    if (place_.count < 2) return right;
+    const float gap = z.space_xs() * s_;
+    next_clip_btn_.bounds = D2D1::RectF(right - h, y, right, y + h);
+    const float text_r = next_clip_btn_.bounds.left - gap;
+    prev_clip_btn_.bounds = D2D1::RectF(text_r - row_widths_.place - gap - h, y, text_r - row_widths_.place - gap, y + h);
+    return prev_clip_btn_.bounds.left;
+}
+
+void ClipsScreen::DrawPlace(ID2D1DeviceContext* dc, const Theme& theme) {
+    if (place_.count < 2) return;
+    prev_clip_btn_.enabled = place_.at > 0;
+    next_clip_btn_.enabled = place_.at + 1 < place_.count;
+    const paint::Paint p{dc, theme, s_};
+    p.Text(TrF(L"{0} of {1}", {std::to_wstring(place_.at + 1), std::to_wstring(place_.count)}), TypeRole::Body,
+           D2D1::RectF(prev_clip_btn_.bounds.right, prev_clip_btn_.bounds.top, next_clip_btn_.bounds.left, prev_clip_btn_.bounds.bottom),
+           theme.color.text2, {TextAlign::Center});
+    prev_clip_btn_.Draw(dc, theme, s_);
+    next_clip_btn_.Draw(dc, theme, s_);
+}
+
 void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     // One panel around everything, as Settings': the screen reads over a game either way,
     // floating or attached.
@@ -1713,11 +2058,15 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     const float s = dpi_scale;
     card_rect_ = outer;
     const float pad = z.card_padding() * s;
-    const D2D1_RECT_F bounds = D2D1::RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - pad);
+    D2D1_RECT_F bounds = D2D1::RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - pad);
     bounds_ = bounds;
+    main_right_ = bounds.right;
     s_ = dpi_scale;
-    const float W = bounds.right - bounds.left;
+    float W = bounds.right - bounds.left;
     for (Control* b : Buttons()) b->focused = b->focus_visible = false;
+    for (Control* b : SidebarControls()) b->focused = b->focus_visible = false;
+    side_card_ = addon_view_ = {};
+    addon_bar_.Place(0, 0, 0, 0, 0, 0);
     LayoutContext ctx;
     ctx.dpi_scale = s;
     ctx.theme = &t;
@@ -1761,12 +2110,21 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
         }
         const int rows = (static_cast<int>(vis.size()) + cols - 1) / cols;
         content_h_ = rows > 0 ? rows * tile_h + (rows - 1) * gap : 0.0f;
+        if (reveal_) {  // back from another clip than the one that was clicked: that one is in view
+            const auto it = std::find_if(vis.begin(), vis.end(), [&](int i) { return clips_[i].path == last_open_; });
+            if (it != vis.end()) {
+                const D2D1_RECT_F& r = tile_rects_[static_cast<size_t>(it - vis.begin())];
+                scroll_y_ = std::clamp(scroll_y_, (std::min)(r.bottom - grid_rect_.bottom, r.top - grid_rect_.top), r.top - grid_rect_.top);
+            }
+            reveal_ = false;
+        }
         scroll_y_ = std::clamp(scroll_y_, 0.0f, (std::max)(0.0f, content_h_ - (grid_rect_.bottom - grid_rect_.top)));
         return;
     }
 
     full_btn_.icon = full_screen_ ? IconType::Minimize : IconType::Maximize;
-    full_btn_.tooltip = full_screen_ ? Tr(L"Leave full screen") : Tr(L"Full screen");
+    full_btn_.tooltip = WithKey(full_screen_ ? Tr(L"Leave full screen") : Tr(L"Full screen"), ClipAction::FullScreen);
+    MeasureRow(ctx);
     if (full_screen_) {
         LayoutFullScreen(ctx);
         return;
@@ -1778,97 +2136,100 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     const float text_h = (LineHeight(TypeRole::Label) + LineHeight(TypeRole::Caption)) * s;
     const float close_y = bounds.top + (text_h - cb.height) * 0.5f;
     close_btn_.bounds = D2D1::RectF(bounds.right - cb.width, close_y, bounds.right, close_y + cb.height);
-    const float avail_h = (bounds.bottom - bounds.top) - title_h - PlayerBelowDip(z) * s;
-    float vw = W, vh = W * 9.0f / 16.0f;
+    {  // What concerns the file is up here, Delete farthest from Close.
+        const float hh = z.control() * s, hy = bounds.top + (text_h - hh) * 0.5f;
+        float hx = close_btn_.bounds.left - z.space_sm() * s;
+        for (Control* b : std::initializer_list<Control*>{&show_btn_, &delete_btn_}) {
+            const float w = b->Measure(LayoutConstraints{}, ctx).width;
+            b->bounds = D2D1::RectF(hx - w, hy, hx, hy + hh);
+            hx -= w + z.space_sm() * s;
+        }
+        title_right_ = LayoutPlace(hx - z.space_sm() * s, hy, hh, z) - z.space_md() * s;
+    }
+    const float col = SidebarColumn(outer.right - outer.left, t, s), VW = W - col;
+    // Beside the video: the sidebar. Under both, the full width: transport and speed left, the frame
+    // and trim tools centred with Reset's place beside them.
+    const float bh = z.control() * s, sm = z.space_sm() * s, md = z.space_md() * s, xs = z.space_xs() * s;
+    const float vol_w = volume_.Measure(LayoutConstraints{}, ctx).width;
+    const float speed_w = speed_select_.Measure(LayoutConstraints{}, ctx).width;
+    const float reset_w = reset_btn_.Measure(LayoutConstraints{}, ctx).width;
+    const float inner = z.space_xxs() * s, tool_h = bh - 2.0f * inner, tool_w = bh + xs;
+    float split_w = tool_w;
+    const float divider = 2.0f * xs;
+    float tools_w = 2.0f * inner + 8.0f * tool_w + 3.0f * divider;
+    const float left_w = bh + xs + vol_w + md + row_widths_.readout + md + speed_w;
+    split_btn_.label.clear();
+    // Its name goes first where even a row of their own is too narrow.
+    const Theme& th = *ctx.theme;
+    const float named_w = (z.icon() + z.space_xs() + 2.0f * z.space_sm()) * s + th.MeasureText(th.Font(TypeRole::Body), Tr(L"Split")).width * s;
+    if (left_w + md + tools_w - tool_w + named_w + sm + reset_w <= W) {
+        split_btn_.label = Tr(L"Split");
+        split_w = named_w;
+        tools_w += named_w - tool_w;
+    }
+    const float below = PlayerBelowDip(z) * s;
+    float avail_h = (bounds.bottom - bounds.top) - title_h - below;
+    // In a low window the strip gives way before the video does.
+    const float strip_gives = std::clamp(std::ceil(VW * 9.0f / 16.0f - avail_h), 0.0f, (kStripDip - kStripMinDip) * s);
+    avail_h += strip_gives;
+    float vw = VW, vh = VW * 9.0f / 16.0f;
     if (vh > avail_h) { vh = avail_h; vw = vh * 16.0f / 9.0f; }
-    const float vx = bounds.left + (W - vw) * 0.5f;
+    const float vx = bounds.left + (VW - vw) * 0.5f;
     video_rect_ = D2D1::RectF(vx, bounds.top + title_h, vx + vw, bounds.top + title_h + vh);
     {
         const float b = z.control() * s, in = (z.space_sm() + z.space_xs()) * s;  // its box's padding, then the gap
         full_btn_.bounds = D2D1::RectF(video_rect_.right - in - b, video_rect_.bottom - in - b, video_rect_.right - in, video_rect_.bottom - in);
         full_btn_.visible = PlayerReady();
     }
-    float y = video_rect_.bottom + z.space_sm() * s;
-    // Inset by the handle's half-width so a handle at either end stays inside the panel.
-    const float inset = z.space_sm() * s;
-    timeline_rect_ = D2D1::RectF(bounds.left + inset, y, bounds.right - inset, y + z.control() * s);
-    y = timeline_rect_.bottom;
 
-    const float bh = z.control() * s;
-    const float cy = y + (ControlsDip(z) * s - bh) * 0.5f;
-    const float gap_xs = z.space_xs() * s;
-    play_btn_.bounds = D2D1::RectF(bounds.left, cy, bounds.left + bh, cy + bh);
-    const float vol_w = volume_.Measure(LayoutConstraints{}, ctx).width;
-    volume_.bounds = D2D1::RectF(play_btn_.bounds.right + gap_xs, cy, play_btn_.bounds.right + gap_xs + vol_w, cy + bh);
-    UpdateActionLabels();
+    LayoutSidebar(D2D1::RectF(bounds.right - col + md, video_rect_.top, bounds.right, video_rect_.bottom), ctx);
 
-    // Actions right-aligned, measured so a label never clips.
-    float x = bounds.right;
-    for (Control* b : std::initializer_list<Control*>{&delete_btn_, &show_btn_, &copy_btn_, &save_split_}) {
-        const float w = b->Measure(LayoutConstraints{}, ctx).width;
-        b->bounds = D2D1::RectF(x - w, cy, x, cy + bh);
-        x -= w + z.space_sm() * s;
-    }
-    {  // A running export: Cancel takes Copy's slot (Copy is disabled then), right-aligned in it.
-        const float w = cancel_export_btn_.Measure(LayoutConstraints{}, ctx).width;
-        cancel_export_btn_.bounds = D2D1::RectF(copy_btn_.bounds.right - w, cy, copy_btn_.bounds.right, cy + bh);
-    }
-    // Track chips after the time readout, then the speed, as far as the action buttons leave room.
-    // Speed gives way first: a chip changes what gets saved, speed is only the preview.
-    {
-        while (track_chips_.size() < track_names_.size()) {
-            const size_t i = track_chips_.size();
-            auto chip = std::make_unique<ToggleChipControl>();
-            chip->on_change = [this, i](bool on) {
-                if (i >= track_on_.size()) return;
-                track_on_[i] = on;
-                if (player_) player_->SetAudioTrackEnabled(i, on);
-                KeepEdit();
-                UpdateActionLabels();
-                if (host_) host_->RequestRepaint();
-            };
-            track_chips_.push_back(std::move(chip));
+    const float cy = video_rect_.bottom + sm + (ControlsDip(z) * s - bh) * 0.5f;
+    const float tl = video_rect_.bottom + sm + ControlsDip(z) * s;
+    // The handles stand outside what they keep, so the strip leaves each of them its width.
+    strip_rect_ = D2D1::RectF(bounds.left + sm, tl + MarkerBandDip(z) * s, bounds.right - sm, tl + (MarkerBandDip(z) + kStripDip) * s - strip_gives);
+    timeline_rect_ = D2D1::RectF(strip_rect_.left, tl, strip_rect_.right, strip_rect_.bottom + TimesDip(z) * s);
+
+    float x = bounds.left;
+    play_btn_.bounds = D2D1::RectF(x, cy, x + bh, cy + bh);
+    x += bh + xs;
+    volume_.bounds = D2D1::RectF(x, cy, x + vol_w, cy + bh);
+    x += vol_w + md + row_widths_.readout + md;
+    speed_select_.bounds = D2D1::RectF(x, cy, x + speed_w, cy + bh);
+    const float last = bounds.right - reset_w - sm - tools_w;  // the furthest right the tools can start
+    // Speed, only the preview's, gives way if even its own row is too narrow.
+    speed_select_.visible = x + speed_w + md <= last;
+    if (speed_select_.visible) x += speed_w + md;
+    const double rate = player_ ? player_->Rate() : 1.0;
+    for (int i = 0; i < static_cast<int>(std::size(kPreviewRates)); ++i)
+        if (kPreviewRates[i] == rate) speed_select_.selected = i;
+
+    x = std::round((std::max)(x, (std::min)((bounds.left + bounds.right - tools_w) * 0.5f, last)));
+    tools_box_ = D2D1::RectF(x, cy, x + tools_w, cy + bh);
+    x += inner;
+    tool_dividers_.clear();
+    for (IconButtonControl* b : {&undo_btn_, &redo_btn_, &step_back_btn_, &step_fwd_btn_, &start_btn_, &end_btn_, &split_btn_, &part_btn_}) {
+        if (b == &step_back_btn_ || b == &start_btn_ || b == &split_btn_) {
+            tool_dividers_.push_back(std::round(x + divider * 0.5f));
+            x += divider;
         }
-        track_chips_.resize(track_names_.size());
-        // The readout's widest form for this clip, so a short clip doesn't reserve room for an
-        // hour-long one. Every digit becomes 0: digit widths differ. Length not known yet: assume long.
-        const double known = selected_ >= 0 ? clips_[selected_].duration_s : 0.0;
-        const double readout_dur = known > 0 ? known : (player_ ? player_->Duration() : 0.0);
-        std::wstring readout = readout_dur > 0 ? FormatPrecise(readout_dur) + L" / " + FormatDuration(readout_dur)
-                                               : std::wstring(L"00:00.00 / 00:00");
-        for (wchar_t& c : readout)
-            if (c >= L'0' && c <= L'9') c = L'0';
-        float tx = volume_.bounds.right + z.space_md() * s + t.MeasureText(t.Font(TypeRole::Body), readout).width +
-                   z.space_md() * s;
-        const float limit = save_split_.bounds.left - z.space_sm() * s;
-        const float speed_w = speed_select_.Measure(LayoutConstraints{}, ctx).width;
-        bool fits = true;
-        for (size_t i = 0; i < track_chips_.size(); ++i) {
-            ToggleChipControl& chip = *track_chips_[i];
-            chip.label = Tr(track_names_[i]);
-            chip.icon = track_names_[i].find(L"Mic") != std::wstring::npos ? IconType::Mic : IconType::Volume;
-            chip.on = track_on_[i];
-            const float w = chip.Measure(LayoutConstraints{}, ctx).width;
-            fits = fits && tx + w <= limit;
-            chip.visible = fits;
-            chip.bounds = D2D1::RectF(tx, cy, tx + w, cy + bh);
-            if (fits) tx += w + z.space_xs() * s;
-        }
-        speed_select_.visible = tx + speed_w <= limit;
-        speed_select_.bounds = D2D1::RectF(tx, cy, tx + speed_w, cy + bh);
-        const double rate = player_ ? player_->Rate() : 1.0;
-        for (int i = 0; i < static_cast<int>(std::size(kPreviewRates)); ++i)
-            if (kPreviewRates[i] == rate) speed_select_.selected = i;
+        const float w = b == &split_btn_ ? split_w : tool_w;
+        b->visible = b->ring_inside = true;
+        b->bounds = D2D1::RectF(x, cy + inner, x + w, cy + inner + tool_h);
+        x += w;
     }
+    const bool gone = edit_.Removed(PartAtPlayhead());
+    part_btn_.icon = gone ? IconType::Replay : IconType::Trash;
+    part_btn_.tooltip = gone ? std::wstring(Tr(L"Restore part")) : WithKey(Tr(L"Delete part"), ClipAction::DeletePart);
+    // Only while there is something to reset; its place is kept.
+    reset_btn_.visible = Edited();
+    reset_btn_.bounds = D2D1::RectF(tools_box_.right + sm, cy, tools_box_.right + sm + reset_w, cy + bh);
+
     store_btn_.visible = needs_extension_.has_value();
     const D2D1_SIZE_F sb = store_btn_.Measure(LayoutConstraints{}, ctx);
     const float scx = (video_rect_.left + video_rect_.right) * 0.5f;
     const float scy = (video_rect_.top + video_rect_.bottom) * 0.5f + LineHeight(TypeRole::Body) * s + z.space_md() * s;
     store_btn_.bounds = D2D1::RectF(scx - sb.width * 0.5f, scy, scx + sb.width * 0.5f, scy + sb.height);
-
-    // Shortcuts card, right of the player card: every row is also a button.
-    const float cw = 224.0f * s, gap = 20.0f * s;
-    keys_card_ = D2D1::RectF(card_rect_.right + gap, card_rect_.top, card_rect_.right + gap + cw, card_rect_.bottom);
 }
 
 // The video is the whole view; its controls sit on one panel near the bottom.
@@ -1876,9 +2237,8 @@ void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
     const Sizes& z = ctx.theme->size;
     const float s = ctx.dpi_scale;
     video_rect_ = card_rect_;
-    keys_card_ = {};
-    key_row_rects_.clear();
-    UpdateActionLabels();
+    strip_rect_ = {};
+    restore_btns_.clear();
     const float bh = z.control() * s, pad = z.space_lg() * s, gap = z.space_xs() * s;
     const float view_w = card_rect_.right - card_rect_.left;
     const float w = (std::min)(1200.0f * s, view_w - 2.0f * z.space_xl() * s);
@@ -1897,15 +2257,12 @@ void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
     place(play_btn_, bh);
     place(volume_, volume_.Measure(LayoutConstraints{}, ctx).width);
     // Room for the hundredths it shows paused, so nothing moves on play and pause.
-    const double dur = clips_[selected_].duration_s;
-    std::wstring widest = FormatPrecise(dur) + L" / " + FormatDuration(dur);
-    for (wchar_t& c : widest)
-        if (c >= L'0' && c <= L'9') c = L'0';
-    x += z.space_sm() * s + ctx.theme->MeasureText(ctx.theme->Font(TypeRole::Body), widest).width + z.space_md() * s;
+    x += z.space_sm() * s + row_widths_.readout + z.space_md() * s;
     place(speed_select_, speed_select_.Measure(LayoutConstraints{}, ctx).width);
     const double rate = player_ ? player_->Rate() : 1.0;
     for (int i = 0; i < static_cast<int>(std::size(kPreviewRates)); ++i)
         if (kPreviewRates[i] == rate) speed_select_.selected = i;
+    step_back_btn_.ring_inside = step_fwd_btn_.ring_inside = false;
     place(step_back_btn_, bh);
     place(step_fwd_btn_, bh);
 
@@ -1915,6 +2272,7 @@ void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
     r -= bh + z.space_sm() * s;
     copy_btn_.visible = true;
     copy_btn_.bounds = D2D1::RectF(r - copy_btn_.Measure(LayoutConstraints{}, ctx).width, cy, r, cy + bh);
+    note_right_ = LayoutPlace(copy_btn_.bounds.left - z.space_md() * s, cy, bh, z) - z.space_md() * s;
 }
 
 void ClipsScreen::DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme) {
@@ -1934,10 +2292,14 @@ void ClipsScreen::DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme) {
     const D2D1_RECT_F track = D2D1::RectF(timeline_rect_.left, tcy - th, timeline_rect_.right, tcy + th);
     p.Fill(track, th, c.line_strong);
     if (dur > 0.0) {
-        // Only the kept part plays: it shows which one that is, but isn't dragged here.
-        if (Trimmed()) p.Fill(D2D1::RectF(TimelineX(trim_in_), track.top, TimelineX(trim_out_), track.bottom), 0.0f, c.accent_line);
-        const float px = TimelineX(player_ ? player_->Position() : 0.0), from = Trimmed() ? TimelineX(trim_in_) : track.left;
-        if (px > from) p.Fill(D2D1::RectF(from, track.top, px, track.bottom), th, c.text);
+        // Only the kept parts play: it shows which they are, but they aren't edited here.
+        const bool cut = Cut();
+        const float px = TimelineX(player_ ? player_->Position() : 0.0);
+        for (const ombra::ClipRange& part : Kept()) {
+            const float x0 = cut ? TimelineX(part.start_s) : track.left, x1 = TimelineX(part.end_s);
+            if (cut) p.Fill(D2D1::RectF(x0, track.top, x1, track.bottom), 0.0f, c.accent_line);
+            if (px > x0) p.Fill(D2D1::RectF(x0, track.top, (std::min)(px, x1), track.bottom), cut ? 0.0f : th, c.text);
+        }
         DrawMarkers(dc, theme, track);
         p.Circle(px, tcy, 6.0f * s, c.text);
     }
@@ -1946,12 +2308,14 @@ void ClipsScreen::DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme) {
     play_btn_.icon = PlayingNow() ? IconType::Pause : IconType::Play;
     volume_.value = player_ ? player_->Volume() : 1.0;
     volume_.muted = player_ && player_->Muted();
-    copy_btn_.enabled = !busy_ && !export_.active;
+    copy_btn_.enabled = !busy_ && !export_.active && !SizeRefused();
     full_btn_.enabled = true;
     for (Control* b : std::initializer_list<Control*>{&play_btn_, &volume_, &speed_select_, &step_back_btn_, &step_fwd_btn_}) b->enabled = ready;
     p.Text(Readout(), TypeRole::Body,
            D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.bounds.left, play_btn_.bounds.bottom), c.text);
-    for (Control* b : Buttons()) b->Draw(dc, theme, s);
+    DrawPlace(dc, theme);
+    for (Control* b : Buttons())
+        if (b != &prev_clip_btn_ && b != &next_clip_btn_) b->Draw(dc, theme, s);
 
     // What Copy is doing, or did.
     std::wstring note;
@@ -1963,7 +2327,7 @@ void ClipsScreen::DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme) {
     }
     if (!note.empty())
         p.Text(note, TypeRole::Caption, D2D1::RectF(step_fwd_btn_.bounds.right + z.space_md() * s, copy_btn_.bounds.top,
-                                                    copy_btn_.bounds.left - z.space_md() * s, copy_btn_.bounds.bottom),
+                                                    note_right_, copy_btn_.bounds.bottom),
                c.text2, {TextAlign::Trailing, false, true});
 }
 
@@ -1973,7 +2337,7 @@ std::wstring ClipsScreen::Readout() const {
     // Paused, it shows hundredths: a frame step has to visibly move it.
     const bool paused = player_ && !player_->Playing() && fps_ > 0.0;
     const double pos = paused ? CurrentFrame() / fps_ : (player_ ? player_->Position() : 0.0);
-    return (paused ? FormatPrecise(pos) : FormatDuration(pos)) + L" / " + FormatDuration(dur);
+    return (paused ? FormatPrecise(pos) : FormatClipLength(pos)) + L" / " + FormatClipLength(dur);
 }
 
 void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
@@ -2004,7 +2368,7 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
                                  : loading_ && clips_.empty()
                                      ? std::wstring(Tr(L"Looking for clips…"))
                                      : ombra::TrNF(clips_.size(), L"{0} clip · {1}", L"{0} clips · {1}",
-                                                   {std::to_wstring(clips_.size()), FormatBytes(total)});
+                                                   {std::to_wstring(clips_.size()), FormatClipBytes(total)});
         p.Text(sub, TypeRole::Caption, D2D1::RectF(bounds_.left, title_b, text_r, title_b + LineHeight(TypeRole::Caption) * s),
                status ? c.text2 : c.text3);
         open_folder_btn_.Draw(dc, theme, s);
@@ -2068,14 +2432,14 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
                 dc->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip_geo.Get()), layer.Get());
                 dc->DrawBitmap(clip.thumb.Get(), dst, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
                 dc->PopLayer();
-            } else if (!RunOn(clip)) {  // a run's text takes the middle
+            } else if (!RunOn(clip.path)) {  // a run's text takes the middle
                 DrawIcon(dc, theme, IconType::Film, (thumb.left + thumb.right) * 0.5f, paint::Cy(thumb), z.space_xl() * s, p.B(c.text3).Get());
             }
-            if (const ClipAddonRun* run = RunOn(clip)) {
+            if (const ClipAddonRun* run = RunOn(clip.path)) {
                 DrawRun(dc, theme, thumb, *run, static_cast<size_t>(run - runs_.data()));
             } else if (clip.duration_s > 0.0) {
                 // Over the picture in either theme: a dark scrim with white text, not a theme colour.
-                const std::wstring d = FormatDuration(clip.duration_s);
+                const std::wstring d = FormatClipLength(clip.duration_s);
                 const float bw = p.TextW(d, TypeRole::Caption) + 2.0f * z.space_xs() * s;
                 const float bh = LineHeight(TypeRole::Caption) * s + z.space_xxs() * s;
                 const float m = z.space_xs() * s;
@@ -2086,7 +2450,7 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
             const float tx = r.left + tpad, my = thumb.bottom + z.space_sm() * s;
             const float lb = LineHeight(TypeRole::Label) * s;
             p.Text(TitleOf(clip), TypeRole::Label, D2D1::RectF(tx, my, r.right - tpad, my + lb), c.text, {TextAlign::Leading, false, true});
-            p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatBytes(clip.bytes)), TypeRole::Caption,
+            p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
                    D2D1::RectF(tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s), c.text3,
                    {TextAlign::Leading, false, true});
         }
@@ -2104,13 +2468,18 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
     // ---- player
     const ClipEntry& clip = clips_[selected_];
     const float lb = LineHeight(TypeRole::Label) * s;
-    const D2D1_RECT_F title_r = D2D1::RectF(bounds_.left, bounds_.top, close_btn_.bounds.left - z.space_sm() * s, bounds_.top + lb);
+    const D2D1_RECT_F title_r = D2D1::RectF(bounds_.left, bounds_.top, title_right_, bounds_.top + lb);
     p.Text(TitleOf(clip), TypeRole::Label, title_r, c.text, {TextAlign::Leading, false, true});
-    p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatBytes(clip.bytes) + L"  ·  " +
+    std::wstring length = FormatClipLength(clip.duration_s);
+    if (Cut()) length = TrF(L"{0}, {1} after cuts", {length, FormatClipLength(ombra::RangesLength(Kept()))});
+    p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + length + L"  ·  " + FormatClipBytes(clip.bytes) + L"  ·  " +
                                std::filesystem::path(clip.path).filename().wstring()),
            TypeRole::Caption, D2D1::RectF(title_r.left, title_r.bottom, title_r.right, title_r.bottom + LineHeight(TypeRole::Caption) * s),
            c.text3, {TextAlign::Leading, false, true});
+    DrawPlace(dc, theme);
     close_btn_.Draw(dc, theme, s);
+
+    DrawSidebar(dc, theme);
 
     DrawVideo(dc, theme, z.radius_card() * s);
     const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
@@ -2123,32 +2492,7 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
         full_btn_.Draw(dc, theme, s);
     }
 
-    // Timeline: kept range, keyframe ticks, trim handles, playhead.
-    const double dur = clip.duration_s > 0 ? clip.duration_s : (player_ ? player_->Duration() : 0.0);
-    const float tcy = paint::Cy(timeline_rect_);
-    const float th = 3.0f * s;
-    const D2D1_RECT_F track = D2D1::RectF(timeline_rect_.left, tcy - th, timeline_rect_.right, tcy + th);
-    p.Fill(track, th, c.HoverLayer(2.0f));
-    if (dur > 0.0) {
-        const float x_in = TimelineX(trim_in_), x_out = TimelineX(trim_out_);
-        p.Fill(D2D1::RectF(x_in, track.top, x_out, track.bottom), 0.0f, c.accent_line);
-        float last_x = -1e9f;
-        for (double k : clip.keyframes_s) {
-            const float x = TimelineX(k);
-            if (x - last_x < 6.0f * s) continue;
-            p.Line(x, track.bottom + th, x, track.bottom + th + z.space_xs() * s, c.text_off, 1.0f);
-            last_x = x;
-        }
-        DrawMarkers(dc, theme, track);
-        const float hw = z.space_xs() * s;
-        for (float hx : {x_in, x_out}) {
-            const D2D1_RECT_F h = D2D1::RectF(hx - hw, timeline_rect_.top + hw, hx + hw, timeline_rect_.bottom - hw);
-            p.Fill(h, z.radius_inner() * s, c.accent);
-            p.Line(hx, h.top + 2.0f * hw, hx, h.bottom - 2.0f * hw, c.on_accent, 1.0f);
-        }
-        const double pos = player_ ? player_->Position() : 0.0;
-        p.Circle(TimelineX(pos), tcy, 6.0f * s, c.text);
-    }
+    DrawStrip(dc, theme, clip.duration_s > 0 ? clip.duration_s : (player_ ? player_->Duration() : 0.0));
 
     // Transport and actions.
     play_btn_.icon = player_ && player_->Playing() ? IconType::Pause : IconType::Play;
@@ -2162,71 +2506,260 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
     volume_.Draw(dc, theme, s);
 
     p.Text(Readout(), TypeRole::Body,
-           D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, save_split_.bounds.left, play_btn_.bounds.bottom),
+           D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.visible ? speed_select_.bounds.left : tools_box_.left,
+                       play_btn_.bounds.bottom),
            c.text);
 
-    for (const auto& chip : track_chips_) {
-        chip->enabled = play_btn_.enabled;
-        chip->Draw(dc, theme, s);
-    }
     speed_select_.enabled = play_btn_.enabled;
     speed_select_.Draw(dc, theme, s);
 
-    const bool exporting = export_.active;
-    save_split_.enabled = (Trimmed() || TracksOff()) && !busy_ && !exporting;
-    copy_btn_.enabled = !busy_ && !exporting;
-    delete_btn_.enabled = !exporting;
-    save_split_.visible = copy_btn_.visible = !exporting;
-    cancel_export_btn_.visible = exporting;
-    cancel_export_btn_.enabled = exporting && !export_.finishing;
-    const uint32_t pct = export_.total ? export_.done * 100 / export_.total : 0;
-    if (exporting) {
-        // Save becomes a bar that fills as the frames are encoded; timeline fill read as playback
-        // and shrank with the kept range.
-        const D2D1_RECT_F bar = D2D1::RectF(save_split_.bounds.left, save_split_.bounds.top,
-                                            cancel_export_btn_.bounds.left - z.space_sm() * s, save_split_.bounds.bottom);
-        const float r = z.radius_inner() * s;
-        p.Fill(bar, r, c.accent_soft);
-        const float fill_x = bar.left + (bar.right - bar.left) * (export_.total ? static_cast<float>(export_.done) / export_.total : 0.0f);
-        if (export_.total) p.Fill(D2D1::RectF(bar.left, bar.top, fill_x, bar.bottom), r, c.accent);
-        const std::wstring what = export_.finishing ? std::wstring(Tr(L"Finishing…"))
-                                                    : TrF(export_.replace ? L"Replacing {0}%" : L"Saving {0}%", {std::to_wstring(pct)});
-        // The label in on_accent over the fill and in text over the rest, so it reads across the edge.
-        dc->PushAxisAlignedClip(D2D1::RectF(bar.left, bar.top, fill_x, bar.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
-        p.Text(what, TypeRole::Label, bar, c.on_accent, {TextAlign::Center});
-        dc->PopAxisAlignedClip();
-        dc->PushAxisAlignedClip(D2D1::RectF(fill_x, bar.top, bar.right, bar.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
-        p.Text(what, TypeRole::Label, bar, c.text, {TextAlign::Center});
-        dc->PopAxisAlignedClip();
-        for (ButtonControl* b : {&show_btn_, &delete_btn_, &cancel_export_btn_}) b->Draw(dc, theme, s);
-    } else {
-        save_split_.Draw(dc, theme, s);
-        for (ButtonControl* b : {&copy_btn_, &show_btn_, &delete_btn_}) b->Draw(dc, theme, s);
+    {
+        const float r = z.control_radius(tools_box_.bottom - tools_box_.top, s);
+        p.Fill(tools_box_, r, c.raised);
+        p.Stroke(tools_box_, r, c.line_strong);
+        const float in = z.space_sm() * s;
+        for (float dx : tool_dividers_) p.Line(dx, tools_box_.top + in, dx, tools_box_.bottom - in, c.line_strong, 1.0f);
+        for (IconButtonControl* b : {&undo_btn_, &redo_btn_, &step_back_btn_, &step_fwd_btn_, &start_btn_, &end_btn_, &split_btn_, &part_btn_}) {
+            b->enabled = b == &undo_btn_ ? !undo_.empty() : b == &redo_btn_ ? !redo_.empty() : play_btn_.enabled;
+            b->Draw(dc, theme, s);
+        }
     }
 
-    // What a save or copy will contain, then (right) the last action's result.
-    const float y = play_btn_.bounds.bottom + z.space_sm() * s;
-    const float cb = y + LineHeight(TypeRole::Caption) * s;
-    std::wstring range = Trimmed() ? TrF(L"Keeps {0} – {1}  ({2})", {FormatDuration(trim_in_), FormatDuration(trim_out_),
-                                                                     FormatDuration(trim_out_ - trim_in_)})
-                                   : std::wstring(Tr(L"Drag the ends of the timeline to trim"));
-    if (!exporting && NeedsReencode())
-        range = TrF(L"{0}  ·  starts between keyframes: saving re-encodes", {range});
-    p.Text(range, TypeRole::Caption, D2D1::RectF(bounds_.left, y, bounds_.right, cb), c.text3);
-    {  // the card is as tall as its rows
-        keys_card_.bottom = KeysCardFlow(dc, theme, s, false);
-        const float r = z.radius_panel() * s;
-        p.Fill(keys_card_, r, c.panel);
-        p.CardEdge(keys_card_, r);
-        KeysCardFlow(dc, theme, s, true);
+    const bool exporting = export_.active;
+    reset_btn_.enabled = Edited() && !busy_ && !exporting;
+    delete_btn_.enabled = !exporting && !RunOn(clip.path);
+    for (ButtonControl* b : {&reset_btn_, &show_btn_, &delete_btn_}) b->Draw(dc, theme, s);
+}
+
+void ClipsScreen::DropStripPictures() {
+    thumbs_.Drop();
+    thumbs_for_.clear();
+    strip_pics_.clear();
+    strip_bitmaps_.clear();
+}
+
+void ClipsScreen::CloseFiles() {
+    if (player_) player_->Close();
+    thumbs_.Release();
+    DropStripPictures();
+}
+
+// As many pictures as fit side by side, each from the middle of the time it covers.
+void ClipsScreen::LoadStripPictures(double dur) {
+    const float w = strip_rect_.right - strip_rect_.left, h = strip_rect_.bottom - strip_rect_.top;
+    if (dur <= 0.0 || w <= 0.0f || h <= 0.0f || !player_ || !PlayerReady()) return;
+    const int n = std::clamp(static_cast<int>(std::ceil(w / (h * 16.0f / 9.0f))), 1, 64);
+    const std::wstring want = clips_[selected_].path + L"|" + std::to_wstring(n) + L"|" + std::to_wstring(std::lround(h)) + L"|" + std::to_wstring(dur);
+    if (want == thumbs_for_) return;
+    DropStripPictures();
+    thumbs_for_ = want;
+    strip_pics_.resize(n);
+    strip_bitmaps_.resize(n);
+    std::vector<double> times;
+    for (int i = 0; i < n; ++i) times.push_back(dur * (i + 0.5) / n);
+    thumbs_.Load(clips_[selected_].path, std::move(times), static_cast<uint32_t>(std::ceil(w / n)), static_cast<uint32_t>(std::ceil(h)), clips_[selected_].keyframes_s);
+}
+
+// The clip as pictures over its length: deleted parts and what the ends trim off are dark, the
+// part Delete would take is outlined.
+void ClipsScreen::DrawStrip(ID2D1DeviceContext* dc, const Theme& theme, double dur) {
+    const float s = s_;
+    const paint::Paint p{dc, theme, s};
+    const ColorRoles& c = theme.color;
+    const Sizes& z = theme.size;
+    const D2D1_RECT_F& r = strip_rect_;
+    const float rad = z.radius_inner() * s;
+    restore_btns_.clear();
+    if (dur <= 0.0) {
+        p.Fill(r, rad, c.raised);
+        return;
     }
-    if (TracksOff()) {
-        const float x = bounds_.left + p.TextW(range, TypeRole::Caption) + z.space_lg() * s;
-        p.Text(TrF(L"Saves and copies leave out: {0}", {OffTrackNames()}), TypeRole::Caption, D2D1::RectF(x, y, bounds_.right, cb), c.warning);
+    LoadStripPictures(dur);
+    for (size_t i = 0; i < strip_pics_.size(); ++i) {
+        if (thumbs_.Take(i, strip_pics_[i])) strip_bitmaps_[i].Reset();
+        const StripThumbs::Picture& pic = strip_pics_[i];
+        if (strip_bitmaps_[i] || pic.bgra.empty()) continue;
+        const D2D1_BITMAP_PROPERTIES1 props =
+            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+        dc->CreateBitmap(D2D1::SizeU(pic.w, pic.h), pic.bgra.data(), pic.w * 4, &props, &strip_bitmaps_[i]);
     }
+
+    const auto shade = [&](float x0, float x1) {
+        if (x1 <= x0) return;
+        D2D1_COLOR_F dark = c.panel;
+        dark.a = 0.78f;
+        p.Fill(D2D1::RectF(x0, r.top, x1, r.bottom), 0.0f, dark);
+    };
+    const float gap = edit_.Parts() > 1 ? z.space_xxs() * 0.5f * s : 0.0f;
+    const float x_in = TimelineX(edit_.in), x_out = TimelineX(edit_.out);
+    const float slot = strip_pics_.empty() ? 0.0f : (r.right - r.left) / strip_pics_.size();
+    const auto part_rect = [&](size_t part) {
+        const ombra::ClipRange t = edit_.Part(part, dur);
+        return D2D1::RectF(TimelineX(t.start_s) + (part ? gap : 0.0f), r.top, TimelineX(t.end_s) - (part + 1 < edit_.Parts() ? gap : 0.0f), r.bottom);
+    };
+    ComPtr<ID2D1Factory> factory;
+    dc->GetFactory(&factory);
+    for (size_t part = 0; part < edit_.Parts(); ++part) {
+        const D2D1_RECT_F b = part_rect(part);
+        if (b.right <= b.left) continue;
+        p.Fill(b, rad, c.raised);
+        ComPtr<ID2D1RoundedRectangleGeometry> shape;
+        factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(b, rad, rad), &shape);
+        dc->PushLayer(D2D1::LayerParameters1(b, shape.Get()), nullptr);
+        for (size_t i = 0; i < strip_bitmaps_.size(); ++i) {
+            const float x0 = r.left + slot * i;
+            if (!strip_bitmaps_[i] || x0 >= b.right || x0 + slot <= b.left) continue;
+            // Covers its place, cropped evenly.
+            const D2D1_SIZE_F bs = strip_bitmaps_[i]->GetSize();
+            const float k = (std::max)(slot / bs.width, (r.bottom - r.top) / bs.height);
+            const float sw = slot / k, sh = (r.bottom - r.top) / k;
+            const D2D1_RECT_F from = D2D1::RectF((bs.width - sw) * 0.5f, (bs.height - sh) * 0.5f, (bs.width + sw) * 0.5f, (bs.height + sh) * 0.5f);
+            dc->DrawBitmap(strip_bitmaps_[i].Get(), D2D1::RectF(x0, r.top, x0 + slot, r.bottom), 1.0f, D2D1_INTERPOLATION_MODE_LINEAR, &from);
+        }
+        if (edit_.Removed(part)) {
+            shade(b.left, b.right);
+        } else {
+            shade(b.left, (std::min)(b.right, x_in));
+            shade((std::max)(b.left, x_out), b.right);
+        }
+        dc->PopLayer();
+    }
+
+    const float inset = 1.0f * s;
+    if (const size_t part = PartAtPlayhead(); edit_.Parts() > 1 && PlayerReady()) {
+        D2D1_RECT_F b = part_rect(part);
+        if (!edit_.Removed(part)) {
+            b.left = (std::max)(b.left, x_in);
+            b.right = (std::min)(b.right, x_out);
+        }
+        if (b.right - b.left > 2.0f * inset)
+            p.Stroke(D2D1::RectF(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset), rad, edit_.Removed(part) ? c.text3 : c.text, 2.0f * s);
+    }
+
+    // Restore, on each deleted part with room for it; a narrower one has the button above and its menu.
+    const std::wstring restore = Tr(L"Restore");
+    const float icon = z.icon() * s, xs = z.space_xs() * s, pad = z.space_sm() * s;
+    const float bw = pad + icon + xs + p.TextW(restore, TypeRole::Body) + 1.0f + pad;
+    const float bh = (std::min)(z.control_sm() * s, r.bottom - r.top - 2.0f * xs);
+    for (size_t part = 0; part < edit_.Parts(); ++part) {
+        const D2D1_RECT_F b = part_rect(part);
+        if (!edit_.Removed(part) || b.right <= x_in || b.left >= x_out || b.right - b.left < bw + 2.0f * xs) continue;
+        const float x = std::round((b.left + b.right - bw) * 0.5f), y = std::round(paint::Cy(b) - bh * 0.5f);
+        const D2D1_RECT_F box = D2D1::RectF(x, y, x + bw, y + bh);
+        const float br = z.control_radius(bh, s);
+        p.Fill(box, br, c.card);
+        if (restore_hover_ == static_cast<int>(restore_btns_.size())) p.Fill(box, br, c.HoverLayer());
+        p.Stroke(box, br, c.line_strong);
+        DrawIcon(dc, theme, IconType::Replay, x + pad + icon * 0.5f, paint::Cy(box), icon, p.B(c.text).Get());
+        p.Text(restore, TypeRole::Body, D2D1::RectF(x + pad + icon + xs, box.top, box.right, box.bottom), c.text);
+        restore_btns_.push_back({box, part});
+    }
+
+    DrawMarkers(dc, theme, r);
+
+    // The handles, just outside what they keep.
+    const float hw = z.space_sm() * s, grip = z.space_md() * s * 0.5f;
+    for (const bool start : {true, false}) {
+        const float x = start ? x_in - hw : x_out;
+        const D2D1_RECT_F h = D2D1::RectF(x, r.top, x + hw, r.bottom);
+        p.Fill(h, rad, c.accent);
+        p.Line(x + hw * 0.5f, paint::Cy(h) - grip, x + hw * 0.5f, paint::Cy(h) + grip, c.on_accent, 1.0f);
+    }
+
+    // Times, at the closest round step with room between them.
+    const float lh = LineHeight(TypeRole::Caption) * s, ty = r.bottom + z.space_sm() * s;
+    const float room = p.TextW(FormatClipLength(dur), TypeRole::Caption) + 2.0f * z.space_xxl() * s;
+    double step = 1.0;
+    for (const double t : {1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0}) {
+        step = t;
+        if (TimelineX(t) - r.left >= room) break;
+    }
+    // The last action's result, over the later times while it shows.
+    float times_r = main_right_;
     if (!status_.empty() && motion::NowMs() < status_until_) {
-        const float tw = p.TextW(status_, TypeRole::Caption);
-        p.Text(status_, TypeRole::Caption, D2D1::RectF(bounds_.right - tw - 1.0f, y, bounds_.right, cb), c.text2);
+        const float w = (std::min)(p.TextW(status_, TypeRole::Caption) + 1.0f, main_right_ - bounds_.left);
+        p.Text(status_, TypeRole::Caption, D2D1::RectF(main_right_ - w, ty, main_right_, ty + lh), c.text, {TextAlign::Leading, false, true});
+        times_r -= w + z.space_lg() * s;
+    }
+    for (double t = 0.0; t <= dur; t += step) {
+        const std::wstring text = FormatClipLength(t);
+        const float w = p.TextW(text, TypeRole::Caption) + 1.0f, x = t > 0.0 ? TimelineX(t) - w * 0.5f : bounds_.left;
+        if (x + w > times_r) break;
+        p.Text(text, TypeRole::Caption, D2D1::RectF(x, ty, x + w, ty + lh), c.text3);
+    }
+
+    // The playhead, edged so it shows on any picture.
+    const float px = std::round(TimelineX(player_ ? player_->Position() : 0.0)), over = z.space_xxs() * s, dot = z.space_xs() * s;
+    D2D1_COLOR_F edge = c.card;
+    edge.a = 0.6f;
+    p.Line(px, r.top, px, r.bottom, edge, 4.0f * s);
+    p.Line(px, r.top - over, px, r.bottom + dot, c.text, 2.0f * s);
+    p.Circle(px, r.bottom + dot, dot, c.text);
+}
+
+static D2D1_RECT_F Letterboxed(const D2D1_RECT_F& box, float w, float h) {
+    const float bw = box.right - box.left, bh = box.bottom - box.top;
+    const float k = (std::min)(bw / w, bh / h), dw = w * k, dh = h * k;
+    return D2D1::RectF(box.left + (bw - dw) * 0.5f, box.top + (bh - dh) * 0.5f, box.left + (bw + dw) * 0.5f, box.top + (bh + dh) * 0.5f);
+}
+
+D2D1_RECT_F ClipsScreen::PictureRect() const {
+    return clip_w_ && clip_h_ ? Letterboxed(video_rect_, static_cast<float>(clip_w_), static_cast<float>(clip_h_)) : D2D1_RECT_F{};
+}
+
+D2D1_RECT_F ClipsScreen::CropRect() const {
+    const ombra::ClipCrop& c = edit_.crop;
+    if (selected_ < 0 || !c.On() || !clip_w_ || !clip_h_ || !PlayerReady()) return {};
+    const D2D1_RECT_F pic = PictureRect();
+    const float k = (pic.right - pic.left) / clip_w_;
+    return D2D1::RectF(std::round(pic.left + c.x * k), std::round(pic.top + c.y * k), std::round(pic.left + (c.x + c.w) * k), std::round(pic.top + (c.y + c.h) * k));
+}
+
+// What the crop leaves out is dimmed; on the player also its frame, with a grip wherever it can be
+// taken. White on black: over a video, in either theme.
+void ClipsScreen::DrawCrop(ID2D1DeviceContext* dc, const Theme& theme) {
+    const D2D1_RECT_F r = CropRect(), pic = PictureRect();
+    if (r.right <= r.left) return;
+    const float s = s_;
+    const paint::Paint p{dc, theme, s};
+    const D2D1_COLOR_F out = D2D1::ColorF(0, 0, 0, 0.65f), white = D2D1::ColorF(1, 1, 1, 1), dark = D2D1::ColorF(0, 0, 0, 0.5f);
+    for (const D2D1_RECT_F& o : {D2D1::RectF(pic.left, pic.top, pic.right, r.top), D2D1::RectF(pic.left, r.bottom, pic.right, pic.bottom),
+                                 D2D1::RectF(pic.left, r.top, r.left, r.bottom), D2D1::RectF(r.right, r.top, pic.right, r.bottom)})
+        if (o.right > o.left && o.bottom > o.top) p.Fill(o, 0.0f, out);
+    if (full_screen_) return;
+    // Everything inside the frame's own edge, so it shows where that is the video's edge too.
+    const float line = (std::max)(1.0f, std::round(1.5f * s)), thick = std::round(4.0f * s);
+    const float arm = std::round((std::min)(22.0f * s, (std::min)(r.right - r.left, r.bottom - r.top) * 0.25f));
+    const auto bar = [&](float x0, float y0, float x1, float y1) { p.Fill(D2D1::RectF(x0, y0, x1, y1), 0.0f, white); };
+    const auto edge = [&](float in, float w, const D2D1_COLOR_F& c) {
+        p.Fill(D2D1::RectF(r.left + in, r.top + in, r.right - in, r.top + in + w), 0.0f, c);
+        p.Fill(D2D1::RectF(r.left + in, r.bottom - in - w, r.right - in, r.bottom - in), 0.0f, c);
+        p.Fill(D2D1::RectF(r.left + in, r.top + in + w, r.left + in + w, r.bottom - in - w), 0.0f, c);
+        p.Fill(D2D1::RectF(r.right - in - w, r.top + in + w, r.right - in, r.bottom - in - w), 0.0f, c);
+    };
+    if (drag_ == Drag::Crop && crop_drag_.moved) {  // thirds, to place the subject
+        D2D1_COLOR_F thin = white;
+        thin.a = 0.35f;
+        for (int i = 1; i < 3; ++i) {
+            const float x = std::round(r.left + (r.right - r.left) * i / 3.0f), y = std::round(r.top + (r.bottom - r.top) * i / 3.0f);
+            p.Fill(D2D1::RectF(x, r.top, x + 1.0f, r.bottom), 0.0f, thin);
+            p.Fill(D2D1::RectF(r.left, y, r.right, y + 1.0f), 0.0f, thin);
+        }
+    }
+    edge(line, 1.0f, dark);
+    edge(0.0f, line, white);
+    for (const bool right : {false, true})
+        for (const bool bottom : {false, true}) {
+            const float x = right ? r.right : r.left, y = bottom ? r.bottom : r.top, sx = right ? -1.0f : 1.0f, sy = bottom ? -1.0f : 1.0f;
+            bar((std::min)(x, x + sx * arm), (std::min)(y, y + sy * thick), (std::max)(x, x + sx * arm), (std::max)(y, y + sy * thick));
+            bar((std::min)(x, x + sx * thick), (std::min)(y, y + sy * arm), (std::max)(x, x + sx * thick), (std::max)(y, y + sy * arm));
+        }
+    if (edit_.crop.shape == ombra::CropShape::Free) {
+        const float cx = std::round((r.left + r.right) * 0.5f), cy = std::round((r.top + r.bottom) * 0.5f), half = std::round(arm * 0.6f);
+        bar(cx - half, r.top, cx + half, r.top + thick);
+        bar(cx - half, r.bottom - thick, cx + half, r.bottom);
+        bar(r.left, cy - half, r.left + thick, cy + half);
+        bar(r.right - thick, cy - half, r.right, cy + half);
     }
 }
 
@@ -2249,17 +2782,12 @@ void ClipsScreen::DrawVideo(ID2D1DeviceContext* dc, const Theme& theme, float ra
         }
         if (frame_bitmap_) {
             const D2D1_SIZE_F bs = frame_bitmap_->GetSize();
-            const float bw = video_rect_.right - video_rect_.left, bh = video_rect_.bottom - video_rect_.top;
-            const float k = (std::min)(bw / bs.width, bh / bs.height);
-            const float dw = bs.width * k, dh = bs.height * k;
-            const D2D1_RECT_F dst = D2D1::RectF(video_rect_.left + (bw - dw) * 0.5f, video_rect_.top + (bh - dh) * 0.5f,
-                                                video_rect_.left + (bw + dw) * 0.5f, video_rect_.top + (bh + dh) * 0.5f);
-            dc->DrawBitmap(frame_bitmap_.Get(), dst, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
+            dc->DrawBitmap(frame_bitmap_.Get(), Letterboxed(video_rect_, bs.width, bs.height), 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
         }
     } else {
         // On the black video box in either theme: light text, not a theme colour.
         std::wstring msg;
-        if (export_.active && export_.replace) msg = Tr(L"Replacing the original…");
+        if (export_.active && export_.replace && export_.src == clips_[selected_].path) msg = Tr(L"Replacing the original…");
         else if (needs_extension_ == ombra::VideoCodec::HEVC)
             msg = Tr(L"This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions.");
         else if (needs_extension_) msg = Tr(L"This clip is AV1. Windows plays it with Microsoft's free AV1 Video Extension.");
@@ -2275,6 +2803,7 @@ void ClipsScreen::DrawVideo(ID2D1DeviceContext* dc, const Theme& theme, float ra
                D2D1::ColorF(1, 1, 1, 0.75f), {TextAlign::Center});
         if (needs_extension_) store_btn_.Draw(dc, theme, s);
     }
+    DrawCrop(dc, theme);
 }
 
 float ClipsScreen::TimelineX(double seconds) const {
@@ -2323,16 +2852,17 @@ void ClipsScreen::DrawMarkers(ID2D1DeviceContext* dc, const Theme& theme, const 
     const paint::Paint p{dc, theme, s};
     const Sizes& z = theme.size;
     const auto& c = theme.color;
-    const auto color_of = [&](const ombra::FileMarker& m) {
-        // Outside the kept range: a save leaves it out.
-        if (m.at_s < trim_in_ - 1e-3 || m.at_s >= trim_out_) return c.text_off;
+    const auto color_of = [&, kept = Kept()](const ombra::FileMarker& m) {
+        // In no kept part: a save leaves it out.
+        if (std::none_of(kept.begin(), kept.end(), [&](const ombra::ClipRange& r) { return m.at_s >= r.start_s - 1e-3 && m.at_s < r.end_s; }))
+            return c.text_off;
         if (m.important) return c.accent_text;
         return ombra::IsOmbraMarkerType(m.type) ? c.text3 : c.text;
     };
 
     // Icons sit in the band between the timeline's top and the track, so the bar keeps its height.
     const float icon = (z.icon() - 2.0f) * s;
-    const float cy = (timeline_rect_.top + track.top) * 0.5f;
+    const float cy = (timeline_rect_.top + track.top) * 0.5f - (full_screen_ ? 0.0f : z.space_xxs() * 0.5f * s);
     const float count_w = p.TextW(L"9", TypeRole::Caption);
     const float lh = LineHeight(TypeRole::Caption) * s;
     // The target is the icon (and its count), not the run it stands for: a hover there names
@@ -2392,15 +2922,30 @@ ClipsScreen::Hit ClipsScreen::HitAt(D2D1_POINT_2F pt) const {
     const float grab = 10.0f * s_;
     if (full_screen_ && bar_hidden_) return {Hit::Video, 0};
     if (pt.y >= timeline_rect_.top && pt.y <= timeline_rect_.bottom) {
-        if (!full_screen_ && std::abs(pt.x - TimelineX(trim_in_)) <= grab) return {Hit::InHandle, 0};
-        if (!full_screen_ && std::abs(pt.x - TimelineX(trim_out_)) <= grab) return {Hit::OutHandle, 0};
+        if (!full_screen_ && pt.y >= strip_rect_.top && pt.y <= strip_rect_.bottom) {
+            for (size_t i = 0; i < restore_btns_.size(); ++i)
+                if (PointIn(restore_btns_[i].box, pt)) return {Hit::Restore, static_cast<int>(i)};
+            // Around the handles as drawn, each outside its end of what is kept.
+            const float half = (host_ ? host_->GetTheme() : DefaultTheme()).size.space_sm() * s_ * 0.5f;
+            if (std::abs(pt.x - (TimelineX(edit_.in) - half)) <= grab) return {Hit::InHandle, 0};
+            if (std::abs(pt.x - (TimelineX(edit_.out) + half)) <= grab) return {Hit::OutHandle, 0};
+        }
         for (size_t i = 0; i < marker_groups_.size(); ++i)
             if (PointIn(marker_groups_[i].icon, pt)) return {Hit::Marker, static_cast<int>(i)};
         if (pt.x >= timeline_rect_.left - grab && pt.x <= timeline_rect_.right + grab) return {Hit::Timeline, 0};
     }
     if (full_screen_ && PointIn(bar_rect_, pt)) return h;
+    const D2D1_RECT_F crop = CropRect();
+    if (crop.right > crop.left && !full_screen_) {
+        const bool l = std::abs(pt.x - crop.left) <= grab, r = std::abs(pt.x - crop.right) <= grab;
+        const bool t = std::abs(pt.y - crop.top) <= grab, b = std::abs(pt.y - crop.bottom) <= grab;
+        const bool in_x = pt.x >= crop.left - grab && pt.x <= crop.right + grab, in_y = pt.y >= crop.top - grab && pt.y <= crop.bottom + grab;
+        const int ex = l && in_y ? -1 : r && in_y ? 1 : 0, ey = t && in_x ? -1 : b && in_x ? 1 : 0;
+        if ((ex && ey) || ((ex || ey) && edit_.crop.shape == ombra::CropShape::Free)) return {Hit::Crop, 0, ex, ey};
+    }
     // The rim around the button is the button's, not a press on the video.
     if (!full_screen_ && full_btn_.visible && PointIn(full_box_, pt)) return h;
+    if (!full_screen_ && PointIn(crop, pt)) return {Hit::Crop, 0};
     if (PointIn(video_rect_, pt)) return {Hit::Video, 0};
     return h;
 }
@@ -2411,14 +2956,35 @@ bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
     pointer_ = pt;
     bool rep = moved && WakeBar();
     for (Control* b : Buttons()) rep |= b->OnMouseMove(pt);
+    for (Control* b : SidebarControls()) rep |= b->OnMouseMove(b->pressed || PointIn(addon_view_, pt) ? pt : D2D1::Point2F(-1e6f, -1e6f));
+    if (selected_ >= 0 && addon_bar_.Drag(pt, addon_scroll_)) return true;
     if (selected_ < 0 && bar_.Drag(pt, scroll_y_)) {
         hover_tile_ = -1;
         return true;
     }
+    if (selected_ >= 0 && drag_ == Drag::Crop) {
+        const D2D1_RECT_F pic = PictureRect();
+        const float dx = pt.x - crop_drag_.at.x, dy = pt.y - crop_drag_.at.y;
+        if (!crop_drag_.moved && std::hypot(dx, dy) < 4.0f * s_) return rep;
+        crop_drag_.moved = true;
+        const double k = pic.right > pic.left ? clip_w_ / static_cast<double>(pic.right - pic.left) : 0.0;
+        edit_.crop = ombra::DragCrop(crop_drag_.from, crop_drag_.ex, crop_drag_.ey, dx * k, dy * k, clip_w_, clip_h_);
+        return true;
+    }
     if (selected_ >= 0 && drag_ != Drag::None) {
-        const double t = TimelineTime(pt.x);
+        const float at_x = drag_ == Drag::Scrub ? pt.x : pt.x - drag_off_;
+        const double t = TimelineTime(at_x);
         const double dur = clips_[selected_].duration_s;
-        const double min_len = 0.5;
+        // An end can't pass the last kept part at its side: half a second of it stays, or all of a shorter one.
+        const auto limit = [&](bool start) {
+            ombra::ClipEdit e = edit_;
+            (start ? e.in : e.out) = start ? 0.0 : dur;
+            const std::vector<ombra::ClipRange> k = e.Kept(dur, kMinPartS);
+            if (k.empty()) return start ? edit_.in : edit_.out;
+            const ombra::ClipRange r = start ? k.back() : k.front();
+            const double stays = (std::min)(0.5, r.end_s - r.start_s);
+            return start ? r.end_s - stays : r.start_s + stays;
+        };
         if (drag_ == Drag::Scrub) {
             SeekTo(t);
         } else if (drag_ == Drag::In) {
@@ -2426,21 +2992,15 @@ bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
             // there saves as a stream copy instead of re-encoding.
             double k = fps_ > 0.0 ? std::floor(t * fps_ + 0.5) / fps_ : t;
             const double key = SnapToKeyframe(t);
-            if (std::abs(TimelineX(key) - pt.x) <= 6.0f * s_) k = key;
-            k = std::clamp(k, 0.0, (std::max)(0.0, trim_out_ - min_len));
-            if (k != trim_in_) { trim_in_ = k; SeekTo(trim_in_); }
+            if (std::abs(TimelineX(key) - at_x) <= 6.0f * s_) k = key;
+            k = std::clamp(k, 0.0, (std::max)(0.0, limit(true)));
+            if (k != edit_.in) { edit_.in = k; SeekTo(k); }
         } else if (drag_ == Drag::Out) {
-            trim_out_ = std::clamp(t, trim_in_ + min_len, dur);
-            SeekTo(trim_out_);
+            edit_.out = std::clamp(t, (std::min)(limit(false), dur), dur);
+            SeekTo(edit_.out);
         }
-        if (player_) player_->SetLoop(Trimmed() ? trim_in_ : 0.0, Trimmed() ? trim_out_ : 0.0);
+        ApplyEdit();
         return true;
-    }
-    if (selected_ >= 0) {
-        int kh = -1;
-        for (size_t i = 0; i < key_row_rects_.size(); ++i) if (PointIn(key_row_rects_[i], pt)) kh = static_cast<int>(i);
-        rep |= kh != key_hover_;
-        key_hover_ = kh;
     }
     const Hit h = HitAt(pt);
     const int tile = h.kind == Hit::Tile ? h.index : -1;
@@ -2449,23 +3009,48 @@ bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
     const int marker = h.kind == Hit::Marker ? h.index : -1;
     rep |= marker != marker_hover_;
     marker_hover_ = marker;
+    const int restore = h.kind == Hit::Restore ? h.index : -1;
+    rep |= restore != restore_hover_;
+    restore_hover_ = restore;
     return rep;
 }
 
 CursorKind ClipsScreen::CursorAt(D2D1_POINT_2F pt) const {
     if (PointerHidden()) return CursorKind::Hidden;
     if (drag_ == Drag::In || drag_ == Drag::Out) return CursorKind::Move;
+    const auto crop_cursor = [&](int ex, int ey) {
+        return ex && ey ? (ex == ey ? CursorKind::SizeNwse : CursorKind::SizeNesw) : ex ? CursorKind::SizeWe : ey ? CursorKind::SizeNs : CursorKind::Move;
+    };
+    if (drag_ == Drag::Crop) return crop_cursor(crop_drag_.ex, crop_drag_.ey);
     for (Control* b : const_cast<ClipsScreen*>(this)->Buttons()) {
         if (b->visible && b->CursorAt(pt) != CursorKind::Arrow) return b->CursorAt(pt);
+    }
+    if (selected_ >= 0 && PointIn(addon_view_, pt)) {
+        for (Control* b : const_cast<ClipsScreen*>(this)->SidebarControls())
+            if (b->visible && b->CursorAt(pt) != CursorKind::Arrow) return b->CursorAt(pt);
+        return CursorKind::Arrow;
     }
     const Hit h = HitAt(pt);
     switch (h.kind) {
         case Hit::Video: return full_screen_ ? CursorKind::Arrow : CursorKind::Hand;  // a hand over the whole screen is in the way
-        case Hit::Tile: case Hit::Timeline: case Hit::Marker:
+        case Hit::Tile: case Hit::Timeline: case Hit::Marker: case Hit::Restore:
             return CursorKind::Hand;
         case Hit::InHandle: case Hit::OutHandle: return CursorKind::Move;
+        case Hit::Crop: return crop_cursor(h.ex, h.ey);
         default: return CursorKind::Arrow;
     }
+}
+
+void ClipsScreen::PressVideo(D2D1_POINT_2F pt) {
+    // The first press acts at once; a second one undoes it, so a double-click only changes the size.
+    const double now = motion::NowMs();
+    const bool twice = now - video_press_ms_ <= GetDoubleClickTime() &&
+                       std::abs(pt.x - video_press_at_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) * 0.5f &&
+                       std::abs(pt.y - video_press_at_.y) <= GetSystemMetrics(SM_CYDOUBLECLK) * 0.5f;
+    video_press_ms_ = twice ? -1e9 : now;  // a third press starts over
+    video_press_at_ = pt;
+    TogglePlay();
+    if (twice) SetFullScreen(!full_screen_);
 }
 
 bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
@@ -2478,9 +3063,7 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
         if (h.kind == Hit::Tile) {
             const std::vector<int> vis = Visible();
             if (h.index >= static_cast<int>(vis.size())) return true;
-            // A clip an add-on is working on opens once it's done: say so, and offer to stop it.
-            if (const ClipAddonRun* run = RunOn(clips_[vis[h.index]])) AskCancelRun(*run);
-            else OpenClip(vis[h.index]);
+            OpenClip(vis[h.index]);
             return true;
         }
         return false;
@@ -2490,41 +3073,35 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
         if (PointerHidden()) break;  // none is drawn
         if (b->OnMouseDown(pt)) return true;
     }
-    for (size_t i = 0; i < key_row_rects_.size(); ++i) {
-        if (PointIn(key_row_rects_[i], pt)) {
-            RunAction(KeyRows()[i].action);
-            return true;
-        }
+    if (PointIn(addon_view_, pt)) {
+        for (Control* b : SidebarControls())
+            if (b->OnMouseDown(pt)) return true;
+        return false;
+    }
+    if (addon_bar_.Press(pt, addon_scroll_)) {
+        if (host_) host_->RequestRepaint();
+        return true;
     }
     if (!PlayerReady()) return false;
     const Hit h = HitAt(pt);
-    if (!player_ && h.kind != Hit::Video) return false;
+    if (!player_ && (h.kind == Hit::Timeline || h.kind == Hit::Marker)) return false;
     switch (h.kind) {
-        case Hit::InHandle: drag_ = Drag::In; break;
-        case Hit::OutHandle: drag_ = Drag::Out; break;
+        case Hit::InHandle: drag_ = Drag::In; drag_off_ = pt.x - TimelineX(edit_.in); break;
+        case Hit::OutHandle: drag_ = Drag::Out; drag_off_ = pt.x - TimelineX(edit_.out); break;
         case Hit::Timeline:
             drag_ = Drag::Scrub;
             resume_after_scrub_ = player_->Playing();
             player_->Pause();
             SeekTo(TimelineTime(pt.x));
             break;
+        case Hit::Restore: SetPartRemoved(restore_btns_[h.index].part, false); break;
         // A seek, no scrub: a pixel of jitter would move the playhead off the marker.
         case Hit::Marker: SeekToMarker(marker_groups_[h.index].members.front()); break;
-        case Hit::Video: {
-            // The first press acts at once; a second one undoes it, so a double-click only changes the size.
-            const double now = motion::NowMs();
-            const bool twice = now - video_press_ms_ <= GetDoubleClickTime() &&
-                               std::abs(pt.x - video_press_at_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) * 0.5f &&
-                               std::abs(pt.y - video_press_at_.y) <= GetSystemMetrics(SM_CYDOUBLECLK) * 0.5f;
-            video_press_ms_ = twice ? -1e9 : now;  // a third press starts over
-            video_press_at_ = pt;
-            TogglePlay();
-            if (twice) SetFullScreen(!full_screen_);
-            return true;
-        }
+        case Hit::Video: PressVideo(pt); return true;
+        case Hit::Crop: drag_ = Drag::Crop; crop_drag_ = {edit_.crop, pt, h.ex, h.ey}; break;
         default: return false;
     }
-    if (drag_ == Drag::In || drag_ == Drag::Out) player_->Pause();
+    if (player_ && (drag_ == Drag::In || drag_ == Drag::Out)) player_->Pause();
     if (host_) host_->RequestRepaint();
     return true;
 }
@@ -2532,8 +3109,10 @@ bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
 bool ClipsScreen::PointerLeft() {
     if (pressed_ || drag_ != Drag::None) return false;  // the release says where it went
     pointer_.reset();
-    bool rep = false;
+    bool rep = restore_hover_ >= 0;
+    restore_hover_ = -1;
     for (Control* b : Buttons()) rep |= b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
+    for (Control* b : SidebarControls()) rep |= b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
     return rep;
 }
 
@@ -2542,22 +3121,32 @@ bool ClipsScreen::OnMouseUp(D2D1_POINT_2F pt) {
     WakeBar();
     bool released = false;
     for (Control* b : Buttons()) released |= b->OnMouseUp(pt);
+    for (Control* b : SidebarControls()) released |= b->OnMouseUp(pt);
+    if (released && selected_ >= 0 && drag_ == Drag::None && edit_ != committed_) KeepEdit();  // a level's slider
     released |= bar_.Release();
+    released |= addon_bar_.Release();
     if (drag_ == Drag::None) {
         if (released && host_) host_->RequestRepaint();
         return released;
     }
     if (drag_ == Drag::Scrub && resume_after_scrub_ && player_) player_->Play();
     if (drag_ == Drag::In || drag_ == Drag::Out) {
-        if (player_) SeekTo(trim_in_);
+        if (JoinRefused(edit_)) {  // the end goes back
+            edit_ = committed_;
+            ApplyEdit();
+        }
+        if (const std::vector<ombra::ClipRange> kept = Kept(); player_ && !kept.empty()) SeekTo(kept.front().start_s);
         KeepEdit();
     }
+    const bool crop = drag_ == Drag::Crop;
     drag_ = Drag::None;
+    if (crop && crop_drag_.moved) KeepEdit();
+    else if (crop && !crop_drag_.ex && !crop_drag_.ey) PressVideo(pt);
     if (host_) host_->RequestRepaint();
     return true;
 }
 
-bool ClipsScreen::OnKeyDown(UINT vk) {
+bool ClipsScreen::OnKeyDown(UINT vk, bool ctrl, bool shift, bool held) {
     if (selected_ < 0) {
         if (vk == VK_ESCAPE) {
             if (host_) host_->CloseOverlay();
@@ -2565,10 +3154,18 @@ bool ClipsScreen::OnKeyDown(UINT vk) {
         }
         return false;
     }
+    if (ctrl && shift && vk == 'Z') {
+        RunAction(ClipAction::Redo);
+        return true;
+    }
     for (const ClipShortcut& k : kClipShortcuts) {
-        if (k.vk == vk) {
+        if (k.vk == vk && (k.ctrl == ctrl || vk == VK_ESCAPE)) {
+            // One press, one clip: each opens a file.
+            if (held && (k.action == ClipAction::Split || k.action == ClipAction::DeletePart || k.action == ClipAction::FullScreen ||
+                         k.action == ClipAction::PrevClip || k.action == ClipAction::NextClip))
+                return true;
             // Not under a held control: the switch would move it away mid-drag.
-            if (pressed_ && (k.action == ClipAction::FullScreen || (k.action == ClipAction::Close && full_screen_))) return true;
+            if (pressed_ && (k.action == ClipAction::FullScreen || k.action == ClipAction::PrevClip || k.action == ClipAction::NextClip || (k.action == ClipAction::Close && full_screen_))) return true;
             WakeBar();
             RunAction(k.action);
             return true;
@@ -2578,7 +3175,12 @@ bool ClipsScreen::OnKeyDown(UINT vk) {
 }
 
 void ClipsScreen::OnMouseWheel(float delta) {
-    if (selected_ >= 0) return;
+    if (selected_ >= 0) {
+        if (!pointer_ || !PointIn(addon_view_, *pointer_)) return;
+        addon_scroll_ -= delta * 120.0f * s_;  // Layout keeps it in range
+        if (host_) host_->RequestRepaint();
+        return;
+    }
     scroll_y_ -= delta * 120.0f * s_;  // `delta` is in notches: about half a tile row each
     const float view_h = grid_rect_.bottom - grid_rect_.top;
     scroll_y_ = std::clamp(scroll_y_, 0.0f, (std::max)(0.0f, content_h_ - view_h));
@@ -2594,6 +3196,7 @@ bool ClipsScreen::OnFrameTimer() {
     // Tick runs once per display refresh; repaint only for a new video frame (the time readout and
     // playhead move with it), not every refresh: 120 renders/s for a 30 fps clip on a 120 Hz panel.
     bool changed = player_->Tick(w, h) || bar;
+    changed |= !full_screen_ && thumbs_.News();
     // It stopped (an error, a save replacing the file): the panel says so and has what to do next.
     if (full_screen_ && (player_->GetState() == ClipPlayer::State::Failed || player_->GetState() == ClipPlayer::State::Empty)) {
         SetFullScreen(false);
@@ -2604,7 +3207,7 @@ bool ClipsScreen::OnFrameTimer() {
         // A clip whose details hadn't loaded yet when it was opened: take the engine's duration.
         if (c.duration_s <= 0.0 && player_->Duration() > 0.0) {
             c.duration_s = player_->Duration();
-            trim_out_ = c.duration_s;
+            edit_.out = committed_.out = c.duration_s;
             changed = true;
         }
     }

@@ -73,6 +73,10 @@ inline constexpr const char* kIconSvgAlert =
 inline constexpr const char* kIconSvgBack =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>)svg";
 
+// IconType::Forward -- chevron-right
+inline constexpr const char* kIconSvgForward =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg>)svg";
+
 // IconType::Record -- hand-authored ring + filled center dot (not stock Lucide -- no Lucide icon
 // has an independently-tintable dot). The `id="dot"` circle is what lets widget.cpp's DrawIcon
 // recolor just the dot to theme.color.recording (red) when recording state is available.
@@ -166,6 +170,14 @@ inline constexpr const char* kIconSvgMaximize =
 inline constexpr const char* kIconSvgMinimize =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3" /> <path d="M21 8h-3a2 2 0 0 1-2-2V3" /> <path d="M3 16h3a2 2 0 0 1 2 2v3" /> <path d="M16 21v-3a2 2 0 0 1 2-2h3" /></svg>)svg";
 
+// IconType::Undo -- Clips player: undo (lucide-static "undo-2").
+inline constexpr const char* kIconSvgUndo =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5" /> <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" /></svg>)svg";
+
+// IconType::Redo -- Clips player: redo (lucide-static "redo-2").
+inline constexpr const char* kIconSvgRedo =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5" /> <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" /></svg>)svg";
+
 // IconType::StepBack -- Clips player: previous frame (lucide-static "step-back").
 inline constexpr const char* kIconSvgStepBack =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.971 4.285A2 2 0 0 1 17 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" /> <path d="M21 20V4" /></svg>)svg";
@@ -173,6 +185,14 @@ inline constexpr const char* kIconSvgStepBack =
 // IconType::StepForward -- Clips player: next frame (lucide-static "step-forward").
 inline constexpr const char* kIconSvgStepForward =
     R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.029 4.285A2 2 0 0 0 7 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /> <path d="M3 4v16" /></svg>)svg";
+
+// IconType::TrimStart -- Clips player: start the clip here (drawn for Ombra: a bracket, an arrow into the kept part).
+inline constexpr const char* kIconSvgTrimStart =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H4v16h4" /> <path d="M10 12h11" /> <path d="m17 8 4 4-4 4" /></svg>)svg";
+
+// IconType::TrimEnd -- Clips player: end the clip here (its mirror image).
+inline constexpr const char* kIconSvgTrimEnd =
+    R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h4v16h-4" /> <path d="M14 12H3" /> <path d="m7 8-4 4 4 4" /></svg>)svg";
 
 // IconType::Trash -- Clips: delete to the Recycle Bin (lucide-static "trash-2").
 inline constexpr const char* kIconSvgTrash =
@@ -287,6 +307,7 @@ inline const char* IconSvgSource(IconType icon) {
         case IconType::Check:    return kIconSvgCheck;
         case IconType::Alert:    return kIconSvgAlert;
         case IconType::Back:     return kIconSvgBack;
+        case IconType::Forward:  return kIconSvgForward;
         case IconType::Record:   return kIconSvgRecord;
         case IconType::Palette:  return kIconSvgPalette;
         case IconType::Keyboard: return kIconSvgKeyboard;
@@ -306,8 +327,12 @@ inline const char* IconSvgSource(IconType icon) {
         case IconType::Switch:   return kIconSvgSwitch;
         case IconType::Maximize: return kIconSvgMaximize;
         case IconType::Minimize: return kIconSvgMinimize;
+        case IconType::Undo: return kIconSvgUndo;
+        case IconType::Redo: return kIconSvgRedo;
         case IconType::StepBack: return kIconSvgStepBack;
         case IconType::StepForward: return kIconSvgStepForward;
+        case IconType::TrimStart: return kIconSvgTrimStart;
+        case IconType::TrimEnd:  return kIconSvgTrimEnd;
         case IconType::Trash:    return kIconSvgTrash;
         case IconType::Copy:     return kIconSvgCopy;
         case IconType::Film:     return kIconSvgFilm;

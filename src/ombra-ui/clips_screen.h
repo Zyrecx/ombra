@@ -7,12 +7,15 @@
 // An isolated instance (tests, --drive) never sees the user's clips: its root is the sandbox's
 // own clips folder, whatever output.root says.
 
-#include "ombra-ui/clip_player.h"
+#include "ombra-ui/cut_player.h"
 #include "ombra/clip_edits.h"
 #include "ombra/clip_file.h"
+#include "ombra/clip_save_plan.h"
 #include "ombra/marker.h"
 #include "ombra-ui/screens.h"
+#include "ombra-ui/strip_thumbs.h"
 #include "ombra-ui/ui/controls.h"
+#include "ombra-ui/ui/picture_box.h"
 #include "ombra-ui/ui/theme.h"
 #include "ombra-ui/ui/widget.h"
 
@@ -32,12 +35,13 @@ namespace ombra_ui {
 
 // The player's keyboard shortcuts, one table: OnKeyDown dispatches from it and anything that
 // lists the keys draws from it, so the two can't disagree.
-enum class ClipAction { PlayPause, Back5, Forward5, PrevFrame, NextFrame, PrevMarker, NextMarker, StartHere, EndHere, FullScreen, Close };
+enum class ClipAction { PlayPause, Back5, Forward5, PrevFrame, NextFrame, PrevMarker, NextMarker, StartHere, EndHere, Split, DeletePart, Undo, Redo, FullScreen, PrevClip, NextClip, Close };
 struct ClipShortcut {
     UINT        vk;
     const wchar_t* key;    // as drawn
     ClipAction  action;
     const wchar_t* label;
+    bool        ctrl = false;
 };
 extern const ClipShortcut kClipShortcuts[];
 extern const size_t kClipShortcutCount;
@@ -104,6 +108,10 @@ struct ClipAddonActions {
     std::wstring icon = {};  // its picture's path; may be empty
 };
 
+std::wstring FormatClipLength(double seconds);  // "1:05"
+std::wstring FormatClipBytes(uint64_t bytes);   // "35 MB"
+std::wstring AddonWhy(const std::string& state);  // why addon_run would refuse an add-on now; empty when it wouldn't
+
 class ClipsScreen {
 public:
     explicit ClipsScreen(ScreenHost* host);
@@ -121,13 +129,15 @@ public:
     // The panel height that fits a 16:9 preview at `width` plus the player's controls. The grid
     // gets the same height, so opening a clip doesn't resize the panel.
     static float PanelHeightFor(float width, const Theme& theme, float dpi_scale);
+    // What the open clip's sidebar takes of a panel this wide, its gap included; 0 without one.
+    float SidebarColumn(float width, const Theme& theme, float dpi_scale) const;
     void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
     void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale);
     bool OnMouseMove(D2D1_POINT_2F pt);
     CursorKind CursorAt(D2D1_POINT_2F pt) const;
     bool OnMouseDown(D2D1_POINT_2F pt);
     bool OnMouseUp(D2D1_POINT_2F pt);
-    bool OnKeyDown(UINT vk);
+    bool OnKeyDown(UINT vk, bool ctrl = false, bool shift = false, bool held = false);
     void OnMouseWheel(float delta);
     // A right-click at `pt`, or the menu key / Shift+F10 (no point: the tile under the pointer):
     // the clip tile's menu. False when there's no tile there to open one for.
@@ -135,6 +145,7 @@ public:
     // The host's frame timer (SetFrameTimer): true when the screen needs a repaint.
     bool OnFrameTimer();
     bool QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor);
+    void SetCanEncodeAv1(bool can);
     // The overlay's 1 s status timer while Clips shows: asks the engine which add-ons are running.
     void OnStatusTick();
 
@@ -147,8 +158,23 @@ public:
         clips_[index].game = game;
     }
     void SetClipMarkersForTest(int index, std::vector<ombra::FileMarker> markers) { clips_[index].markers = std::move(markers); }
-    // The split button's menu, as if its arrow was clicked.
-    void OpenSaveMenuForTest() { if (save_split_.on_menu) save_split_.on_menu(); }
+    // The sidebar, for tests.
+    ButtonControl& SaveButtonForTest() { return save_btn_; }
+    SegmentedControl& SaveAsForTest() { return save_as_; }
+    void SaveForTest(bool replace) {
+        save_as_.selected = replace ? 1 : 0;
+        save_btn_.on_click();
+    }
+    ChoiceTilesControl& ShapeTilesForTest() { return shape_tiles_; }
+    ChoiceTilesControl& SizeTilesForTest() { return size_tiles_; }
+    IconButtonControl& MuteForTest(size_t i) { return audio_rows_[i]->mute; }
+    SliderControl& LevelForTest(size_t i) { return audio_rows_[i]->level; }
+    SegmentedControl& FormatForTest() { return format_; }
+    StepperControl& SizeMbForTest() { return size_mb_; }
+    ButtonControl& CopyButtonForTest() { return copy_btn_; }
+    D2D1_RECT_F CropRectForTest() const { return CropRect(); }
+    D2D1_RECT_F SidebarForTest() const { return side_card_; }
+    D2D1_RECT_F VideoForTest() const { return video_rect_; }
     const std::wstring& Root() const { return root_; }
     size_t ClipCount() const { return clips_.size(); }
     bool PlayerOpen() const { return selected_ >= 0; }
@@ -165,28 +191,68 @@ public:
     bool PlayingForTest() const { return PlayingNow(); }
     D2D1_RECT_F VideoRectForTest() const { return video_rect_; }
     D2D1_RECT_F BarRectForTest() const { return bar_rect_; }
+    D2D1_RECT_F TimelineForTest() const { return timeline_rect_; }
+    D2D1_RECT_F StripForTest() const { return strip_rect_; }
+    std::vector<D2D1_RECT_F> RestoreButtonsForTest() const {
+        std::vector<D2D1_RECT_F> out;
+        for (const RestoreButton& b : restore_btns_) out.push_back(b.box);
+        return out;
+    }
     const VolumeControl& VolumeForTest() const { return volume_; }
     D2D1_RECT_F FullButtonBoxForTest() const { return full_box_; }
     void SetStatusForTest(const std::wstring& text) { SetStatus(text); }
     int SelectedForTest() const { return selected_; }
+    D2D1_RECT_F AddonViewForTest() const { return addon_view_; }
+    // The column's action buttons, then each add-on's ✕, as last laid out.
+    std::vector<ButtonControl*> AddonButtonsForTest() const {
+        std::vector<ButtonControl*> out;
+        for (const auto& r : addon_rows_) for (const auto& b : r->buttons) out.push_back(b.get());
+        return out;
+    }
+    IconButtonControl& RunCancelForTest(size_t run) { return *run_cancel_btns_[run]; }
+    IconButtonControl& AddonCancelForTest(size_t row) { return addon_rows_[row]->cancel; }
+    bool DeleteEnabledForTest() const { return delete_btn_.enabled; }
+    void DeleteOpenForTest() { if (selected_ >= 0) DeleteClip(clips_[selected_].path); }
+    std::pair<int, int> PlaceForTest() const { return {place_.at, place_.count}; }
+    std::vector<int> VisibleForTest() const { return Visible(); }
+    D2D1_RECT_F NextClipForTest() const { return next_clip_btn_.bounds; }
     void OpenClipForTest(int index) { OpenClip(index); }
+    void CloseClipForTest() { CloseClip(); }
     // A refresh's reply holding these of the current entries, in this order.
     void ApplyListForTest(const std::vector<int>& keep) {
         std::vector<ClipEntry> next;
         for (int i : keep) next.push_back(clips_[i]);
         ApplyList(std::move(next));
     }
+    IconButtonControl& UndoButtonForTest() { return undo_btn_; }
+    IconButtonControl& RedoButtonForTest() { return redo_btn_; }
+    void UndoForTest() { Undo(); }
+    void RedoForTest() { Redo(); }
+    void SplitAtForTest(double at) { SplitAt(at); }
+    void SetPartRemovedForTest(size_t part, bool remove) { SetPartRemoved(part, remove); }
+    void SetJoinableForTest(std::vector<bool> j) { audio_joinable_ = std::move(j); }
+    std::vector<ombra::ClipRange> KeptForTest() const { return Kept(); }
     std::wstring OpenPathForTest() const { return selected_ >= 0 ? clips_[selected_].path : std::wstring(); }
     void StartRangeAtForTest(double at) { StartRangeAt(at); }
-    void SetTrimForTest(double in, double out) { trim_in_ = in; trim_out_ = out; }
+    ButtonControl& ResetButtonForTest() { return reset_btn_; }
+    void SetTracksForTest(std::vector<std::wstring> names) {
+        track_names_ = std::move(names);
+        edit_.tracks.assign(track_names_.size(), true);
+        committed_.tracks = edit_.tracks;
+    }
+    // The row's controls that are shown, in order; Reset's place even while it isn't.
+    std::vector<D2D1_RECT_F> RowForTest() const {
+        return {play_btn_.bounds, volume_.bounds, speed_select_.bounds, tools_box_, reset_btn_.bounds};
+    }
+    void SetTrimForTest(double in, double out) { edit_.in = in; edit_.out = out; }
     // As a handle's release or a track chip's click leaves it.
     void EditForTest(double in, double out, std::vector<bool> tracks) {
-        trim_in_ = in;
-        trim_out_ = out;
-        track_on_ = std::move(tracks);
+        edit_.in = in;
+        edit_.out = out;
+        edit_.tracks = std::move(tracks);
         KeepEdit();
     }
-    ombra::ClipEdit EditNowForTest() const { return {trim_in_, trim_out_, track_on_}; }
+    ombra::ClipEdit EditNowForTest() const { return edit_; }
     void ForgetDetailsForTest(int index) {
         clips_[index].duration_s = 0.0;
         clips_[index].keyframes_s.clear();
@@ -232,7 +298,8 @@ private:
     // Add-on runs: the polled list replaces runs_; a run that ended relists (its clip may be new).
     void RequestRuns();
     void ApplyRuns(std::vector<ClipAddonRun> runs, std::optional<uint64_t> ended);
-    const ClipAddonRun* RunOn(const ClipEntry& clip) const;
+    const ClipAddonRun* RunOn(const std::wstring& path) const;
+    bool CanOpen(const std::wstring& path) const;
     void AskCancelRun(const ClipAddonRun& run);  // a copy is taken: runs_ changes under the question
     void CancelRun(const ClipAddonRun& run, bool only_this);  // only_this: the clips waiting for it still run
     // The Add-ons submenu's list, asked on entering and after a run ends (a crash may turn one off).
@@ -240,13 +307,23 @@ private:
     void StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path);
     void DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run, size_t slot);
     void OpenClip(int index);
+    // The clip before or after the open one, in the grid's order and filter; stays in full screen,
+    // and playing if it was.
+    void StepClip(int dir);
+    void UpdatePlace();
+    // "3 of 24" between its two buttons, ending at `right`: its left edge.
+    float LayoutPlace(float right, float y, float h, const Sizes& z);
+    void DrawPlace(ID2D1DeviceContext* dc, const Theme& theme);
     void SetStatus(const std::wstring& text);
 
     // Player actions
     void RunAction(ClipAction a);
     void StepFrame(int dir);
     int64_t CurrentFrame() const;  // the frame on screen (or the one a step is heading to)
-    void KeepEdit();        // stores the open clip's edit, or drops it when nothing is edited
+    void KeepEdit();        // a finished change to edit_: an undo step, and stored for the next opening
+    void StoreEdit();       // or dropped from there when nothing is edited
+    void ApplyEdit();       // edit_ as the player plays it
+    void ReleaseSidebar(bool keep);
     void LoadPlayer();      // the open clip into the player, with its edit
     void SetStartHere();
     void SetEndHere();
@@ -261,20 +338,38 @@ private:
     struct SaveDone {
         ombra::TrimResult r;
         std::wstring      src, dst;
-        double            a = 0.0, out_saved = 0.0;
-        std::vector<bool> tracks;
+        ombra::ClipEdit   edit;
+        std::vector<ombra::ClipRange> ranges;  // what it keeps
+        uint64_t          max_bytes = 0;            // 0: at the clip's own rate
+        std::optional<ombra::VideoCodec> codec;     // instead of the clip's
         bool              then_copy = false, replace = false;
-        uint64_t          gen = 0;
         int               replaced = -1;  // the export child's replace: 1 done, 0 kept both, -1 the UI's to do
     };
-    void StartExport(const SaveDone& d, double end_s);
+    SaveDone Planned() const;  // what a save now would write, without its file
+    // The last copy saved, when it is what a save now would write: Copy uses it again.
+    bool LastSaveStands() const;
+    void StartExport(const SaveDone& d);
     void CancelExport();
     void SaveFinished(const SaveDone& d);
-    bool Trimmed() const;
+    std::vector<ombra::ClipRange> Kept() const;  // what a save writes and the preview plays; empty: length unknown
+    ombra::ClipEdit WholeClip() const;           // no edit
+    bool Cut() const;        // that isn't the whole clip
+    bool Changed() const;    // or a track is off: a save would differ. Volume and speed are only the preview's
+    bool Edited() const;     // or it is split: there is something to reset
     void StartRangeAt(double at);  // at least half a second stays
+    void SetEnds(const ombra::ClipEdit& to);  // refused when only deleted parts are between them
+    void SeekBy(double seconds);
+    double PlayheadFrameS() const;            // the start of the frame on screen
+    size_t PartAtPlayhead() const { return edit_.PartAt(PlayheadFrameS()); }
+    void SplitAt(double at);
+    void SetPartRemoved(size_t part, bool remove);
+    bool JoinRefused(const ombra::ClipEdit& edit);  // it joins audio that can't be: says so
+    void StepHistory(std::vector<ombra::ClipEdit>& from, std::vector<ombra::ClipEdit>& to);
+    void Undo();
+    void Redo();
+    void ResetEdits();
     bool TracksOff() const;  // some audio track switched off: left out of saves and copies
     std::wstring OffTrackNames() const;
-    void UpdateActionLabels();
     // Replace: the trim takes the original's name and times, and the original goes to the Recycle Bin.
     enum class SaveMode { Copy, CopyThenClipboard, Replace };
     void SaveTrimmed(SaveMode mode);
@@ -303,6 +398,12 @@ private:
 
     double TimelineTime(float x) const;
     float  TimelineX(double seconds) const;
+    void   DrawStrip(ID2D1DeviceContext* dc, const Theme& theme, double dur);
+    void   LoadStripPictures(double dur);
+    void   DropStripPictures();
+    void   CloseFiles();  // nothing of the open clip's is read any more
+    void   EndRangeAt(double end);
+    bool   OnTimelineMenu(std::optional<D2D1_POINT_2F> pt);
 
     ScreenHost* host_ = nullptr;
     std::wstring root_;
@@ -332,26 +433,105 @@ private:
     };
     std::map<std::wstring, AddonPicture> addon_pictures_;  // by path
     bool         actions_pending_ = false;
-    std::vector<std::string> starting_;         // add-on ids whose addon_run was sent, unanswered
+    struct Starting { std::string addon; bool answered = false; };
+    std::vector<Starting> starting_;            // addon_run sent, and no list of runs since its answer
+    bool IsStarting(const std::string& addon) const;
+    bool         runs_again_ = false;           // asked for while an answer was on its way
     // One ✕ per run (in runs_ order), placed on its tile by Draw; hidden when the tile isn't drawn.
     std::vector<std::unique_ptr<IconButtonControl>> run_cancel_btns_;
 
+    // The open clip's column: each add-on's picture and name, and a button per action. The rows are
+    // remade only when the list of actions changes, and only by Layout: a click can bring a new list.
+    struct AddonRow {
+        std::string              addon;
+        std::vector<std::string> ids;  // per button
+        std::vector<std::unique_ptr<ButtonControl>> buttons;
+        IconButtonControl        cancel;
+        PictureBox               picture;
+        std::wstring             name, note;   // note: why it can't start, or what it is doing
+        bool                     usable = true;
+        int                      running = -1; // the button whose place the progress takes
+        double                   fraction = -1;
+        D2D1_RECT_F              head{};
+    };
+    std::vector<std::unique_ptr<AddonRow>> addon_rows_;
+    // ---- the sidebar (clips_sidebar.cpp): Audio, Shape, File size, the add-ons; the save at its foot
+    struct AudioRow {
+        IconButtonControl mute;
+        SliderControl     level;
+        D2D1_RECT_F       name{};  // the level's number at its right end
+    };
+    std::vector<std::unique_ptr<AudioRow>> audio_rows_;  // one per track
+    ChoiceTilesControl shape_tiles_, size_tiles_;
+    enum class SizeGoal { Full, Discord, Custom } size_goal_ = SizeGoal::Full;
+    StepperControl     size_mb_;    // Custom's
+    SegmentedControl   format_;     // H.264, AV1: for a size, where this PC can encode AV1
+    bool               can_av1_ = false;
+    SegmentedControl   save_as_;    // New clip, Replace original
+    ButtonControl      save_btn_;
+    struct SideText {
+        std::wstring text;
+        D2D1_RECT_F  r{};
+        TypeRole     role = TypeRole::Label;
+        enum class Tone { Plain, Quiet, Warning } tone = Tone::Plain;
+    };
+    std::vector<SideText> side_texts_;
+    std::vector<float>    side_lines_;            // between its sections
+    D2D1_RECT_F  side_card_{}, side_foot_{}, side_summary_{};
+    ombra::ClipInfo info_;                        // the open clip's
+    uint32_t     clip_w_ = 0, clip_h_ = 0;        // its picture, 0 unknown
+    void InitSidebar();
+    void SyncAudioRows();
+    void LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ctx);
+    void DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme);
+    std::vector<Control*> SidebarControls();      // those that scroll; the foot's are in Buttons()
+    std::wstring SizeText(SizeGoal goal) const;   // "35 MB"
+    std::wstring SizeDetail() const;              // "1920×1080, 60 fps"
+    uint64_t FullBytes() const;                   // what a save at the clip's own quality comes to, roughly
+    uint64_t MaxBytes() const { return MaxBytes(size_goal_); }
+    uint64_t MaxBytes(SizeGoal goal) const;       // 0: no limit
+    ombra::VideoCodec SizeCodec() const;          // what a save to a size is encoded in
+    ombra::SmallFilePlan SizePlan() const;
+    // The clip is too long for the size chosen, so there is nothing to save.
+    bool SizeRefused() const { return MaxBytes() && !SizePlan().fits; }
+    void SetShape(ombra::CropShape shape);
+    // A save would write another file than the clip.
+    // Something of the picture is left out: a frame around all of it changes nothing.
+    bool Cropped() const { return edit_.crop.On() && (edit_.crop.w < clip_w_ || edit_.crop.h < clip_h_); }
+    bool SaveChanges() const { return Changed() || size_goal_ != SizeGoal::Full; }
+
+    D2D1_RECT_F  addon_view_{};                   // the part that scrolls; empty without a sidebar
+    float        addon_scroll_ = 0.0f, addon_content_h_ = 0.0f;
+    ScrollBar    addon_bar_;
+    void SyncAddonRows();
+    std::shared_ptr<const FileIcon> AddonImage(const ClipAddonActions& a) const;  // null: none, or not loaded
+    // An add-on may start on the open clip: nothing else works on it.
+    bool CanStart(const ClipAddonActions& a) const;
+
     // Player view
     int          selected_ = -1;       // index into clips_, -1 = grid
-    std::unique_ptr<ClipPlayer> player_;
+    std::unique_ptr<CutPlayer> player_;
     bool         player_failed_init_ = false;
     // The clip's codec when Windows has no decoder for it (AV1 or HEVC): the store button's notice.
     std::optional<ombra::VideoCodec> needs_extension_;
-    double       trim_in_ = 0.0, trim_out_ = 0.0;
+    // The open clip's edit, and as the last finished change left it: a drag is one undo step.
+    ombra::ClipEdit edit_, committed_;
+    std::vector<ombra::ClipEdit> undo_, redo_;
     ombra::ClipEdits edits_;           // every clip's unsaved edit, on disk
     double       fps_ = 0.0;           // the open clip's, 0 unknown
     int64_t      step_frame_ = -1;     // the frame the last step went to, -1 after any other seek or play
-    enum class Drag { None, Scrub, In, Out } drag_ = Drag::None;
-    // The open clip's audio tracks (file order) and which are on. Off = not heard, and left out
-    // of Save and Copy.
+    enum class Drag { None, Scrub, In, Out, Crop } drag_ = Drag::None;
+    // A drag of the crop: the frame and point it started from, the edges it moves (DragCrop), and
+    // whether it went anywhere yet; one that didn't was a click on the video.
+    struct { ombra::ClipCrop from; D2D1_POINT_2F at{}; int ex = 0, ey = 0; bool moved = false; } crop_drag_;
+    D2D1_RECT_F PictureRect() const;                       // the picture inside video_rect_
+    D2D1_RECT_F CropRect() const;                          // the crop on it, on whole pixels
+    void DrawCrop(ID2D1DeviceContext* dc, const Theme& theme);
+    void PressVideo(D2D1_POINT_2F pt);
+    // The open clip's audio tracks, file order. One that is off (edit_.tracks) isn't heard, and is
+    // left out of Save and Copy.
     std::vector<std::wstring> track_names_;
-    std::vector<bool>         track_on_;
-    std::vector<std::unique_ptr<ToggleChipControl>> track_chips_;  // one per track that fits
+    std::vector<bool>         audio_joinable_;  // per track: parts of it can be joined
     VolumeControl             volume_;  // mute and level
     bool         resume_after_scrub_ = false;
     bool         busy_ = false;        // a trim is being written
@@ -369,7 +549,7 @@ private:
     uint64_t     export_ids_ = 0;
     // Trims in flight, shared with their workers (which may outlive a timed-out wait).
     std::shared_ptr<std::atomic<int>> writes_ = std::make_shared<std::atomic<int>>(0);
-    struct { std::wstring src; double in = 0, out = 0; std::vector<bool> tracks; std::wstring dst; } last_trim_;  // Copy reuses it
+    SaveDone     last_save_;  // no src: none yet
     std::wstring status_;
     double       status_until_ = 0;  // motion::NowMs(), so --drive's record mode films it on its clock
     ComPtr<ID2D1Bitmap1> frame_bitmap_;
@@ -379,9 +559,20 @@ private:
     float        s_ = 1.0f;
     D2D1_RECT_F  card_rect_{};
     D2D1_RECT_F  bounds_{};  // inside the card's padding
+    float        main_right_ = 0.0f;  // of the player, of the row under the video
     D2D1_RECT_F  grid_rect_{};
     D2D1_RECT_F  video_rect_{};
+    // Everything about time under the video, all of it to scrub on: markers, the strip, its times.
     D2D1_RECT_F  timeline_rect_{};
+    D2D1_RECT_F  strip_rect_{};  // the parts; not in full screen, which has a thin bar
+    struct RestoreButton { D2D1_RECT_F box; size_t part; };
+    std::vector<RestoreButton> restore_btns_;     // on the deleted parts with room for one, rebuilt each draw
+    int          restore_hover_ = -1;
+    float        drag_off_ = 0.0f;                // from the end being dragged to where it was taken
+    StripThumbs  thumbs_;
+    std::wstring thumbs_for_;                     // the clip and sizes they were asked for
+    std::vector<StripThumbs::Picture> strip_pics_;
+    std::vector<ComPtr<ID2D1Bitmap1>> strip_bitmaps_;
     std::vector<MarkerGroup> marker_groups_;  // as DrawMarkers last drew them
     int          marker_hover_ = -1;          // index into marker_groups_
     ChipGroupControl filter_chips_;  // [0] = All, then games_
@@ -390,25 +581,33 @@ private:
     ButtonControl     open_folder_btn_;
     IconButtonControl close_btn_;
     IconButtonControl play_btn_;
+    ButtonControl reset_btn_;
     IconButtonControl full_btn_;                  // on the video's corner, or the bar's right end
     D2D1_RECT_F full_box_{};                      // the card behind it in the corner, as drawn
-    IconButtonControl step_back_btn_, step_fwd_btn_;  // the full-screen bar's
+    IconButtonControl step_back_btn_, step_fwd_btn_;
+    IconButtonControl start_btn_, end_btn_;       // Start here, End here
+    IconButtonControl undo_btn_, redo_btn_, split_btn_;
+    IconButtonControl part_btn_;                  // deletes the part at the playhead, or restores it
+    std::vector<float> tool_dividers_;            // x between its groups
+    D2D1_RECT_F tools_box_{};                     // the box behind them, undo to delete
+    // Widths kept for the widest label each button can take on this clip, so an edit moves nothing.
+    // Measured when `key` changes, not on every frame.
+    struct RowWidths { std::wstring key; float readout = 0, place = 0; } row_widths_;
+    void MeasureRow(const LayoutContext& ctx);
     SelectControl     sort_select_;
     SelectControl     speed_select_;
-    SplitButtonControl save_split_;  // Save trimmed; its arrow also offers Replace original
     ButtonControl     copy_btn_;
     ButtonControl     show_btn_;
     ButtonControl     delete_btn_;
+    IconButtonControl prev_clip_btn_, next_clip_btn_;
+    // The open clip among Visible(): kept, since sorting them on every frame isn't free.
+    struct Place { int at = 0, count = 0; } place_;
+    float       title_right_ = 0.0f, note_right_ = 0.0f;  // where the texts beside it end
+    bool        reveal_ = false;   // the grid scrolls to last_open_ when it comes back
+    std::wstring last_open_;
     ButtonControl     store_btn_;  // "Get the AV1 Video Extension"
     ButtonControl     cancel_export_btn_;
 
-    // Shortcuts card beside the player: each row shows its keys and runs the action on click.
-    struct KeyRow { std::vector<std::wstring> keys; std::wstring label; ClipAction action; bool group_start; std::wstring group; };
-    static const std::vector<KeyRow>& KeyRows();
-    D2D1_RECT_F  keys_card_{};
-    std::vector<D2D1_RECT_F> key_row_rects_;
-    int          key_hover_ = -1;
-    float KeysCardFlow(ID2D1DeviceContext* dc, const Theme& t, float s, bool draw);
     std::vector<Control*> Buttons();
 
     bool        full_screen_ = false;

@@ -26,6 +26,7 @@ msgstr "Já existe um arquivo com esse nome"
 
 #: src/ombra/clip_ops.cpp
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "The clip is in use"
 msgstr "O clipe está em uso"
 
@@ -565,6 +566,7 @@ msgid "{0} installed  ·  {1} is out"
 msgstr "{0} instalado  ·  {1} disponível"
 
 #: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Off"
@@ -830,6 +832,7 @@ msgstr "Instalar"
 
 #: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/ui/containers.h
 msgid "Cancel"
 msgstr "Cancelar"
@@ -845,6 +848,7 @@ msgstr "Confio meus arquivos a {0}"
 
 #: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Add-ons"
 msgstr "Complementos"
@@ -1240,12 +1244,13 @@ msgid "Back to clips"
 msgstr "Voltar aos clipes"
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Save trimmed"
-msgstr "Salvar cortado"
+msgid "Play / pause"
+msgstr "Reproduzir / pausar"
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Replace original"
-msgstr "Substituir original"
+#: src/ombra-ui/ui/controls.cpp
+msgid "Reset"
+msgstr "Redefinir"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Newest"
@@ -1274,12 +1279,44 @@ msgid "Copy"
 msgstr "Copiar"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Copy edited"
+msgstr "Copiar editado"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Previous frame"
 msgstr "Quadro anterior"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Next frame"
 msgstr "Próximo quadro"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Undo"
+msgstr "Desfazer"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Redo"
+msgstr "Refazer"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Split here"
+msgstr "Dividir aqui"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Start here"
+msgstr "Começar aqui"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "End here"
+msgstr "Terminar aqui"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Previous clip"
+msgstr "Clipe anterior"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Next clip"
+msgstr "Próximo clipe"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Show in folder"
@@ -1294,53 +1331,8 @@ msgid "Get the AV1 Video Extension"
 msgstr "Obter a extensão de vídeo AV1"
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Play / pause"
-msgstr "Reproduzir / pausar"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Playback"
-msgstr "Reprodução"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Skip 5 s"
-msgstr "Pular 5 s"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Step a frame"
-msgstr "Avançar um quadro"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Jump to a marker"
-msgstr "Ir para um marcador"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Full screen"
-msgstr "Tela cheia"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Start here"
-msgstr "Começar aqui"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Trim"
-msgstr "Cortar"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "End here"
-msgstr "Terminar aqui"
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/screens.cpp
-msgid "Shortcuts"
-msgstr "Atalhos"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Click or press"
-msgstr "Clique ou pressione"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "You can open the clip when it's done. Stopping it now throws away what it was making, not your clip."
-msgstr "Você pode abrir o clipe quando terminar. Parar agora descarta o que estava sendo criado, não o seu clipe."
+msgid "Stopping it now throws away what it was making, not your clip."
+msgstr "Parar agora descarta o que estava sendo criado, não o seu clipe."
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "It also skips the other saved clips waiting for it."
@@ -1364,6 +1356,30 @@ msgid "Couldn't start the add-on"
 msgstr "Não foi possível iniciar o complemento"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Turned off"
+msgstr "Desativado"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Turned off after crashing"
+msgstr "Desativado após travar"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Needs an update"
+msgstr "Precisa de atualização"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Not allowed"
+msgstr "Não permitido"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Needs a setting"
+msgstr "Falta uma configuração"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Unavailable"
+msgstr "Indisponível"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "This clip is in use"
 msgstr "Este clipe está em uso"
 
@@ -1372,6 +1388,7 @@ msgid "A trim or an add-on is working on it. It opens again when that's done."
 msgstr "Um corte ou um complemento está trabalhando nele. Ele abre de novo quando terminar."
 
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Audio"
 msgstr "Áudio"
@@ -1381,33 +1398,34 @@ msgid "Get the HEVC Video Extensions"
 msgstr "Obter as extensões de vídeo HEVC"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Too close to an end or another split"
+msgstr "Perto demais de uma ponta ou de outra divisão"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Split the clip first, then delete the part you don't want"
+msgstr "Divida o clipe primeiro e depois exclua a parte que não quer"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "There would be nothing left"
+msgstr "Não sobraria nada"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "The {0} track's audio can only be copied as it is. Leave the track out first."
+msgstr "O áudio da faixa {0} só pode ser copiado como está. Deixe a faixa de fora primeiro."
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Replace the original?"
 msgstr "Substituir o original?"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
-msgid "The trimmed clip takes the name {0}. The original goes to the Recycle Bin."
-msgstr "O clipe cortado fica com o nome {0}. O original vai para a Lixeira."
+msgid "The edited clip takes the name {0}. The original goes to the Recycle Bin."
+msgstr "O clipe editado fica com o nome {0}. O original vai para a Lixeira."
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Replace"
 msgstr "Substituir"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Save without {0}"
-msgstr "Salvar sem {0}"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Save without {0} track"
-msgid_plural "Save without {0} tracks"
-msgstr[0] "Salvar sem {0} faixa"
-msgstr[1] "Salvar sem {0} faixas"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Copy edited"
-msgstr "Copiar editado"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Replacing the original…"
@@ -1420,6 +1438,10 @@ msgstr "Salvando uma cópia…"
 #: src/ombra-ui/clips_screen.cpp
 msgid "Cancelled"
 msgstr "Cancelado"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't get it down to that size"
+msgstr "Não foi possível chegar a esse tamanho"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Couldn't replace the original"
@@ -1485,36 +1507,26 @@ msgid "Rename"
 msgstr "Renomear"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Restore part"
+msgstr "Restaurar parte"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Delete part"
+msgstr "Excluir parte"
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Play"
 msgstr "Reproduzir"
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Turned off"
-msgstr "Desativado"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Turned off after crashing"
-msgstr "Desativado após travar"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Needs an update"
-msgstr "Precisa de atualização"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Not allowed"
-msgstr "Não permitido"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Needs a setting"
-msgstr "Falta uma configuração"
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Unavailable"
-msgstr "Indisponível"
-
-#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "Running"
 msgstr "Em execução"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0} of {1}"
+msgstr "{0} de {1}"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "All"
@@ -1525,11 +1537,21 @@ msgid "Leave full screen"
 msgstr "Sair da tela cheia"
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Full screen"
+msgstr "Tela cheia"
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Split"
+msgstr "Dividir"
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "Finishing…"
 msgstr "Finalizando…"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "Saving {0}%"
 msgstr "Salvando {0}%"
 
@@ -1554,27 +1576,12 @@ msgstr "Os replays salvos aparecem aqui."
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
-msgid "Replacing {0}%"
-msgstr "Substituindo {0}%"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Keeps {0} – {1}  ({2})"
-msgstr "Mantém {0} – {1}  ({2})"
+msgid "{0}, {1} after cuts"
+msgstr "{0}, {1} após os cortes"
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Drag the ends of the timeline to trim"
-msgstr "Arraste as pontas da linha do tempo para cortar"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "{0}  ·  starts between keyframes: saving re-encodes"
-msgstr "{0}  ·  começa entre quadros-chave: salvar recodifica"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saves and copies leave out: {0}"
-msgstr "Salvar e copiar deixam de fora: {0}"
+msgid "Restore"
+msgstr "Restaurar"
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions."
@@ -1603,6 +1610,111 @@ msgid "+{0} more"
 msgid_plural "+{0} more"
 msgstr[0] "+{0} mais"
 msgstr[1] "+{0} mais"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Original"
+msgstr "Original"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Free"
+msgstr "Livre"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Full quality"
+msgstr "Qualidade total"
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Custom"
+msgstr "Personalizada"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "New clip"
+msgstr "Novo clipe"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Replace original"
+msgstr "Substituir original"
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/hud_screen.cpp
+#: src/ombra-ui/ui/navigation.cpp
+msgid "Save"
+msgstr "Salvar"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Stopping…"
+msgstr "Parando…"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Starting…"
+msgstr "Iniciando…"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Working on another clip"
+msgstr "Trabalhando em outro clipe"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Ready"
+msgstr "Pronto"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Leave this track out"
+msgstr "Deixar esta faixa de fora"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Include this track"
+msgstr "Incluir esta faixa"
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Shape"
+msgstr "Formato"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "File size"
+msgstr "Tamanho do arquivo"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Format"
+msgstr "Formato"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "The clip is too long for that size"
+msgstr "O clipe é longo demais para esse tamanho"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "They use the saved clip, not your edits"
+msgstr "Usam o clipe salvo, sem suas edições"
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "This clip stays as it is"
+msgstr "Este clipe fica como está"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "{0}, {1} fps, audio as one track"
+msgstr "{0}, {1} fps, áudio em uma só faixa"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "{0}, {1} fps"
+msgstr "{0}, {1} fps"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "under {0}"
+msgstr "menos de {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "about {0}"
+msgstr "cerca de {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Replacing {0}%"
+msgstr "Substituindo {0}%"
 
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/screens.cpp
@@ -1738,11 +1850,6 @@ msgstr "Redefinir layout"
 #: src/ombra-ui/ui/navigation.cpp
 msgid "Discard"
 msgstr "Descartar"
-
-#: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/ui/navigation.cpp
-msgid "Save"
-msgstr "Salvar"
 
 #: src/ombra-ui/hud_screen.cpp
 msgid "The same in every game."
@@ -2210,6 +2317,10 @@ msgid "Layout"
 msgstr "Layout"
 
 #: src/ombra-ui/screens.cpp
+msgid "Shortcuts"
+msgstr "Atalhos"
+
+#: src/ombra-ui/screens.cpp
 msgid "Advanced"
 msgstr "Avançado"
 
@@ -2356,10 +2467,6 @@ msgstr "Alta"
 #: src/ombra-ui/screens.cpp
 msgid "Ultra"
 msgstr "Ultra"
-
-#: src/ombra-ui/screens.cpp
-msgid "Custom"
-msgstr "Personalizada"
 
 #: src/ombra-ui/screens.cpp
 msgid "Pad"
@@ -2940,10 +3047,6 @@ msgstr "Uso de memória ao lado de Configurações."
 #: src/ombra-ui/setup_screen.cpp
 msgid "Screen frame"
 msgstr "Moldura da tela"
-
-#: src/ombra-ui/screens.cpp
-msgid "Shape"
-msgstr "Formato"
 
 #: src/ombra-ui/screens.cpp
 msgid "Its corners, border and colour."
@@ -4920,10 +5023,6 @@ msgid "Confirm"
 msgstr "Confirmar"
 
 #: src/ombra-ui/ui/controls.cpp
-msgid "Reset"
-msgstr "Redefinir"
-
-#: src/ombra-ui/ui/controls.cpp
 msgid "Ombra can't bind that key. Use a letter, digit, F-key or navigation key."
 msgstr "O Ombra não consegue usar essa tecla. Use uma letra, um número, uma tecla F ou uma tecla de navegação."
 
@@ -5077,3 +5176,24 @@ msgstr "Ontem {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
+
+#~ msgid "Save trimmed"
+#~ msgstr "Salvar cortado"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#~ msgid "The {0} track's audio can't be joined across a deleted part. Switch it off first."
+#~ msgstr "O áudio da faixa {0} não pode ser unido por cima de uma parte excluída. Desative-a primeiro."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#~ msgid "The trimmed clip takes the name {0}. The original goes to the Recycle Bin."
+#~ msgstr "O clipe cortado fica com o nome {0}. O original vai para a Lixeira."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#~ msgid "Save without {0}"
+#~ msgstr "Salvar sem {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#~ msgid "Save without {0} track"
+#~ msgid_plural "Save without {0} tracks"
+#~ msgstr[0] "Salvar sem {0} faixa"
+#~ msgstr[1] "Salvar sem {0} faixas"

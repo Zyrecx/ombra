@@ -265,8 +265,12 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/addons_page.cpp
     src/ombra-ui/audio_levels.cpp
     src/ombra-ui/clips_screen.cpp
+    src/ombra-ui/clips_sidebar.cpp
     src/ombra-ui/setup_screen.cpp
     src/ombra-ui/clip_player.cpp
+    src/ombra-ui/mix_source.cpp
+    src/ombra-ui/cut_player.cpp
+    src/ombra-ui/strip_thumbs.cpp
     src/ombra-ui/frame_clock.cpp
     src/ombra-ui/overlay_window.cpp
     src/ombra-ui/hud_edit.cpp
@@ -295,7 +299,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/widget.cpp)
 target_link_libraries(ombra_ui_core PUBLIC
     ombra_common
-    user32 shell32 d2d1 dxguid dwrite dcomp dxgi d3d11 windowscodecs ole32 shlwapi shcore mfplat mfuuid winmm)
+    user32 shell32 d2d1 dxguid dwrite dcomp dxgi d3d11 windowscodecs ole32 shlwapi shcore mf mfplat mfreadwrite mfuuid winmm)
 # shcore: GetDpiForMonitor, a panel's scale before it has a window (panel_window.cpp).
 # winmm: PlaySoundW, the toast's sound (toast_window.cpp).
 # d2d1/dwrite/dcomp/dxgi/d3d11/windowscodecs: overlay_window.cpp + ui/*.cpp --

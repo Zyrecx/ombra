@@ -51,7 +51,7 @@ ClipPlayer::~ClipPlayer() {
     if (mf_started_) MFShutdown();
 }
 
-bool ClipPlayer::Init(ID3D11Device* device) {
+bool ClipPlayer::Init(ID3D11Device* device, std::shared_ptr<TrackGains> gains) {
     if (engine_) return true;
     if (!device || FAILED(MFStartup(MF_VERSION))) return false;
     mf_started_ = true;
@@ -69,7 +69,8 @@ bool ClipPlayer::Init(ID3D11Device* device) {
         return false;
     notify_ = new Notify();
     ComPtr<IMFAttributes> attr;
-    MFCreateAttributes(&attr, 3);
+    MFCreateAttributes(&attr, 4);
+    attr->SetUnknown(MF_MEDIA_ENGINE_EXTENSION, MakeMixExtension(std::move(gains)).Get());
     attr->SetUnknown(MF_MEDIA_ENGINE_DXGI_MANAGER, manager_.Get());
     attr->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, notify_);
     attr->SetUINT32(MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM);
@@ -90,13 +91,7 @@ void ClipPlayer::Open(const std::wstring& path) {
     if (!engine_) return;
     LogPacing();
     state_ = State::Loading;
-    streams_selected_ = false;
-    selection_dirty_ = false;
-    selection_pending_ = false;
     play_when_ready_ = false;
-    audio_streams_.clear();
-    audio_enabled_.clear();
-    audio_wanted_.clear();
     start_at_ = 0.0;
     error_.clear();
     have_frame_ = false;
@@ -125,17 +120,7 @@ void ClipPlayer::Play() {
     }
     if (state_ != State::Ready) return;
     if (engine_->IsEnded()) engine_->SetCurrentTime(loop_end_ > loop_start_ ? loop_start_ : 0.0);
-    if (selection_dirty_) {
-        selection_dirty_ = false;
-        engine_ex_->ApplyStreamSelections();
-        selection_pending_ = true;
-    }
-    const double at = engine_->GetCurrentTime();
     engine_->Play();
-    if (selection_pending_) {
-        selection_pending_ = false;
-        engine_->SetCurrentTime(at);
-    }
 }
 
 void ClipPlayer::Pause() {
@@ -184,23 +169,6 @@ void ClipPlayer::SetRate(double rate) {
     // The default rate is what a new source starts at; the other is the one playing now.
     engine_->SetDefaultPlaybackRate(rate_);
     engine_->SetPlaybackRate(rate_);
-}
-
-void ClipPlayer::SetAudioTrackEnabled(size_t index, bool enabled) {
-    if (state_ == State::Loading) {
-        if (index >= audio_wanted_.size()) audio_wanted_.resize(index + 1, true);
-        audio_wanted_[index] = enabled;
-        return;
-    }
-    if (!engine_ex_ || index >= audio_streams_.size() || audio_enabled_[index] == enabled) return;
-    audio_enabled_[index] = enabled;
-    engine_ex_->SetStreamSelection(audio_streams_[index], enabled);
-    if (!Playing()) {
-        selection_dirty_ = true;  // applied by the next Play (selection_dirty_)
-        return;
-    }
-    engine_ex_->ApplyStreamSelections();
-    selection_pending_ = true;
 }
 
 bool ClipPlayer::EnsureFrame(UINT max_w, UINT max_h) {
@@ -259,35 +227,13 @@ bool ClipPlayer::Tick(UINT max_w, UINT max_h) {
         engine_->GetNativeVideoSize(&w, &h);
         video_w_ = w;
         video_h_ = h;
-        // Every audio track plays, as the clip sounds with all of them: on its own the engine
-        // picks one per alternate group (it picked Mic over Desktop on the user's clips).
-        if (engine_ex_ && !streams_selected_) {
-            streams_selected_ = true;
-            DWORD streams = 0;
-            engine_ex_->GetNumberOfStreams(&streams);
-            for (DWORD i = 0; i < streams; ++i) {
-                PROPVARIANT v;
-                PropVariantInit(&v);
-                if (SUCCEEDED(engine_ex_->GetStreamAttribute(i, MF_MT_MAJOR_TYPE, &v)) && v.vt == VT_CLSID &&
-                    *v.puuid == MFMediaType_Audio) {
-                    engine_ex_->SetStreamSelection(i, TRUE);
-                    audio_streams_.push_back(i);
-                    audio_enabled_.push_back(true);
-                }
-                PropVariantClear(&v);
-            }
-            selection_dirty_ = true;  // applied by the first Play
-        }
         if (ready < MF_MEDIA_ENGINE_READY_HAVE_CURRENT_DATA) return false;
         state_ = State::Ready;
-        for (size_t i = 0; i < audio_wanted_.size(); ++i) SetAudioTrackEnabled(i, audio_wanted_[i]);
         if (play_when_ready_) {
             play_when_ready_ = false;
-            if (selection_dirty_) engine_ex_->ApplyStreamSelections();
-            selection_dirty_ = selection_pending_ = false;  // from 0 either way
             engine_->Play();
         }
-        if (start_at_ > 0.0) Seek(start_at_);  // after Play, which can start over from 0 (selection_pending_)
+        if (start_at_ > 0.0) Seek(start_at_);
         changed = true;
     }
     if (state_ != State::Ready) return changed;

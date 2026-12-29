@@ -26,6 +26,7 @@ msgstr ""
 
 #: src/ombra/clip_ops.cpp
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "The clip is in use"
 msgstr ""
 
@@ -565,6 +566,7 @@ msgid "{0} installed  ·  {1} is out"
 msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Off"
@@ -830,6 +832,7 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/ui/containers.h
 msgid "Cancel"
 msgstr ""
@@ -845,6 +848,7 @@ msgstr ""
 
 #: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Add-ons"
 msgstr ""
@@ -1240,11 +1244,12 @@ msgid "Back to clips"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Save trimmed"
+msgid "Play / pause"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Replace original"
+#: src/ombra-ui/ui/controls.cpp
+msgid "Reset"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1274,11 +1279,43 @@ msgid "Copy"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Copy edited"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Previous frame"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Next frame"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Undo"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Redo"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Split here"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Start here"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "End here"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Previous clip"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Next clip"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1294,52 +1331,7 @@ msgid "Get the AV1 Video Extension"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Play / pause"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Playback"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Skip 5 s"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Step a frame"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Jump to a marker"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Full screen"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Start here"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Trim"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "End here"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/screens.cpp
-msgid "Shortcuts"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Click or press"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "You can open the clip when it's done. Stopping it now throws away what it was making, not your clip."
+msgid "Stopping it now throws away what it was making, not your clip."
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1364,6 +1356,30 @@ msgid "Couldn't start the add-on"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Turned off"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Turned off after crashing"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Needs an update"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Not allowed"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Needs a setting"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Unavailable"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "This clip is in use"
 msgstr ""
 
@@ -1372,6 +1388,7 @@ msgid "A trim or an add-on is working on it. It opens again when that's done."
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Audio"
 msgstr ""
@@ -1381,32 +1398,33 @@ msgid "Get the HEVC Video Extensions"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Too close to an end or another split"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Split the clip first, then delete the part you don't want"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "There would be nothing left"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "The {0} track's audio can only be copied as it is. Leave the track out first."
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Replace the original?"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
-msgid "The trimmed clip takes the name {0}. The original goes to the Recycle Bin."
+msgid "The edited clip takes the name {0}. The original goes to the Recycle Bin."
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Replace"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Save without {0}"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Save without {0} track"
-msgid_plural "Save without {0} tracks"
-msgstr[0] ""
-msgstr[1] ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Copy edited"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1419,6 +1437,10 @@ msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Cancelled"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Couldn't get it down to that size"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1485,35 +1507,25 @@ msgid "Rename"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Restore part"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Delete part"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
 msgid "Play"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Turned off"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Turned off after crashing"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Needs an update"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Not allowed"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Needs a setting"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
-msgid "Unavailable"
-msgstr ""
-
-#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "Running"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0} of {1}"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1525,11 +1537,21 @@ msgid "Leave full screen"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+msgid "Full screen"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+msgid "Split"
+msgstr ""
+
+#: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "Finishing…"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/clips_sidebar.cpp
 msgid "Saving {0}%"
 msgstr ""
 
@@ -1554,26 +1576,11 @@ msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
-msgid "Replacing {0}%"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Keeps {0} – {1}  ({2})"
+msgid "{0}, {1} after cuts"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
-msgid "Drag the ends of the timeline to trim"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "{0}  ·  starts between keyframes: saving re-encodes"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/clips_screen.cpp
-msgid "Saves and copies leave out: {0}"
+msgid "Restore"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1603,6 +1610,111 @@ msgid "+{0} more"
 msgid_plural "+{0} more"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Original"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Free"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Full quality"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Custom"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "New clip"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Replace original"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/hud_screen.cpp
+#: src/ombra-ui/ui/navigation.cpp
+msgid "Save"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Stopping…"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Starting…"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Working on another clip"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Ready"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Leave this track out"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Include this track"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/screens.cpp
+msgid "Shape"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "File size"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Format"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "The clip is too long for that size"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "They use the saved clip, not your edits"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "This clip stays as it is"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "{0}, {1} fps, audio as one track"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "{0}, {1} fps"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "under {0}"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "about {0}"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_sidebar.cpp
+msgid "Replacing {0}%"
+msgstr ""
 
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/screens.cpp
@@ -1737,11 +1849,6 @@ msgstr ""
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/ui/navigation.cpp
 msgid "Discard"
-msgstr ""
-
-#: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/ui/navigation.cpp
-msgid "Save"
 msgstr ""
 
 #: src/ombra-ui/hud_screen.cpp
@@ -2202,6 +2309,10 @@ msgid "Layout"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
+msgid "Shortcuts"
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
 msgid "Advanced"
 msgstr ""
 
@@ -2347,10 +2458,6 @@ msgstr ""
 
 #: src/ombra-ui/screens.cpp
 msgid "Ultra"
-msgstr ""
-
-#: src/ombra-ui/screens.cpp
-msgid "Custom"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
@@ -2931,10 +3038,6 @@ msgstr ""
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
 msgid "Screen frame"
-msgstr ""
-
-#: src/ombra-ui/screens.cpp
-msgid "Shape"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
@@ -4906,10 +5009,6 @@ msgstr ""
 
 #: src/ombra-ui/ui/containers.h
 msgid "Confirm"
-msgstr ""
-
-#: src/ombra-ui/ui/controls.cpp
-msgid "Reset"
 msgstr ""
 
 #: src/ombra-ui/ui/controls.cpp
