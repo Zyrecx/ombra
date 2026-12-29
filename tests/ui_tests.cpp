@@ -4056,6 +4056,39 @@ TEST_CASE("ui: the brand mark's SVG matches the raster mark, and the committed f
     CHECK(max_inner <= 24);  // the core's anti-aliased edges; a wrong radius or width moves whole bands
 }
 
+TEST_CASE("ui: a scrolled menu's cut row stays inside it, and its text reads as cut") {
+    HeadlessDraw h(400, 300);
+    REQUIRE(h.ok);
+    MenuPopup menu;
+    for (int i = 0; i < 20; ++i) menu.options.push_back(L"Row " + std::to_wstring(i));
+    menu.selected = -1;
+    menu.Place(D2D1::RectF(50, 10, 250, 38), D2D1::RectF(0, 0, 400, 300), h.theme, 1.0f);
+    const float bottom = std::floor(menu.bounds.bottom);
+    const UINT x = static_cast<UINT>(menu.bounds.right) - 20;
+    h.Draw(menu);
+    const D2D1_COLOR_F plain = h.Pixel(x, static_cast<UINT>(bottom) - 3);  // the padding under the last row
+
+    int cut = 0;
+    for (int step = 0; step < 12; ++step) {
+        menu.scroll_y = 40.0f + 3 * step;  // some of these cut a row at either end
+        for (int row = 0; row < 20; ++row) {
+            menu.hovered_index = row;
+            DrawProbe probe(nullptr);
+            g_draw_probe = &probe;
+            h.Draw(menu);
+            g_draw_probe = nullptr;
+            for (const DrawnText& t : probe.texts) {
+                if (t.occluded) continue;
+                CHECK(t.rect.top >= menu.bounds.top);
+                CHECK(t.rect.bottom <= menu.bounds.bottom);
+                if (t.rect.bottom - t.rect.top < 20) ++cut;
+            }
+            if (row % 4 == step % 4) CHECK(h.Pixel(x, static_cast<UINT>(bottom) - 3).r == doctest::Approx(plain.r));
+        }
+    }
+    CHECK(cut > 0);
+}
+
 // The shadow is blurred once per open, never per frame.
 TEST_CASE("ui: a menu blurs its shadow once per open, and it shows under the menu") {
     HeadlessDraw h;
