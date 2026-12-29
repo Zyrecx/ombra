@@ -2954,6 +2954,7 @@ TEST_CASE("ui: a row whose controls move under its text keeps its switch at the 
 
 namespace {
 struct HeadlessDraw {
+    Microsoft::WRL::ComPtr<ID3D11Device> d3d;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> dc;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> target;
     Theme theme;
@@ -2962,7 +2963,6 @@ struct HeadlessDraw {
 
     explicit HeadlessDraw(UINT w = 1000, UINT h = 700) : width(w), height(h) {
         using Microsoft::WRL::ComPtr;
-        ComPtr<ID3D11Device> d3d;
         if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                      nullptr, 0, D3D11_SDK_VERSION, &d3d, nullptr, nullptr))) return;
         ComPtr<IDXGIDevice> dxgi;
@@ -3447,6 +3447,49 @@ TEST_CASE("canvas: a picture draws again, and on another device only if it kept 
     other.Draw(kept);
     CHECK(kept.drawn);
     Near(other.Pixel(20, 20), 1, 0, 0);
+}
+
+TEST_CASE("canvas: a player's picture shows what its texture holds now, opaque, on its own device") {
+    using Microsoft::WRL::ComPtr;
+    HeadlessDraw h(40, 40), other(40, 40);
+    REQUIRE(h.ok);
+    REQUIRE(other.ok);
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = 4;
+    desc.Height = 2;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;  // as the player's
+    ComPtr<ID3D11Texture2D> texture;
+    REQUIRE(SUCCEEDED(h.d3d->CreateTexture2D(&desc, nullptr, &texture)));
+    ComPtr<IDXGISurface> surface;
+    REQUIRE(SUCCEEDED(texture.As(&surface)));
+    ComPtr<ID3D11DeviceContext> d3d;
+    h.d3d->GetImmediateContext(&d3d);
+    const auto put = [&](uint32_t bgra) {
+        const std::vector<uint32_t> pixels(8, bgra);
+        d3d->UpdateSubresource(texture.Get(), 0, nullptr, pixels.data(), 16, 0);
+    };
+    struct Picture {
+        std::shared_ptr<Image> image;
+        bool                   drawn = false;
+        void Draw(Canvas& canvas, const Theme&, float) { drawn = canvas.Draw(*image, {10, 10, 30, 30}); }
+    } picture{Image::FromSurface(surface.Get())};
+    CHECK(Image::FromSurface(nullptr) == nullptr);
+    REQUIRE(picture.image);
+    CHECK(picture.image->size().width == 4);
+    CHECK(picture.image->size().height == 2);
+    put(0x00FF0000);  // red, its alpha 0
+    h.Draw(picture);
+    CHECK(picture.drawn);
+    Near(h.Pixel(20, 20), 1, 0, 0);
+    put(0x000000FF);
+    h.Draw(picture);
+    CHECK(picture.drawn);
+    Near(h.Pixel(20, 20), 0, 0, 1);
+    other.Draw(picture);
+    CHECK_FALSE(picture.drawn);
+    CHECK(other.Pixel(20, 20).a == 0);
 }
 
 TEST_CASE("canvas: a dashed outline has gaps, a plain one none") {

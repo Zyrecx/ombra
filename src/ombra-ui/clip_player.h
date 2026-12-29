@@ -9,6 +9,7 @@
 // UI thread only, but for a worker that takes the frames due between two Ticks (Pull).
 
 #include "ombra-ui/mix_source.h"
+#include "ombra-ui/ui/canvas.h"
 
 #include <windows.h>
 #include <d3d11.h>
@@ -68,9 +69,7 @@ public:
     // Frame timer: polls the engine's events and, when a new frame is due, copies it into a
     // texture sized to fit `max_w` x `max_h` (aspect kept). True when anything visible changed.
     bool Tick(UINT max_w, UINT max_h);
-    ID3D11Texture2D* Frame() const { return frame_.Get(); }
-    // Bumped whenever Frame() is replaced by a new texture (a cached D2D bitmap must be rebuilt).
-    uint64_t FrameGeneration() const { return frame_generation_; }
+    Image* Frame() const { return image_.get(); }  // that texture, null before the first; another one after a Tick at another size
     UINT VideoWidth() const { return video_w_; }
     UINT VideoHeight() const { return video_h_; }
 
@@ -92,13 +91,13 @@ private:
     Microsoft::WRL::ComPtr<IMFMediaEngine>        engine_;
     Microsoft::WRL::ComPtr<IMFMediaEngineEx>      engine_ex_;
     Microsoft::WRL::ComPtr<ID3D11Texture2D>       frame_;
+    std::shared_ptr<Image>                        image_;  // frame_, to draw
     Notify*                                       notify_ = nullptr;
     bool                                          mf_started_ = false;
 
     State        state_ = State::Empty;
     std::wstring error_;
     UINT         video_w_ = 0, video_h_ = 0;
-    uint64_t     frame_generation_ = 0;
     bool         muted_ = false;
     bool         have_frame_ = false;  // a frame was transferred since the last Open/Seek
     bool         play_when_ready_ = false;   // Play() arrived while loading

@@ -202,16 +202,28 @@ std::shared_ptr<Image> Image::FromPixels(uint32_t w, uint32_t h, std::vector<uin
     return image;
 }
 
+std::shared_ptr<Image> Image::FromSurface(IDXGISurface* surface) {
+    DXGI_SURFACE_DESC desc{};
+    if (!surface || FAILED(surface->GetDesc(&desc))) return nullptr;
+    std::shared_ptr<Image> image(new Image);
+    image->w_ = desc.Width;
+    image->h_ = desc.Height;
+    image->opaque_ = true;
+    image->surface_ = surface;
+    return image;
+}
+
 ID2D1Bitmap1* Image::On(ID2D1DeviceContext* dc) {
     ComPtr<ID2D1Device> device;
     dc->GetDevice(&device);
     if (bitmap_ && device_ == device) return bitmap_.Get();
     bitmap_.Reset();
-    if (bgra_.empty()) return nullptr;
+    if (bgra_.empty() && !surface_) return nullptr;
     const auto props = D2D1::BitmapProperties1(
         D2D1_BITMAP_OPTIONS_NONE,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, opaque_ ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED));
-    if (FAILED(dc->CreateBitmap(D2D1::SizeU(w_, h_), bgra_.data(), w_ * 4, &props, &bitmap_))) return nullptr;
+    if (FAILED(surface_ ? dc->CreateBitmapFromDxgiSurface(surface_.Get(), &props, &bitmap_)
+                        : dc->CreateBitmap(D2D1::SizeU(w_, h_), bgra_.data(), w_ * 4, &props, &bitmap_))) return nullptr;
     device_ = device;
     if (!keep_) std::vector<uint8_t>().swap(bgra_);
     return bitmap_.Get();

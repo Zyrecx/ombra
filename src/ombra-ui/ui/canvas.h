@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+struct IDXGISurface;
+
 namespace ombra_ui {
 
 struct Theme;
@@ -38,6 +40,9 @@ public:
     // `bgra` is too short. Without `keep` the pixels are freed once they are on the device: only for
     // a picture its owner can load again, since another device can't draw it.
     static std::shared_ptr<Image> FromPixels(uint32_t w, uint32_t h, std::vector<uint8_t> bgra, bool opaque, bool keep);
+    // A video player's picture, opaque: `surface` itself (BGRA), so what the player puts there next is what the
+    // next draw shows. Only for the device it was made on. Null for a null surface.
+    static std::shared_ptr<Image> FromSurface(IDXGISurface* surface);
 
     Size size() const { return {static_cast<float>(w_), static_cast<float>(h_)}; }
 
@@ -49,6 +54,7 @@ private:
     uint32_t                             w_ = 0, h_ = 0;
     bool                                 opaque_ = false, keep_ = true;
     std::vector<uint8_t>                 bgra_;
+    Microsoft::WRL::ComPtr<IDXGISurface> surface_;  // instead of bgra_
     Microsoft::WRL::ComPtr<ID2D1Device>  device_;  // the one bitmap_ is on
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
 };
@@ -166,7 +172,7 @@ public:
     void Line(Point a, Point b, const Color& c, float w);
 
     // The picture, or only its part `from` (in the picture's own pixels), stretched over `r`, with round
-    // corners if `radius` isn't 0. False if it couldn't be drawn (Image::FromPixels).
+    // corners if `radius` isn't 0. False if it couldn't be drawn (see Image).
     bool Draw(Image& image, const Rect& r, float radius = 0, float opacity = 1, Scaling scaling = Scaling::Linear,
               const Rect* from = nullptr);
 

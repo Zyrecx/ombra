@@ -47,9 +47,7 @@ public:
     void SetTrackGain(size_t index, float gain);
 
     bool Tick(UINT max_w, UINT max_h);
-    ID3D11Texture2D* Frame() const { return Cur().Frame(); }
-    // Each engine counts its own textures, so which one is showing is part of the number.
-    uint64_t FrameGeneration() const { return (uint64_t{swaps_} << 32) | static_cast<uint32_t>(Cur().FrameGeneration()); }
+    Image* Frame() const { return Cur().Frame(); }
 
     bool SecondEngineForTest() const { return players_[1 - cur_] && players_[1 - cur_]->GetState() != State::Empty; }
     uint32_t SwapsForTest() const { return swaps_; }

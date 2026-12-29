@@ -50,6 +50,7 @@ ClipPlayer::~ClipPlayer() {
     if (engine_) engine_->Shutdown();
     engine_ex_.Reset();
     engine_.Reset();
+    image_.reset();
     frame_.Reset();
     manager_.Reset();
     device_.Reset();
@@ -232,6 +233,7 @@ bool ClipPlayer::EnsureFrame(UINT max_w, UINT max_h) {
         D3D11_TEXTURE2D_DESC d{};
         frame_->GetDesc(&d);
         if (d.Width == w && d.Height == h) return true;
+        image_.reset();
         frame_.Reset();
     }
     D3D11_TEXTURE2D_DESC desc{};
@@ -244,7 +246,12 @@ bool ClipPlayer::EnsureFrame(UINT max_w, UINT max_h) {
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     if (FAILED(device_->CreateTexture2D(&desc, nullptr, &frame_))) return false;
-    ++frame_generation_;
+    ComPtr<IDXGISurface> surface;
+    if (SUCCEEDED(frame_.As(&surface))) image_ = Image::FromSurface(surface.Get());
+    if (!image_) {
+        frame_.Reset();
+        return false;
+    }
     have_frame_ = false;  // a new texture holds nothing until the next transfer
     return true;
 }

@@ -579,8 +579,6 @@ private:
     SaveDone     last_save_;  // no src: none yet
     std::wstring status_;
     double       status_until_ = 0;  // motion::NowMs(), so --drive's record mode films it on its clock
-    ComPtr<ID2D1Bitmap1> frame_bitmap_;
-    uint64_t     frame_bitmap_generation_ = 0;
 
     // Geometry from Layout (device pixels).
     float        s_ = 1.0f;

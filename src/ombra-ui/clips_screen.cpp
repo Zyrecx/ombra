@@ -1171,7 +1171,6 @@ void ClipsScreen::CloseClip() {
     video_press_ms_ = -1e9;
     if (player_) player_->Close();
     DropStripPictures();
-    frame_bitmap_.Reset();
     if (selected_ >= 0) last_open_ = clips_[selected_].path;
     selected_ = -1;
     drag_ = Drag::None;
@@ -2765,27 +2764,14 @@ void ClipsScreen::DrawCrop(Canvas& canvas, const Theme& theme) {
 }
 
 void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
     const paint::Paint p{&canvas, theme, s};
     const Sizes& z = theme.size;
     p.Fill(video_rect_, radius, D2D1::ColorF(0, 0, 0, 1));
     const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
     if (player_ && player_->Frame() && st == ClipPlayer::State::Ready) {
-        if (!frame_bitmap_ || frame_bitmap_generation_ != player_->FrameGeneration()) {
-            frame_bitmap_.Reset();
-            ComPtr<IDXGISurface> surface;
-            if (SUCCEEDED(player_->Frame()->QueryInterface(IID_PPV_ARGS(&surface)))) {
-                const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-                    D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-                dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &frame_bitmap_);
-            }
-            frame_bitmap_generation_ = player_->FrameGeneration();
-        }
-        if (frame_bitmap_) {
-            const D2D1_SIZE_F bs = frame_bitmap_->GetSize();
-            dc->DrawBitmap(frame_bitmap_.Get(), Letterboxed(video_rect_, bs.width, bs.height), 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
-        }
+        const Size size = player_->Frame()->size();
+        canvas.Draw(*player_->Frame(), Letterboxed(video_rect_, size.width, size.height));
     } else {
         // On the black video box in either theme: light text, not a theme colour.
         std::wstring msg;
