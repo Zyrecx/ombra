@@ -7,12 +7,15 @@
 #include <windows.h>
 #include <dbghelp.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace ombra::test {
 
@@ -95,6 +98,74 @@ void EndAnyway() {
     TerminateProcess(GetCurrentProcess(), kWatchdogExit);
 }
 
+// The faulting thread's frames as offsets into their modules, in one write: a process that is already exiting
+// can end before dbghelp has loaded a symbol.
+void PrintRawStack(const EXCEPTION_POINTERS* ep) {
+    char       out[2048];
+    int        n    = 0;
+    const auto add  = [&](const char* format, auto... args) {
+        const int wrote = std::snprintf(out + n, sizeof(out) - n, format, args...);
+        if (wrote > 0) n = (std::min)(n + wrote, static_cast<int>(sizeof(out)) - 1);
+    };
+    const EXCEPTION_RECORD& r = *ep->ExceptionRecord;
+    add("\nCRASHED 0x%08lX in thread %lu, address 0x%llx\n ", r.ExceptionCode, GetCurrentThreadId(),
+        r.NumberParameters > 1 ? static_cast<unsigned long long>(r.ExceptionInformation[1]) : 0ull);
+    const auto exe = reinterpret_cast<DWORD64>(&__ImageBase);
+    CONTEXT    at  = *ep->ContextRecord;
+    for (int i = 0; i < 32 && at.Rip; ++i) {
+        DWORD64     base  = 0;
+        const auto* entry = RtlLookupFunctionEntry(at.Rip, &base, nullptr);
+        add(" %s+0x%llx", base == exe ? "exe" : base ? "dll" : "?", static_cast<unsigned long long>(at.Rip - base));
+        if (entry) {
+            void*   handler     = nullptr;
+            DWORD64 establisher = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, at.Rip, const_cast<PRUNTIME_FUNCTION>(entry), &at, &handler,
+                             &establisher, nullptr);
+        } else {
+            at.Rip = *reinterpret_cast<const DWORD64*>(at.Rsp);
+            at.Rsp += 8;
+        }
+    }
+    add("\n");
+    DWORD wrote = 0;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), out, static_cast<DWORD>(n), &wrote, nullptr);
+}
+
+// doctest names a crash inside a test. One after the last test, while the process exits, left nothing but its
+// exit code: this prints the stack of the thread it was in.
+LONG WINAPI PrintCrash(EXCEPTION_POINTERS* ep) {
+    static std::atomic<bool> once{false};
+    if (once.exchange(true)) return EXCEPTION_EXECUTE_HANDLER;
+    PrintRawStack(ep);
+    const HANDLE process = GetCurrentProcess();
+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
+    SymInitializeW(process, nullptr, TRUE);
+    CONTEXT        at = *ep->ContextRecord;
+    STACKFRAME64   frame{};
+    frame.AddrPC.Offset    = at.Rip;
+    frame.AddrFrame.Offset = at.Rbp;
+    frame.AddrStack.Offset = at.Rsp;
+    frame.AddrPC.Mode = frame.AddrFrame.Mode = frame.AddrStack.Mode = AddrModeFlat;
+    for (int i = 0; i < 48 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, GetCurrentThread(), &frame, &at, nullptr,
+                                          SymFunctionTableAccess64, SymGetModuleBase64, nullptr); ++i) {
+        alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + 512] = {};
+        auto* symbol         = reinterpret_cast<SYMBOL_INFO*>(buffer);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen   = 511;
+        DWORD64          offset = 0;
+        DWORD            column = 0;
+        IMAGEHLP_LINE64  line{sizeof(IMAGEHLP_LINE64)};
+        IMAGEHLP_MODULE64 module{sizeof(IMAGEHLP_MODULE64)};
+        const bool named = SymFromAddr(process, frame.AddrPC.Offset, &offset, symbol) != FALSE;
+        const bool lined = SymGetLineFromAddr64(process, frame.AddrPC.Offset, &column, &line) != FALSE;
+        SymGetModuleInfo64(process, frame.AddrPC.Offset, &module);
+        std::fprintf(stderr, "  %s!%s+0x%llx %s:%lu\n", module.ModuleName, named ? symbol->Name : "?", offset,
+                     lined ? line.FileName : "", lined ? line.LineNumber : 0ul);
+    }
+    std::fflush(stderr);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
 }  // namespace
 
 REGISTER_LISTENER("watchdog", 1, Listener);
@@ -123,6 +194,7 @@ int RunDumpChild(const wchar_t* pid_text, const wchar_t* path) {
 }
 
 void StartWatchdog() {
+    SetUnhandledExceptionFilter(PrintCrash);
     wchar_t value[16] = {};
     if (GetEnvironmentVariableW(L"OMBRA_TEST_LIMIT", value, 16)) {
         wchar_t* end  = nullptr;
