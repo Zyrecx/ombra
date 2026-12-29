@@ -259,9 +259,9 @@ private:
     float PanelPadding() const;             // an attached panel's padding around the content, 0 floating
     float MaxContentHeight(float view_h) const;  // the tallest content ComputePlacement fits
     void DrawScreenFrame(Canvas& canvas, float view_w, float view_h);
-    void DrawBrandLogo(float cx, float cy, float size);
-    // The mark, rendered once per ring colour (Theme::PickedRgb) on this device.
-    ComPtr<ID2D1Bitmap> logo_bmp_;
+    void DrawBrandLogo(Canvas& canvas, float cx, float cy, float size);
+    // The mark, rendered once per ring colour (Theme::PickedRgb).
+    std::shared_ptr<Image> logo_;
     uint32_t logo_rgb_ = 0;
     void DrawFloatingHeader(Canvas& canvas, float view_w, float view_h);
 

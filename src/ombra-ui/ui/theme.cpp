@@ -241,6 +241,32 @@ D2D1_SIZE_F Theme::MeasureText(const TextFont* font, const std::wstring& text, f
     return D2D1::SizeF(m.widthIncludingTrailingWhitespace, m.height);
 }
 
+float Theme::CapCenteredTop(const TextFont* font, const std::wstring& text, float center_y) const {
+    IDWriteTextFormat* const format = FormatOf(font);
+    if (!format) return center_y;
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_LINE_METRICS line{};
+    UINT32 lines = 0;
+    ComPtr<IDWriteFontCollection> fonts;
+    if (!dwrite || FAILED(dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, 4096.0f, 4096.0f, &layout)) ||
+        FAILED(layout->GetLineMetrics(&line, 1, &lines)) || lines == 0 || FAILED(format->GetFontCollection(&fonts)))
+        return center_y - format->GetFontSize() * 0.5f;
+    wchar_t family[64]{};
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    ComPtr<IDWriteFontFamily> fam;
+    ComPtr<IDWriteFont> face;
+    float cap = format->GetFontSize() * 0.7f;  // Inter's cap height is 0.727 em
+    if (SUCCEEDED(format->GetFontFamilyName(family, 64)) && SUCCEEDED(fonts->FindFamilyName(family, &index, &exists)) && exists &&
+        SUCCEEDED(fonts->GetFontFamily(index, &fam)) &&
+        SUCCEEDED(fam->GetFirstMatchingFont(format->GetFontWeight(), format->GetFontStretch(), format->GetFontStyle(), &face))) {
+        DWRITE_FONT_METRICS m{};
+        face->GetMetrics(&m);
+        if (m.designUnitsPerEm) cap = format->GetFontSize() * m.capHeight / m.designUnitsPerEm;
+    }
+    return center_y + cap * 0.5f - line.baseline;
+}
+
 std::unique_ptr<TextLayout> Theme::LayOut(const std::wstring& text, std::wstring family, int weight, float height, TextAlign align) const {
     IDWriteTextFormat* const base = FormatOf(Font(TypeRole::Body));
     if (!base || !dwrite) return nullptr;

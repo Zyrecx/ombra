@@ -249,8 +249,14 @@ ID2D1Bitmap1* Image::On(ID2D1DeviceContext* dc) {
     const auto props = D2D1::BitmapProperties1(
         D2D1_BITMAP_OPTIONS_NONE,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, opaque_ ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED));
-    if (FAILED(surface_ ? dc->CreateBitmapFromDxgiSurface(surface_.Get(), &props, &bitmap_)
-                        : dc->CreateBitmap(D2D1::SizeU(w_, h_), bgra_.data(), w_ * 4, &props, &bitmap_))) return nullptr;
+    const HRESULT hr = surface_ ? dc->CreateBitmapFromDxgiSurface(surface_.Get(), &props, &bitmap_)
+                                : dc->CreateBitmap(D2D1::SizeU(w_, h_), bgra_.data(), w_ * 4, &props, &bitmap_);
+    if (FAILED(hr)) {
+        // Once: it is tried again at every draw.
+        if (!std::exchange(failed_, true)) ombra::Log::Warn("image: a %ux%u bitmap failed (0x%08lX)", w_, h_, static_cast<unsigned long>(hr));
+        return nullptr;
+    }
+    failed_ = false;
     device_ = device;
     if (!keep_) std::vector<uint8_t>().swap(bgra_);
     return bitmap_.Get();

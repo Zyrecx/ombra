@@ -9,7 +9,6 @@
 
 #include <chrono>
 #include "ombra-ui/ui/attached_panel.h"
-#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/brand.h"
 #include "ombra/brand_mark.h"
@@ -455,8 +454,8 @@ OverlayHost::~OverlayHost() {
     dcomp_visual_.Reset();
     dcomp_device_.Reset();
     dwrite_factory_.Reset();
+    logo_.reset();
     d2d_target_bitmap_.Reset();
-    logo_bmp_.Reset();
     d2d_context_.Reset();
     d2d_device_.Reset();
     d2d_factory_.Reset();
@@ -595,7 +594,6 @@ bool OverlayHost::InitGraphics(HMONITOR mon) {
     OpenTiming::Mark("d2d");
 
     theme_.InitFonts(dwrite_factory_.Get());
-    logo_bmp_.Reset();
     OpenTiming::Mark("fonts");
 
     hr = DCompositionCreateDevice(dxgi_device_.Get(), __uuidof(IDCompositionDevice),
@@ -2411,59 +2409,23 @@ void OverlayHost::DrawScreenFrame(Canvas& canvas, float view_w, float view_h) {
 }
 
 namespace {
-constexpr int kBrandMarkBitmapPx = 128;  // rendered once per colour at a fixed size, D2D scales it down
+constexpr int kBrandMarkBitmapPx = 128;  // rendered once per colour at a fixed size, scaled down when drawn
 constexpr wchar_t kWordmark[] = L"" OMBRA_WORDMARK;
-
-// Where the top of a layout box for `text` in `format` goes so the capitals' middle sits on
-// `center_y`. The wordmark is all capitals: centring its line box (or hanging it from the top, as
-// before) puts it visibly above the mark, since the box leaves room for descenders it doesn't have.
-float CapCenteredTop(IDWriteFactory* dw, IDWriteTextFormat* format, const wchar_t* text, float center_y) {
-    ComPtr<IDWriteTextLayout> layout;
-    DWRITE_LINE_METRICS line{};
-    UINT32 lines = 0;
-    ComPtr<IDWriteFontCollection> fonts;
-    if (!dw || FAILED(dw->CreateTextLayout(text, static_cast<UINT32>(wcslen(text)), format, 4096.0f, 4096.0f, &layout)) ||
-        FAILED(layout->GetLineMetrics(&line, 1, &lines)) || lines == 0 || FAILED(format->GetFontCollection(&fonts)))
-        return center_y - format->GetFontSize() * 0.5f;
-    wchar_t family[64]{};
-    UINT32 index = 0;
-    BOOL exists = FALSE;
-    ComPtr<IDWriteFontFamily> fam;
-    ComPtr<IDWriteFont> font;
-    float cap = format->GetFontSize() * 0.7f;  // Inter's cap height is 0.727 em
-    if (SUCCEEDED(format->GetFontFamilyName(family, 64)) && SUCCEEDED(fonts->FindFamilyName(family, &index, &exists)) && exists &&
-        SUCCEEDED(fonts->GetFontFamily(index, &fam)) &&
-        SUCCEEDED(fam->GetFirstMatchingFont(format->GetFontWeight(), format->GetFontStretch(), format->GetFontStyle(), &font))) {
-        DWRITE_FONT_METRICS m{};
-        font->GetMetrics(&m);
-        if (m.designUnitsPerEm) cap = format->GetFontSize() * m.capHeight / m.designUnitsPerEm;
-    }
-    return center_y + cap * 0.5f - line.baseline;
-}
 }  // namespace
 
-void OverlayHost::DrawBrandLogo(float cx, float cy, float size) {
-    if (!d2d_context_) return;
+void OverlayHost::DrawBrandLogo(Canvas& canvas, float cx, float cy, float size) {
     // The brand mark (brand_mark.h) with its ring in the picked colour, as the tray draws it.
     // Rendered on the CPU once per colour, not per repaint.
     const uint32_t rgb = theme_.PickedRgb();
-    if (!logo_bmp_ || logo_rgb_ != rgb) {
-        logo_bmp_.Reset();
-        const auto pixels = ombra::RenderBrandMark(kBrandMarkBitmapPx, ((rgb >> 16) & 255) / 255.0f,
-                                                   ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f);
-        const D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        const HRESULT hr = d2d_context_->CreateBitmap(D2D1::SizeU(kBrandMarkBitmapPx, kBrandMarkBitmapPx), pixels.data(),
-                                                      kBrandMarkBitmapPx * 4, props, &logo_bmp_);
-        if (FAILED(hr) || !logo_bmp_) {
-            ombra::Log::Warn("DrawBrandLogo: CreateBitmap failed (hr=0x%08lX)", hr);
-            logo_bmp_.Reset();
-            return;
-        }
+    if (!logo_ || logo_rgb_ != rgb) {
+        logo_ = Image::FromPixels(kBrandMarkBitmapPx, kBrandMarkBitmapPx,
+                                  ombra::RenderBrandMark(kBrandMarkBitmapPx, ((rgb >> 16) & 255) / 255.0f,
+                                                         ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f),
+                                  false, true);
         logo_rgb_ = rgb;
     }
-    const D2D1_RECT_F dest = D2D1::RectF(cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f);
-    d2d_context_->DrawBitmap(logo_bmp_.Get(), dest, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    if (logo_)
+        canvas.Draw(*logo_, D2D1::RectF(cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f), 0, 1, Scaling::Smooth);
 }
 
 // Floating header shared by both screens: Settings has no wrapping panel, matching Home. Brand
@@ -2478,13 +2440,13 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
     const float logo_sz = 40.0f * dpi_scale_;
     const float logo_cx = margin + logo_sz * 0.5f;
     const float logo_cy = margin + logo_sz * 0.5f;
-    DrawBrandLogo(logo_cx, logo_cy, logo_sz);
+    DrawBrandLogo(canvas, logo_cx, logo_cy, logo_sz);
 
     const Sizes& z = theme_.size;
     const paint::Paint p{&canvas, theme_, dpi_scale_};
     // Inter whatever ui.font is (Theme::WordmarkFont), without grid-fit even under System's params.
     if (const TextFont* wordmark = theme_.WordmarkFont()) {
-        const float top = CapCenteredTop(theme_.dwrite.Get(), FormatOf(wordmark), kWordmark, logo_cy);
+        const float top = theme_.CapCenteredTop(wordmark, kWordmark, logo_cy);
         const float left = logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_;
         {
             const auto text = canvas.TextSettings(theme_.NoGridFit());

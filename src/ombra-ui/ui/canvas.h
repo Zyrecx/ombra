@@ -52,7 +52,7 @@ private:
     ID2D1Bitmap1* On(ID2D1DeviceContext* dc);  // null: can't be drawn there
 
     uint32_t                             w_ = 0, h_ = 0;
-    bool                                 opaque_ = false, keep_ = true;
+    bool                                 opaque_ = false, keep_ = true, failed_ = false;
     std::vector<uint8_t>                 bgra_;
     Microsoft::WRL::ComPtr<IDXGISurface> surface_;  // instead of bgra_
     Microsoft::WRL::ComPtr<ID2D1Device>  device_;  // the one bitmap_ is on

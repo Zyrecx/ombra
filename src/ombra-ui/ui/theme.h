@@ -221,6 +221,10 @@ struct Theme {
     // fonts aren't initialised.
     D2D1_SIZE_F MeasureText(const TextFont* font, const std::wstring& text, float max_w = 1.0e6f) const;
 
+    // Where the top of `text`'s box goes so the middle of its capitals sits on `center_y`. For text that is all
+    // capitals: centring its line puts it visibly too high, since the line has room for descenders.
+    float CapCenteredTop(const TextFont* font, const std::wstring& text, float center_y) const;
+
     // One line that is drawn many times, `height` pixels high whatever the scale. Digits are of one width, so a
     // number that changes doesn't shake. `family` empty: ui.font; one this PC lacks: a system font. Null on failure.
     std::unique_ptr<TextLayout> LayOut(const std::wstring& text, std::wstring family, int weight, float height, TextAlign align) const;
