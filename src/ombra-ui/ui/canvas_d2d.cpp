@@ -24,17 +24,26 @@ Canvas::Scope::Scope(Canvas& canvas, Point to) : canvas_(canvas), kind_(Kind::Of
     canvas.Move(to);
 }
 
+Canvas::Scope::Scope(Canvas& canvas, const Rect& r, Edge edge) : canvas_(canvas), kind_(Kind::Clip) {
+    canvas.dc_->PushAxisAlignedClip(r, edge == Edge::Hard ? D2D1_ANTIALIAS_MODE_ALIASED : D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+}
+
 Canvas::Scope::Scope(Canvas& canvas, IDWriteRenderingParams* text)
     : canvas_(canvas), kind_(Kind::Text), text_(canvas.text_) {
     canvas.SetText(text);
 }
 
 Canvas::Scope::~Scope() {
-    if (kind_ == Kind::Offset) canvas_.Move(at_);
-    else canvas_.SetText(text_.Get());
+    switch (kind_) {
+        case Kind::Offset: canvas_.Move(at_); break;
+        case Kind::Clip:   canvas_.dc_->PopAxisAlignedClip(); break;
+        case Kind::Text:   canvas_.SetText(text_.Get()); break;
+    }
 }
 
 Canvas::Scope Canvas::Offset(float dx, float dy) { return Scope(*this, D2D1::Point2F(at_.x + dx, at_.y + dy)); }
+
+Canvas::Scope Canvas::Clip(const Rect& r, Edge edge) { return Scope(*this, r, edge); }
 
 Canvas::Scope Canvas::TextSettings(IDWriteRenderingParams* text) { return Scope(*this, text); }
 

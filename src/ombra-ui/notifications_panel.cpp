@@ -27,7 +27,7 @@ std::wstring Heading(const wchar_t* en) {
     return s;
 }
 
-D2D1_COLOR_F ToneColor(const Theme& t, ToastCard::Tone tone) {
+Color ToneColor(const Theme& t, ToastCard::Tone tone) {
     switch (tone) {
         case ToastCard::Tone::Danger:  return t.color.danger;
         case ToastCard::Tone::Warning: return t.color.warning;
@@ -37,7 +37,7 @@ D2D1_COLOR_F ToneColor(const Theme& t, ToastCard::Tone tone) {
 }
 
 // A chevron pointing right, glyph-sized, centred at (cx, cy).
-void RightChevron(const Paint& p, float cx, float cy, const D2D1_COLOR_F& c) {
+void RightChevron(const Paint& p, float cx, float cy, const Color& c) {
     const float w = p.t.size.glyph() * 0.2f * p.s, h = p.t.size.glyph() * 0.4f * p.s;
     p.Line(cx - w, cy - h, cx + w, cy, c);
     p.Line(cx + w, cy, cx - w, cy + h, c);
@@ -212,7 +212,7 @@ void NotificationsPanel::MeasureRows(const Theme& t, float s) {
         now_m_.push_back({WrappedHeight(t, n.title, TypeRole::Label, now_w, s),
                           WrappedHeight(t, n.detail, TypeRole::Body, now_w, s)});
     now_primary_.resize(now.size());  // the same cards poll after poll: their hover carries on
-    now_secondary_.assign(now.size(), D2D1_RECT_F{});
+    now_secondary_.assign(now.size(), Rect{});
     for (size_t i = 0; i < now.size(); ++i) {
         ButtonControl& b = now_primary_[i];
         b.label = NowActionLabel(now[i].primary);
@@ -264,7 +264,7 @@ float NotificationsPanel::ContentHeight(const Theme& t, float s) const {
     return h;
 }
 
-void NotificationsPanel::Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& t, float s) {
+void NotificationsPanel::Place(const Rect& anchor, const Rect& view, const Theme& t, float s) {
     anchor_ = anchor;
     view_ = view;
     scroll_y_ = 0;
@@ -299,8 +299,8 @@ void NotificationsPanel::Relayout(const Theme& t, float s) {
             key_place_ = static_cast<size_t>(it - stops.begin());
         }
     }
-    title_ = D2D1::RectF(bounds.left + pad, bounds.top + pad, bounds.right - pad, bounds.top + pad + Line(TypeRole::Title, s));
-    body_ = D2D1::RectF(bounds.left, bounds.top + head, bounds.right, bounds.bottom - pad);
+    title_ = Rect{bounds.left + pad, bounds.top + pad, bounds.right - pad, bounds.top + pad + Line(TypeRole::Title, s)};
+    body_ = Rect{bounds.left, bounds.top + head, bounds.right, bounds.bottom - pad};
     scroll_y_ = std::clamp(scroll_y_, 0.0f, (std::max)(0.0f, content_h_ - (body_.bottom - body_.top)));
     Layout(t, s);
 }
@@ -323,7 +323,7 @@ void NotificationsPanel::Layout(const Theme& t, float s) {
         ButtonControl& b = now_primary_[i];
         if (b.visible) {
             const float bw = b.Measure({}, ctx).width;
-            b.Arrange(D2D1::RectF(x - bw, by, x, by + row_h), ctx);
+            b.Arrange(Rect{x - bw, by, x, by + row_h}, ctx);
             x -= bw + z.space_sm() * s;
         } else {
             b.bounds = {};
@@ -332,7 +332,7 @@ void NotificationsPanel::Layout(const Theme& t, float s) {
         now_secondary_[i] = {};
         if (now[i].secondary != NowAction::None) {
             const float sw = TextWidth(t, NowActionLabel(now[i].secondary), TypeRole::Label, s) + 2 * z.space_md() * s;
-            now_secondary_[i] = D2D1::RectF(x - sw, by, x, by + row_h);
+            now_secondary_[i] = Rect{x - sw, by, x, by + row_h};
         }
         y += h;
     }
@@ -340,7 +340,7 @@ void NotificationsPanel::Layout(const Theme& t, float s) {
     clear_ = {};
     if (!earlier.empty()) {
         const float cw = TextWidth(t, Tr(L"Clear"), TypeRole::Caption, s);
-        clear_ = D2D1::RectF(r - cw, y, r, y + Line(TypeRole::Caption, s));
+        clear_ = Rect{r - cw, y, r, y + Line(TypeRole::Caption, s)};
     }
     y += Line(TypeRole::Caption, s) + z.space_xs() * s;
     rows_.clear();
@@ -351,18 +351,18 @@ void NotificationsPanel::Layout(const Theme& t, float s) {
         const Measured& m = earlier_m_[i];
         RowBoxes b;
         const float h = EarlierRowHeight(t, s, i);
-        b.row = D2D1::RectF(l - inset, y, r + inset, y + h);
+        b.row = Rect{l - inset, y, r + inset, y + h};
         const float x = l + lane;
         float ty = y + z.space_sm() * s;
         const float xs = z.control_xs() * s;
-        b.dismiss = D2D1::RectF(r + inset - z.space_xs() * s - xs, ty + (Line(TypeRole::Label, s) - xs) * 0.5f,
-                                r + inset - z.space_xs() * s, ty + (Line(TypeRole::Label, s) + xs) * 0.5f);
+        b.dismiss = Rect{r + inset - z.space_xs() * s - xs, ty + (Line(TypeRole::Label, s) - xs) * 0.5f,
+                                r + inset - z.space_xs() * s, ty + (Line(TypeRole::Label, s) + xs) * 0.5f};
         ty += m.title;
         if (m.detail > 0) ty += z.space_xxs() * s + m.detail;
         if (e.action != NoticeAction::None) {
             ty += z.space_xs() * s;
             const float aw = TextWidth(t, NoticeActionLabel(e.action), TypeRole::Label, s) + z.space_md() * s;
-            b.action = D2D1::RectF(x, ty, x + aw, ty + Line(TypeRole::Label, s));
+            b.action = Rect{x, ty, x + aw, ty + Line(TypeRole::Label, s)};
         }
         rows_.push_back(b);
         y += h;
@@ -372,30 +372,34 @@ void NotificationsPanel::Layout(const Theme& t, float s) {
 // --- Drawing ----------------------------------------------------------------------------------
 
 void NotificationsPanel::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     if (theme_ != &t || s_ != s) Relayout(t, s);
     else Layout(t, s);
-    const Sizes& z = t.size;
-    const ColorRoles& c = t.color;
     DrawSurface(canvas, t, s);
     const Paint p{&canvas, t, s};
-    p.Text(Tr(L"Notifications"), TypeRole::Title, title_, c.text);
+    p.Text(Tr(L"Notifications"), TypeRole::Title, title_, t.color.text);
+    DrawBody(canvas, t, s);
+    p.ScrollThumb(bounds.right - t.size.space_xs() * s, body_.top, body_.bottom - body_.top, content_h_, scroll_y_);
+}
 
-    dc->PushAxisAlignedClip(body_, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+void NotificationsPanel::DrawBody(Canvas& canvas, const Theme& t, float s) {
+    const Sizes& z = t.size;
+    const ColorRoles& c = t.color;
+    const Paint p{&canvas, t, s};
+    const auto clip = canvas.Clip(body_, Edge::Smooth);
     const float pad = z.space_lg() * s;
     const float l = bounds.left + pad, r = bounds.right - pad;
     float y = body_.top - scroll_y_;
     const float cap = Line(TypeRole::Caption, s), lab = Line(TypeRole::Label, s);
 
-    p.Text(Heading(N_(L"Now")), TypeRole::Caption, D2D1::RectF(l, y, r, y + cap), c.text3);
+    p.Text(Heading(N_(L"Now")), TypeRole::Caption, Rect{l, y, r, y + cap}, c.text3);
     y += cap + z.space_sm() * s;
     if (now.empty()) {
         const float h = z.control_xs() * s, rad = h * 0.4f;
         p.Circle(l + rad, y + h * 0.5f, rad, Faded(c.success, 0.2f));
         p.Check(l + rad, y + h * 0.5f, c.success);
         p.Text(Tr(L"Nothing is affecting your clips"), TypeRole::Label,
-               D2D1::RectF(l + 2 * rad + z.space_sm() * s, y, r, y + h), c.text, {TextAlign::Leading, false, true});
+               Rect{l + 2 * rad + z.space_sm() * s, y, r, y + h}, c.text, {TextAlign::Leading, false, true});
         y += h;
     }
     for (size_t i = 0; i < now.size(); ++i) {
@@ -403,19 +407,19 @@ void NotificationsPanel::Draw(Canvas& canvas, const Theme& t, float s) {
         const NowItem& item = now[i];
         const Measured& m = now_m_[i];
         const float h = NowItemHeight(t, s, i);
-        const D2D1_RECT_F card = D2D1::RectF(l, y, r, y + h);
+        const Rect card = Rect{l, y, r, y + h};
         p.Fill(card, z.radius_card() * s, c.card);
         p.Stroke(card, z.radius_card() * s, c.line);
         const float in = z.space_md() * s, bar = 3 * s;
         const float text_h = m.title + (m.detail > 0 ? z.space_xxs() * s + m.detail : 0.0f);
         // The bar marks the text; the buttons' row sits under it, apart.
-        p.Fill(D2D1::RectF(card.left + in, card.top + in, card.left + in + bar, card.top + in + text_h), bar * 0.5f,
+        p.Fill(Rect{card.left + in, card.top + in, card.left + in + bar, card.top + in + text_h}, bar * 0.5f,
                ToneColor(t, item.tone));
         const float tx = card.left + in + bar + z.space_md() * s, tr = card.right - in;
         float ty = card.top + in;
-        p.Text(item.title, TypeRole::Label, D2D1::RectF(tx, ty, tr, ty + m.title), c.text, kWrapped);
+        p.Text(item.title, TypeRole::Label, Rect{tx, ty, tr, ty + m.title}, c.text, kWrapped);
         ty += m.title + z.space_xxs() * s;
-        if (m.detail > 0) p.Text(item.detail, TypeRole::Body, D2D1::RectF(tx, ty, tr, ty + m.detail), c.text2, kWrapped);
+        if (m.detail > 0) p.Text(item.detail, TypeRole::Body, Rect{tx, ty, tr, ty + m.detail}, c.text2, kWrapped);
         if (i < now_primary_.size()) now_primary_[i].Draw(canvas, t, s);
         if (i < now_secondary_.size() && item.secondary != NowAction::None) {
             const bool on = hovered_now_ == static_cast<int>(i) && hovered_part_ == Part::NowSecondary;
@@ -428,14 +432,14 @@ void NotificationsPanel::Draw(Canvas& canvas, const Theme& t, float s) {
     }
     y += z.space_xl() * s;
 
-    p.Text(Heading(N_(L"Earlier")), TypeRole::Caption, D2D1::RectF(l, y, r, y + cap), c.text3);
+    p.Text(Heading(N_(L"Earlier")), TypeRole::Caption, Rect{l, y, r, y + cap}, c.text3);
     if (!earlier.empty())
         p.Text(Tr(L"Clear"), TypeRole::Caption, clear_, hovered_part_ == Part::Clear ? c.text : c.text2,
                {TextAlign::Trailing});
     if (KeyOn(Part::Clear, 0)) p.Focus(clear_, z.radius_inner() * s);
     y += cap + z.space_xs() * s;
     if (earlier.empty() && earlier_loaded) {
-        p.Text(Tr(L"Nothing earlier"), TypeRole::Body, D2D1::RectF(l, y, r, y + z.control_sm() * s), c.text3,
+        p.Text(Tr(L"Nothing earlier"), TypeRole::Body, Rect{l, y, r, y + z.control_sm() * s}, c.text3,
                {TextAlign::Center});
     }
     const float lane = z.space_lg() * s;
@@ -454,44 +458,42 @@ void NotificationsPanel::Draw(Canvas& canvas, const Theme& t, float s) {
             const bool on = key_x || hovered_part_ == Part::Dismiss;
             if (on) p.Fill(b.dismiss, t.size.control_radius(b.dismiss.bottom - b.dismiss.top, s), c.HoverLayer());
             const float cx = (b.dismiss.left + b.dismiss.right) * 0.5f, cy = Cy(b.dismiss), u = z.glyph() * 0.35f * s;
-            const D2D1_COLOR_F ink = on ? c.text : c.text2;
+            const Color ink = on ? c.text : c.text2;
             p.Line(cx - u, cy - u, cx + u, cy + u, ink);
             p.Line(cx - u, cy + u, cx + u, cy - u, ink);
             if (key_x) p.Focus(b.dismiss, z.control_radius(b.dismiss.bottom - b.dismiss.top, s));
         } else {
             const float ww = TextWidth(t, e.when, TypeRole::Caption, s);
-            p.Text(e.when, TypeRole::Caption, D2D1::RectF(r - ww - 1, ty, r, ty + lab), c.text3, {TextAlign::Trailing});
+            p.Text(e.when, TypeRole::Caption, Rect{r - ww - 1, ty, r, ty + lab}, c.text3, {TextAlign::Trailing});
         }
-        p.Text(e.title, TypeRole::Label, D2D1::RectF(x, ty, title_r, ty + m.title), c.text, kWrapped);
+        p.Text(e.title, TypeRole::Label, Rect{x, ty, title_r, ty + m.title}, c.text, kWrapped);
         ty += m.title;
         if (m.detail > 0) {
             ty += z.space_xxs() * s;
-            p.Text(e.detail, TypeRole::Body, D2D1::RectF(x, ty, r, ty + m.detail), c.text2, kWrapped);
+            p.Text(e.detail, TypeRole::Body, Rect{x, ty, r, ty + m.detail}, c.text2, kWrapped);
         }
         if (e.action != NoticeAction::None) {
             const bool on = hot && hovered_part_ == Part::Action;
-            const D2D1_COLOR_F ink = on ? c.accent_text : c.text;
+            const Color ink = on ? c.accent_text : c.text;
             const std::wstring label = NoticeActionLabel(e.action);
             const float lw = TextWidth(t, label, TypeRole::Label, s);
-            p.Text(label, TypeRole::Label, D2D1::RectF(b.action.left, b.action.top, b.action.left + lw + 1, b.action.bottom), ink);
+            p.Text(label, TypeRole::Label, Rect{b.action.left, b.action.top, b.action.left + lw + 1, b.action.bottom}, ink);
             RightChevron(p, b.action.left + lw + z.space_sm() * s, Cy(b.action), ink);
             if (KeyOn(Part::Action, i)) p.Focus(b.action, z.radius_inner() * s);
         }
     }
-    dc->PopAxisAlignedClip();
-    p.ScrollThumb(bounds.right - z.space_xs() * s, body_.top, body_.bottom - body_.top, content_h_, scroll_y_);
 }
 
 // --- Input ------------------------------------------------------------------------------------
 
-int NotificationsPanel::RowAt(D2D1_POINT_2F pt) const {
+int NotificationsPanel::RowAt(Point pt) const {
     if (!InBody(pt)) return -1;
     for (size_t i = 0; i < rows_.size(); ++i)
         if (PointIn(rows_[i].row, pt)) return static_cast<int>(i);
     return -1;
 }
 
-int NotificationsPanel::NowButtonAt(D2D1_POINT_2F pt, Part* part) const {
+int NotificationsPanel::NowButtonAt(Point pt, Part* part) const {
     if (!InBody(pt)) return -1;
     for (size_t i = 0; i < now_primary_.size() && i < now_secondary_.size(); ++i) {
         if (now_primary_[i].visible && PointIn(now_primary_[i].bounds, pt)) {
@@ -506,7 +508,7 @@ int NotificationsPanel::NowButtonAt(D2D1_POINT_2F pt, Part* part) const {
     return -1;
 }
 
-CursorKind NotificationsPanel::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind NotificationsPanel::CursorAt(Point pt) const {
     if (InBody(pt) && PointIn(clear_, pt)) return CursorKind::Hand;
     Part now_part = Part::None;
     if (NowButtonAt(pt, &now_part) >= 0) return CursorKind::Hand;
@@ -516,7 +518,7 @@ CursorKind NotificationsPanel::CursorAt(D2D1_POINT_2F pt) const {
     return PointIn(b.action, pt) || PointIn(b.dismiss, pt) ? CursorKind::Hand : CursorKind::Arrow;
 }
 
-bool NotificationsPanel::OnMouseMove(D2D1_POINT_2F pt) {
+bool NotificationsPanel::OnMouseMove(Point pt) {
     const int row = RowAt(pt);
     Part part = Part::None;
     const int now_i = NowButtonAt(pt, &part);
@@ -534,7 +536,7 @@ bool NotificationsPanel::OnMouseMove(D2D1_POINT_2F pt) {
     return true;
 }
 
-bool NotificationsPanel::OnMouseDown(D2D1_POINT_2F pt) {
+bool NotificationsPanel::OnMouseDown(Point pt) {
     if (!PointIn(bounds, pt)) {
         Close();
         return true;
@@ -593,14 +595,14 @@ std::vector<NotificationsPanel::Stop> NotificationsPanel::KeyStops() const {
     return stops;
 }
 
-D2D1_RECT_F NotificationsPanel::StopRect(const Stop& stop) const {
+Rect NotificationsPanel::StopRect(const Stop& stop) const {
     const size_t i = static_cast<size_t>(stop.index);
     switch (stop.part) {
-        case Part::NowPrimary: return i < now_primary_.size() ? now_primary_[i].bounds : D2D1_RECT_F{};
-        case Part::NowSecondary: return i < now_secondary_.size() ? now_secondary_[i] : D2D1_RECT_F{};
+        case Part::NowPrimary: return i < now_primary_.size() ? now_primary_[i].bounds : Rect{};
+        case Part::NowSecondary: return i < now_secondary_.size() ? now_secondary_[i] : Rect{};
         case Part::Clear: return clear_;
         case Part::Action:
-        case Part::Dismiss: return i < rows_.size() ? rows_[i].row : D2D1_RECT_F{};  // its words too
+        case Part::Dismiss: return i < rows_.size() ? rows_[i].row : Rect{};  // its words too
         case Part::None: break;
     }
     return {};
@@ -611,7 +613,7 @@ void NotificationsPanel::SetKey(const std::vector<Stop>& stops, size_t place) {
     key_place_ = place;
     if (!theme_) return;
     const float room = theme_->size.space_sm() * s_, most = (std::max)(0.0f, content_h_ - (body_.bottom - body_.top));
-    const D2D1_RECT_F r = StopRect(*key_);
+    const Rect r = StopRect(*key_);
     if (place == 0) scroll_y_ = 0;  // with the heading above it
     else if (r.top - room < body_.top) scroll_y_ -= body_.top - (r.top - room);
     else if (r.bottom + room > body_.bottom) scroll_y_ += r.bottom + room - body_.bottom;
@@ -651,7 +653,7 @@ bool NotificationsPanel::OnKeyDown(UINT vk) {
         const Stop on = *key_;
         // The wheel or a new entry took it out of view: show it first, never act on it unseen.
         const size_t row = static_cast<size_t>(on.index);
-        const D2D1_RECT_F r = on.part == Part::Dismiss && row < rows_.size()  ? rows_[row].dismiss
+        const Rect r = on.part == Part::Dismiss && row < rows_.size()  ? rows_[row].dismiss
                               : on.part == Part::Action && row < rows_.size() ? rows_[row].action
                                                                               : StopRect(on);
         if (r.top < body_.top || r.bottom > body_.bottom) {

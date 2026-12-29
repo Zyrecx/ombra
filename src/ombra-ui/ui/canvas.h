@@ -4,8 +4,8 @@
 // graphics library's own context, so another library can stand behind the same calls. Which one is
 // picked when building: nothing here is virtual. canvas_d2d.cpp is the Direct2D one.
 //
-// The canvas alone moves the origin and sets how text is drawn. A change lasts as long as the Scope
-// it returns, and scopes nest.
+// The canvas alone moves the origin and sets how text is drawn. A change, or a clip, lasts as long as
+// the Scope it returns, and scopes nest.
 
 #include <d2d1_1.h>
 #include <dwrite.h>
@@ -22,6 +22,8 @@ class TextFont;  // a family, size and layout options, from Theme::Font
 using Rect  = D2D1_RECT_F;
 using Point = D2D1_POINT_2F;
 using Color = D2D1_COLOR_F;
+
+enum class Edge { Hard, Smooth };  // a clip's edge between two pixels: on a whole one, or blended
 
 class Canvas {
 public:
@@ -40,8 +42,9 @@ public:
 
     private:
         friend class Canvas;
-        enum class Kind { Offset, Text };
+        enum class Kind { Offset, Clip, Text };
         Scope(Canvas& canvas, Point to);
+        Scope(Canvas& canvas, const Rect& r, Edge edge);
         Scope(Canvas& canvas, IDWriteRenderingParams* text);
         Canvas&                                        canvas_;
         Kind                                           kind_;
@@ -50,6 +53,7 @@ public:
     };
 
     Scope Offset(float dx, float dy);                // moves the origin
+    Scope Clip(const Rect& r, Edge edge);            // nothing is drawn outside `r`
     Scope TextSettings(IDWriteRenderingParams* text);
 
     Point Origin() const { return at_; }             // the offsets, added up

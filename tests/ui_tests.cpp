@@ -3315,6 +3315,47 @@ TEST_CASE("panel view: a picture is whole in its place, a missing one leaves it 
     Near(h.Pixel(30, 10), 0, 0, 1);
 }
 
+TEST_CASE("canvas: a clip cuts at its box, moves with the offset and ends with its scope") {
+    HeadlessDraw h(100, 40);
+    REQUIRE(h.ok);
+    struct Clipped {
+        void Draw(Canvas& canvas, const Theme&, float) {
+            const Color red = D2D1::ColorF(1, 0, 0), blue = D2D1::ColorF(0, 0, 1);
+            const Rect  all{-100, 0, 100, 20};
+            {
+                const auto moved = canvas.Offset(10, 0);
+                const auto outer = canvas.Clip({0, 0, 30.5f, 20}, Edge::Smooth);
+                canvas.Fill(all, 0, red);
+                {
+                    const auto inner = canvas.Clip({10, 0, 60, 10}, Edge::Hard);
+                    canvas.Fill(all, 0, blue);
+                }
+                canvas.Fill({0, 15, 100, 20}, 0, blue);  // the outer one still holds
+            }
+            {
+                const auto hard = canvas.Clip({60, 0, 70.3f, 20}, Edge::Hard);
+                canvas.Fill(all, 0, red);
+            }
+            canvas.Fill({80, 30, 100, 40}, 0, blue);
+        }
+    } clipped;
+    h.Draw(clipped);
+    CHECK(h.Pixel(9, 5).a == 0);
+    Near(h.Pixel(10, 5), 1, 0, 0);
+    Near(h.Pixel(19, 5), 1, 0, 0);
+    Near(h.Pixel(20, 5), 0, 0, 1);
+    Near(h.Pixel(20, 12), 1, 0, 0);
+    Near(h.Pixel(39, 17), 0, 0, 1);
+    const float half = h.Pixel(40, 12).a;  // half inside: blended
+    CHECK(half > 0.3f);
+    CHECK(half < 0.7f);
+    CHECK(h.Pixel(41, 17).a == 0);
+    CHECK(h.Pixel(59, 5).a == 0);
+    CHECK(h.Pixel(69, 5).a == 1);
+    CHECK(h.Pixel(70, 5).a == 0);  // a hard edge falls on a whole pixel
+    Near(h.Pixel(90, 35), 0, 0, 1);
+}
+
 TEST_CASE("ui: an icon is as see-through as the colour it is drawn with") {
     HeadlessDraw d(48, 48);
     REQUIRE(d.ok);
