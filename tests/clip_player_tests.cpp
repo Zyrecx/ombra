@@ -14,12 +14,16 @@
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <timeapi.h>
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <memory>
+#include <thread>
 #include <vector>
 
 namespace ombra::test {
@@ -76,6 +80,51 @@ TEST_CASE("clip player: the first Play after a seek starts there, not over from 
     player.Play();
     Pump(player, 500);
     CHECK(player.Position() > 2.5);
+    player.Close();
+}
+
+TEST_CASE("clip player: a clip faster than the screen doesn't freeze after a seek" * doctest::test_suite("gpu")) {
+    const std::wstring clip = TestOutputPath(L"clip_player\\fast.mp4");
+    std::filesystem::create_directories(std::filesystem::path(clip).parent_path());
+    const ProcessResult made = RunProcess(
+        L"ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc2=size=1920x1080:rate=120:duration=8 "
+        L"-f lavfi -i sine=frequency=440:duration=8 -c:v libx264 -preset ultrafast -bf 0 -g 240 -pix_fmt yuv420p -c:a aac " + Quote(clip));
+    REQUIRE(made.exit_code == 0);
+
+    ComPtr<ID3D11Device> device;
+    REQUIRE(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                                        D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                                        nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)));
+    ombra_ui::ClipPlayer player;
+    REQUIRE(player.Init(device.Get()));
+    player.SetMuted(true);
+    player.Open(clip);
+    for (int i = 0; i < 300 && player.GetState() == ombra_ui::ClipPlayer::State::Loading; ++i) Pump(player, 16);
+    REQUIRE(player.GetState() == ombra_ui::ClipPlayer::State::Ready);
+    player.Seek(2.9);  // between two keyframes
+    Pump(player, 1000);
+    player.Play();
+
+    // A 60 Hz screen's ticks. The first pictures may take a moment; after them none may be long.
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    auto due = start, shown = start;
+    double worst = 0.0;
+    int frames = 0;
+    timeBeginPeriod(1);
+    while (Clock::now() - start < std::chrono::milliseconds(3500)) {
+        if (player.Tick(320, 180)) {
+            const auto now = Clock::now();
+            if (++frames > 5) worst = (std::max)(worst, std::chrono::duration<double, std::milli>(now - shown).count());
+            shown = now;
+        }
+        due += std::chrono::microseconds(16667);
+        std::this_thread::sleep_until(due);
+    }
+    timeEndPeriod(1);
+    worst = (std::max)(worst, std::chrono::duration<double, std::milli>(Clock::now() - shown).count());
+    CHECK(frames > 100);
+    CHECK(worst < 200.0);  // the freeze was 350-2000
     player.Close();
 }
 

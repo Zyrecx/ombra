@@ -6,7 +6,7 @@
 // pumps frames out of it. One engine per overlay session, reused for every clip: creating and
 // destroying one per clip leaked ~3 MB each time (probe, 2026-10-19), switching sources didn't.
 //
-// UI thread only. The engine's own threads report through EventNotify, which only sets atomics.
+// UI thread only, but for a worker that takes the frames due between two Ticks (Pull).
 
 #include "ombra-ui/mix_source.h"
 
@@ -17,7 +17,9 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace ombra_ui {
@@ -79,6 +81,9 @@ public:
 private:
     class Notify;
     bool EnsureFrame(UINT max_w, UINT max_h);
+    void Pull(bool on);
+    void PullFrames();  // the worker
+    void ForgetPulled();
     void NotePacing(LONGLONG pts);
     void LogPacing();
 
@@ -101,6 +106,16 @@ private:
     double       rate_ = 1.0;
     double             start_at_ = 0.0;      // a seek asked for while loading
     double       loop_start_ = 0.0, loop_end_ = 0.0;
+
+    // A clip with more frames than the screen has refreshes: left untaken, they put Media Foundation
+    // behind and it skips to the next keyframe, a freeze of up to 2 s. A worker takes them while the clip
+    // plays (its own thread, as the UI's can spend a whole refresh in Present); Tick draws the latest.
+    std::thread           puller_;     // from the first Play on
+    HANDLE                pull_on_ = nullptr, pull_quit_ = nullptr;
+    std::mutex            pull_mu_;    // held while either thread takes a frame
+    std::atomic<double>   pull_rate_{1.0};       // rate_, for the worker
+    bool                  pulling_ = false;      // under pull_mu_
+    LONGLONG              pulled_pts_ = -1;      // under pull_mu_: the frame taken since the last Tick, or -1
 
     // Playback pacing, logged when a stretch of playback ends (pause, seek, close): frames shown,
     // frames the clock skipped (a pts step over 1.5x the clip's frame step) and how evenly the

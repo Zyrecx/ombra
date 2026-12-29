@@ -41,6 +41,12 @@ private:
 ClipPlayer::ClipPlayer() = default;
 
 ClipPlayer::~ClipPlayer() {
+    if (puller_.joinable()) {
+        SetEvent(pull_quit_);
+        puller_.join();
+    }
+    if (pull_on_) CloseHandle(pull_on_);
+    if (pull_quit_) CloseHandle(pull_quit_);
     if (engine_) engine_->Shutdown();
     engine_ex_.Reset();
     engine_.Reset();
@@ -87,8 +93,48 @@ bool ClipPlayer::Init(ID3D11Device* device, std::shared_ptr<TrackGains> gains) {
     return true;
 }
 
+void ClipPlayer::Pull(bool on) {
+    if (on && !puller_.joinable()) {
+        if (!pull_on_) pull_on_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!pull_quit_) pull_quit_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!pull_on_ || !pull_quit_) return;
+        puller_ = std::thread([this] { PullFrames(); });
+    }
+    if (!puller_.joinable()) return;
+    std::lock_guard lock(pull_mu_);
+    if (pulling_ == on) return;
+    pulling_ = on;
+    if (on) SetEvent(pull_on_);
+    else ResetEvent(pull_on_);
+}
+
+void ClipPlayer::ForgetPulled() {
+    std::lock_guard lock(pull_mu_);
+    pulled_pts_ = -1;
+}
+
+void ClipPlayer::PullFrames() {
+    ombra::Log::SetThreadName("clip-frames");
+    constexpr double kEvery = 20000.0;  // 2 ms, in 100 ns: half a 240 fps clip's frame; as long as one still froze
+    const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (!timer) return;
+    const HANDLE parked[2] = {pull_quit_, pull_on_}, due[2] = {pull_quit_, timer};
+    while (WaitForMultipleObjects(2, parked, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
+        const LARGE_INTEGER at{.QuadPart = -static_cast<LONGLONG>(kEvery / pull_rate_)};
+        if (!SetWaitableTimer(timer, &at, 0, nullptr, nullptr, FALSE) ||
+            WaitForMultipleObjects(2, due, FALSE, INFINITE) != WAIT_OBJECT_0 + 1)
+            break;
+        std::lock_guard lock(pull_mu_);
+        LONGLONG pts = 0;
+        if (pulling_ && engine_->OnVideoStreamTick(&pts) == S_OK) pulled_pts_ = pts;
+    }
+    CloseHandle(timer);
+}
+
 void ClipPlayer::Open(const std::wstring& path) {
     if (!engine_) return;
+    Pull(false);
+    ForgetPulled();
     LogPacing();
     state_ = State::Loading;
     play_when_ready_ = false;
@@ -104,6 +150,8 @@ void ClipPlayer::Open(const std::wstring& path) {
 
 void ClipPlayer::Close() {
     if (!engine_) return;
+    Pull(false);
+    ForgetPulled();
     LogPacing();
     engine_->Pause();
     // An empty source unloads the file (and its decoder surfaces) but keeps the engine.
@@ -121,10 +169,12 @@ void ClipPlayer::Play() {
     if (state_ != State::Ready) return;
     if (engine_->IsEnded()) engine_->SetCurrentTime(loop_end_ > loop_start_ ? loop_start_ : 0.0);
     engine_->Play();
+    Pull(true);  // not left to Tick: the engine waiting at a cut's join plays before it is ticked
 }
 
 void ClipPlayer::Pause() {
     play_when_ready_ = false;
+    Pull(false);  // a frame it took stays for the next Tick to draw: it is the one paused on
     if (engine_) engine_->Pause();
     LogPacing();
 }
@@ -142,6 +192,7 @@ void ClipPlayer::Seek(double seconds) {
     // Normal (exact) mode said explicitly: frame stepping relies on it, and approximate would snap
     // to a keyframe.
     if (!engine_ex_ || FAILED(engine_ex_->SetCurrentTimeEx(t, MF_MEDIA_ENGINE_SEEK_MODE_NORMAL))) engine_->SetCurrentTime(t);
+    ForgetPulled();
 }
 
 double ClipPlayer::Position() const { return engine_ && state_ == State::Ready ? engine_->GetCurrentTime() : 0.0; }
@@ -164,6 +215,7 @@ void ClipPlayer::SetVolume(double volume) {
 
 void ClipPlayer::SetRate(double rate) {
     rate_ = rate;
+    pull_rate_ = rate;
     pacing_.last_pts = -1;
     if (!engine_) return;
     // The default rate is what a new source starts at; the other is the one playing now.
@@ -240,17 +292,26 @@ bool ClipPlayer::Tick(UINT max_w, UINT max_h) {
 
     if (source_error() != MF_MEDIA_ENGINE_ERR_NOERROR) {
         state_ = State::Failed;
+        Pull(false);
         error_ = N_(L"Playback stopped with an error");  // translated where it's drawn (clips_screen.cpp)
         return true;
     }
     if (loop_end_ > loop_start_ && !engine_->IsPaused() && engine_->GetCurrentTime() >= loop_end_) {
         engine_->SetCurrentTime(loop_start_);
+        ForgetPulled();
         pacing_.last_pts = -1;
     }
 
     LONGLONG pts = 0;
+    Pull(Playing());
     if (!EnsureFrame(max_w, max_h)) return changed;
-    const bool new_frame = engine_->OnVideoStreamTick(&pts) == S_OK;
+    std::lock_guard lock(pull_mu_);  // the frame drawn is the one pts names
+    bool new_frame = engine_->OnVideoStreamTick(&pts) == S_OK;
+    if (!new_frame && pulled_pts_ >= 0) {
+        new_frame = true;
+        pts = pulled_pts_;
+    }
+    pulled_pts_ = -1;
     if (new_frame || !have_frame_) {
         D3D11_TEXTURE2D_DESC d{};
         frame_->GetDesc(&d);
