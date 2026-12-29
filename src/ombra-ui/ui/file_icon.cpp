@@ -48,10 +48,7 @@ bool CopyPbgra(IWICImagingFactory* wic, IWICBitmapSource* src, UINT px, FileIcon
     if (FAILED(conv->GetSize(&w, &h)) || w == 0 || h == 0) return false;
     std::vector<uint8_t> pixels(static_cast<size_t>(w) * h * 4);
     if (FAILED(conv->CopyPixels(nullptr, w * 4, static_cast<UINT>(pixels.size()), pixels.data()))) return false;
-    out.w = w;
-    out.h = h;
-    out.bgra = std::move(pixels);
-    out.luminance = PictureLuminance(out.bgra);
+    out = FileIcon(std::move(out.path), w, h, std::move(pixels));
     return true;
 }
 
@@ -85,6 +82,10 @@ float PictureLuminance(const std::vector<uint8_t>& bgra) {
     }
     // 0.999: an edge pixel or two that scaling left not quite opaque.
     return cover <= 0 || cover >= 0.999 * static_cast<double>(bgra.size() / 4) ? -1.0f : static_cast<float>(sum / cover);
+}
+
+FileIcon::FileIcon(std::wstring p, UINT w, UINT h, std::vector<uint8_t> bgra) : path(std::move(p)), luminance(PictureLuminance(bgra)) {
+    image = Image::FromPixels(w, h, std::move(bgra), false, true);
 }
 
 FileIcon LoadFileIcon(const std::wstring& path, UINT px) {

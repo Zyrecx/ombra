@@ -1922,7 +1922,7 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
     // are tried again, in case the file has turned up since.
     game_icons_pending_ = false;
     game_icons_skipped_ = false;
-    std::erase_if(game_icons_, [](const auto& kv) { return !kv.second || kv.second->bgra.empty(); });
+    std::erase_if(game_icons_, [](const auto& kv) { return !kv.second || !kv.second->image; });
     // A staged-but-unsaved audio edit (audio_sources_dirty_) doesn't survive a close/reopen either
     // -- same boundary as the caches above. BuildAudioSourceRows will reload audio_sources_ui_ from
     // config_obj below since the flag is clear.
@@ -3971,7 +3971,7 @@ void SettingsScreen::FetchGameIcons(std::vector<std::wstring> missing, UINT px) 
                 game_icons_skipped_ = true;
                 continue;
             }
-            any = any || !icon.bgra.empty();
+            any = any || icon.image;
             std::wstring path = icon.path;
             game_icons_[{std::move(path), px}] = std::make_shared<const FileIcon>(std::move(icon));
         }
@@ -4198,7 +4198,7 @@ void SettingsScreen::BuildGamesPage() {
                     if (i == 0) {
                         OpenAddGamePicker(at);
                     } else if (i == 1) {
-                        std::erase_if(game_icons_, [](const auto& kv) { return !kv.second || kv.second->bgra.empty(); });
+                        std::erase_if(game_icons_, [](const auto& kv) { return !kv.second || !kv.second->image; });
                         FetchGamesAsync(true);
                     } else if (i == 2) {
                         games_edit_list_ = true;
@@ -5437,7 +5437,7 @@ std::shared_ptr<TileControl> SettingsScreen::MakeGameTile(bool recording_now) {
     // Larger than a list row's icon: this one fills the picture.
     const UINT px = static_cast<UINT>(Sizes{}.control_sm() * 2 * current_dpi_scale_ + 0.5f);
     host_->RequestFileIconsAsync({source}, px, [this, source](std::vector<FileIcon> icons) {
-        if (source != running_game_icon_source_ || icons.empty() || icons[0].bgra.empty()) return;
+        if (source != running_game_icon_source_ || icons.empty() || !icons[0].image) return;
         running_game_icon_ = std::make_shared<const FileIcon>(std::move(icons[0]));
         RebuildGroupRows(current_dpi_scale_);
         if (host_) host_->RequestRepaint();

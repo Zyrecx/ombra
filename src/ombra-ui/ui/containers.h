@@ -85,11 +85,10 @@ private:
         float TextHeight(const Sizes& z, float s) const;
     };
     Geometry Layout(float w, const LayoutContext& ctx) const;
-    bool HasPicture() const { return (icon && !icon->bgra.empty()) || glyph != IconType::None; }
+    bool HasPicture() const { return (icon && icon->image) || glyph != IconType::None; }
     Geometry g_;
     D2D1_RECT_F tag_rect_{};  // last Draw's
     bool tag_hovered_ = false;
-    std::shared_ptr<Image> icon_image_;  // `icon`, from the first Draw
 };
 
 // A table of switches in a card (Notifications' events x Popup/Sound): a line above, a caption
@@ -259,7 +258,6 @@ private:
     bool OnHead(D2D1_POINT_2F pt) const;                // the first line, but its switch
     D2D1_RECT_F help_{};   // last Arrange's
     bool head_hovered_ = false;
-    std::shared_ptr<Image> icon_image_;  // `icon`, from the first Draw
 };
 
 // A box and its label, the whole line clickable: a consent the user gives on purpose ("I trust
@@ -504,7 +502,7 @@ private:
     bool HasPicture() const { return picture || !thumb_bgra.empty() || thumb_; }
     static float ChipHeight(const Sizes& z, float s);
     float ExtrasHeight(const Sizes& z, float s) const;  // pixels: chips and note, 0 without them
-    std::shared_ptr<Image> thumb_, icon_image_;  // `thumb_bgra` and `picture_icon`, from the first Draw
+    std::shared_ptr<Image> thumb_;  // `thumb_bgra`, from the first Draw
     D2D1_RECT_F action_rect_{}, hide_rect_{};  // last Draw's; empty when not drawn
 };
 
@@ -686,7 +684,7 @@ public:
     static float EdgeRadius(const Theme& theme, float s) { return theme.size.radius_panel() * s; }
     // The line under the headline as shown: the app first, then the detail if the line is on.
     std::wstring ShownDetail() const;
-    bool HasPicture() const { return picture.picture && !picture.picture->bgra.empty(); }
+    bool HasPicture() const { return picture.picture && picture.picture->image; }
     // The mark's width on the card at 100%: the brand's and a picture's is larger than an icon's disc.
     float GlyphDip(const Theme& theme) const;
 

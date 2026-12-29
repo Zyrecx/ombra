@@ -350,18 +350,14 @@ void PanelView::DrawSolid(Canvas& canvas, const Theme& t, float s, Box& b) const
                      p.A(ColorOf(n.color, t, true)));
             break;
         case Type::kPicture: {
-            if (!b.picture || b.picture->bgra.empty()) break;
+            if (!b.picture || !b.picture->image) break;
             // Whole, in the middle of its place.
-            const Size  size{static_cast<float>(b.picture->w), static_cast<float>(b.picture->h)};
+            const Size  size = b.picture->image->size();
             const float fit = (std::min)(w / size.width, h / size.height);
             const float pw = size.width * fit / 2, ph = size.height * fit / 2;
             const float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
             const Rect  at{cx - pw, cy - ph, cx + pw, cy + ph};
-            const auto  draw = [&] { return b.image && canvas.Draw(*b.image, at, paint::Paint::Cap(at, CornerOf(n, t) * s), 1, Scaling::Smooth); };
-            if (draw()) break;
-            // Not made yet, or its device is gone. `picture` keeps the pixels, so the image needn't.
-            b.image = Image::FromPixels(b.picture->w, b.picture->h, b.picture->bgra, false, false);
-            draw();
+            canvas.Draw(*b.picture->image, at, paint::Paint::Cap(at, CornerOf(n, t) * s), 1, Scaling::Smooth);
             break;
         }
         case Type::kBar: {

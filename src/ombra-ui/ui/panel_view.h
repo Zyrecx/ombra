@@ -60,7 +60,6 @@ private:
         float                                    min_w = 0;     // no narrower than this, or it is drawn over its neighbour
         std::unique_ptr<TextLayout>              text;
         std::shared_ptr<const FileIcon>          picture;
-        std::shared_ptr<Image>                   image;  // `picture` on the graphics device, from the first Draw
         D2D1_RECT_F                              at{};     // its place, from Arrange
         std::vector<Box>                         children;
     };

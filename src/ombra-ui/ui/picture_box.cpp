@@ -26,8 +26,7 @@ void PictureBox::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F
                       float opacity) {
     const Paint p{&canvas, t, s, opacity};
     const float side = box.right - box.left, rad = t.size.radius_control() * s;
-    if (!image_ && picture) image_ = Image::FromPixels(picture->w, picture->h, picture->bgra, false, true);
-    if (image_) {
+    if (picture && picture->image) {
         D2D1_RECT_F at = box;
         float corner = rad;
         if (NeedsTile(picture->luminance, surface)) {
@@ -37,7 +36,7 @@ void PictureBox::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F
             at = D2D1::RectF(box.left + in, box.top + in, box.right - in, box.bottom - in);
             corner = rad * 0.6f;
         }
-        if (canvas.Draw(*image_, at, corner, opacity, Scaling::Smooth)) return;
+        if (canvas.Draw(*picture->image, at, corner, opacity, Scaling::Smooth)) return;
     }
     p.Fill(box, rad, D2D1::ColorF(tint.r, tint.g, tint.b, 0.16f));
     p.Stroke(box, rad, D2D1::ColorF(tint.r, tint.g, tint.b, 0.30f));

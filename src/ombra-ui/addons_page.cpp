@@ -25,7 +25,7 @@ using ombra::JsonValue;
 using ombra::Tr;
 
 FileIcon SampleAddonPicture(const std::wstring& path, UINT px) {
-    FileIcon out{path, px, px, std::vector<uint8_t>(static_cast<size_t>(px) * px * 4)};
+    std::vector<uint8_t> bgra(static_cast<size_t>(px) * px * 4);
     const bool  full = path == L"sample:full";
     const float ink = path == L"sample:white" ? 255.0f : 24.0f, mid = px * 0.5f;
     for (UINT y = 0; y < px; ++y)
@@ -33,15 +33,14 @@ FileIcon SampleAddonPicture(const std::wstring& path, UINT px) {
             const float d = std::hypot(x + 0.5f - mid, y + 0.5f - mid) / mid;  // 1 at the edge's middle
             const auto  disc = [&](float r) { return std::clamp((r - d) * mid + 0.5f, 0.0f, 1.0f); };
             const float a = disc(0.95f) - disc(0.65f) + disc(0.3f), k = static_cast<float>(x + y) / (2 * px);
-            uint8_t*    p = &out.bgra[(static_cast<size_t>(y) * px + x) * 4];
+            uint8_t*    p = &bgra[(static_cast<size_t>(y) * px + x) * 4];
             for (int c = 0; c < 3; ++c) {
                 const float under = full ? std::array{230.0f - 90 * k, 70.0f + 60 * k, 60.0f + 180 * k}[c] : 0.0f;
                 p[c] = static_cast<uint8_t>(under * (1 - a) + (full ? 255.0f : ink) * a);
             }
             p[3] = full ? 255 : static_cast<uint8_t>(255 * a);
         }
-    out.luminance = PictureLuminance(out.bgra);
-    return out;
+    return FileIcon(path, px, px, std::move(bgra));
 }
 
 namespace {

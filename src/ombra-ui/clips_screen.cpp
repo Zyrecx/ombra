@@ -644,7 +644,7 @@ std::wstring AddonWhy(const std::string& state) {
 
 std::shared_ptr<const FileIcon> ClipsScreen::AddonImage(const ClipAddonActions& a) const {
     const auto it = addon_pictures_.find(a.icon);
-    return it != addon_pictures_.end() && it->second.image && !it->second.image->bgra.empty() ? it->second.image : nullptr;
+    return it != addon_pictures_.end() && it->second.image && it->second.image->image ? it->second.image : nullptr;
 }
 
 bool ClipsScreen::CanStart(const ClipAddonActions& a) const {

@@ -3284,9 +3284,9 @@ TEST_CASE("panel view: a picture is whole in its place, a missing one leaves it 
     HeadlessDraw h(300, 100);
     REQUIRE(h.ok);
     const std::string json = R"({"panel":"p","pad":0,"radius":0,"background":"#0000ff","layout":{"picture":"a.png","width":60,"height":20}})";
-    const auto red = std::make_shared<FileIcon>();
-    red->w = red->h = 2;
-    for (int i = 0; i < 4; ++i) red->bgra.insert(red->bgra.end(), {0, 0, 255, 255});
+    std::vector<uint8_t> pixels;
+    for (int i = 0; i < 4; ++i) pixels.insert(pixels.end(), {0, 0, 255, 255});
+    const auto red = std::make_shared<const FileIcon>(L"a.png", 2, 2, std::move(pixels));
     const auto with = MakePanel(json, [&](const std::string& path) { return path == "a.png" ? red : nullptr; });
     DrawPanel(h, *with);
     Near(h.Pixel(30, 10), 1, 0, 0);
@@ -4740,7 +4740,7 @@ TEST_CASE("ui: an add-on's picture takes the save mark's place on its toast, one
     REQUIRE(ombra_ui::ToastCardFor(L"addon_failed", p, &card));
     const float plain = card.GlyphDip(t);
     CHECK(plain == t.size.control());
-    card.picture.picture = std::make_shared<const FileIcon>(FileIcon{L"gone.png"});
+    card.picture.picture = std::make_shared<const FileIcon>(FileIcon{L"gone.png", 0, 0, {}});
     CHECK(card.GlyphDip(t) == plain);
     card.picture.picture = std::make_shared<const FileIcon>(FileIcon{L"blur.png", 1, 1, {0, 0, 0, 255}});
     brand.brand = true;
@@ -7321,26 +7321,34 @@ TEST_CASE("ui: an app icon loads from an exe, a missing file gives none, a big i
     wchar_t win[MAX_PATH]{};
     REQUIRE(GetWindowsDirectoryW(win, MAX_PATH) > 0);
     const FileIcon exe = LoadFileIcon(std::wstring(win) + L"\\explorer.exe", 28);
-    CHECK(exe.w == 28);
-    CHECK(exe.h == 28);
-    REQUIRE(exe.bgra.size() == 28u * 28u * 4u);
+    REQUIRE(exe.image);
+    CHECK(exe.image->size().width == 28);
+    CHECK(exe.image->size().height == 28);
     // An icon has transparent corners and opaque pixels: not an all-black or all-clear square.
+    HeadlessDraw h(28, 28);
+    REQUIRE(h.ok);
+    struct Plain {
+        Image& image;
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Draw(image, {0, 0, 28, 28}); }
+    } plain{*exe.image};
+    h.Draw(plain);
     bool clear = false, opaque = false;
-    for (size_t i = 3; i < exe.bgra.size(); i += 4) {
-        clear = clear || exe.bgra[i] == 0;
-        opaque = opaque || exe.bgra[i] == 255;
-    }
+    for (UINT y = 0; y < 28; ++y)
+        for (UINT x = 0; x < 28; ++x) {
+            clear = clear || h.Pixel(x, y).a == 0;
+            opaque = opaque || h.Pixel(x, y).a == 1;
+        }
     CHECK(clear);
     CHECK(opaque);
-    CHECK(LoadFileIcon(std::wstring(win) + L"\\no-such-program.exe", 28).bgra.empty());
-    CHECK(LoadFileIcon(L"", 28).bgra.empty());
+    CHECK(LoadFileIcon(std::wstring(win) + L"\\no-such-program.exe", 28).image == nullptr);
+    CHECK(LoadFileIcon(L"", 28).image == nullptr);
     // Any image WIC reads works too (Steam's cached icons are .jpg); one bigger than asked is
     // scaled down to fit, keeping its shape.
     const std::wstring wallpaper = std::wstring(win) + L"\\Web\\Wallpaper\\Windows\\img0.jpg";
     if (GetFileAttributesW(wallpaper.c_str()) != INVALID_FILE_ATTRIBUTES) {
         const FileIcon jpg = LoadFileIcon(wallpaper, 28);
-        CHECK((std::max)(jpg.w, jpg.h) == 28);
-        CHECK(jpg.bgra.size() == static_cast<size_t>(jpg.w) * jpg.h * 4);
+        REQUIRE(jpg.image);
+        CHECK((std::max)(jpg.image->size().width, jpg.image->size().height) == 28);
     }
 }
 
@@ -7377,11 +7385,11 @@ TEST_CASE("ui: Games rows draw the scan's icon or the exe's own; a file without 
     const GameRow* apex = FindGameRow(screen.GameRowsForTest(), L"Apex Legends");
     REQUIRE(apex);
     REQUIRE(apex->icon);
-    CHECK(apex->icon->w == 28);
-    CHECK_FALSE(apex->icon->bgra.empty());
+    REQUIRE(apex->icon->image);
+    CHECK(apex->icon->image->size().width == 28);
     const GameRow* renderer = FindGameRow(screen.GameRowsForTest(), L"renderer.exe");
     REQUIRE(renderer);
-    CHECK((!renderer->icon || renderer->icon->bgra.empty()));  // the file isn't there: controller
+    CHECK((!renderer->icon || !renderer->icon->image));  // the file isn't there: controller
     const GameRow* discord = FindGameRow(screen.GameRowsForTest(), L"Discord");
     REQUIRE(discord);
     CHECK_FALSE(discord->icon);
@@ -10777,7 +10785,7 @@ TEST_CASE("ui: an add-on's picture is loaded once, and again when its file chang
     CHECK_FALSE(picture(L"A"));
     host.pending_file_icons[0]();
     REQUIRE(picture(L"A"));
-    CHECK_FALSE(picture(L"A")->bgra.empty());
+    CHECK(picture(L"A")->image);
     CHECK_FALSE(picture(L"B"));
 
     apply(1);

@@ -231,16 +231,13 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
         const float box = z.app_icon() * s;
         const float text_x = g_.text_x - (mark != IconType::None ? MarkWidth(z, s) : 0.0f);
         const float cx = r.left + text_x - z.space_md() * s - box * 0.5f, cy = Cy(r);
-        if (icon && !icon->bgra.empty()) {
-            if (!icon_image_) icon_image_ = Image::FromPixels(icon->w, icon->h, icon->bgra, false, true);
-            if (icon_image_) {
-                // Aspect-fit. Steam's cached icons are 32 px, drawn larger above 100%: Smooth keeps
-                // that soft rather than blocky.
-                const Size bs = icon_image_->size();
-                const float k = (std::min)(box / bs.width, box / bs.height), hw = bs.width * k * 0.5f, hh = bs.height * k * 0.5f;
-                canvas.Draw(*icon_image_, D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh), 0,
-                            p.op * (faded ? 0.35f : 1.0f), Scaling::Smooth);
-            }
+        if (icon && icon->image) {
+            // Aspect-fit. Steam's cached icons are 32 px, drawn larger above 100%: Smooth keeps
+            // that soft rather than blocky.
+            const Size bs = icon->image->size();
+            const float k = (std::min)(box / bs.width, box / bs.height), hw = bs.width * k * 0.5f, hh = bs.height * k * 0.5f;
+            canvas.Draw(*icon->image, D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh), 0,
+                        p.op * (faded ? 0.35f : 1.0f), Scaling::Smooth);
         } else {
             DrawIcon(canvas, t, glyph, cx, cy, box * 0.6f, p.A(faded ? c.text_off : c.text2));
         }
@@ -1217,15 +1214,13 @@ void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
     const float pad = z.card_padding() * s, head_h = GameHeadHeight(z, s), cy = bounds.top + head_h * 0.5f;
     const float ib = z.control_lg() * s, rad = z.radius_control() * s;
     const auto box = D2D1::RectF(bounds.left + pad, cy - ib * 0.5f, bounds.left + pad + ib, cy + ib * 0.5f);
-    if (icon && !icon->bgra.empty() && !icon_image_)
-        icon_image_ = Image::FromPixels(icon->w, icon->h, icon->bgra, false, true);
     bool drawn = false;
-    if (icon_image_) {
+    if (icon && icon->image) {
         // Aspect-fit, with the corners of the add-on's own picture above it.
-        const Size bs = icon_image_->size();
+        const Size bs = icon->image->size();
         const float k = (std::min)(ib / bs.width, ib / bs.height), w = bs.width * k, h = bs.height * k;
         const float x = box.left + (ib - w) * 0.5f, y = box.top + (ib - h) * 0.5f;
-        drawn = canvas.Draw(*icon_image_, D2D1::RectF(x, y, x + w, y + h), rad, running ? 1.0f : 0.4f, Scaling::Smooth);
+        drawn = canvas.Draw(*icon->image, D2D1::RectF(x, y, x + w, y + h), rad, running ? 1.0f : 0.4f, Scaling::Smooth);
     }
     if (!drawn) {
         p.Fill(box, rad, c.HoverLayer());
@@ -1352,10 +1347,8 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         if (!drawn && picture_glyph != IconType::None) {
             if (!dimmed) q.Fill(box, ir, c.accent_soft);
             const float side = bh * 0.4f, h = side / 2;
-            if (picture_icon && !picture_icon->bgra.empty() && !icon_image_)
-                icon_image_ = Image::FromPixels(picture_icon->w, picture_icon->h, picture_icon->bgra, false, true);
-            if (!icon_image_ ||
-                !canvas.Draw(*icon_image_, D2D1::RectF(cx - h, cy - h, cx + h, cy + h), 0, q.op, Scaling::Smooth))
+            if (!picture_icon || !picture_icon->image ||
+                !canvas.Draw(*picture_icon->image, D2D1::RectF(cx - h, cy - h, cx + h, cy + h), 0, q.op, Scaling::Smooth))
                 DrawIcon(canvas, t, picture_glyph, cx, cy, side, q.A(dimmed ? c.text3 : c.text));
         } else if (!drawn) {
             DrawIcon(canvas, t, IconType::Camera, cx, cy, bh * 0.16f, q.A(c.text3));
