@@ -27,7 +27,8 @@
 //   click T | rclick T | hover T | drag T T2|dx,dy [hold] | release | scroll T NOTCHES | key [ctrl+|alt+|shift+]NAME
 //     (NAME: any case; a letter, f1-f12, esc, enter, tab, space, arrows, home, end, pageup, comma, period,
 //     apps (the menu key), ...; rclick presses and releases, so its release opens a context menu)
-//     (key esc closes an open menu, popup or dialog; with none open it leaves the screen)
+//     (key esc closes an open menu, popup or dialog; with none open it leaves the screen; if that closes
+//     the overlay, commands left in a script file are a failure)
 //     ("hold" keeps the button down so a snap shows the drag in progress; release lets go there)
 //     (scroll: positive NOTCHES scroll down, negative up)
 //   type "text" | retype "text" (empties the focused field first) | wait MS | waitfor "text" [MS]
@@ -272,6 +273,13 @@ public:
             std::fflush(stdout);
             if (!host_.HeadlessOpen()) {
                 std::printf("  overlay closed (Esc or close); stopping\n");
+                // Checks that never ran must not pass. Only for a file: stdin may still be open.
+                while (in == &file && std::getline(file, line)) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    if (Words(line).empty()) continue;
+                    Fail(("the overlay closed before: " + line).c_str());
+                    break;
+                }
                 break;
             }
         }
