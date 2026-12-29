@@ -2957,7 +2957,6 @@ int PanelPositionControl::ZoneAt(D2D1_POINT_2F pt) const {
 }
 
 void PanelPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -2968,14 +2967,6 @@ void PanelPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
     p.Stroke(sr, rad, screen_frame ? c.text2 : c.line_strong, screen_frame ? 3.0f : 1.0f);
 
     // The other slots: dashed outlines like a DropSlot; the hovered one takes the accent tint.
-    ComPtr<ID2D1Factory> factory;
-    dc->GetFactory(&factory);
-    ComPtr<ID2D1StrokeStyle> dash;
-    const float dashes[] = {4.0f, 3.0f};
-    if (factory)
-        factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
-                                                               D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_CUSTOM),
-                                   dashes, 2, &dash);
     const float r = t.size.radius_inner() * s, i = 0.5f * s;
     for (int k = 0; k < static_cast<int>(options.size()); ++k) {
         if (k == selected) continue;
@@ -2983,8 +2974,7 @@ void PanelPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
         const float hov = ItemHover(k, hovered_index);
         if (hov > 0.0f) p.Fill(slot, r, Faded(pressed && k == hovered_index ? c.accent_line : c.accent_soft, hov));
         const auto in = D2D1::RectF(slot.left + i, slot.top + i, slot.right - i, slot.bottom - i);
-        dc->DrawRoundedRectangle(D2D1::RoundedRect(in, r - i, r - i), p.B(Mix(c.line_strong, c.accent, hov)).Get(), 1.0f * s,
-                                 hov > 0.5f ? nullptr : dash.Get());
+        canvas.Stroke(in, r - i, p.A(Mix(c.line_strong, c.accent, hov)), 1.0f * s, hov <= 0.5f);
     }
     if (selected >= 0 && selected < static_cast<int>(options.size())) {
         const std::wstring& pos = options[selected];
@@ -2997,7 +2987,7 @@ void PanelPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
         else if (rail_position == L"top") rail.bottom = rail.top + band;
         else if (rail_position == L"bottom") rail.top = rail.bottom - band;
         else rail.right = rail.left + band;
-        dc->FillRectangle(rail, p.B(Faded(c.on_accent, 0.35f)).Get());
+        p.Fill(rail, 0, Faded(c.on_accent, 0.35f));
     }
     if (focus_visible) p.Focus(sr, rad);
 }
