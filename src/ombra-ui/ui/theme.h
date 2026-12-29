@@ -251,7 +251,8 @@ struct Theme {
     // use per icon by canvas_d2d.cpp's GetOrCreateSvgIcon, not eagerly here.
     mutable ComPtr<ID2D1DeviceContext5> svg_ctx5;         // QI'd once from whatever dc first draws an icon
     mutable std::vector<ComPtr<ID2D1SvgDocument>> svg_icon_cache;  // indexed by IconType; empty slot = not loaded yet / fell back
-    void ResetIconCache() const { svg_ctx5.Reset(); svg_icon_cache.clear(); }
+    // Documents first: the context may hold the last reference to their device, and they need it to go.
+    void ResetIconCache() const { svg_icon_cache.clear(); svg_ctx5.Reset(); }
 
 private:
     void RefreshRoles();  // `color` from mode + palette + accent
