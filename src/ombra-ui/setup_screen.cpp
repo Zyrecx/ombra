@@ -525,8 +525,8 @@ void SetupScreen::DrawHeader() {
         if (done) {
             p.Check(mid.left, mid.top, c.on_accent);
         } else {
-            auto brush = p.B(here ? c.on_accent : c.text2);
-            DrawIcon(dc_, *theme_, icons[i], mid.left, mid.top, 15 * s_, brush.Get());
+            const Color ink = p.A(here ? c.on_accent : c.text2);
+            DrawIcon(*canvas_, *theme_, icons[i], mid.left, mid.top, 15 * s_, ink);
         }
         p.Text(names[i], TypeRole::Label, R(x + 2 * r + pad, y, label_w[i], 2 * r), here ? c.text : c.text3);
         // A finished step can be gone back to from the header too.
@@ -561,8 +561,7 @@ void SetupScreen::DrawDisc(float cx, float cy, float r, IconType icon, bool acce
     const paint::Paint p{canvas_, *theme_, s_};
     const auto mid = R(cx, cy, 0, 0);
     p.Circle(mid.left, mid.top, r * s_, accent ? theme_->color.accent_soft : theme_->color.raised);
-    auto brush = p.B(accent ? theme_->color.accent_text : theme_->color.text);
-    DrawIcon(dc_, *theme_, icon, mid.left, mid.top, r * s_, brush.Get());
+    DrawIcon(*canvas_, *theme_, icon, mid.left, mid.top, r * s_, p.A(accent ? theme_->color.accent_text : theme_->color.text));
 }
 
 // An icon, a value and one short description; a click opens its controls under it.
@@ -706,11 +705,10 @@ void SetupScreen::DrawLane(float x, float y, float w, float h, std::vector<IconT
     p.Fill(box, theme_->size.radius_inner() * s_, selected ? c.accent_soft : c.HoverLayer(1.0f));
     p.Stroke(box, theme_->size.radius_inner() * s_, selected ? c.accent_line : c.line);
     const auto ink = selected ? c.accent_text : c.text2;
-    auto brush = p.B(ink);
     float ix = x + 8;
     for (IconType icon : icons) {
         const auto mid = R(ix + 7, y + h * 0.5f, 0, 0);
-        DrawIcon(dc_, *theme_, icon, mid.left, mid.top, 14 * s_, brush.Get());
+        DrawIcon(*canvas_, *theme_, icon, mid.left, mid.top, 14 * s_, p.A(ink));
         ix += 18;
     }
     const float tw = p.TextW(name, TypeRole::Caption) / s_ + 1;
@@ -780,9 +778,8 @@ void SetupScreen::DrawKeysFoot() {
     const float by = (bounds_.bottom - bounds_.top) / s_ - 24 - ch;
     float kx = 24;
     const auto piece = [&](IconType icon, const std::wstring& text, const std::string& name, std::string* spec, const std::string* other) {
-        auto brush = p.B(theme_->color.text2);
         const auto mid = R(kx + 7, by + ch * 0.5f, 0, 0);
-        DrawIcon(dc_, *theme_, icon, mid.left, mid.top, 14 * s_, brush.Get());
+        DrawIcon(*canvas_, *theme_, icon, mid.left, mid.top, 14 * s_, p.A(theme_->color.text2));
         kx += 20;
         const float w = p.TextW(text, TypeRole::Body) / s_ + 1;
         p.Text(text, TypeRole::Body, R(kx, by, w, ch), theme_->color.text2);
@@ -1042,9 +1039,8 @@ void SetupScreen::DrawFolderWarn(float x, float y, float w) {
     const float r = theme_->size.radius_control() * s_;
     p.Fill(box, r, paint::Faded(c.warning, 0.10f));
     p.Stroke(box, r, paint::Faded(c.warning, 0.35f));
-    auto warn = p.B(c.warning);
     const auto mid = R(x + kWarnPad + ic * 0.5f, y + kWarnPad + lh_label * 0.5f, 0, 0);
-    DrawIcon(dc_, *theme_, IconType::Alert, mid.left, mid.top, ic * s_, warn.Get());
+    DrawIcon(*canvas_, *theme_, IconType::Alert, mid.left, mid.top, ic * s_, p.A(c.warning));
     const float tx = x + kWarnPad + ic + gap;
     float tw = w - kWarnPad - ic - gap - kWarnPad;
     const TextOpts one_line{TextAlign::Leading, false, true};

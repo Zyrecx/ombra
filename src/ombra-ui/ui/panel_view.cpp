@@ -358,7 +358,7 @@ void PanelView::DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b
     const float text = (std::min)(std::ceil(m.widthIncludingTrailingWhitespace), room);
     if (b.text) b.text->SetMaxWidth(text);  // the rest ends in "..."
     const float left = (b.at.left + b.at.right - icon - gap - text) / 2, middle = (b.at.top + b.at.bottom) / 2;
-    if (icon > 0) DrawIcon(dc, t, PanelIcon(n.icon), left + icon / 2, middle, icon, p.B(ink).Get());
+    if (icon > 0) DrawIcon(canvas, t, PanelIcon(n.icon), left + icon / 2, middle, icon, p.A(ink));
     if (!b.text) return;
     if (g_draw_probe) g_draw_probe->Note(dc, ombra::WideFromUtf8(n.text), b.at);
     dc->DrawTextLayout(D2D1::Point2F(std::round(left + icon + gap), std::round(middle - std::ceil(m.height) / 2)), b.text.Get(), p.B(ink).Get(),
@@ -399,8 +399,8 @@ void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
             break;
         }
         case Type::kIcon:
-            DrawIcon(dc, t, PanelIcon(n.icon), (r.left + r.right) / 2, (r.top + r.bottom) / 2, static_cast<float>(n.size) * s,
-                     p.B(ColorOf(n.color, t, true)).Get());
+            DrawIcon(canvas, t, PanelIcon(n.icon), (r.left + r.right) / 2, (r.top + r.bottom) / 2, static_cast<float>(n.size) * s,
+                     p.A(ColorOf(n.color, t, true)));
             break;
         case Type::kPicture: {
             if (!b.picture || b.picture->bgra.empty()) break;

@@ -107,7 +107,6 @@ D2D1_SIZE_F ButtonControl::Measure(const LayoutConstraints&, const LayoutContext
 }
 
 void ButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -135,12 +134,12 @@ void ButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
         const float in = trim ? t.size.space_sm() * s : 0.0f;
         p.Text(label, TypeRole::Label, D2D1::RectF(r.left + in, r.top, r.right - in, r.bottom), ink, {TextAlign::Center, false, trim});
     } else if (label.empty()) {
-        DrawIcon(dc, t, icon, (r.left + r.right) * 0.5f, Cy(r), t.size.icon() * s, p.B(ink).Get());
+        DrawIcon(canvas, t, icon, (r.left + r.right) * 0.5f, Cy(r), t.size.icon() * s, p.A(ink));
     } else {
         // Icon and label centred as one group.
         const float iw = t.size.icon() * s, gap = t.size.space_sm() * s;
         const float x = (r.left + r.right - (iw + gap + p.TextW(label, TypeRole::Label))) * 0.5f;
-        DrawIcon(dc, t, icon, x + iw * 0.5f, Cy(r), iw, p.B(ink).Get());
+        DrawIcon(canvas, t, icon, x + iw * 0.5f, Cy(r), iw, p.A(ink));
         p.Text(label, TypeRole::Label, D2D1::RectF(x + iw + gap, r.top, r.right, r.bottom), ink);
     }
     if (focus_visible) p.Focus(r, rad);
@@ -192,7 +191,7 @@ void SplitButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const float iw = icon == IconType::None ? 0.0f : t.size.icon() * s;
     const float gap = icon == IconType::None ? 0.0f : t.size.space_sm() * s;
     const float x = (r.left + sx - (iw + gap + p.TextW(label, TypeRole::Label))) * 0.5f;
-    if (icon != IconType::None) DrawIcon(dc, t, icon, x + iw * 0.5f, Cy(r), iw, p.B(c.text).Get());
+    if (icon != IconType::None) DrawIcon(canvas, t, icon, x + iw * 0.5f, Cy(r), iw, p.A(c.text));
     p.Text(label, TypeRole::Label, D2D1::RectF(x + iw + gap, r.top, sx, r.bottom), c.text);
     p.Chevron((sx + r.right) * 0.5f, Cy(r), open, c.text);
     if (focus_visible) p.Focus(r, rad);
@@ -233,7 +232,6 @@ D2D1_SIZE_F IconButtonControl::Measure(const LayoutConstraints&, const LayoutCon
 }
 
 void IconButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -261,13 +259,13 @@ void IconButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
             p.Line(cx, cy - u, cx, cy + u, ink);
             break;
         case Glyph::Reset:
-            DrawIcon(dc, t, IconType::Replay, cx, cy, t.size.icon() * s, p.B(ink).Get());
+            DrawIcon(canvas, t, IconType::Replay, cx, cy, t.size.icon() * s, p.A(ink));
             break;
         case Glyph::Icon: {
             const float d = t.size.icon() * s, gap = t.size.space_xs() * s;
             const float text = label.empty() ? 0.0f : p.TextW(label, TypeRole::Body) + 1.0f;
             const float x = label.empty() ? cx : cx - (gap + text) * 0.5f;
-            DrawIcon(dc, t, icon, x, cy, d, p.B(ink).Get());
+            DrawIcon(canvas, t, icon, x, cy, d, p.A(ink));
             if (!label.empty()) p.Text(label, TypeRole::Body, D2D1::RectF(x + d * 0.5f + gap, r.top, x + d * 0.5f + gap + text, r.bottom), ink);
             break;
         }
@@ -376,7 +374,6 @@ D2D1_SIZE_F ToggleChipControl::Measure(const LayoutConstraints&, const LayoutCon
 }
 
 void ToggleChipControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -391,7 +388,7 @@ void ToggleChipControl::Draw(Canvas& canvas, const Theme& t, float s) {
         ink = c.accent_text;
     }
     p.Fill(r, rad, layer);
-    DrawIcon(dc, t, on ? icon : off_icon, ix + iw * 0.5f, Cy(r), iw, p.B(ink).Get());
+    DrawIcon(canvas, t, on ? icon : off_icon, ix + iw * 0.5f, Cy(r), iw, p.A(ink));
     p.Text(label, TypeRole::Body, D2D1::RectF(ix + iw + z.space_xs() * s, r.top, r.right, r.bottom), ink);
     if (focus_visible) p.Focus(r, rad);
 }
@@ -434,7 +431,6 @@ bool VolumeControl::HitTest(D2D1_POINT_2F pt) const {
 }
 
 void VolumeControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     Measure({}, LayoutContext{s, &t});
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
@@ -443,8 +439,8 @@ void VolumeControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const float rad = t.size.radius_control() * s;
     const float hv = Hover();
     p.Fill(sp, rad, pressed && !dragging_ ? c.PressedLayer() : c.HoverLayer(hv));
-    DrawIcon(dc, t, muted ? IconType::VolumeOff : IconType::Volume, (sp.left + sp.right) * 0.5f, Cy(sp), t.size.icon() * s,
-             p.B(Mix(c.text2, c.text, hv)).Get());
+    DrawIcon(canvas, t, muted ? IconType::VolumeOff : IconType::Volume, (sp.left + sp.right) * 0.5f, Cy(sp), t.size.icon() * s,
+             p.A(Mix(c.text2, c.text, hv)));
     if (focus_visible) p.Focus(sp, rad);
     if (!Shown() || !enabled) return;
 
@@ -1027,7 +1023,7 @@ void MenuPopup::Draw(Canvas& canvas, const Theme& t, float s) {
         }
         float x = item.left + inset, right = item.right - inset;
         if (icons_) {
-            if (r.icon != IconType::None) DrawIcon(dc, t, r.icon, x + ic * 0.5f, Cy(item), ic, p.B(icon_ink).Get());
+            if (r.icon != IconType::None) DrawIcon(canvas, t, r.icon, x + ic * 0.5f, Cy(item), ic, p.A(icon_ink));
             x += ic + inset;
         }
         if (!r.children.empty()) {  // a chevron pointing right, glyph-wide
@@ -1366,7 +1362,6 @@ D2D1_SIZE_F LinkControl::Measure(const LayoutConstraints&, const LayoutContext& 
 }
 
 void LinkControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -1377,7 +1372,7 @@ void LinkControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const float cy = Cy(bounds);
     float x = bounds.left + t.size.space_sm() * s;
     if (icon != IconType::None) {
-        DrawIcon(dc, t, icon, x + t.size.icon() * s * 0.5f, cy, t.size.icon() * s, p.B(ink).Get());
+        DrawIcon(canvas, t, icon, x + t.size.icon() * s * 0.5f, cy, t.size.icon() * s, p.A(ink));
         x += (t.size.icon() + t.size.space_xs()) * s;
     }
     const float tw = p.TextW(label, TypeRole::Body);
@@ -1978,7 +1973,6 @@ D2D1_SIZE_F PathControl::Measure(const LayoutConstraints&, const LayoutContext& 
 }
 
 void PathControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -1994,9 +1988,8 @@ void PathControl::Draw(Canvas& canvas, const Theme& t, float s) {
     p.Fill(b, (std::max)(0.0f, rad - inset), pressed && browse_hovered ? c.PressedLayer() : c.HoverLayer(Hover(browse_hovered)));
     p.Bar(b.left, r, c.line);
     p.Text(browse, TypeRole::Label, b, c.text, {TextAlign::Center});
-    ComPtr<ID2D1SolidColorBrush> icon = p.B(c.text2);
     const float is = z.icon() * s;
-    DrawIcon(dc, t, IconType::Folder, r.left + px + is * 0.5f, Cy(r), is, icon.Get());
+    DrawIcon(canvas, t, IconType::Folder, r.left + px + is * 0.5f, Cy(r), is, p.A(c.text2));
     const auto text_box = D2D1::RectF(r.left + px + is + z.space_sm() * s, r.top, b.left - z.space_sm() * s, r.bottom);
     // Too long: shortened, the whole path in the tooltip.
     const float room = text_box.right - text_box.left;

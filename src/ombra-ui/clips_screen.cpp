@@ -2429,7 +2429,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
         if (clips_.empty() && !loading_) {
             const float cy = paint::Cy(grid_rect_);
             const float icon = z.space_xxl() * s;
-            DrawIcon(dc, theme, IconType::Film, (bounds_.left + bounds_.right) * 0.5f, cy - icon, icon, p.B(c.text3).Get());
+            DrawIcon(canvas, theme, IconType::Film, (bounds_.left + bounds_.right) * 0.5f, cy - icon, icon, p.A(c.text3));
             const float lb = LineHeight(TypeRole::Label) * s;
             p.Text(Tr(L"No clips yet"), TypeRole::Label, D2D1::RectF(bounds_.left, cy, bounds_.right, cy + lb), c.text, {TextAlign::Center});
             p.Text(Tr(L"Saved replays show up here."), TypeRole::Caption,
@@ -2483,7 +2483,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
                 dc->DrawBitmap(clip.thumb.Get(), dst, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
                 dc->PopLayer();
             } else if (!RunOn(clip.path)) {  // a run's text takes the middle
-                DrawIcon(dc, theme, IconType::Film, (thumb.left + thumb.right) * 0.5f, paint::Cy(thumb), z.space_xl() * s, p.B(c.text3).Get());
+                DrawIcon(canvas, theme, IconType::Film, (thumb.left + thumb.right) * 0.5f, paint::Cy(thumb), z.space_xl() * s, p.A(c.text3));
             }
             if (const ClipAddonRun* run = RunOn(clip.path)) {
                 DrawRun(canvas, theme, thumb, *run, static_cast<size_t>(run - runs_.data()));
@@ -2702,7 +2702,7 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
         p.Fill(box, br, c.card);
         if (restore_hover_ == static_cast<int>(restore_btns_.size())) p.Fill(box, br, c.HoverLayer());
         p.Stroke(box, br, c.line_strong);
-        DrawIcon(dc, theme, IconType::Replay, x + pad + icon * 0.5f, paint::Cy(box), icon, p.B(c.text).Get());
+        DrawIcon(canvas, theme, IconType::Replay, x + pad + icon * 0.5f, paint::Cy(box), icon, p.A(c.text));
         p.Text(restore, TypeRole::Body, D2D1::RectF(x + pad + icon + xs, box.top, box.right, box.bottom), c.text);
         restore_btns_.push_back({box, part});
     }
@@ -2894,7 +2894,6 @@ std::vector<ClipsScreen::MarkerGroup> ClipsScreen::GroupMarkers(float min_gap) c
 }
 
 void ClipsScreen::DrawMarkers(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& track) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const ClipEntry& clip = clips_[selected_];
     // Rebuilt each draw: the clip's markers can be replaced (a save over it) between draws.
     marker_groups_.clear();
@@ -2936,7 +2935,7 @@ void ClipsScreen::DrawMarkers(Canvas& canvas, const Theme& theme, const D2D1_REC
         const float pad = z.space_xxs() * s;
         g.icon = D2D1::RectF(g.x - size * 0.5f - pad, cy - half_h - pad, right + pad, cy + half_h + pad);
         if (static_cast<int>(gi) == marker_hover_) p.Fill(g.icon, z.radius_control() * s, c.HoverLayer());
-        DrawIcon(dc, theme, MarkerIcon(m), g.x, cy, size, p.B(col).Get());
+        DrawIcon(canvas, theme, MarkerIcon(m), g.x, cy, size, p.A(col));
         if (!n.empty())
             p.Text(n, TypeRole::Caption, D2D1::RectF(x0, cy - lh * 0.5f, x0 + p.TextW(n, TypeRole::Caption) + 1.0f, cy + lh * 0.5f), c.text3);
     }

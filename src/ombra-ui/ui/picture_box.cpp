@@ -42,7 +42,7 @@ void PictureBox::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F
     if (!brush) {
         p.Fill(box, rad, D2D1::ColorF(tint.r, tint.g, tint.b, 0.16f));
         p.Stroke(box, rad, D2D1::ColorF(tint.r, tint.g, tint.b, 0.30f));
-        DrawIcon(dc, t, glyph, (box.left + box.right) * 0.5f, (box.top + box.bottom) * 0.5f, side * 0.5f, p.B(tint).Get());
+        DrawIcon(canvas, t, glyph, (box.left + box.right) * 0.5f, (box.top + box.bottom) * 0.5f, side * 0.5f, p.A(tint));
         return;
     }
     D2D1_RECT_F at = box;

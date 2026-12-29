@@ -3314,16 +3314,13 @@ TEST_CASE("panel view: a picture is whole in its place, a missing one leaves it 
     Near(h.Pixel(30, 10), 0, 0, 1);
 }
 
-TEST_CASE("ui: an icon is as see-through as the brush it is drawn with") {
+TEST_CASE("ui: an icon is as see-through as the colour it is drawn with") {
     HeadlessDraw d(48, 48);
     REQUIRE(d.ok);
     struct Icon {
         float alpha;
         void Draw(Canvas& canvas, const Theme& t, float) {
-            ID2D1DeviceContext* const dc = canvas.native();
-            Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> b;
-            dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, alpha), &b);
-            DrawIcon(dc, t, IconType::Kill, 24, 24, 48, b.Get());
+            DrawIcon(canvas, t, IconType::Kill, 24, 24, 48, D2D1::ColorF(1, 1, 1, alpha));
         }
     };
     // The strongest pixel on the row through the middle, where the ring and its ticks cross.
@@ -3345,12 +3342,10 @@ TEST_CASE("ui: every icon draws") {
     struct Icon {
         IconType type;
         void Draw(Canvas& canvas, const Theme& t, float) {
-            Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> b;
-            canvas.native()->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), &b);
-            DrawIcon(canvas.native(), t, type, 24, 24, 48, b.Get());
+            DrawIcon(canvas, t, type, 24, 24, 48, D2D1::ColorF(1, 1, 1));
         }
     };
-    for (int i = 1; i <= static_cast<int>(IconType::Redo); ++i) {
+    for (int i = 1; i < static_cast<int>(IconType::Count); ++i) {
         CAPTURE(i);
         Icon icon{static_cast<IconType>(i)};
         d.Draw(icon);

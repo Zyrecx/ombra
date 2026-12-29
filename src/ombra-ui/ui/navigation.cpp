@@ -78,7 +78,6 @@ int NavRail::ItemAt(D2D1_POINT_2F pt) const {
 }
 
 void NavRail::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -97,7 +96,7 @@ void NavRail::Draw(Canvas& canvas, const Theme& t, float s) {
         const float prad = t.size.radius_full(ph, s);
         if (sel) p.Fill(pill, prad, c.accent_soft);
         p.Fill(pill, prad, c.HoverLayer(hv));
-        DrawIcon(dc, t, items[i].icon, (r.left + r.right) * 0.5f, iy, ic, p.B(ink).Get());
+        DrawIcon(canvas, t, items[i].icon, (r.left + r.right) * 0.5f, iy, ic, p.A(ink));
         const float ly = iy + ic * 0.5f + z.space_sm() * s;
         p.Text(items[i].label, sel ? TypeRole::Label : TypeRole::Caption, D2D1::RectF(r.left, ly, r.right, ly + label_h), ink,
                {TextAlign::Center, false, true});

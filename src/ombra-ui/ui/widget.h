@@ -82,6 +82,7 @@ enum class IconType {
     Forward,   // Clips player: next clip (Back is the previous one)
     Undo,      // Clips player: the last edit
     Redo,
+    Count
 };
 // Mirrors ombra::ApplyTier (config.h) without pulling the engine header into the UI layer --
 // screens.cpp maps the schema's "apply" string onto this.
@@ -92,8 +93,8 @@ enum class ApplyKind {
 };
 
 // `dot_color` is for the dot in Replay and Record; null gives it the icon's own.
-void DrawIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy, float size,
-             ID2D1Brush* brush, const D2D1_COLOR_F* dot_color = nullptr);
+void DrawIcon(Canvas& canvas, const Theme& theme, IconType icon, float cx, float cy, float size,
+              const Color& c, const Color* dot_color = nullptr);
 // "640 MB", "1.25 GB", "214.3 GB": the Memory card's and the disk buffer's sizes.
 std::wstring FormatMemory(double bytes);
 // "Today 23:29", "Yesterday 21:17", "Oct 12 21:17", "Oct 12 2025" for another year; local time.

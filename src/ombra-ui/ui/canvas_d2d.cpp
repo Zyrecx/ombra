@@ -130,7 +130,12 @@ ID2D1SvgDocument* GetOrCreateSvgIcon(ID2D1DeviceContext* dc, const Theme& theme,
 
     if (!theme.svg_ctx5) {
         dc->QueryInterface(IID_PPV_ARGS(&theme.svg_ctx5));
-        if (!theme.svg_ctx5) return nullptr;
+        if (!theme.svg_ctx5) {
+            static bool logged = false;
+            if (!logged) ombra::Log::Warn("GetOrCreateSvgIcon: no ID2D1DeviceContext5, icons stay blank");
+            logged = true;
+            return nullptr;
+        }
     }
     if (static_cast<size_t>(idx) >= theme.svg_icon_cache.size()) {
         theme.svg_icon_cache.resize(idx + 1);
@@ -163,15 +168,15 @@ void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
 
 }  // namespace
 
-// Draws icon's cached SVG document, tinted to `brush`'s color via the root element's `stroke`
+// Draws icon's cached SVG document, tinted to `color` via the root element's `stroke`
 // attribute (see icons_svg.h's provenance comment for why this can't just be baked into the SVG).
 // If the icon has an `id="dot"` sub-element (Replay, Record -- icons_svg.h), it's separately tinted
-// to `dot_color` (or `brush`'s color, matching the rest of the icon, if `dot_color` is null) via
+// to `dot_color` (or `color`, matching the rest of the icon, if `dot_color` is null) via
 // its own `fill` attribute -- this is what lets Record's center dot turn red independently of its
 // ring once `dot_active` is set (ActionTileControl, containers.cpp).
-// Returns false if this icon has no SVG: DrawIcon draws those itself.
+// Returns false if this icon has no SVG (DrawIcon draws those itself) or it failed to load.
 bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy,
-                 float size, ID2D1Brush* brush, const D2D1_COLOR_F* dot_color) {
+                 float size, const Color& color, const Color* dot_color) {
     ID2D1SvgDocument* doc = GetOrCreateSvgIcon(dc, theme, icon);
     if (!doc) return false;
 
@@ -179,11 +184,6 @@ bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, floa
     doc->GetRoot(&root);
     if (!root) return false;
 
-    D2D1_COLOR_F color = D2D1::ColorF(D2D1::ColorF::White);
-    ComPtr<ID2D1SolidColorBrush> solid;
-    if (SUCCEEDED(brush->QueryInterface(IID_PPV_ARGS(&solid))) && solid) {
-        color = solid->GetColor();
-    }
     wchar_t hex[16];
     ColorToSvgHex(color, hex);
     root->SetAttributeValue(L"stroke", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, hex);

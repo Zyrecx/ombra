@@ -12,19 +12,19 @@ namespace ombra_ui {
 
 using Microsoft::WRL::ComPtr;
 
-void DrawIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy, float size,
-             ID2D1Brush* brush, const D2D1_COLOR_F* dot_color) {
-    if (!dc || !brush || icon == IconType::None) return;
-    if (DrawSvgIcon(dc, theme, icon, cx, cy, size, brush, dot_color)) return;
+void DrawIcon(Canvas& canvas, const Theme& theme, IconType icon, float cx, float cy, float size,
+              const Color& c, const Color* dot_color) {
+    if (icon == IconType::None) return;
+    if (DrawSvgIcon(canvas.native(), theme, icon, cx, cy, size, c, dot_color)) return;
 
     // The two without an SVG.
     const float hs = size * 0.5f;
     if (icon == IconType::Toggle) {
-        dc->FillRectangle(D2D1::RectF(cx - hs * 0.7f, cy - hs, cx - hs * 0.2f, cy + hs), brush);
-        dc->FillRectangle(D2D1::RectF(cx + hs * 0.2f, cy - hs, cx + hs * 0.7f, cy + hs), brush);
+        canvas.Fill(D2D1::RectF(cx - hs * 0.7f, cy - hs, cx - hs * 0.2f, cy + hs), 0, c);
+        canvas.Fill(D2D1::RectF(cx + hs * 0.2f, cy - hs, cx + hs * 0.7f, cy + hs), 0, c);
     } else if (icon == IconType::Plus) {
-        dc->DrawLine(D2D1::Point2F(cx - hs * 0.8f, cy), D2D1::Point2F(cx + hs * 0.8f, cy), brush, 1.6f);
-        dc->DrawLine(D2D1::Point2F(cx, cy - hs * 0.8f), D2D1::Point2F(cx, cy + hs * 0.8f), brush, 1.6f);
+        canvas.Line(D2D1::Point2F(cx - hs * 0.8f, cy), D2D1::Point2F(cx + hs * 0.8f, cy), c, 1.6f);
+        canvas.Line(D2D1::Point2F(cx, cy - hs * 0.8f), D2D1::Point2F(cx, cy + hs * 0.8f), c, 1.6f);
     }
 }
 

@@ -71,9 +71,9 @@ private:
     Microsoft::WRL::ComPtr<IDWriteRenderingParams> text_;
 };
 
-// The icon's embedded SVG in `brush`'s colour, its corner on a whole pixel; an id="dot" part takes
-// `dot_color` if given. False if the icon has no SVG.
+// The icon's embedded SVG in colour `c`, its corner on a whole pixel; an id="dot" part takes
+// `dot_color` if given. False if the icon has no SVG, or it failed to load.
 bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy, float size,
-                 ID2D1Brush* brush, const D2D1_COLOR_F* dot_color);
+                 const Color& c, const Color* dot_color);
 
 }  // namespace ombra_ui

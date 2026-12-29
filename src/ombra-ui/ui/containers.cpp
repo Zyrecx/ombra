@@ -247,7 +247,7 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
                                p.op * (faded ? 0.35f : 1.0f), D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             }
         } else {
-            DrawIcon(dc, t, glyph, cx, cy, box * 0.6f, p.B(faded ? c.text_off : c.text2).Get());
+            DrawIcon(canvas, t, glyph, cx, cy, box * 0.6f, p.A(faded ? c.text_off : c.text2));
         }
     }
     if (grip) {
@@ -262,8 +262,8 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
     const float top = g_.stacked || align_top ? r.top + z.space_md() * s : (r.top + r.bottom - text_h) * 0.5f;
     const float x = r.left + g_.text_x;
     if (mark != IconType::None)
-        DrawIcon(dc, t, mark, x - MarkWidth(z, s) + z.icon() * s * 0.5f, top + g_.title_h * 0.5f, z.icon() * s,
-                 p.B(faded ? c.text_off : mark_important ? c.accent_text : c.text).Get());
+        DrawIcon(canvas, t, mark, x - MarkWidth(z, s) + z.icon() * s * 0.5f, top + g_.title_h * 0.5f, z.icon() * s,
+                 p.A(faded ? c.text_off : mark_important ? c.accent_text : c.text));
     float title_right = x + g_.text_w;
     tag_rect_ = {};
     if (!tag.empty()) {
@@ -394,7 +394,6 @@ void AddonRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
 }
 
 void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
@@ -451,7 +450,7 @@ void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
         nx += z.space_sm() * s;
         const auto pill = D2D1::RectF(nx, y + (lh - tag_h) * 0.5f, nx + official_w, y + (lh + tag_h) * 0.5f);
         p.Fill(pill, z.radius_inner() * s, c.accent_soft);
-        DrawIcon(dc, t, IconType::Check, nx + tag_pad + check * 0.5f, Cy(pill), check, p.B(c.accent_text).Get());
+        DrawIcon(canvas, t, IconType::Check, nx + tag_pad + check * 0.5f, Cy(pill), check, p.A(c.accent_text));
         p.Text(official_text, TypeRole::Caption, D2D1::RectF(nx + tag_pad + check + check_gap, pill.top, pill.right, pill.bottom),
                c.accent_text, {TextAlign::Leading, false, true});
         nx += official_w;
@@ -767,7 +766,7 @@ void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
         rows_[i]->Draw(canvas, t, s);
         if (it.icon != IconType::None) {
             const float box = z.app_icon() * s;
-            DrawIcon(dc, t, it.icon, x0 + box * 0.5f, Cy(r), box * 0.6f, p.B(c.text2).Get());
+            DrawIcon(canvas, t, it.icon, x0 + box * 0.5f, Cy(r), box * 0.6f, p.A(c.text2));
         }
         const float y1 = r.top + z.space_sm() * s, y2 = y1 + body + z.space_xxs() * s;
         const float when_w = p.TextW(it.when, TypeRole::Caption) + 1, status_w = p.TextW(it.status, TypeRole::Caption) + 1;
@@ -944,7 +943,6 @@ void SwitchTable::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
 }
 
 void SwitchTable::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
@@ -970,8 +968,8 @@ void SwitchTable::Draw(Canvas& canvas, const Theme& t, float s) {
         const float text_h = title_h + (help_h > 0 ? z.space_xxs() * s + help_h : 0.0f);
         const float top = y + (g_.row_h[i] - text_h) * 0.5f, x = r.left + g_.text_x;
         if (row.glyph != IconType::None)
-            DrawIcon(dc, t, row.glyph, r.left + z.card_padding() * s + z.icon() * s * 0.5f, top + title_h * 0.5f, z.icon() * s,
-                     p.B(c.text2).Get());
+            DrawIcon(canvas, t, row.glyph, r.left + z.card_padding() * s + z.icon() * s * 0.5f, top + title_h * 0.5f, z.icon() * s,
+                     p.A(c.text2));
         p.Text(row.title, TypeRole::Body, D2D1::RectF(x, top, x + g_.text_w, top + title_h), c.text, {TextAlign::Leading, false, true});
         if (help_h > 0) {
             const float ty = top + title_h + z.space_xxs() * s;
@@ -1257,7 +1255,7 @@ void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
         dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), rad, rad), picture.Get());
     } else {
         p.Fill(box, rad, c.HoverLayer());
-        DrawIcon(dc, t, IconType::Gamepad2, (box.left + box.right) * 0.5f, cy, ib * 0.6f, p.B(c.text2).Get());
+        DrawIcon(canvas, t, IconType::Gamepad2, (box.left + box.right) * 0.5f, cy, ib * 0.6f, p.A(c.text2));
     }
 
     full.Chevron(bounds.right - pad - z.glyph() * 0.4f * s, cy, open, Mix(c.text2, c.text, head_hovered_ ? 1.0f : 0.0f));
@@ -1412,12 +1410,12 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
                 dc->DrawBitmap(icon_bitmap_.Get(), D2D1::RectF(cx - h, cy - h, cx + h, cy + h), q.op,
                                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else {
-                DrawIcon(dc, t, picture_glyph, cx, cy, side, q.B(dimmed ? c.text3 : c.text).Get());
+                DrawIcon(canvas, t, picture_glyph, cx, cy, side, q.A(dimmed ? c.text3 : c.text));
             }
         } else {
             q.Fill(box, ir, c.panel);
-            DrawIcon(dc, t, IconType::Camera, (box.left + box.right) / 2, Cy(box), (box.bottom - box.top) * 0.16f,
-                     q.B(c.text3).Get());
+            DrawIcon(canvas, t, IconType::Camera, (box.left + box.right) / 2, Cy(box), (box.bottom - box.top) * 0.16f,
+                     q.A(c.text3));
         }
         mark_box = box;
         y = box.bottom + z.space_sm() * s;
@@ -1430,7 +1428,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         if (on_hide && hovered) {
             hide_rect_ = D2D1::RectF(x, box.top + inset, x + d, box.top + inset + d);
             p.Fill(hide_rect_, d / 2, disc);
-            DrawIcon(dc, t, IconType::Eye, x + d / 2, Cy(hide_rect_), z.icon() * s, p.B(ink).Get());
+            DrawIcon(canvas, t, IconType::Eye, x + d / 2, Cy(hide_rect_), z.icon() * s, p.A(ink));
             x += d + z.space_xs() * s;
         }
         if (on_action && !action_label.empty() && hovered) {
@@ -1444,7 +1442,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     float tx = r.left + pad;
     if (title_icon != IconType::None) {
         const float isz = z.icon() * s;
-        DrawIcon(dc, t, title_icon, tx + isz / 2, y + lh / 2, isz, q.B(c.text2).Get());
+        DrawIcon(canvas, t, title_icon, tx + isz / 2, y + lh / 2, isz, q.A(c.text2));
         tx += isz + z.space_xs() * s;
     }
     q.Text(title, TypeRole::Label, D2D1::RectF(tx, y, r.right - pad, y + lh), c.text, {TextAlign::Leading, false, true});
@@ -1524,7 +1522,6 @@ D2D1_SIZE_F ActionTileControl::Measure(const LayoutConstraints& c, const LayoutC
 }
 
 void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     // Disabled fades what's on the tile, not the tile: over a game a faded surface lets it through.
     const Paint surface{&canvas, t, s};
@@ -1577,7 +1574,7 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         if (primary) p.Circle(cx, cy, d / 2, pressed ? c.accent_pressed : Mix(c.accent, c.accent_hover, hv));
         else p.Circle(cx, cy, d / 2, c.HoverLayer(2.0f));
         const D2D1_COLOR_F dot = p.A(c.recording);
-        DrawIcon(dc, t, icon, cx, cy, (std::min)(z.app_icon() * s, d / 2), p.B(primary ? c.on_accent : c.text).Get(),
+        DrawIcon(canvas, t, icon, cx, cy, (std::min)(z.app_icon() * s, d / 2), p.A(primary ? c.on_accent : c.text),
                  dot_active ? &dot : nullptr);
         const float tx = cx + d / 2 + gap, tr = r.right - pad;
         const float block = lt + (detail.empty() ? 0.0f : z.space_xxs() * s + lb) +
@@ -1614,7 +1611,7 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     if (primary) p.Circle(cx, y + d / 2, d / 2, pressed ? c.accent_pressed : Mix(c.accent, c.accent_hover, hv));
     else p.Circle(cx, y + d / 2, d / 2, c.HoverLayer(2.0f));
     const D2D1_COLOR_F dot = p.A(c.recording);
-    DrawIcon(dc, t, icon, cx, y + d / 2, (std::min)(z.app_icon() * s, d / 2), p.B(primary ? c.on_accent : c.text).Get(),
+    DrawIcon(canvas, t, icon, cx, y + d / 2, (std::min)(z.app_icon() * s, d / 2), p.A(primary ? c.on_accent : c.text),
              dot_active ? &dot : nullptr);
     y += d + gap;
     const TextOpts centre{TextAlign::Center, false, true};
@@ -1676,7 +1673,6 @@ D2D1_SIZE_F RecordTileControl::Measure(const LayoutConstraints& c, const LayoutC
 }
 
 void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
@@ -1748,7 +1744,7 @@ void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         p.Fill(D2D1::RectF(cx - q, dcy - q, cx + q, dcy + q), z.radius_inner() * 0.5f * s, D2D1::ColorF(D2D1::ColorF::White));
     } else {
         p.Circle(cx, dcy, d / 2, c.HoverLayer(2.0f));
-        DrawIcon(dc, t, IconType::Record, cx, dcy, (std::min)(z.app_icon() * s, d / 2), p.B(c.text).Get(), nullptr);
+        DrawIcon(canvas, t, IconType::Record, cx, dcy, (std::min)(z.app_icon() * s, d / 2), p.A(c.text), nullptr);
     }
     if (!wide) y += d + gap;
     const float tx = wide ?cx + d / 2 + gap : r.left + pad;
@@ -2255,7 +2251,7 @@ void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
         const float d = z.control_sm() * s * 0.85f;
         hide_rect_ = D2D1::RectF(r.left + inset, r.top + inset, r.left + inset + d, r.top + inset + d);
         p.Fill(hide_rect_, d / 2, D2D1::ColorF(0, 0, 0, 0.6f));
-        DrawIcon(dc, t, IconType::Eye, (hide_rect_.left + hide_rect_.right) / 2, Cy(hide_rect_), z.icon() * s, p.B(ink).Get());
+        DrawIcon(canvas, t, IconType::Eye, (hide_rect_.left + hide_rect_.right) / 2, Cy(hide_rect_), z.icon() * s, p.A(ink));
     }
     if (focus_visible) p.Focus(r, rad);
 }
@@ -2507,10 +2503,10 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
             const float bx = box.right - rad * 0.55f, by = box.bottom - rad * 0.55f;
             p.Circle(bx, by, rad + 2 * s, surface);
             p.Circle(bx, by, rad, hue);
-            DrawIcon(dc, t, tone == Tone::Success ? IconType::Check : IconType::Alert, bx, by, rad * 1.35f, p.B(surface).Get());
+            DrawIcon(canvas, t, tone == Tone::Success ? IconType::Check : IconType::Alert, bx, by, rad * 1.35f, p.A(surface));
         } else {
             p.Circle(cx, cy, g / 2, Faded(hue, c.soft_a));
-            DrawIcon(dc, t, icon, cx, cy, g * 0.6f, p.B(hue).Get());
+            DrawIcon(canvas, t, icon, cx, cy, g * 0.6f, p.A(hue));
         }
     };
     const TextOpts trim{TextAlign::Leading, false, true};
@@ -3151,7 +3147,6 @@ float AccessCard::Lay(float left, float top, float w, const LayoutContext& ctx, 
 }
 
 void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
@@ -3181,7 +3176,7 @@ void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
                 p.Fill(it.r, r, Faded(c.warning, 0.10f));
                 p.Stroke(it.r, r, Faded(c.warning, 0.35f));
                 const float top = it.r.top + ip;
-                DrawIcon(dc, t, it.icon, it.r.left + ip + ic * 0.5f, top + lh_label * 0.5f, ic, p.B(c.warning).Get());
+                DrawIcon(canvas, t, it.icon, it.r.left + ip + ic * 0.5f, top + lh_label * 0.5f, ic, p.A(c.warning));
                 const float tx = it.r.left + ip + ic + gap;
                 p.Text(it.a, TypeRole::Label, D2D1::RectF(tx, top, it.r.right - ip, top + lh_label), c.warning);
                 const float by_ = top + lh_label + z.space_xxs() * s;
@@ -3196,7 +3191,7 @@ void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
             case K::Error: {
                 const float lh = LineHeight(TypeRole::Body) * s;
                 const D2D1_COLOR_F ink = it.k == K::Kept ? c.success : it.k == K::Error ? c.danger : it.quiet ? c.text3 : c.text2;
-                DrawIcon(dc, t, it.icon, it.r.left + ic * 0.5f, it.r.top + lh * 0.5f, ic, p.B(ink).Get());
+                DrawIcon(canvas, t, it.icon, it.r.left + ic * 0.5f, it.r.top + lh * 0.5f, ic, p.A(ink));
                 const D2D1_COLOR_F text = it.k == K::Error ? c.danger : it.k == K::Kept || it.quiet ? c.text2 : c.text;
                 p.Text(it.a, TypeRole::Body, D2D1::RectF(it.r.left + ic + gap, it.r.top, it.r.right, it.r.bottom), text, wrap);
                 break;
@@ -3234,14 +3229,13 @@ D2D1_SIZE_F AccessLines::Measure(const LayoutConstraints& c, const LayoutContext
 }
 
 void AccessLines::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const float ic = t.size.icon() * s, gap = t.size.space_sm() * s, lh = LineHeight(TypeRole::Body) * s;
     float y = bounds.top;
     auto line = [&](IconType icon, const std::wstring& text, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& color) {
         const float h = TextHeight(text, bounds.right - bounds.left, t, s);
-        DrawIcon(dc, t, icon, bounds.left + ic * 0.5f, y + lh * 0.5f, ic, p.B(ink).Get());
+        DrawIcon(canvas, t, icon, bounds.left + ic * 0.5f, y + lh * 0.5f, ic, p.A(ink));
         p.Text(text, TypeRole::Body, D2D1::RectF(bounds.left + ic + gap, y, bounds.right, y + h), color,
                {TextAlign::Leading, true, false, false});
         y += h + gap;
@@ -3297,7 +3291,6 @@ void LinkPanel::Arrange(const D2D1_RECT_F& r, const LayoutContext& ctx) {
 }
 
 void LinkPanel::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
@@ -3319,7 +3312,7 @@ void LinkPanel::Draw(Canvas& canvas, const Theme& t, float s) {
     const float ly = field->bounds.bottom + z.space_md() * s, blh = LineHeight(TypeRole::Body) * s;
     const D2D1_COLOR_F ink = !error.empty() ? c.danger : !busy.empty() ? c.text2 : c.warning;
     const IconType icon = !error.empty() || busy.empty() ? IconType::Alert : IconType::Replay;
-    DrawIcon(dc, t, icon, x + ic * 0.5f, ly + blh * 0.5f, ic, p.B(ink).Get());
+    DrawIcon(canvas, t, icon, x + ic * 0.5f, ly + blh * 0.5f, ic, p.A(ink));
     p.Text(text, TypeRole::Body, D2D1::RectF(x + ic + gap, ly, x1, bounds.bottom - pad), busy.empty() || !error.empty() ? ink : c.text2,
            {TextAlign::Leading, true, false, false});
 }
