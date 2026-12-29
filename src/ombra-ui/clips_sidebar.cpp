@@ -3,7 +3,6 @@
 
 #include "ombra-ui/clips_screen.h"
 
-#include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/i18n.h"
 
@@ -442,23 +441,22 @@ std::wstring ClipsScreen::SizeDetail() const {
 
 // A bar that fills, its label in on_accent over the fill and in text over the rest, so it reads
 // across the edge. `fraction` < 0: not known.
-static void DrawProgressBar(ID2D1DeviceContext* dc, const paint::Paint& p, const Theme& theme, const D2D1_RECT_F& bar, float radius,
+static void DrawProgressBar(Canvas& canvas, const paint::Paint& p, const Theme& theme, const D2D1_RECT_F& bar, float radius,
                             double fraction, const std::wstring& label, float inset) {
     const ColorRoles& c = theme.color;
     const float x = bar.left + (bar.right - bar.left) * static_cast<float>(std::clamp(fraction, 0.0, 1.0));
     const D2D1_RECT_F text = D2D1::RectF(bar.left + inset, bar.top, bar.right - inset, bar.bottom);
     p.Fill(bar, radius, c.accent_soft);
-    dc->PushAxisAlignedClip(D2D1::RectF(bar.left, bar.top, x, bar.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
-    p.Fill(bar, radius, c.accent);
-    p.Text(label, TypeRole::Label, text, c.on_accent, {TextAlign::Center, false, inset > 0.0f});
-    dc->PopAxisAlignedClip();
-    dc->PushAxisAlignedClip(D2D1::RectF(x, bar.top, bar.right, bar.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+    {
+        const auto filled = canvas.Clip(D2D1::RectF(bar.left, bar.top, x, bar.bottom), Edge::Hard);
+        p.Fill(bar, radius, c.accent);
+        p.Text(label, TypeRole::Label, text, c.on_accent, {TextAlign::Center, false, inset > 0.0f});
+    }
+    const auto rest = canvas.Clip(D2D1::RectF(x, bar.top, bar.right, bar.bottom), Edge::Hard);
     p.Text(label, TypeRole::Label, text, c.text, {TextAlign::Center, false, inset > 0.0f});
-    dc->PopAxisAlignedClip();
 }
 
 void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (addon_view_.right <= addon_view_.left) return;
     const float s = s_;
     const paint::Paint p{&canvas, theme, s};
@@ -471,59 +469,58 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
     p.Stroke(side_card_, rad, c.line);
 
     const bool exporting = export_.active, idle = !busy_ && !exporting, ready = PlayerReady();
-    dc->PushAxisAlignedClip(addon_view_, D2D1_ANTIALIAS_MODE_ALIASED);
-    const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-    for (const SideText& t : side_texts_)
-        p.Text(t.text, t.role, t.r,
-               t.tone == SideText::Tone::Plain ? c.text : t.tone == SideText::Tone::Warning ? c.warning : t.tone == SideText::Tone::Danger ? c.danger : c.text3,
-               t.wrap ? kSideWrapped : line);
-    for (float y : side_lines_) p.Line(side_foot_.left, y, side_foot_.right, y, c.line, 1.0f);
-    for (size_t i = 0; i < audio_rows_.size() && i < edit_.tracks.size(); ++i) {
-        AudioRow& a = *audio_rows_[i];
-        const bool on = edit_.tracks[i];
-        a.mute.enabled = a.level.enabled = ready;
-        a.mute.Draw(canvas, theme, s);
-        const std::wstring value = on ? std::to_wstring(std::lround(a.level.value)) + L"%" : std::wstring(Tr(L"Off"));
-        const float vw = p.TextW(value, TypeRole::Body);
-        p.Text(Tr(track_names_[i]), TypeRole::Body, D2D1::RectF(a.name.left, a.name.top, a.name.right - vw - sm, a.name.bottom), on ? c.text : c.text3, line);
-        p.Text(value, TypeRole::Body, D2D1::RectF(a.name.right - vw - 1.0f, a.name.top, a.name.right, a.name.bottom), on ? c.text2 : c.text3, {TextAlign::Trailing});
-        a.level.Draw(canvas, theme, s);
-    }
-    shape_tiles_.enabled = ready && clip_w_ > 0;
-    size_tiles_.enabled = size_mb_.enabled = format_.enabled = ready;
-    for (Control* b : std::initializer_list<Control*>{&shape_tiles_, &size_tiles_, &size_mb_, &format_}) b->Draw(canvas, theme, s);
-    for (const auto& r : addon_rows_) {
-        const float box = std::round(z.app_icon_sm() * s), top = std::round(paint::Cy(r->head) - box * 0.5f);
-        r->picture.Draw(canvas, theme, s, D2D1::RectF(r->head.left, top, r->head.left + box, top + box), c.card, r->usable ? 1.0f : 0.4f);
-        const float x = r->head.left + box + sm;
-        const D2D1_COLOR_F ink = r->usable ? c.text : c.text3;
-        // The note keeps its width up to 60% of the line; the name trims.
-        const float room = r->head.right - x;
-        const float name_end = r->setting.visible ? r->setting.bounds.left : r->head.right;
-        const float nw = r->note.empty() ? 0.0f : (std::min)(p.TextW(r->note, TypeRole::Caption) + 1.0f, room * 0.6f);
-        p.Text(r->name, TypeRole::Label, D2D1::RectF(x, r->head.top, name_end - (nw > 0.0f ? nw + sm : 0.0f), r->head.bottom), ink, line);
-        if (nw > 0.0f)
-            p.Text(r->note, TypeRole::Caption, D2D1::RectF(r->head.right - nw, r->head.top, r->head.right, r->head.bottom), c.text3, {TextAlign::Trailing, false, true});
-        r->setting.Draw(canvas, theme, s);
-        for (size_t k = 0; k < r->buttons.size(); ++k) {
-            ButtonControl& b = *r->buttons[k];
-            if (static_cast<int>(k) != r->running) {
-                b.Draw(canvas, theme, s);
-                continue;
+    {
+        const auto scrolled = canvas.Clip(addon_view_, Edge::Hard);
+        for (const SideText& t : side_texts_)
+            p.Text(t.text, t.role, t.r,
+                   t.tone == SideText::Tone::Plain ? c.text : t.tone == SideText::Tone::Warning ? c.warning : t.tone == SideText::Tone::Danger ? c.danger : c.text3,
+                   t.wrap ? kSideWrapped : line);
+        for (float y : side_lines_) p.Line(side_foot_.left, y, side_foot_.right, y, c.line, 1.0f);
+        for (size_t i = 0; i < audio_rows_.size() && i < edit_.tracks.size(); ++i) {
+            AudioRow& a = *audio_rows_[i];
+            const bool on = edit_.tracks[i];
+            a.mute.enabled = a.level.enabled = ready;
+            a.mute.Draw(canvas, theme, s);
+            const std::wstring value = on ? std::to_wstring(std::lround(a.level.value)) + L"%" : std::wstring(Tr(L"Off"));
+            const float vw = p.TextW(value, TypeRole::Body);
+            p.Text(Tr(track_names_[i]), TypeRole::Body, D2D1::RectF(a.name.left, a.name.top, a.name.right - vw - sm, a.name.bottom), on ? c.text : c.text3, line);
+            p.Text(value, TypeRole::Body, D2D1::RectF(a.name.right - vw - 1.0f, a.name.top, a.name.right, a.name.bottom), on ? c.text2 : c.text3, {TextAlign::Trailing});
+            a.level.Draw(canvas, theme, s);
+        }
+        shape_tiles_.enabled = ready && clip_w_ > 0;
+        size_tiles_.enabled = size_mb_.enabled = format_.enabled = ready;
+        for (Control* b : std::initializer_list<Control*>{&shape_tiles_, &size_tiles_, &size_mb_, &format_}) b->Draw(canvas, theme, s);
+        for (const auto& r : addon_rows_) {
+            const float box = std::round(z.app_icon_sm() * s), top = std::round(paint::Cy(r->head) - box * 0.5f);
+            r->picture.Draw(canvas, theme, s, D2D1::RectF(r->head.left, top, r->head.left + box, top + box), c.card, r->usable ? 1.0f : 0.4f);
+            const float x = r->head.left + box + sm;
+            const D2D1_COLOR_F ink = r->usable ? c.text : c.text3;
+            // The note keeps its width up to 60% of the line; the name trims.
+            const float room = r->head.right - x;
+            const float name_end = r->setting.visible ? r->setting.bounds.left : r->head.right;
+            const float nw = r->note.empty() ? 0.0f : (std::min)(p.TextW(r->note, TypeRole::Caption) + 1.0f, room * 0.6f);
+            p.Text(r->name, TypeRole::Label, D2D1::RectF(x, r->head.top, name_end - (nw > 0.0f ? nw + sm : 0.0f), r->head.bottom), ink, line);
+            if (nw > 0.0f)
+                p.Text(r->note, TypeRole::Caption, D2D1::RectF(r->head.right - nw, r->head.top, r->head.right, r->head.bottom), c.text3, {TextAlign::Trailing, false, true});
+            r->setting.Draw(canvas, theme, s);
+            for (size_t k = 0; k < r->buttons.size(); ++k) {
+                ButtonControl& b = *r->buttons[k];
+                if (static_cast<int>(k) != r->running) {
+                    b.Draw(canvas, theme, s);
+                    continue;
+                }
+                const D2D1_RECT_F bar = D2D1::RectF(b.bounds.left, b.bounds.top, r->cancel.bounds.left - z.space_xs() * s, b.bounds.bottom);
+                std::wstring label = b.label;
+                if (r->fraction >= 0) {
+                    const std::wstring pct = std::to_wstring(static_cast<int>(r->fraction * 100.0 + 0.5)) + L"%";
+                    label += L"  " + pct;
+                    if (p.TextW(label, TypeRole::Label) > bar.right - bar.left - 2.0f * sm) label = pct;
+                }
+                DrawProgressBar(canvas, p, theme, bar, z.control_radius(bar.bottom - bar.top, s), r->fraction, label, sm);
+                r->cancel.Draw(canvas, theme, s);
             }
-            const D2D1_RECT_F bar = D2D1::RectF(b.bounds.left, b.bounds.top, r->cancel.bounds.left - z.space_xs() * s, b.bounds.bottom);
-            std::wstring label = b.label;
-            if (r->fraction >= 0) {
-                const std::wstring pct = std::to_wstring(static_cast<int>(r->fraction * 100.0 + 0.5)) + L"%";
-                label += L"  " + pct;
-                if (p.TextW(label, TypeRole::Label) > bar.right - bar.left - 2.0f * sm) label = pct;
-            }
-            DrawProgressBar(dc, p, theme, bar, z.control_radius(bar.bottom - bar.top, s), r->fraction, label, sm);
-            r->cancel.Draw(canvas, theme, s);
         }
     }
-    dc->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), addon_view_);
     p.ScrollThumb(side_card_.right - z.space_md() * s * 0.5f, addon_view_.top + sm, addon_view_.bottom - addon_view_.top - 2.0f * sm,
                   addon_content_h_, addon_scroll_);
 
@@ -559,7 +556,7 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
         const std::wstring what = another ? std::wstring(Tr(L"Working on another clip"))
                                 : export_.finishing ? std::wstring(Tr(L"Finishing…"))
                                                     : TrF(export_.replace ? L"Replacing {0}%" : L"Saving {0}%", {std::to_wstring(pct)});
-        DrawProgressBar(dc, p, theme, bar, z.control_radius(bar.bottom - bar.top, s), export_.total ? static_cast<double>(export_.done) / export_.total : 0.0, what, 0.0f);
+        DrawProgressBar(canvas, p, theme, bar, z.control_radius(bar.bottom - bar.top, s), export_.total ? static_cast<double>(export_.done) / export_.total : 0.0, what, 0.0f);
     }
     for (Control* b : std::initializer_list<Control*>{&copy_btn_, &save_btn_, &cancel_export_btn_}) b->Draw(canvas, theme, s);
 }
