@@ -136,6 +136,17 @@ void Canvas::FillPath(const Path& path, const Color& c) {
     if (const auto geometry = GeometryOf(factory.Get(), path)) dc_->FillGeometry(geometry.Get(), Brush(dc_, c).Get());
 }
 
+void Canvas::FillGradient(const Rect& r, float radius, Point from, Point to, std::span<const GradientStop> stops) {
+    std::vector<D2D1_GRADIENT_STOP> all;
+    for (const GradientStop& s : stops) all.push_back({s.at, s.color});
+    ComPtr<ID2D1GradientStopCollection> ramp;
+    ComPtr<ID2D1LinearGradientBrush>    brush;
+    if (FAILED(dc_->CreateGradientStopCollection(all.data(), static_cast<UINT32>(all.size()), &ramp)) ||
+        FAILED(dc_->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), ramp.Get(), &brush)))
+        return;
+    dc_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush.Get());
+}
+
 void Canvas::StrokeEllipse(Point centre, float r, const Color& c, float w) {
     dc_->DrawEllipse(D2D1::Ellipse(centre, r, r), Brush(dc_, c).Get(), w);
 }

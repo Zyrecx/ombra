@@ -3491,6 +3491,27 @@ TEST_CASE("canvas: a path fills its inside, an arc curving the way it was told")
     CHECK(h.Pixel(70, 30).a == 0);
 }
 
+TEST_CASE("canvas: a gradient runs from its first point to its last, inside round corners") {
+    HeadlessDraw h(100, 100);
+    REQUIRE(h.ok);
+    struct Ramp {
+        Point to{90, 10};
+        void Draw(Canvas& canvas, const Theme&, float) {
+            const GradientStop stops[] = {{0, D2D1::ColorF(1, 0, 0)}, {1, D2D1::ColorF(0, 0, 1)}};
+            canvas.FillGradient({10, 10, 90, 90}, 20, {10, 10}, to, stops);
+        }
+    } ramp;
+    h.Draw(ramp);
+    CHECK(h.Pixel(12, 50).r > 0.9f);
+    CHECK(h.Pixel(87, 50).b > 0.9f);
+    CHECK(h.Pixel(50, 30).r == doctest::Approx(h.Pixel(50, 70).r));
+    CHECK(h.Pixel(11, 11).a == 0);
+    ramp.to = {10, 90};
+    h.Draw(ramp);
+    CHECK(h.Pixel(50, 12).r > 0.9f);
+    CHECK(h.Pixel(50, 87).b > 0.9f);
+}
+
 TEST_CASE("canvas: a part of a picture fills the box") {
     HeadlessDraw h(40, 40);
     REQUIRE(h.ok);

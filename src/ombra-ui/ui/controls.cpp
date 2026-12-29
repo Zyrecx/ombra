@@ -2554,19 +2554,6 @@ void Handle(const Paint& p, float cx, float cy, float r, Rgb c) {
     p.Circle(cx, cy, r, D2D1::ColorF(1, 1, 1));
     p.Circle(cx, cy, r - 2 * p.s, D2d(c));
 }
-
-void FillGradient(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, float radius, const D2D1_GRADIENT_STOP* stops,
-                  UINT32 n, bool vertical) {
-    Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> sc;
-    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> b;
-    if (FAILED(dc->CreateGradientStopCollection(stops, n, &sc)) ||
-        FAILED(dc->CreateLinearGradientBrush(
-            D2D1::LinearGradientBrushProperties(D2D1::Point2F(r.left, r.top),
-                                                vertical ? D2D1::Point2F(r.left, r.bottom) : D2D1::Point2F(r.right, r.top)),
-            sc.Get(), &b)))
-        return;
-    dc->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b.Get());
-}
 }  // namespace
 
 void ColorEditorPopup::SetColor(uint32_t rgb) {
@@ -2633,7 +2620,6 @@ void ColorEditorPopup::Layout(const Theme& t, float s) {
 }
 
 void ColorEditorPopup::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     theme_ = &t;
     s_ = s;
@@ -2646,18 +2632,19 @@ void ColorEditorPopup::Draw(Canvas& canvas, const Theme& t, float s) {
 
     // Saturation across, brightness down: the hue under a white-to-clear and a clear-to-black ramp.
     p.Fill(square_, rad, D2d(FromHsv(hue_, 1, 1)));
-    const D2D1_GRADIENT_STOP white[] = {{0, D2D1::ColorF(1, 1, 1, 1)}, {1, D2D1::ColorF(1, 1, 1, 0)}};
-    const D2D1_GRADIENT_STOP black[] = {{0, D2D1::ColorF(0, 0, 0, 0)}, {1, D2D1::ColorF(0, 0, 0, 1)}};
-    FillGradient(dc, square_, rad, white, 2, false);
-    FillGradient(dc, square_, rad, black, 2, true);
+    const Point corner{square_.left, square_.top};
+    const GradientStop white[] = {{0, D2D1::ColorF(1, 1, 1, 1)}, {1, D2D1::ColorF(1, 1, 1, 0)}};
+    const GradientStop black[] = {{0, D2D1::ColorF(0, 0, 0, 0)}, {1, D2D1::ColorF(0, 0, 0, 1)}};
+    canvas.FillGradient(square_, rad, corner, {square_.right, square_.top}, white);
+    canvas.FillGradient(square_, rad, corner, {square_.left, square_.bottom}, black);
     p.Stroke(square_, rad, D2D1::ColorF(c.text.r, c.text.g, c.text.b, 0.12f));
     Handle(p, square_.left + sat_ * (square_.right - square_.left), square_.top + (1 - val_) * (square_.bottom - square_.top),
            hr, RgbFromHex(rgb_));
 
-    D2D1_GRADIENT_STOP hues[7];
+    GradientStop hues[7];
     for (int i = 0; i <= 6; ++i) hues[i] = {i / 6.0f, D2d(FromHsv(i / 6.0f, 1, 1))};
     const float bh = hue_bar_.bottom - hue_bar_.top;
-    FillGradient(dc, hue_bar_, bh / 2, hues, 7, false);
+    canvas.FillGradient(hue_bar_, bh / 2, {hue_bar_.left, hue_bar_.top}, {hue_bar_.right, hue_bar_.top}, hues);
     Handle(p, hue_bar_.left + bh / 2 + hue_ * (hue_bar_.right - hue_bar_.left - bh), paint::Cy(hue_bar_), hr,
            FromHsv(hue_, 1, 1));
 

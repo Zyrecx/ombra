@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,11 @@ public:
     std::vector<Step> steps;
 };
 
+struct GradientStop {
+    float at;  // 0 to 1
+    Color color;
+};
+
 class Canvas {
 public:
     // For a frame begun on `dc`: the origin at the target's corner, and `text` as the frame's text
@@ -111,6 +117,7 @@ public:
     void Fill(const Rect& r, float radius, const Color& c);
     void FillEllipse(Point centre, float r, const Color& c);
     void FillPath(const Path& path, const Color& c);
+    void FillGradient(const Rect& r, float radius, Point from, Point to, std::span<const GradientStop> stops);
     void Stroke(const Rect& r, float radius, const Color& c, float w, bool dashed = false);
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);
@@ -119,6 +126,7 @@ public:
     // corners if `radius` isn't 0. False if it couldn't be drawn (Image::FromPixels).
     bool Draw(Image& image, const Rect& r, float radius = 0, float opacity = 1, Scaling scaling = Scaling::Linear,
               const Rect* from = nullptr);
+
 
     // Laid out in `r` by the font's options, not cut at its edges. g_draw_probe (ui/draw_probe.h) sees
     // this text; text drawn another way needs DrawProbe::Note. Nothing for a null font.
