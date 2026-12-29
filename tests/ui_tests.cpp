@@ -3356,6 +3356,30 @@ TEST_CASE("canvas: a clip cuts at its box, moves with the offset and ends with i
     Near(h.Pixel(90, 35), 0, 0, 1);
 }
 
+TEST_CASE("canvas: text outside a clip reads as hidden") {
+    HeadlessDraw h(200, 100);
+    REQUIRE(h.ok);
+    struct Texts {
+        void Draw(Canvas& canvas, const Theme& t, float) {
+            const TextFont* const font = t.Font(TypeRole::Body);
+            const Color           white = D2D1::ColorF(1, 1, 1);
+            canvas.Text(L"before", font, {0, 0, 100, 20}, white);
+            const auto moved = canvas.Offset(0, 40);
+            const auto clip = canvas.Clip({0, 0, 200, 20}, Edge::Smooth);
+            canvas.Text(L"inside", font, {0, 0, 100, 20}, white);
+            canvas.Text(L"above", font, {0, -40, 100, -20}, white);
+        }
+    } texts;
+    DrawProbe probe(h.theme.dwrite.Get());
+    g_draw_probe = &probe;
+    h.Draw(texts);
+    g_draw_probe = nullptr;
+    REQUIRE(probe.texts.size() == 3);
+    CHECK_FALSE(probe.texts[0].occluded);
+    CHECK_FALSE(probe.texts[1].occluded);
+    CHECK(probe.texts[2].occluded);
+}
+
 TEST_CASE("ui: an icon is as see-through as the colour it is drawn with") {
     HeadlessDraw d(48, 48);
     REQUIRE(d.ok);

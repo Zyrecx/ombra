@@ -49,11 +49,13 @@ public:
         Canvas&                                        canvas_;
         Kind                                           kind_;
         Point                                          at_{};  // as it was
+        Rect                                           clip_{};
+        size_t                                         probe_first_ = 0;  // g_draw_probe's texts before the clip
         Microsoft::WRL::ComPtr<IDWriteRenderingParams> text_;
     };
 
     Scope Offset(float dx, float dy);                // moves the origin
-    Scope Clip(const Rect& r, Edge edge);            // nothing is drawn outside `r`
+    Scope Clip(const Rect& r, Edge edge);            // nothing is drawn outside `r`, and g_draw_probe knows
     Scope TextSettings(IDWriteRenderingParams* text);
 
     Point Origin() const { return at_; }             // the offsets, added up
