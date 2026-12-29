@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/8e14c6ab-7047-4224-b035-7f010acbc301
 
 Ombra keeps the last minutes of your screen and sound in a rolling buffer, encoded on your NVIDIA,
 AMD or Intel GPU or on the CPU. One key turns the buffer into a clip, another records until you
-stop, even from before you pressed it, and the overlay lets you watch, trim and copy clips without
+stop, even from before you pressed it, and the overlay lets you watch, edit and copy clips without
 leaving the game.
 
 Very light by default, without missing out on features: [add-ons](#add-ons) bring the rest, and you
@@ -39,8 +39,9 @@ pick which.
   you pressed, while the replay buffer keeps running. It writes the stream the buffer already
   holds, so there's no second encode. If your PC crashes or loses power, Ombra turns the recording
   into a normal MP4 the next time it starts.
-- **Frame-exact trims, in the overlay.** Watch a clip, step through it frame by frame, drag its
-  ends and save. Cuts land on the exact frame; the GPU re-encodes the kept part in a second or two.
+- **A clip editor in the overlay.** Trim to the exact frame, cut parts out, set each audio track's
+  level, crop to 9:16 or 1:1, fit the clip under Discord's size limit, and save it as a new clip or
+  over the original.
 - **Audio you can edit later.** Desktop, mic and chosen apps each on their own track, or grouped
   into one, each with its own volume, plus an optional track with everything mixed.
 - **Every monitor at once.** One file per monitor from a single key, or just the game, or one
@@ -124,9 +125,12 @@ event, from a saved clip to a problem, has its own popup and sound switch.
 - An optional extra track with every source mixed, for a quick upload
 
 **Clips**
-- Browse, play, trim, copy and delete from the Alt+Z overlay
+- Browse, play, edit, copy and delete from the Alt+Z overlay
 - Filter by game; sort by newest, oldest, longest or largest
-- Step frame by frame, jump between markers, save the trimmed part or replace the original
+- Trim, cut parts out, set each audio track's level, crop to 9:16, 1:1 or your own frame
+- Fit a clip under a file size, such as Discord's limit
+- Save the edit as a new clip or replace the original
+- Step frame by frame, jump between markers, play in full screen
 - Screenshots with a key
 
 **Looks**
