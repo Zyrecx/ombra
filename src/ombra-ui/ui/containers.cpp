@@ -856,21 +856,13 @@ D2D1_SIZE_F DropSlot::Measure(const LayoutConstraints& c, const LayoutContext& c
 }
 
 void DropSlot::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const float rad = t.size.radius_card() * s, w = (active ? 1.5f : 1.0f) * s, i = w * 0.5f;
     if (active) p.Fill(bounds, rad, c.accent_soft);
-    ComPtr<ID2D1Factory> factory;
-    dc->GetFactory(&factory);
-    ComPtr<ID2D1StrokeStyle> dash;
-    const float dashes[] = {4.0f, 3.0f};
-    factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
-                                                           D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_CUSTOM),
-                               dashes, 2, &dash);
     const auto in = D2D1::RectF(bounds.left + i, bounds.top + i, bounds.right - i, bounds.bottom - i);
-    dc->DrawRoundedRectangle(D2D1::RoundedRect(in, rad - i, rad - i), p.B(active ? c.accent : c.line_strong).Get(), w, dash.Get());
+    canvas.Stroke(in, rad - i, p.A(active ? c.accent : c.line_strong), w, true);
     p.Text(label, TypeRole::Body, bounds, active ? c.accent_text : c.text2, {TextAlign::Center});
 }
 

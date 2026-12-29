@@ -89,8 +89,17 @@ void Canvas::FillEllipse(Point centre, float r, const Color& c) {
     dc_->FillEllipse(D2D1::Ellipse(centre, r, r), Brush(dc_, c).Get());
 }
 
-void Canvas::Stroke(const Rect& r, float radius, const Color& c, float w) {
-    dc_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(dc_, c).Get(), w);
+void Canvas::Stroke(const Rect& r, float radius, const Color& c, float w, bool dashed) {
+    ComPtr<ID2D1StrokeStyle> dash;
+    if (dashed) {
+        ComPtr<ID2D1Factory> factory;
+        dc_->GetFactory(&factory);
+        const float dashes[] = {4.0f, 3.0f};
+        factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
+                                                               D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_CUSTOM),
+                                   dashes, 2, &dash);
+    }
+    dc_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(dc_, c).Get(), w, dash.Get());
 }
 
 void Canvas::StrokeEllipse(Point centre, float r, const Color& c, float w) {

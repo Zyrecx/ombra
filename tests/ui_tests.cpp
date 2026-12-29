@@ -3446,6 +3446,24 @@ TEST_CASE("canvas: a picture draws again, and on another device only if it kept 
     Near(other.Pixel(20, 20), 1, 0, 0);
 }
 
+TEST_CASE("canvas: a dashed outline has gaps, a plain one none") {
+    HeadlessDraw h(100, 100);
+    REQUIRE(h.ok);
+    struct Outline {
+        bool dashed = false;
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Stroke({10, 10, 90, 90}, 0, D2D1::ColorF(1, 0, 0), 2, dashed); }
+    } outline;
+    const auto drawn = [&] {
+        h.Draw(outline);
+        int n = 0;
+        for (int x = 12; x < 82; ++x) n += h.Pixel(x, 10).a > 0.5f;  // five dashes and gaps of 8 and 6 pixels
+        return n;
+    };
+    CHECK(drawn() == 70);
+    outline.dashed = true;
+    CHECK(drawn() == 40);
+}
+
 TEST_CASE("canvas: a part of a picture fills the box") {
     HeadlessDraw h(40, 40);
     REQUIRE(h.ok);

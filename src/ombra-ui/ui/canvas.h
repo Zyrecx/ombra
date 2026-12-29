@@ -90,9 +90,10 @@ public:
     Point Origin() const { return at_; }             // the offsets, added up
 
     // In pixels. A stroke runs along the middle of its line, `w` wide; a radius is at most half the box.
+    // Dashes are 4 widths long, 3 apart.
     void Fill(const Rect& r, float radius, const Color& c);
     void FillEllipse(Point centre, float r, const Color& c);
-    void Stroke(const Rect& r, float radius, const Color& c, float w);
+    void Stroke(const Rect& r, float radius, const Color& c, float w, bool dashed = false);
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);
 
