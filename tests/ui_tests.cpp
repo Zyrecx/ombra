@@ -54,6 +54,7 @@
 #include <wrl/client.h>
 
 #include <cstdio>
+#include <deque>
 #include <map>
 #include <typeinfo>
 #include <filesystem>
@@ -11128,7 +11129,8 @@ TEST_CASE("ui: Add-ons install asks with the access card and uninstall asks in p
 
 TEST_CASE("ui: Browse lists before its pictures are downloaded, and asks for them once") {
     struct IconHost : FakeScreenHost {
-        std::vector<std::pair<JsonValue, std::function<void(std::optional<JsonValue>)>>> asked;  // addon_catalog
+        // addon_catalog. A deque: an answer can ask again, which must not move the callback that is running.
+        std::deque<std::pair<JsonValue, std::function<void(std::optional<JsonValue>)>>> asked;
         void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             if (t && t->str == "addon_list") return;
