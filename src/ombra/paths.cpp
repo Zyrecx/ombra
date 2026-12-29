@@ -71,7 +71,8 @@ InstancePaths ResolveInstancePaths(const std::wstring& home) {
 }
 
 const InstancePaths& Instance() {
-    static const InstancePaths instance = [] {
+    // Never destroyed: a detached worker can still read it while the process exits.
+    static const InstancePaths& instance = *new InstancePaths([] {
         std::wstring home;
         const DWORD needed = GetEnvironmentVariableW(L"OMBRA_HOME", nullptr, 0);
         if (needed > 1) {
@@ -80,7 +81,7 @@ const InstancePaths& Instance() {
             home.resize(n < needed ? n : 0);
         }
         return ResolveInstancePaths(home);
-    }();
+    }());
     return instance;
 }
 

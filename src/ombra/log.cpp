@@ -36,7 +36,8 @@ struct Repeat {
     const char* level_tag    = "";
     std::string sample;  // the last suppressed line's text, for Shutdown's summary
 };
-std::unordered_map<uint64_t, Repeat> g_repeat;
+// Never destroyed: a detached worker can still log while the process exits.
+auto& g_repeat = *new std::unordered_map<uint64_t, Repeat>;
 
 // The repeat key: the call site plus the text with digit runs left out, so one site logging the
 // same thing in a loop collapses while distinct lines from one format (per-adapter, per-stage) don't.
