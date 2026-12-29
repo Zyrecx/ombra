@@ -9,6 +9,7 @@
 #include "support/media_probe.h"
 #include "support/test_env.h"
 
+#include "ombra/audio.h"
 #include "ombra/audio_tracks.h"
 #include "ombra/mux.h"
 #include "ombra/util.h"
@@ -783,8 +784,7 @@ TEST_CASE("audio hub: a +497 day QPC delta does not overflow FrameAt or stall re
     AudioTrackHub hub(kOrigin, kFreq, 192, AudioTrackHub::SizeFor(10.0, 192, 0));
     hub.SetSources({{"A", "a"}}, false);
 
-    // One +497.1 day packet followed by a -497.1 day packet (dropped before origin, no wrap to positive)
-    // and then normal paced audio.
+    // One +497.1 day packet, then a -497.1 day one (must not wrap to positive), then normal paced audio.
     hub.Append(0, packet.data(), packet.size(), kOrigin + kJump);
     hub.Append(0, packet.data(), packet.size(), kOrigin - kJump);
     for (int64_t f = 0; f < kRate; f += kPacket) {
@@ -797,6 +797,76 @@ TEST_CASE("audio hub: a +497 day QPC delta does not overflow FrameAt or stall re
     const auto tracks = hub.Collect(qpc_at(0), qpc_at(kRate));
     REQUIRE(tracks.size() == 1);
     CHECK(tracks[0].frames.size() > 30);
+}
+
+// The whole path a desktop sound takes from its stamps to the clip, for an endpoint whose stamps run
+// ahead of the clock by whole multiples of 2^32 packets of 10 ms, as one headset's do. The clip must
+// match the one from true stamps, also when the lead changes and when sound resumes after a silence
+// with stale stamps.
+TEST_CASE("audio hub: stamps years ahead of the clock record like true ones") {
+    constexpr int64_t kFreq   = 10'000'000;
+    constexpr int64_t kOrigin = 1'000'000'000;
+    constexpr int64_t kPacket = 480;
+    constexpr int64_t kTenMs  = kFreq / 100;
+    constexpr int64_t kWrap   = int64_t{4294967296} * kTenMs;
+    constexpr int64_t kResume = 3 * kRate;
+    constexpr int64_t kEnd    = 7 * kRate;
+    auto qpc_at = [](int64_t frame) { return kOrigin + frame * kFreq / kRate; };
+    const int64_t lag = static_cast<int64_t>(AudioTrackHub::kLagSeconds * kRate);
+
+    struct { int before, after; } leads[] = {{0, 0}, {1, 1}, {4, 4}, {0, 1}, {1, 0}, {1, 4}, {4, 1}};
+    for (const auto& lead : leads) {
+        CAPTURE(lead.before);
+        CAPTURE(lead.after);
+        AudioTrackHub hub(kOrigin, kFreq, 192, AudioTrackHub::SizeFor(12.0, 192, 0));
+        hub.SetSources({{"A", "a"}}, false);
+        LoopbackStampRepair repair;
+        repair.SetCapacity(20 * kTenMs, kFreq);
+        const auto emit = [&](const PcmPacket& p) {
+            hub.Append(0, p.samples.data(), p.samples.size(), p.qpc_ticks);
+        };
+        auto push = [&](int64_t frame, int64_t stamp, int64_t read) {
+            PcmPacket p;
+            for (int64_t i = 0; i < kPacket; ++i) {
+                const auto v = static_cast<int16_t>(std::lround(
+                    0.5 * 32767.0 * std::sin(2.0 * std::numbers::pi * 1000.0 * double(frame + i) / kRate)));
+                p.samples.push_back(v);
+                p.samples.push_back(v);
+            }
+            p.qpc_ticks = stamp + kWrap * (frame < 5 * kRate ? lead.before : lead.after);
+            repair.Push(std::move(p), emit, read);
+        };
+        // Sound to 1 s and from 3 s on. The first 200 ms after the silence come in one pass at 3.2 s,
+        // stamped straight on from 1 s. The lead changes at 5 s.
+        for (int64_t f = 0; f < kEnd + kRate; f += kPacket) {
+            const int64_t read = qpc_at(f) + (f / kPacket % 4) * kFreq / 1000;  // the thread wakes 0-3 ms late
+            if (f % (2 * kPacket) == 0) hub.EncodeThrough(qpc_at(f - lag));
+            if (f >= kEnd || (f >= kRate && f < kResume + kRate / 5)) continue;
+            repair.BeginPass(read);
+            if (f == kResume + kRate / 5)
+                for (int64_t b = 0; b < kRate / 5; b += kPacket) push(kResume + b, qpc_at(kRate + b), read);
+            push(f, qpc_at(f), read);
+            repair.EndPass(emit);
+        }
+        const auto l = hub.GetLosses();
+        CHECK(l.late_frames == 0);
+        CHECK(l.overrun_frames == 0);
+
+        const auto tracks = hub.Collect(qpc_at(0), qpc_at(kEnd));
+        REQUIRE(tracks.size() == 1);
+        const Pcm pcm = DecodeAudio(MuxWithFixtureVideo(L"hub_stamps_ahead.mp4", tracks), 0);
+        REQUIRE(pcm.Seconds() > 6.9);
+        const auto resumed = FirstFrameAbove(pcm, 0.05, static_cast<size_t>(1.5 * kRate));
+        REQUIRE(resumed.has_value());
+        CHECK(std::abs(double(*resumed) - double(kResume)) <= 0.012 * kRate);
+        CHECK(Rms(pcm, 2 * kRate, kRate / 10) < 0.001);
+        // Every 50 ms with sound: no hole, also where the lead changes.
+        for (size_t f = kRate / 20; f + kRate / 10 < size_t(kEnd); f += kRate / 20) {
+            if (f + kRate / 20 > size_t(kRate) - 1000 && f < size_t(kResume) + 1000) continue;
+            CAPTURE(f);
+            CHECK(Rms(pcm, f, kRate / 20) > 0.33);
+        }
+    }
 }
 
 }  // namespace ombra::test
