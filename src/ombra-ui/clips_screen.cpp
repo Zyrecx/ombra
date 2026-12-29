@@ -2558,7 +2558,6 @@ void ClipsScreen::DropStripPictures() {
     thumbs_.Drop();
     thumbs_for_.clear();
     strip_pics_.clear();
-    strip_bitmaps_.clear();
 }
 
 void ClipsScreen::CloseFiles() {
@@ -2577,7 +2576,6 @@ void ClipsScreen::LoadStripPictures(double dur) {
     DropStripPictures();
     thumbs_for_ = want;
     strip_pics_.resize(n);
-    strip_bitmaps_.resize(n);
     std::vector<double> times;
     for (int i = 0; i < n; ++i) times.push_back(dur * (i + 0.5) / n);
     thumbs_.Load(clips_[selected_].path, std::move(times), static_cast<uint32_t>(std::ceil(w / n)), static_cast<uint32_t>(std::ceil(h)), clips_[selected_].keyframes_s);
@@ -2586,7 +2584,6 @@ void ClipsScreen::LoadStripPictures(double dur) {
 // The clip as pictures over its length: deleted parts and what the ends trim off are dark, the
 // part Delete would take is outlined.
 void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
     const paint::Paint p{&canvas, theme, s};
     const ColorRoles& c = theme.color;
@@ -2600,12 +2597,8 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
     }
     LoadStripPictures(dur);
     for (size_t i = 0; i < strip_pics_.size(); ++i) {
-        if (thumbs_.Take(i, strip_pics_[i])) strip_bitmaps_[i].Reset();
-        const StripThumbs::Picture& pic = strip_pics_[i];
-        if (strip_bitmaps_[i] || pic.bgra.empty()) continue;
-        const D2D1_BITMAP_PROPERTIES1 props =
-            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-        dc->CreateBitmap(D2D1::SizeU(pic.w, pic.h), pic.bgra.data(), pic.w * 4, &props, &strip_bitmaps_[i]);
+        StripThumbs::Picture pic;
+        if (thumbs_.Take(i, pic)) strip_pics_[i] = Image::FromPixels(pic.w, pic.h, std::move(pic.bgra), true, false);
     }
 
     const auto shade = [&](float x0, float x1) {
@@ -2621,24 +2614,20 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
         const ombra::ClipRange t = edit_.Part(part, dur);
         return D2D1::RectF(TimelineX(t.start_s) + (part ? gap : 0.0f), r.top, TimelineX(t.end_s) - (part + 1 < edit_.Parts() ? gap : 0.0f), r.bottom);
     };
-    ComPtr<ID2D1Factory> factory;
-    dc->GetFactory(&factory);
     for (size_t part = 0; part < edit_.Parts(); ++part) {
         const D2D1_RECT_F b = part_rect(part);
         if (b.right <= b.left) continue;
         p.Fill(b, rad, c.raised);
-        ComPtr<ID2D1RoundedRectangleGeometry> shape;
-        factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(b, rad, rad), &shape);
-        dc->PushLayer(D2D1::LayerParameters1(b, shape.Get()), nullptr);
-        for (size_t i = 0; i < strip_bitmaps_.size(); ++i) {
+        const auto rounded = canvas.ClipRound(b, rad);
+        for (size_t i = 0; i < strip_pics_.size(); ++i) {
             const float x0 = r.left + slot * i;
-            if (!strip_bitmaps_[i] || x0 >= b.right || x0 + slot <= b.left) continue;
+            if (!strip_pics_[i] || x0 >= b.right || x0 + slot <= b.left) continue;
             // Covers its place, cropped evenly.
-            const D2D1_SIZE_F bs = strip_bitmaps_[i]->GetSize();
+            const Size bs = strip_pics_[i]->size();
             const float k = (std::max)(slot / bs.width, (r.bottom - r.top) / bs.height);
             const float sw = slot / k, sh = (r.bottom - r.top) / k;
-            const D2D1_RECT_F from = D2D1::RectF((bs.width - sw) * 0.5f, (bs.height - sh) * 0.5f, (bs.width + sw) * 0.5f, (bs.height + sh) * 0.5f);
-            dc->DrawBitmap(strip_bitmaps_[i].Get(), D2D1::RectF(x0, r.top, x0 + slot, r.bottom), 1.0f, D2D1_INTERPOLATION_MODE_LINEAR, &from);
+            const Rect from = D2D1::RectF((bs.width - sw) * 0.5f, (bs.height - sh) * 0.5f, (bs.width + sw) * 0.5f, (bs.height + sh) * 0.5f);
+            canvas.Draw(*strip_pics_[i], D2D1::RectF(x0, r.top, x0 + slot, r.bottom), &from);
         }
         if (edit_.Removed(part)) {
             shade(b.left, b.right);
@@ -2646,7 +2635,6 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
             shade(b.left, (std::min)(b.right, x_in));
             shade((std::max)(b.left, x_out), b.right);
         }
-        dc->PopLayer();
     }
 
     const float inset = 1.0f * s;

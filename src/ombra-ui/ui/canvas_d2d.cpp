@@ -125,10 +125,10 @@ ID2D1Bitmap1* Image::On(ID2D1DeviceContext* dc) {
     return bitmap_.Get();
 }
 
-bool Canvas::Draw(Image& image, const Rect& r) {
+bool Canvas::Draw(Image& image, const Rect& r, const Rect* from) {
     ID2D1Bitmap1* const bitmap = image.On(dc_);
     if (!bitmap) return false;
-    dc_->DrawBitmap(bitmap, r, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
+    dc_->DrawBitmap(bitmap, r, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR, from);
     return true;
 }
 

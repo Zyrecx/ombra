@@ -600,8 +600,7 @@ private:
     float        drag_off_ = 0.0f;                // from the end being dragged to where it was taken
     StripThumbs  thumbs_;
     std::wstring thumbs_for_;                     // the clip and sizes they were asked for
-    std::vector<StripThumbs::Picture> strip_pics_;
-    std::vector<ComPtr<ID2D1Bitmap1>> strip_bitmaps_;
+    std::vector<std::shared_ptr<Image>> strip_pics_;  // side by side; null until decoded
     std::vector<MarkerGroup> marker_groups_;  // as DrawMarkers last drew them
     int          marker_hover_ = -1;          // index into marker_groups_
     ChipGroupControl filter_chips_;  // [0] = All, then games_

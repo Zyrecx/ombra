@@ -3446,6 +3446,33 @@ TEST_CASE("canvas: a picture draws again, and on another device only if it kept 
     Near(other.Pixel(20, 20), 1, 0, 0);
 }
 
+TEST_CASE("canvas: a part of a picture fills the box") {
+    HeadlessDraw h(40, 40);
+    REQUIRE(h.ok);
+    struct Part {
+        std::shared_ptr<Image> image;
+        const Rect*            from = nullptr;
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Draw(*image, {10, 10, 30, 30}, from); }
+    };
+    std::vector<uint8_t> bgra;  // red on the left half, blue on the right
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x) {
+            if (x < 4) bgra.insert(bgra.end(), {0, 0, 255, 255});
+            else bgra.insert(bgra.end(), {255, 0, 0, 255});
+        }
+    Part part{Image::FromPixels(8, 8, bgra, true, true)};
+    h.Draw(part);
+    Near(h.Pixel(12, 20), 1, 0, 0);
+    Near(h.Pixel(27, 20), 0, 0, 1);
+    const Rect right{5, 1, 7, 7};
+    part.from = &right;
+    h.Draw(part);
+    Near(h.Pixel(12, 20), 0, 0, 1);
+    Near(h.Pixel(27, 20), 0, 0, 1);
+    CHECK(h.Pixel(9, 20).a == 0);
+    CHECK(h.Pixel(30, 20).a == 0);
+}
+
 TEST_CASE("ui: an icon is as see-through as the colour it is drawn with") {
     HeadlessDraw d(48, 48);
     REQUIRE(d.ok);

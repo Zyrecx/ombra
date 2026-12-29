@@ -95,8 +95,9 @@ public:
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);
 
-    // The whole picture stretched over `r`. False if it couldn't be drawn (Image::FromPixels).
-    bool Draw(Image& image, const Rect& r);
+    // The picture, or only its part `from` (in the picture's own pixels), stretched over `r`. False if
+    // it couldn't be drawn (Image::FromPixels).
+    bool Draw(Image& image, const Rect& r, const Rect* from = nullptr);
 
     // Laid out in `r` by the font's options, not cut at its edges. g_draw_probe (ui/draw_probe.h) sees
     // this text; text drawn another way needs DrawProbe::Note. Nothing for a null font.
