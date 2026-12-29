@@ -118,13 +118,19 @@ TargetWatcherState NextTargetWatcherState(AudioTargetCapture want, DWORD want_pi
 // A loopback stream delivers nothing while its endpoint plays nothing. When sound resumes, the
 // first buffer's worth of packets can carry stamps that continue from before the silence: on
 // 2026-10-12 two 200 ms runs arrived stamped 14 s and 47 s old, each ~20 ms after the last packet
-// before the silence, with no discontinuity flag (so no overflow, and no stalled thread). They
-// landed behind the hub's encode cursor and were dropped (audio_late_ms). A true stamp can't be
-// older than the buffer holds, so a packet older than that is restamped: a drain pass's stale
-// packets are held, then stamped back to back by frame count so the run ends where the pass
-// started reading (or at the next true stamp, if one follows in the same pass). One pass per
-// packet or one pass for the whole run both come out right. A whole-run burst starts one buffer
-// before now, so the hub's kLagSeconds must exceed the buffer. Capture thread only.
+// before the silence, with no discontinuity flag (so no overflow, and no stalled thread). On
+// 2026-12-17 a USB headset (MCHOSE V9 PRO) also began returning stamps shifted forward by
+// 2^32 * 10 ms (+497.1 days) with no TIMESTAMP_ERROR flag. A true stamp can't be older than the
+// buffer holds or well ahead of when the packet was read, so any packet outside that window is
+// repaired:
+// - stale packets are held, then stamped back to back by frame count so the run ends where the
+//   pass started reading (or at the next true stamp, if one follows in the same pass);
+// - future stamps are a constant lead (endpoint clock offset). The first pass's future packets are
+//   held, the offset is learned from the last one against its read time, and that offset is
+//   subtracted from the packets that follow so the endpoint's own spacing is kept. It relearns only
+//   when a corrected stamp leaves the valid window.
+// One pass per packet or one pass for the whole run both come out right. A whole-run burst starts
+// one buffer before now, so the hub's kLagSeconds must exceed the buffer. Capture thread only.
 class LoopbackStampRepair {
 public:
     using Emit = std::function<void(const PcmPacket&)>;
@@ -133,10 +139,13 @@ public:
     // the requested duration up.
     void SetCapacity(int64_t capacity_ticks, int64_t qpc_freq);
     void BeginPass(int64_t now_qpc);
-    void Push(PcmPacket&& packet, const Emit& emit);
+    // `read_qpc` is the time the packet was read. Future stamps are checked against it, not
+    // BeginPass's time, because a long pass can read a real packet stamped after BeginPass.
+    void Push(PcmPacket&& packet, const Emit& emit, int64_t read_qpc);
+    void Push(PcmPacket&& packet, const Emit& emit) { Push(std::move(packet), emit, 0); }
     void EndPass(const Emit& emit);
 
-    // A finished run of restamped packets, once, for one log line (it may span passes).
+    // A finished stale run of restamped packets, once, for one log line (it may span passes).
     struct Run {
         int64_t raw_age_ticks = 0;  // how old the first packet's own stamp was
         int64_t frames        = 0;
@@ -146,20 +155,37 @@ public:
     };
     bool TakeFinishedRun(Run& out);
 
+    // A future-stamp run that just learned its constant offset, once, for one log line.
+    struct Start {
+        int64_t offset_ticks = 0;  // lead learned: the packet's own stamp minus its read time
+        int     packets      = 0;  // future packets in the first, held pass
+        int64_t frames       = 0;
+    };
+    bool TakeStartedRun(Start& out);
+
 private:
+    enum class HeldKind { kNone, kStale, kFuture };
     void Flush(int64_t end_qpc, const Emit& emit);
     void FinishRun();
+    void LearnFutureOffsetAndEmit(const Emit& emit);
 
-    int64_t                max_age_ticks_ = 0;
-    int64_t                qpc_freq_      = 1;
-    int64_t                pass_qpc_      = 0;
-    bool                   pass_had_stale_ = false;
+    int64_t                max_age_ticks_    = 0;
+    int64_t                max_future_ticks_ = 0;
+    int64_t                qpc_freq_         = 1;
+    int64_t                pass_qpc_         = 0;
+    bool                   pass_had_stale_   = false;
     std::vector<PcmPacket> held_;
+    HeldKind               held_kind_        = HeldKind::kNone;
+    int64_t                held_last_read_qpc_ = 0;
+    bool                   future_offset_learned_ = false;
+    int64_t                future_offset_ticks_   = 0;
     bool                   run_active_    = false;
     int64_t                run_first_pass_qpc_ = 0;
     Run                    run_{};
     bool                   finished_      = false;
     Run                    finished_run_{};
+    bool                   started_       = false;
+    Start                  started_run_{};
 };
 
 // Whether the audio target watcher should hold every capture closed so the machine can sleep.

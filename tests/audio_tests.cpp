@@ -9,6 +9,7 @@
 
 #include "ombra/audio.h"
 
+#include <limits>
 #include <string>
 
 namespace ombra::test {
@@ -234,6 +235,159 @@ TEST_CASE("loopback stamp repair: a true stamp later in the same pass caps the r
     CHECK(got[0] == now - 5 * kTenMs);
     CHECK(got[1] == now - 4 * kTenMs);
     CHECK(got[2] == now - 3 * kTenMs);
+}
+
+TEST_CASE("loopback stamp repair: a permanent future offset is learned once and device spacing is kept") {
+    LoopbackStampRepair  repair = RepairWith200msBuffer();
+    std::vector<int64_t> got;
+    const auto           emit = [&](const PcmPacket& p) { got.push_back(p.qpc_ticks); };
+    // The 2026-12-17 MCHOSE V9 PRO shape: stamps jumped ahead by 2^32 * 10 ms (497.1 days) and
+    // stayed there, one 10 ms packet per pass.
+    constexpr int64_t kJump = int64_t{4294967296} * kTenMs;
+    const int64_t     now   = 1'000'000 * kTenMs;
+    for (int i = 0; i < 20; ++i) {
+        repair.BeginPass(now + i * kTenMs);
+        repair.Push(TenMsPacket(now + kJump + (i - 1) * kTenMs), emit, now + i * kTenMs);
+        repair.EndPass(emit);
+        REQUIRE(got.size() == size_t(i + 1));
+        CHECK(got.back() == now + i * kTenMs);
+    }
+    // Every stamp is the raw stamp minus the same learned offset, so the device's own 10 ms
+    // spacing (and any jitter in it) is kept instead of being replaced by the wake times.
+    for (size_t i = 1; i < got.size(); ++i) CHECK(got[i] - got[i - 1] == kTenMs);
+    LoopbackStampRepair::Start start;
+    REQUIRE(repair.TakeStartedRun(start));
+    CHECK(start.offset_ticks == kJump - kTenMs);
+    CHECK(start.packets == 1);
+    CHECK(start.frames == 480);
+    CHECK_FALSE(repair.TakeStartedRun(start));
+    LoopbackStampRepair::Run run;
+    CHECK_FALSE(repair.TakeFinishedRun(run));
+
+    // Jitter in the corrected window is passed through as-is (raw minus the learned offset).
+    const int64_t jitter_read = now + 25 * kTenMs;
+    const int64_t jitter_raw  = jitter_read + start.offset_ticks + 5 * kTenMs + kTenMs / 2;
+    repair.BeginPass(jitter_read);
+    repair.Push(TenMsPacket(jitter_raw), emit, jitter_read);
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 21);
+    CHECK(got.back() == jitter_read + 5 * kTenMs + kTenMs / 2);
+    CHECK_FALSE(repair.TakeStartedRun(start));
+}
+
+TEST_CASE("loopback stamp repair: a future burst learns one offset and keeps the burst's spacing") {
+    LoopbackStampRepair  repair = RepairWith200msBuffer();
+    std::vector<int64_t> got;
+    const auto           emit = [&](const PcmPacket& p) { got.push_back(p.qpc_ticks); };
+    constexpr int64_t kJump = int64_t{4294967296} * kTenMs;
+    const int64_t     now   = 1'000'000 * kTenMs;
+    // Five packets read in one pass, all shifted by the same lead.
+    repair.BeginPass(now);
+    for (int i = 0; i < 5; ++i)
+        repair.Push(TenMsPacket(now + kJump - (4 - i) * kTenMs), emit, now);
+    CHECK(got.empty());  // held until the pass ends and the offset can be learned
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 5);
+    for (int i = 0; i < 5; ++i) CHECK(got[i] == now - (4 - i) * kTenMs);
+    LoopbackStampRepair::Start start;
+    REQUIRE(repair.TakeStartedRun(start));
+    CHECK(start.offset_ticks == kJump);
+    CHECK(start.packets == 5);
+    CHECK(start.frames == 5 * 480);
+    LoopbackStampRepair::Run run;
+    CHECK_FALSE(repair.TakeFinishedRun(run));
+}
+
+TEST_CASE("loopback stamp repair: a future offset relearns only when a corrected stamp leaves the window") {
+    LoopbackStampRepair  repair = RepairWith200msBuffer();
+    std::vector<int64_t> got;
+    const auto           emit = [&](const PcmPacket& p) { got.push_back(p.qpc_ticks); };
+    constexpr int64_t kJump = int64_t{4294967296} * kTenMs;
+    const int64_t     now   = 1'000'000 * kTenMs;
+
+    repair.BeginPass(now);
+    repair.Push(TenMsPacket(now + kJump - kTenMs), emit, now);
+    repair.EndPass(emit);
+    LoopbackStampRepair::Start start;
+    REQUIRE(repair.TakeStartedRun(start));
+    const int64_t first_offset = start.offset_ticks;
+    REQUIRE(got.size() == 1);
+    CHECK(got[0] == now);
+
+    // The lead changes by 500 ms: the corrected stamp is now beyond max_future_ticks_, so the old
+    // offset is dropped, the raw stamp is still future and held, and a new offset is learned.
+    const int64_t changed = first_offset + 50 * kTenMs;
+    const int64_t read2   = now + kTenMs;
+    repair.BeginPass(read2);
+    repair.Push(TenMsPacket(read2 + changed), emit, read2);
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 2);
+    CHECK(got[1] == read2);
+    REQUIRE(repair.TakeStartedRun(start));
+    CHECK(start.offset_ticks == changed);
+    CHECK(start.packets == 1);
+    CHECK_FALSE(repair.TakeStartedRun(start));
+
+    // Device spacing keeps using the new offset.
+    const int64_t read3 = read2 + kTenMs;
+    repair.BeginPass(read3);
+    repair.Push(TenMsPacket(read3 + changed + kTenMs / 2), emit, read3);
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 3);
+    CHECK(got[2] == read3 + kTenMs / 2);
+    CHECK_FALSE(repair.TakeStartedRun(start));
+
+    // The endpoint recovers to true stamps: the corrected stamp would be stale, so the offset is
+    // dropped and the raw true stamp passes through untouched.
+    const int64_t read4 = read3 + kTenMs;
+    repair.BeginPass(read4);
+    repair.Push(TenMsPacket(read4 - kTenMs), emit, read4);
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 4);
+    CHECK(got[3] == read4 - kTenMs);
+    CHECK_FALSE(repair.TakeStartedRun(start));
+}
+
+TEST_CASE("loopback stamp repair: future stamps are checked against the read time, not BeginPass") {
+    LoopbackStampRepair  repair = RepairWith200msBuffer();
+    std::vector<int64_t> got;
+    const auto           emit = [&](const PcmPacket& p) { got.push_back(p.qpc_ticks); };
+    const int64_t        pass = 1000 * kTenMs;
+    const int64_t        read = pass + 500 * kTenMs;  // a pass that ran 5 s
+    // 50 ms ahead of the read is within the future margin, even though it is 550 ms after BeginPass.
+    const int64_t stamp = read + 5 * kTenMs;
+    repair.BeginPass(pass);
+    repair.Push(TenMsPacket(stamp), emit, read);
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 1);
+    CHECK(got[0] == stamp);
+    LoopbackStampRepair::Start start;
+    CHECK_FALSE(repair.TakeStartedRun(start));
+}
+
+TEST_CASE("loopback stamp repair: future INT64_MAX does not overflow and the next true stamp recovers") {
+    LoopbackStampRepair  repair = RepairWith200msBuffer();
+    std::vector<int64_t> got;
+    const auto           emit = [&](const PcmPacket& p) { got.push_back(p.qpc_ticks); };
+    const int64_t        now  = 1000 * kTenMs;
+    repair.BeginPass(now);
+    repair.Push(TenMsPacket((std::numeric_limits<int64_t>::max)()), emit, now);
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 1);
+    CHECK(got[0] == now);
+    LoopbackStampRepair::Start start;
+    REQUIRE(repair.TakeStartedRun(start));
+    CHECK(start.offset_ticks == (std::numeric_limits<int64_t>::max)() - now);
+
+    // A true stamp after the huge offset: the corrected stamp saturates to INT64_MIN and is stale,
+    // so the offset is dropped and the true stamp is kept.
+    const int64_t read = now + kTenMs;
+    repair.BeginPass(read);
+    repair.Push(TenMsPacket(read), emit, read);
+    repair.EndPass(emit);
+    REQUIRE(got.size() == 2);
+    CHECK(got[1] == read);
+    CHECK_FALSE(repair.TakeStartedRun(start));
 }
 
 TEST_CASE("loopback stamp repair: unknown buffer capacity leaves every stamp alone") {
