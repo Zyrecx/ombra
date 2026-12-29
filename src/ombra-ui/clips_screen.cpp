@@ -655,36 +655,36 @@ bool ClipsScreen::CanStart(const ClipAddonActions& a) const {
 }
 
 // Over the clip's picture, as the duration badge is: a dark scrim and white text in either theme.
-void ClipsScreen::DrawRun(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run,
+void ClipsScreen::DrawRun(Canvas& canvas, const Theme& theme, const Rect& thumb, const ClipAddonRun& run,
                           size_t slot) {
     const float s = s_;
     const paint::Paint p{&canvas, theme, s};
     const Sizes& z = theme.size;
     const float ir = z.radius_control() * s;
-    p.Fill(thumb, ir, D2D1::ColorF(0, 0, 0, 0.72f));  // the duration badge's, readable over a busy frame
+    p.Fill(thumb, ir, Color{0, 0, 0, 0.72f});  // the duration badge's, readable over a busy frame
     std::wstring head = run.name;
     if (run.fraction >= 0) head += L"  " + std::to_wstring(static_cast<int>(run.fraction * 100.0 + 0.5)) + L"%";
     const float lb = LineHeight(TypeRole::Label) * s, cb = LineHeight(TypeRole::Caption) * s;
     const float pad = z.space_sm() * s;
     const float top = paint::Cy(thumb) - (lb + (run.text.empty() ? 0.0f : cb)) * 0.5f;
-    p.Text(head, TypeRole::Label, D2D1::RectF(thumb.left + pad, top, thumb.right - pad, top + lb), D2D1::ColorF(1, 1, 1, 1),
+    p.Text(head, TypeRole::Label, Rect{thumb.left + pad, top, thumb.right - pad, top + lb}, Color{1, 1, 1, 1},
            {TextAlign::Center, false, true});
     if (!run.text.empty())
-        p.Text(run.text, TypeRole::Caption, D2D1::RectF(thumb.left + pad, top + lb, thumb.right - pad, top + lb + cb),
-               D2D1::ColorF(1, 1, 1, 0.75f), {TextAlign::Center, false, true});
+        p.Text(run.text, TypeRole::Caption, Rect{thumb.left + pad, top + lb, thumb.right - pad, top + lb + cb},
+               Color{1, 1, 1, 0.75f}, {TextAlign::Center, false, true});
     // The strip along the picture's foot: the fraction done, or only its track when the add-on gives none.
     const float sh = z.space_xxs() * s, inset = ir;
-    const D2D1_RECT_F track = D2D1::RectF(thumb.left + inset, thumb.bottom - pad - sh, thumb.right - inset, thumb.bottom - pad);
-    p.Fill(track, sh * 0.5f, D2D1::ColorF(1, 1, 1, 0.25f));
+    const Rect track{thumb.left + inset, thumb.bottom - pad - sh, thumb.right - inset, thumb.bottom - pad};
+    p.Fill(track, sh * 0.5f, Color{1, 1, 1, 0.25f});
     if (run.fraction > 0)
-        p.Fill(D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * static_cast<float>(run.fraction), track.bottom),
+        p.Fill(Rect{track.left, track.top, track.left + (track.right - track.left) * static_cast<float>(run.fraction), track.bottom},
                sh * 0.5f, theme.color.accent);
     if (slot < run_cancel_btns_.size()) {
         IconButtonControl& b = *run_cancel_btns_[slot];
         const LayoutContext ctx{s, &theme};
-        const D2D1_SIZE_F bs = b.Measure(LayoutConstraints{}, ctx);
+        const Size bs = b.Measure(LayoutConstraints{}, ctx);
         const float m = z.space_xs() * s;
-        b.bounds = D2D1::RectF(thumb.right - m - bs.width, thumb.top + m, thumb.right - m, thumb.top + m + bs.height);
+        b.bounds = Rect{thumb.right - m - bs.width, thumb.top + m, thumb.right - m, thumb.top + m + bs.height};
         // Only where it can be seen: a tile scrolled under the grid's edge keeps no live button.
         b.visible = b.bounds.top >= grid_rect_.top && b.bounds.bottom <= grid_rect_.bottom;
         if (b.visible) b.Draw(canvas, theme, s);
@@ -913,7 +913,7 @@ std::vector<std::wstring> ClipsScreen::GridNamesForTest(int sort) {
     return names;
 }
 
-bool ClipsScreen::QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) {
+bool ClipsScreen::QueryHoverTooltip(std::wstring* text, Point* anchor) {
     for (Control* b : Buttons())
         if (b->QueryTooltip(text, anchor)) return true;
     for (Control* b : SidebarControls())
@@ -921,7 +921,7 @@ bool ClipsScreen::QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) {
     if (selected_ >= 0 && drag_ == Drag::None && marker_hover_ >= 0 && marker_hover_ < static_cast<int>(marker_groups_.size())) {
         const MarkerGroup& g = marker_groups_[marker_hover_];
         if (text) *text = MarkerTooltip(g);
-        if (anchor) *anchor = D2D1::Point2F(g.x, g.icon.top);
+        if (anchor) *anchor = Point{g.x, g.icon.top};
         return true;
     }
     return false;
@@ -1160,7 +1160,7 @@ void ClipsScreen::LoadPlayer() {
 // The clip goes away under a held slider: its level is kept, and it doesn't go on moving the next clip's.
 void ClipsScreen::ReleaseSidebar(bool keep) {
     bool held = false;
-    for (Control* b : SidebarControls()) held |= b->OnMouseUp(D2D1::Point2F(-1e6f, -1e6f));
+    for (Control* b : SidebarControls()) held |= b->OnMouseUp(Point{-1e6f, -1e6f});
     if (held && keep && drag_ == Drag::None && edit_ != committed_) KeepEdit();
 }
 
@@ -1195,7 +1195,7 @@ void ClipsScreen::SetFullScreen(bool on) {
     // One still held would take the move as a drag, so it only loses its hover.
     for (Control* b : Buttons()) {
         if (pressed_) b->hovered = false;
-        else b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
+        else b->OnMouseMove(Point{-1e6f, -1e6f});
     }
     marker_hover_ = -1;
     full_screen_ = on;
@@ -1817,7 +1817,7 @@ bool ClipsScreen::ClipHeld(const ClipEntry& clip) const {
     return RunOn(clip.path) != nullptr || ombra::ClipBusy(clip.path);
 }
 
-void ClipsScreen::OpenRenamePrompt(const std::wstring& path, D2D1_POINT_2F at) {
+void ClipsScreen::OpenRenamePrompt(const std::wstring& path, Point at) {
     if (!host_) return;
     auto prompt = std::make_unique<TextPromptPopup>();
     prompt->caption = Tr(L"Rename");
@@ -1831,7 +1831,7 @@ void ClipsScreen::OpenRenamePrompt(const std::wstring& path, D2D1_POINT_2F at) {
         return {};
     };
     prompt->on_commit = [this, path](const std::wstring& text) { RenameClip(path, text); };
-    host_->ShowPopup(std::move(prompt), D2D1::RectF(at.x, at.y, at.x, at.y));
+    host_->ShowPopup(std::move(prompt), Rect{at.x, at.y, at.x, at.y});
 }
 
 // In place, keeping its details and thumbnail: only the name and, for a clip named after its game
@@ -1873,10 +1873,10 @@ void ClipsScreen::RenameClip(const std::wstring& path, const std::wstring& name)
 }
 
 // What the buttons do at the playhead, at the point pressed (or the playhead, from the keyboard).
-bool ClipsScreen::OnTimelineMenu(std::optional<D2D1_POINT_2F> pt) {
+bool ClipsScreen::OnTimelineMenu(std::optional<Point> pt) {
     if (full_screen_ || !PlayerReady() || drag_ != Drag::None || clips_[selected_].duration_s <= 0.0) return false;
     const bool keyboard = !pt;
-    if (keyboard) pt = D2D1::Point2F(TimelineX(player_ ? player_->Position() : 0.0), strip_rect_.top);
+    if (keyboard) pt = Point{TimelineX(player_ ? player_->Position() : 0.0), strip_rect_.top};
     if (!keyboard) {
         const Hit h = HitAt(*pt);
         if (h.kind != Hit::Timeline && h.kind != Hit::InHandle && h.kind != Hit::OutHandle && h.kind != Hit::Marker && h.kind != Hit::Restore) return false;
@@ -1904,7 +1904,7 @@ bool ClipsScreen::OnTimelineMenu(std::optional<D2D1_POINT_2F> pt) {
     items[3].icon = IconType::TrimStart;
     items[4].label = Tr(L"End here");
     items[4].icon = IconType::TrimEnd;
-    host_->ShowMenu(D2D1::RectF(pt->x, pt->y, pt->x, pt->y), std::move(items),
+    host_->ShowMenu(Rect{pt->x, pt->y, pt->x, pt->y}, std::move(items),
                     [this, path = clips_[selected_].path, at, end, part, gone](int row, int) {
         if (selected_ < 0 || clips_[selected_].path != path || drag_ != Drag::None) return;
         switch (row) {
@@ -1919,7 +1919,7 @@ bool ClipsScreen::OnTimelineMenu(std::optional<D2D1_POINT_2F> pt) {
     return true;
 }
 
-bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
+bool ClipsScreen::OnContextMenu(std::optional<Point> pt) {
     if (!host_) return false;
     if (selected_ >= 0) return OnTimelineMenu(pt);
     // The grid has no selection, so the keyboard's menu is the tile under the pointer, opened at
@@ -1930,7 +1930,7 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     const Hit h = HitAt(*pt);
     const std::vector<int> vis = Visible();
     if (h.kind != Hit::Tile || h.index < 0 || h.index >= static_cast<int>(vis.size())) return false;
-    const D2D1_POINT_2F at = *pt;
+    const Point at = *pt;
     const ClipEntry& clip = clips_[vis[h.index]];
     // Neither a clip an add-on is working on nor one a trim is reading (ClipBusy, maybe from an
     // earlier overlay) is deleted under it. Play on the latter explains itself (OpenClip).
@@ -1999,7 +1999,7 @@ bool ClipsScreen::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
     add(Delete, N_(L"Delete"), IconType::Trash, !held(clip), true);
 
     // By path, not index: a refresh may reorder or drop clips while the menu is open.
-    host_->ShowMenu(D2D1::RectF(at.x, at.y, at.x, at.y), std::move(items),
+    host_->ShowMenu(Rect{at.x, at.y, at.x, at.y}, std::move(items),
                     [this, path = clip.path, at, acts, child_acts, held](int row, int child) {
         if (row < 0 || row >= static_cast<int>(acts.size()) || selected_ >= 0) return;
         int index = -1;
@@ -2055,9 +2055,9 @@ float ClipsScreen::LayoutPlace(float right, float y, float h, const Sizes& z) {
     prev_clip_btn_.visible = next_clip_btn_.visible = place_.count > 1;
     if (place_.count < 2) return right;
     const float gap = z.space_xs() * s_;
-    next_clip_btn_.bounds = D2D1::RectF(right - h, y, right, y + h);
+    next_clip_btn_.bounds = Rect{right - h, y, right, y + h};
     const float text_r = next_clip_btn_.bounds.left - gap;
-    prev_clip_btn_.bounds = D2D1::RectF(text_r - row_widths_.place - gap - h, y, text_r - row_widths_.place - gap, y + h);
+    prev_clip_btn_.bounds = Rect{text_r - row_widths_.place - gap - h, y, text_r - row_widths_.place - gap, y + h};
     return prev_clip_btn_.bounds.left;
 }
 
@@ -2067,13 +2067,13 @@ void ClipsScreen::DrawPlace(Canvas& canvas, const Theme& theme) {
     next_clip_btn_.enabled = place_.at + 1 < place_.count;
     const paint::Paint p{&canvas, theme, s_};
     p.Text(TrF(L"{0} of {1}", {std::to_wstring(place_.at + 1), std::to_wstring(place_.count)}), TypeRole::Body,
-           D2D1::RectF(prev_clip_btn_.bounds.right, prev_clip_btn_.bounds.top, next_clip_btn_.bounds.left, prev_clip_btn_.bounds.bottom),
+           Rect{prev_clip_btn_.bounds.right, prev_clip_btn_.bounds.top, next_clip_btn_.bounds.left, prev_clip_btn_.bounds.bottom},
            theme.color.text2, {TextAlign::Center});
     prev_clip_btn_.Draw(canvas, theme, s_);
     next_clip_btn_.Draw(canvas, theme, s_);
 }
 
-void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
+void ClipsScreen::Layout(const Rect& outer, float dpi_scale) {
     // One panel around everything, as Settings': the screen reads over a game either way,
     // floating or attached.
     const Theme& t = host_ ? host_->GetTheme() : DefaultTheme();
@@ -2081,7 +2081,7 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     const float s = dpi_scale;
     card_rect_ = outer;
     const float pad = z.card_padding() * s;
-    D2D1_RECT_F bounds = D2D1::RectF(outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - pad);
+    Rect bounds{outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - pad};
     bounds_ = bounds;
     main_right_ = bounds.right;
     s_ = dpi_scale;
@@ -2096,15 +2096,15 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
 
     if (selected_ < 0) {
         // Header: title and count left, Open folder right; chips under it when there's more than one game.
-        const D2D1_SIZE_F of = open_folder_btn_.Measure(LayoutConstraints{}, ctx);
+        const Size of = open_folder_btn_.Measure(LayoutConstraints{}, ctx);
         const float text_h = (LineHeight(TypeRole::Title) + LineHeight(TypeRole::Caption)) * s;
         const float oy = bounds.top + (text_h - of.height) * 0.5f;
-        open_folder_btn_.bounds = D2D1::RectF(bounds.right - of.width, oy, bounds.right, oy + of.height);
+        open_folder_btn_.bounds = Rect{bounds.right - of.width, oy, bounds.right, oy + of.height};
         sort_select_.visible = clips_.size() > 1;
         {
-            const D2D1_SIZE_F m = sort_select_.Measure(LayoutConstraints{}, ctx);
+            const Size m = sort_select_.Measure(LayoutConstraints{}, ctx);
             const float sr = open_folder_btn_.bounds.left - z.space_sm() * s;
-            sort_select_.bounds = D2D1::RectF(sr - m.width, oy, sr, oy + of.height);
+            sort_select_.bounds = Rect{sr - m.width, oy, sr, oy + of.height};
         }
         float y = bounds.top + HeaderDip(z) * s;
         filter_chips_.visible = games_.size() > 1;
@@ -2112,11 +2112,11 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
             filter_chips_.options = {Tr(L"All")};
             filter_chips_.options.insert(filter_chips_.options.end(), games_.begin(), games_.end());
             filter_chips_.selected = filter_ + 1;
-            const D2D1_SIZE_F m = filter_chips_.Measure(LayoutConstraints{}, ctx);
-            filter_chips_.bounds = D2D1::RectF(bounds.left, y, (std::min)(bounds.right, bounds.left + m.width), y + m.height);
+            const Size m = filter_chips_.Measure(LayoutConstraints{}, ctx);
+            filter_chips_.bounds = Rect{bounds.left, y, (std::min)(bounds.right, bounds.left + m.width), y + m.height};
             y += m.height + z.space_md() * s;
         }
-        grid_rect_ = D2D1::RectF(bounds.left, y, bounds.right, bounds.bottom);
+        grid_rect_ = Rect{bounds.left, y, bounds.right, bounds.bottom};
 
         const float gap = z.space_lg() * s;
         const float tpad = z.space_sm() * s;
@@ -2129,14 +2129,14 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
             const int r = static_cast<int>(i) / cols, c = static_cast<int>(i) % cols;
             const float x = bounds.left + c * (tile_w + gap);
             const float ty = grid_rect_.top + r * (tile_h + gap);
-            tile_rects_.push_back(D2D1::RectF(x, ty, x + tile_w, ty + tile_h));
+            tile_rects_.push_back(Rect{x, ty, x + tile_w, ty + tile_h});
         }
         const int rows = (static_cast<int>(vis.size()) + cols - 1) / cols;
         content_h_ = rows > 0 ? rows * tile_h + (rows - 1) * gap : 0.0f;
         if (reveal_) {  // back from another clip than the one that was clicked: that one is in view
             const auto it = std::find_if(vis.begin(), vis.end(), [&](int i) { return clips_[i].path == last_open_; });
             if (it != vis.end()) {
-                const D2D1_RECT_F& r = tile_rects_[static_cast<size_t>(it - vis.begin())];
+                const Rect& r = tile_rects_[static_cast<size_t>(it - vis.begin())];
                 scroll_y_ = std::clamp(scroll_y_, (std::min)(r.bottom - grid_rect_.bottom, r.top - grid_rect_.top), r.top - grid_rect_.top);
             }
             reveal_ = false;
@@ -2155,16 +2155,16 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
 
     // Player: title row, video, timeline, transport + actions, status line.
     const float title_h = TitleBlockDip(z) * s;
-    const D2D1_SIZE_F cb = close_btn_.Measure(LayoutConstraints{}, ctx);
+    const Size cb = close_btn_.Measure(LayoutConstraints{}, ctx);
     const float text_h = (LineHeight(TypeRole::Label) + LineHeight(TypeRole::Caption)) * s;
     const float close_y = bounds.top + (text_h - cb.height) * 0.5f;
-    close_btn_.bounds = D2D1::RectF(bounds.right - cb.width, close_y, bounds.right, close_y + cb.height);
+    close_btn_.bounds = Rect{bounds.right - cb.width, close_y, bounds.right, close_y + cb.height};
     {  // What concerns the file is up here, Delete farthest from Close.
         const float hh = z.control() * s, hy = bounds.top + (text_h - hh) * 0.5f;
         float hx = close_btn_.bounds.left - z.space_sm() * s;
         for (Control* b : std::initializer_list<Control*>{&show_btn_, &delete_btn_}) {
             const float w = b->Measure(LayoutConstraints{}, ctx).width;
-            b->bounds = D2D1::RectF(hx - w, hy, hx, hy + hh);
+            b->bounds = Rect{hx - w, hy, hx, hy + hh};
             hx -= w + z.space_sm() * s;
         }
         title_right_ = LayoutPlace(hx - z.space_sm() * s, hy, hh, z) - z.space_md() * s;
@@ -2198,27 +2198,27 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     float vw = VW, vh = VW * 9.0f / 16.0f;
     if (vh > avail_h) { vh = avail_h; vw = vh * 16.0f / 9.0f; }
     const float vx = bounds.left + (VW - vw) * 0.5f;
-    video_rect_ = D2D1::RectF(vx, bounds.top + title_h, vx + vw, bounds.top + title_h + vh);
+    video_rect_ = Rect{vx, bounds.top + title_h, vx + vw, bounds.top + title_h + vh};
     {
         const float b = z.control() * s, in = (z.space_sm() + z.space_xs()) * s;  // its box's padding, then the gap
-        full_btn_.bounds = D2D1::RectF(video_rect_.right - in - b, video_rect_.bottom - in - b, video_rect_.right - in, video_rect_.bottom - in);
+        full_btn_.bounds = Rect{video_rect_.right - in - b, video_rect_.bottom - in - b, video_rect_.right - in, video_rect_.bottom - in};
         full_btn_.visible = PlayerReady();
     }
 
-    LayoutSidebar(D2D1::RectF(bounds.right - col + md, video_rect_.top, bounds.right, video_rect_.bottom), ctx);
+    LayoutSidebar(Rect{bounds.right - col + md, video_rect_.top, bounds.right, video_rect_.bottom}, ctx);
 
     const float cy = video_rect_.bottom + sm + (ControlsDip(z) * s - bh) * 0.5f;
     const float tl = video_rect_.bottom + sm + ControlsDip(z) * s;
     // The handles stand outside what they keep, so the strip leaves each of them its width.
-    strip_rect_ = D2D1::RectF(bounds.left + sm, tl + MarkerBandDip(z) * s, bounds.right - sm, tl + (MarkerBandDip(z) + kStripDip) * s - strip_gives);
-    timeline_rect_ = D2D1::RectF(strip_rect_.left, tl, strip_rect_.right, strip_rect_.bottom + TimesDip(z) * s);
+    strip_rect_ = Rect{bounds.left + sm, tl + MarkerBandDip(z) * s, bounds.right - sm, tl + (MarkerBandDip(z) + kStripDip) * s - strip_gives};
+    timeline_rect_ = Rect{strip_rect_.left, tl, strip_rect_.right, strip_rect_.bottom + TimesDip(z) * s};
 
     float x = bounds.left;
-    play_btn_.bounds = D2D1::RectF(x, cy, x + bh, cy + bh);
+    play_btn_.bounds = Rect{x, cy, x + bh, cy + bh};
     x += bh + xs;
-    volume_.bounds = D2D1::RectF(x, cy, x + vol_w, cy + bh);
+    volume_.bounds = Rect{x, cy, x + vol_w, cy + bh};
     x += vol_w + md + row_widths_.readout + md;
-    speed_select_.bounds = D2D1::RectF(x, cy, x + speed_w, cy + bh);
+    speed_select_.bounds = Rect{x, cy, x + speed_w, cy + bh};
     const float last = bounds.right - reset_w - sm - tools_w;  // the furthest right the tools can start
     // Speed, only the preview's, gives way if even its own row is too narrow.
     speed_select_.visible = x + speed_w + md <= last;
@@ -2228,7 +2228,7 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
         if (kPreviewRates[i] == rate) speed_select_.selected = i;
 
     x = std::round((std::max)(x, (std::min)((bounds.left + bounds.right - tools_w) * 0.5f, last)));
-    tools_box_ = D2D1::RectF(x, cy, x + tools_w, cy + bh);
+    tools_box_ = Rect{x, cy, x + tools_w, cy + bh};
     x += inner;
     tool_dividers_.clear();
     for (IconButtonControl* b : {&undo_btn_, &redo_btn_, &step_back_btn_, &step_fwd_btn_, &start_btn_, &end_btn_, &split_btn_, &part_btn_}) {
@@ -2238,7 +2238,7 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
         }
         const float w = b == &split_btn_ ? split_w : tool_w;
         b->visible = b->ring_inside = true;
-        b->bounds = D2D1::RectF(x, cy + inner, x + w, cy + inner + tool_h);
+        b->bounds = Rect{x, cy + inner, x + w, cy + inner + tool_h};
         x += w;
     }
     const bool gone = edit_.Removed(PartAtPlayhead());
@@ -2246,13 +2246,13 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     part_btn_.tooltip = gone ? std::wstring(Tr(L"Restore part")) : WithKey(Tr(L"Delete part"), ClipAction::DeletePart);
     // Only while there is something to reset; its place is kept.
     reset_btn_.visible = Edited();
-    reset_btn_.bounds = D2D1::RectF(tools_box_.right + sm, cy, tools_box_.right + sm + reset_w, cy + bh);
+    reset_btn_.bounds = Rect{tools_box_.right + sm, cy, tools_box_.right + sm + reset_w, cy + bh};
 
     store_btn_.visible = needs_extension_.has_value();
-    const D2D1_SIZE_F sb = store_btn_.Measure(LayoutConstraints{}, ctx);
+    const Size sb = store_btn_.Measure(LayoutConstraints{}, ctx);
     const float scx = (video_rect_.left + video_rect_.right) * 0.5f;
     const float scy = (video_rect_.top + video_rect_.bottom) * 0.5f + LineHeight(TypeRole::Body) * s + z.space_md() * s;
-    store_btn_.bounds = D2D1::RectF(scx - sb.width * 0.5f, scy, scx + sb.width * 0.5f, scy + sb.height);
+    store_btn_.bounds = Rect{scx - sb.width * 0.5f, scy, scx + sb.width * 0.5f, scy + sb.height};
 }
 
 // The video is the whole view; its controls sit on one panel near the bottom.
@@ -2267,14 +2267,14 @@ void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
     const float w = (std::min)(1200.0f * s, view_w - 2.0f * z.space_xl() * s);
     const float h = z.space_sm() * s + bh + z.space_xs() * s + bh + z.space_md() * s;
     const float left = std::round(card_rect_.left + (view_w - w) * 0.5f), bottom = card_rect_.bottom - z.space_xl() * s;
-    bar_rect_ = D2D1::RectF(left, bottom - h, left + w, bottom);
-    timeline_rect_ = D2D1::RectF(left + pad + gap, bar_rect_.top + z.space_sm() * s, bar_rect_.right - pad - gap, bar_rect_.top + z.space_sm() * s + bh);
+    bar_rect_ = Rect{left, bottom - h, left + w, bottom};
+    timeline_rect_ = Rect{left + pad + gap, bar_rect_.top + z.space_sm() * s, bar_rect_.right - pad - gap, bar_rect_.top + z.space_sm() * s + bh};
 
     const float cy = timeline_rect_.bottom + z.space_xs() * s;
     float x = left + pad - gap;
     const auto place = [&](Control& c, float cw) {
         c.visible = true;
-        c.bounds = D2D1::RectF(x, cy, x + cw, cy + bh);
+        c.bounds = Rect{x, cy, x + cw, cy + bh};
         x += cw + gap;
     };
     place(play_btn_, bh);
@@ -2291,10 +2291,10 @@ void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
 
     float r = bar_rect_.right - pad + gap;
     full_btn_.visible = true;
-    full_btn_.bounds = D2D1::RectF(r - bh, cy, r, cy + bh);
+    full_btn_.bounds = Rect{r - bh, cy, r, cy + bh};
     r -= bh + z.space_sm() * s;
     copy_btn_.visible = true;
-    copy_btn_.bounds = D2D1::RectF(r - copy_btn_.Measure(LayoutConstraints{}, ctx).width, cy, r, cy + bh);
+    copy_btn_.bounds = Rect{r - copy_btn_.Measure(LayoutConstraints{}, ctx).width, cy, r, cy + bh};
     note_right_ = LayoutPlace(copy_btn_.bounds.left - z.space_md() * s, cy, bh, z) - z.space_md() * s;
 }
 
@@ -2312,7 +2312,7 @@ void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
 
     const double dur = clips_[selected_].duration_s;
     const float tcy = paint::Cy(timeline_rect_), th = 2.0f * s;
-    const D2D1_RECT_F track = D2D1::RectF(timeline_rect_.left, tcy - th, timeline_rect_.right, tcy + th);
+    const Rect track{timeline_rect_.left, tcy - th, timeline_rect_.right, tcy + th};
     p.Fill(track, th, c.line_strong);
     if (dur > 0.0) {
         // Only the kept parts play: it shows which they are, but they aren't edited here.
@@ -2320,8 +2320,8 @@ void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
         const float px = TimelineX(player_ ? player_->Position() : 0.0);
         for (const ombra::ClipRange& part : Kept()) {
             const float x0 = cut ? TimelineX(part.start_s) : track.left, x1 = TimelineX(part.end_s);
-            if (cut) p.Fill(D2D1::RectF(x0, track.top, x1, track.bottom), 0.0f, c.accent_line);
-            if (px > x0) p.Fill(D2D1::RectF(x0, track.top, (std::min)(px, x1), track.bottom), cut ? 0.0f : th, c.text);
+            if (cut) p.Fill(Rect{x0, track.top, x1, track.bottom}, 0.0f, c.accent_line);
+            if (px > x0) p.Fill(Rect{x0, track.top, (std::min)(px, x1), track.bottom}, cut ? 0.0f : th, c.text);
         }
         DrawMarkers(canvas, theme, track);
         p.Circle(px, tcy, 6.0f * s, c.text);
@@ -2335,7 +2335,7 @@ void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
     full_btn_.enabled = true;
     for (Control* b : std::initializer_list<Control*>{&play_btn_, &volume_, &speed_select_, &step_back_btn_, &step_fwd_btn_}) b->enabled = ready;
     p.Text(Readout(), TypeRole::Body,
-           D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.bounds.left, play_btn_.bounds.bottom), c.text);
+           Rect{volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.bounds.left, play_btn_.bounds.bottom}, c.text);
     DrawPlace(canvas, theme);
     for (Control* b : Buttons())
         if (b != &prev_clip_btn_ && b != &next_clip_btn_) b->Draw(canvas, theme, s);
@@ -2349,8 +2349,8 @@ void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
         note = status_;
     }
     if (!note.empty())
-        p.Text(note, TypeRole::Caption, D2D1::RectF(step_fwd_btn_.bounds.right + z.space_md() * s, copy_btn_.bounds.top,
-                                                    note_right_, copy_btn_.bounds.bottom),
+        p.Text(note, TypeRole::Caption, Rect{step_fwd_btn_.bounds.right + z.space_md() * s, copy_btn_.bounds.top,
+                                             note_right_, copy_btn_.bounds.bottom},
                c.text2, {TextAlign::Trailing, false, true});
 }
 
@@ -2384,7 +2384,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
         for (const auto& clip : clips_) total += clip.bytes;
         const float text_r = (sort_select_.visible ? sort_select_.bounds.left : open_folder_btn_.bounds.left) - z.space_sm() * s;
         const float title_b = bounds_.top + LineHeight(TypeRole::Title) * s;
-        p.Text(Tr(L"Clips"), TypeRole::Title, D2D1::RectF(bounds_.left, bounds_.top, text_r, title_b), c.text);
+        p.Text(Tr(L"Clips"), TypeRole::Title, Rect{bounds_.left, bounds_.top, text_r, title_b}, c.text);
         // A tile menu's result (Copied, Couldn't delete) stands in for the count while it lasts.
         const bool status = !status_.empty() && motion::NowMs() < status_until_;
         const std::wstring sub = status ? status_
@@ -2392,7 +2392,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
                                      ? std::wstring(Tr(L"Looking for clips…"))
                                      : ombra::TrNF(clips_.size(), L"{0} clip · {1}", L"{0} clips · {1}",
                                                    {std::to_wstring(clips_.size()), FormatClipBytes(total)});
-        p.Text(sub, TypeRole::Caption, D2D1::RectF(bounds_.left, title_b, text_r, title_b + LineHeight(TypeRole::Caption) * s),
+        p.Text(sub, TypeRole::Caption, Rect{bounds_.left, title_b, text_r, title_b + LineHeight(TypeRole::Caption) * s},
                status ? c.text2 : c.text3);
         open_folder_btn_.Draw(canvas, theme, s);
         sort_select_.Draw(canvas, theme, s);
@@ -2404,9 +2404,9 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
             const float icon = z.space_xxl() * s;
             DrawIcon(canvas, theme, IconType::Film, (bounds_.left + bounds_.right) * 0.5f, cy - icon, icon, p.A(c.text3));
             const float lb = LineHeight(TypeRole::Label) * s;
-            p.Text(Tr(L"No clips yet"), TypeRole::Label, D2D1::RectF(bounds_.left, cy, bounds_.right, cy + lb), c.text, {TextAlign::Center});
+            p.Text(Tr(L"No clips yet"), TypeRole::Label, Rect{bounds_.left, cy, bounds_.right, cy + lb}, c.text, {TextAlign::Center});
             p.Text(Tr(L"Saved replays show up here."), TypeRole::Caption,
-                   D2D1::RectF(bounds_.left, cy + lb, bounds_.right, cy + lb + LineHeight(TypeRole::Caption) * s), c.text3,
+                   Rect{bounds_.left, cy + lb, bounds_.right, cy + lb + LineHeight(TypeRole::Caption) * s}, c.text3,
                    {TextAlign::Center});
             bar_.Place(0, 0, 0, 0, 0, 0);  // no grid, no bar
             return;
@@ -2428,8 +2428,8 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
                 if (static_cast<int>(i) == hover_tile_) p.Fill(r, rad, c.HoverLayer());
                 p.Stroke(r, rad, c.line_strong);
 
-                const Rect thumb = D2D1::RectF(r.left + tpad, r.top + tpad, r.right - tpad,
-                                               r.top + tpad + (r.right - r.left - 2.0f * tpad) * 9.0f / 16.0f);
+                const Rect thumb{r.left + tpad, r.top + tpad, r.right - tpad,
+                                 r.top + tpad + (r.right - r.left - 2.0f * tpad) * 9.0f / 16.0f};
                 const float ir = z.radius_control() * s;
                 p.Fill(thumb, ir, c.panel);
                 bool drawn = false;
@@ -2454,16 +2454,16 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
                     const float bw = p.TextW(d, TypeRole::Caption) + 2.0f * z.space_xs() * s;
                     const float bh = LineHeight(TypeRole::Caption) * s + z.space_xxs() * s;
                     const float m = z.space_xs() * s;
-                    const Rect badge = D2D1::RectF(thumb.right - m - bw, thumb.bottom - m - bh, thumb.right - m, thumb.bottom - m);
-                    p.Fill(badge, z.radius_inner() * s, D2D1::ColorF(0, 0, 0, 0.72f));
-                    p.Text(d, TypeRole::Caption, badge, D2D1::ColorF(1, 1, 1, 1), {TextAlign::Center});
+                    const Rect badge{thumb.right - m - bw, thumb.bottom - m - bh, thumb.right - m, thumb.bottom - m};
+                    p.Fill(badge, z.radius_inner() * s, Color{0, 0, 0, 0.72f});
+                    p.Text(d, TypeRole::Caption, badge, Color{1, 1, 1, 1}, {TextAlign::Center});
                 }
                 const float tx = r.left + tpad, my = thumb.bottom + z.space_sm() * s;
                 const float lb = LineHeight(TypeRole::Label) * s;
-                p.Text(TitleOf(clip), TypeRole::Label, D2D1::RectF(tx, my, r.right - tpad, my + lb), c.text, {TextAlign::Leading, false, true});
+                p.Text(TitleOf(clip), TypeRole::Label, Rect{tx, my, r.right - tpad, my + lb}, c.text, {TextAlign::Leading, false, true});
                 const std::wstring edited = clip.edited ? std::wstring(Tr(L"Unsaved edits")) + L"  ·  " : std::wstring();
                 p.Text(edited + CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
-                       D2D1::RectF(tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s), c.text3,
+                       Rect{tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s}, c.text3,
                        {TextAlign::Leading, false, true});
             }
         }
@@ -2480,13 +2480,13 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     // ---- player
     const ClipEntry& clip = clips_[selected_];
     const float lb = LineHeight(TypeRole::Label) * s;
-    const D2D1_RECT_F title_r = D2D1::RectF(bounds_.left, bounds_.top, title_right_, bounds_.top + lb);
+    const Rect title_r{bounds_.left, bounds_.top, title_right_, bounds_.top + lb};
     p.Text(TitleOf(clip), TypeRole::Label, title_r, c.text, {TextAlign::Leading, false, true});
     std::wstring length = FormatClipLength(clip.duration_s);
     if (Cut()) length = TrF(L"{0}, {1} after cuts", {length, FormatClipLength(ombra::RangesLength(Kept()))});
     p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + length + L"  ·  " + FormatClipBytes(clip.bytes) + L"  ·  " +
                                std::filesystem::path(clip.path).filename().wstring()),
-           TypeRole::Caption, D2D1::RectF(title_r.left, title_r.bottom, title_r.right, title_r.bottom + LineHeight(TypeRole::Caption) * s),
+           TypeRole::Caption, Rect{title_r.left, title_r.bottom, title_r.right, title_r.bottom + LineHeight(TypeRole::Caption) * s},
            c.text3, {TextAlign::Leading, false, true});
     DrawPlace(canvas, theme);
     close_btn_.Draw(canvas, theme, s);
@@ -2497,8 +2497,8 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
     if (full_btn_.visible) {  // on its own box, as the header's buttons: the video under it can be any colour
         const float pad = z.space_xs() * s, r = z.control_radius(z.control() * s, s) + pad;
-        const D2D1_RECT_F& b = full_btn_.bounds;
-        full_box_ = D2D1::RectF(b.left - pad, b.top - pad, b.right + pad, b.bottom + pad);
+        const Rect& b = full_btn_.bounds;
+        full_box_ = Rect{b.left - pad, b.top - pad, b.right + pad, b.bottom + pad};
         p.Fill(full_box_, r, c.card);
         p.Stroke(full_box_, r, c.line);
         full_btn_.Draw(canvas, theme, s);
@@ -2518,8 +2518,8 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     volume_.Draw(canvas, theme, s);
 
     p.Text(Readout(), TypeRole::Body,
-           D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.visible ? speed_select_.bounds.left : tools_box_.left,
-                       play_btn_.bounds.bottom),
+           Rect{volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.visible ? speed_select_.bounds.left : tools_box_.left,
+                play_btn_.bounds.bottom},
            c.text);
 
     speed_select_.enabled = play_btn_.enabled;
@@ -2577,7 +2577,7 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
     const paint::Paint p{&canvas, theme, s};
     const ColorRoles& c = theme.color;
     const Sizes& z = theme.size;
-    const D2D1_RECT_F& r = strip_rect_;
+    const Rect& r = strip_rect_;
     const float rad = z.radius_inner() * s;
     restore_btns_.clear();
     if (dur <= 0.0) {
@@ -2592,19 +2592,19 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
 
     const auto shade = [&](float x0, float x1) {
         if (x1 <= x0) return;
-        D2D1_COLOR_F dark = c.panel;
+        Color dark = c.panel;
         dark.a = 0.78f;
-        p.Fill(D2D1::RectF(x0, r.top, x1, r.bottom), 0.0f, dark);
+        p.Fill(Rect{x0, r.top, x1, r.bottom}, 0.0f, dark);
     };
     const float gap = edit_.Parts() > 1 ? z.space_xxs() * 0.5f * s : 0.0f;
     const float x_in = TimelineX(edit_.in), x_out = TimelineX(edit_.out);
     const float slot = strip_pics_.empty() ? 0.0f : (r.right - r.left) / strip_pics_.size();
     const auto part_rect = [&](size_t part) {
         const ombra::ClipRange t = edit_.Part(part, dur);
-        return D2D1::RectF(TimelineX(t.start_s) + (part ? gap : 0.0f), r.top, TimelineX(t.end_s) - (part + 1 < edit_.Parts() ? gap : 0.0f), r.bottom);
+        return Rect{TimelineX(t.start_s) + (part ? gap : 0.0f), r.top, TimelineX(t.end_s) - (part + 1 < edit_.Parts() ? gap : 0.0f), r.bottom};
     };
     for (size_t part = 0; part < edit_.Parts(); ++part) {
-        const D2D1_RECT_F b = part_rect(part);
+        const Rect b = part_rect(part);
         if (b.right <= b.left) continue;
         p.Fill(b, rad, c.raised);
         const auto rounded = canvas.ClipRound(b, rad);
@@ -2615,8 +2615,8 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
             const Size bs = strip_pics_[i]->size();
             const float k = (std::max)(slot / bs.width, (r.bottom - r.top) / bs.height);
             const float sw = slot / k, sh = (r.bottom - r.top) / k;
-            const Rect from = D2D1::RectF((bs.width - sw) * 0.5f, (bs.height - sh) * 0.5f, (bs.width + sw) * 0.5f, (bs.height + sh) * 0.5f);
-            canvas.Draw(*strip_pics_[i], D2D1::RectF(x0, r.top, x0 + slot, r.bottom), 0, 1, Scaling::Linear, &from);
+            const Rect from{(bs.width - sw) * 0.5f, (bs.height - sh) * 0.5f, (bs.width + sw) * 0.5f, (bs.height + sh) * 0.5f};
+            canvas.Draw(*strip_pics_[i], Rect{x0, r.top, x0 + slot, r.bottom}, 0, 1, Scaling::Linear, &from);
         }
         if (edit_.Removed(part)) {
             shade(b.left, b.right);
@@ -2628,13 +2628,13 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
 
     const float inset = 1.0f * s;
     if (const size_t part = PartAtPlayhead(); edit_.Parts() > 1 && PlayerReady()) {
-        D2D1_RECT_F b = part_rect(part);
+        Rect b = part_rect(part);
         if (!edit_.Removed(part)) {
             b.left = (std::max)(b.left, x_in);
             b.right = (std::min)(b.right, x_out);
         }
         if (b.right - b.left > 2.0f * inset)
-            p.Stroke(D2D1::RectF(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset), rad, edit_.Removed(part) ? c.text3 : c.text, 2.0f * s);
+            p.Stroke(Rect{b.left + inset, b.top + inset, b.right - inset, b.bottom - inset}, rad, edit_.Removed(part) ? c.text3 : c.text, 2.0f * s);
     }
 
     // Restore, on each deleted part with room for it; a narrower one has the button above and its menu.
@@ -2643,16 +2643,16 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
     const float bw = pad + icon + xs + p.TextW(restore, TypeRole::Body) + 1.0f + pad;
     const float bh = (std::min)(z.control_sm() * s, r.bottom - r.top - 2.0f * xs);
     for (size_t part = 0; part < edit_.Parts(); ++part) {
-        const D2D1_RECT_F b = part_rect(part);
+        const Rect b = part_rect(part);
         if (!edit_.Removed(part) || b.right <= x_in || b.left >= x_out || b.right - b.left < bw + 2.0f * xs) continue;
         const float x = std::round((b.left + b.right - bw) * 0.5f), y = std::round(paint::Cy(b) - bh * 0.5f);
-        const D2D1_RECT_F box = D2D1::RectF(x, y, x + bw, y + bh);
+        const Rect box{x, y, x + bw, y + bh};
         const float br = z.control_radius(bh, s);
         p.Fill(box, br, c.card);
         if (restore_hover_ == static_cast<int>(restore_btns_.size())) p.Fill(box, br, c.HoverLayer());
         p.Stroke(box, br, c.line_strong);
         DrawIcon(canvas, theme, IconType::Replay, x + pad + icon * 0.5f, paint::Cy(box), icon, p.A(c.text));
-        p.Text(restore, TypeRole::Body, D2D1::RectF(x + pad + icon + xs, box.top, box.right, box.bottom), c.text);
+        p.Text(restore, TypeRole::Body, Rect{x + pad + icon + xs, box.top, box.right, box.bottom}, c.text);
         restore_btns_.push_back({box, part});
     }
 
@@ -2662,7 +2662,7 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
     const float hw = z.space_sm() * s, grip = z.space_md() * s * 0.5f;
     for (const bool start : {true, false}) {
         const float x = start ? x_in - hw : x_out;
-        const D2D1_RECT_F h = D2D1::RectF(x, r.top, x + hw, r.bottom);
+        const Rect h{x, r.top, x + hw, r.bottom};
         p.Fill(h, rad, c.accent);
         p.Line(x + hw * 0.5f, paint::Cy(h) - grip, x + hw * 0.5f, paint::Cy(h) + grip, c.on_accent, 1.0f);
     }
@@ -2679,72 +2679,72 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
     float times_r = main_right_;
     if (!status_.empty() && motion::NowMs() < status_until_) {
         const float w = (std::min)(p.TextW(status_, TypeRole::Caption) + 1.0f, main_right_ - bounds_.left);
-        p.Text(status_, TypeRole::Caption, D2D1::RectF(main_right_ - w, ty, main_right_, ty + lh), c.text, {TextAlign::Leading, false, true});
+        p.Text(status_, TypeRole::Caption, Rect{main_right_ - w, ty, main_right_, ty + lh}, c.text, {TextAlign::Leading, false, true});
         times_r -= w + z.space_lg() * s;
     }
     for (double t = 0.0; t <= dur; t += step) {
         const std::wstring text = FormatClipLength(t);
         const float w = p.TextW(text, TypeRole::Caption) + 1.0f, x = t > 0.0 ? TimelineX(t) - w * 0.5f : bounds_.left;
         if (x + w > times_r) break;
-        p.Text(text, TypeRole::Caption, D2D1::RectF(x, ty, x + w, ty + lh), c.text3);
+        p.Text(text, TypeRole::Caption, Rect{x, ty, x + w, ty + lh}, c.text3);
     }
 
     // The playhead, edged so it shows on any picture.
     const float px = std::round(TimelineX(player_ ? player_->Position() : 0.0)), over = z.space_xxs() * s, dot = z.space_xs() * s;
-    D2D1_COLOR_F edge = c.card;
+    Color edge = c.card;
     edge.a = 0.6f;
     p.Line(px, r.top, px, r.bottom, edge, 4.0f * s);
     p.Line(px, r.top - over, px, r.bottom + dot, c.text, 2.0f * s);
     p.Circle(px, r.bottom + dot, dot, c.text);
 }
 
-static D2D1_RECT_F Letterboxed(const D2D1_RECT_F& box, float w, float h) {
+static Rect Letterboxed(const Rect& box, float w, float h) {
     const float bw = box.right - box.left, bh = box.bottom - box.top;
     const float k = (std::min)(bw / w, bh / h), dw = w * k, dh = h * k;
-    return D2D1::RectF(box.left + (bw - dw) * 0.5f, box.top + (bh - dh) * 0.5f, box.left + (bw + dw) * 0.5f, box.top + (bh + dh) * 0.5f);
+    return Rect{box.left + (bw - dw) * 0.5f, box.top + (bh - dh) * 0.5f, box.left + (bw + dw) * 0.5f, box.top + (bh + dh) * 0.5f};
 }
 
-D2D1_RECT_F ClipsScreen::PictureRect() const {
-    return clip_w_ && clip_h_ ? Letterboxed(video_rect_, static_cast<float>(clip_w_), static_cast<float>(clip_h_)) : D2D1_RECT_F{};
+Rect ClipsScreen::PictureRect() const {
+    return clip_w_ && clip_h_ ? Letterboxed(video_rect_, static_cast<float>(clip_w_), static_cast<float>(clip_h_)) : Rect{};
 }
 
-D2D1_RECT_F ClipsScreen::CropRect() const {
+Rect ClipsScreen::CropRect() const {
     const ombra::ClipCrop& c = edit_.crop;
     if (selected_ < 0 || !c.On() || !clip_w_ || !clip_h_ || !PlayerReady()) return {};
-    const D2D1_RECT_F pic = PictureRect();
+    const Rect pic = PictureRect();
     const float k = (pic.right - pic.left) / clip_w_;
-    return D2D1::RectF(std::round(pic.left + c.x * k), std::round(pic.top + c.y * k), std::round(pic.left + (c.x + c.w) * k), std::round(pic.top + (c.y + c.h) * k));
+    return Rect{std::round(pic.left + c.x * k), std::round(pic.top + c.y * k), std::round(pic.left + (c.x + c.w) * k), std::round(pic.top + (c.y + c.h) * k)};
 }
 
 // What the crop leaves out is dimmed; on the player also its frame, with a grip wherever it can be
 // taken. White on black: over a video, in either theme.
 void ClipsScreen::DrawCrop(Canvas& canvas, const Theme& theme) {
-    const D2D1_RECT_F r = CropRect(), pic = PictureRect();
+    const Rect r = CropRect(), pic = PictureRect();
     if (r.right <= r.left) return;
     const float s = s_;
     const paint::Paint p{&canvas, theme, s};
-    const D2D1_COLOR_F out = D2D1::ColorF(0, 0, 0, 0.65f), white = D2D1::ColorF(1, 1, 1, 1), dark = D2D1::ColorF(0, 0, 0, 0.5f);
-    for (const D2D1_RECT_F& o : {D2D1::RectF(pic.left, pic.top, pic.right, r.top), D2D1::RectF(pic.left, r.bottom, pic.right, pic.bottom),
-                                 D2D1::RectF(pic.left, r.top, r.left, r.bottom), D2D1::RectF(r.right, r.top, pic.right, r.bottom)})
+    const Color out{0, 0, 0, 0.65f}, white = Color{1, 1, 1, 1}, dark = Color{0, 0, 0, 0.5f};
+    for (const Rect& o : {Rect{pic.left, pic.top, pic.right, r.top}, Rect{pic.left, r.bottom, pic.right, pic.bottom},
+                          Rect{pic.left, r.top, r.left, r.bottom}, Rect{r.right, r.top, pic.right, r.bottom}})
         if (o.right > o.left && o.bottom > o.top) p.Fill(o, 0.0f, out);
     if (full_screen_) return;
     // Everything inside the frame's own edge, so it shows where that is the video's edge too.
     const float line = (std::max)(1.0f, std::round(1.5f * s)), thick = std::round(4.0f * s);
     const float arm = std::round((std::min)(22.0f * s, (std::min)(r.right - r.left, r.bottom - r.top) * 0.25f));
-    const auto bar = [&](float x0, float y0, float x1, float y1) { p.Fill(D2D1::RectF(x0, y0, x1, y1), 0.0f, white); };
-    const auto edge = [&](float in, float w, const D2D1_COLOR_F& c) {
-        p.Fill(D2D1::RectF(r.left + in, r.top + in, r.right - in, r.top + in + w), 0.0f, c);
-        p.Fill(D2D1::RectF(r.left + in, r.bottom - in - w, r.right - in, r.bottom - in), 0.0f, c);
-        p.Fill(D2D1::RectF(r.left + in, r.top + in + w, r.left + in + w, r.bottom - in - w), 0.0f, c);
-        p.Fill(D2D1::RectF(r.right - in - w, r.top + in + w, r.right - in, r.bottom - in - w), 0.0f, c);
+    const auto bar = [&](float x0, float y0, float x1, float y1) { p.Fill(Rect{x0, y0, x1, y1}, 0.0f, white); };
+    const auto edge = [&](float in, float w, const Color& c) {
+        p.Fill(Rect{r.left + in, r.top + in, r.right - in, r.top + in + w}, 0.0f, c);
+        p.Fill(Rect{r.left + in, r.bottom - in - w, r.right - in, r.bottom - in}, 0.0f, c);
+        p.Fill(Rect{r.left + in, r.top + in + w, r.left + in + w, r.bottom - in - w}, 0.0f, c);
+        p.Fill(Rect{r.right - in - w, r.top + in + w, r.right - in, r.bottom - in - w}, 0.0f, c);
     };
     if (drag_ == Drag::Crop && crop_drag_.moved) {  // thirds, to place the subject
-        D2D1_COLOR_F thin = white;
+        Color thin = white;
         thin.a = 0.35f;
         for (int i = 1; i < 3; ++i) {
             const float x = std::round(r.left + (r.right - r.left) * i / 3.0f), y = std::round(r.top + (r.bottom - r.top) * i / 3.0f);
-            p.Fill(D2D1::RectF(x, r.top, x + 1.0f, r.bottom), 0.0f, thin);
-            p.Fill(D2D1::RectF(r.left, y, r.right, y + 1.0f), 0.0f, thin);
+            p.Fill(Rect{x, r.top, x + 1.0f, r.bottom}, 0.0f, thin);
+            p.Fill(Rect{r.left, y, r.right, y + 1.0f}, 0.0f, thin);
         }
     }
     edge(line, 1.0f, dark);
@@ -2768,7 +2768,7 @@ void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
     const float s = s_;
     const paint::Paint p{&canvas, theme, s};
     const Sizes& z = theme.size;
-    p.Fill(video_rect_, radius, D2D1::ColorF(0, 0, 0, 1));
+    p.Fill(video_rect_, radius, Color{0, 0, 0, 1});
     const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
     if (player_ && player_->Frame() && st == ClipPlayer::State::Ready) {
         const Size size = player_->Frame()->size();
@@ -2788,8 +2788,8 @@ void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
             msg = e.rfind(head, 0) == 0 ? Tr(head) + e.substr(head.size()) : Tr(e);
         } else msg = Tr(L"Loading…");
         const float cy = paint::Cy(video_rect_), m = z.space_lg() * s;
-        p.Text(msg, TypeRole::Body, D2D1::RectF(video_rect_.left + m, cy - LineHeight(TypeRole::Body) * s, video_rect_.right - m, cy),
-               D2D1::ColorF(1, 1, 1, 0.75f), {TextAlign::Center});
+        p.Text(msg, TypeRole::Body, Rect{video_rect_.left + m, cy - LineHeight(TypeRole::Body) * s, video_rect_.right - m, cy},
+               Color{1, 1, 1, 0.75f}, {TextAlign::Center});
         if (needs_extension_) store_btn_.Draw(canvas, theme, s);
     }
     DrawCrop(canvas, theme);
@@ -2829,7 +2829,7 @@ std::vector<ClipsScreen::MarkerGroup> ClipsScreen::GroupMarkers(float min_gap) c
     return out;
 }
 
-void ClipsScreen::DrawMarkers(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& track) {
+void ClipsScreen::DrawMarkers(Canvas& canvas, const Theme& theme, const Rect& track) {
     const ClipEntry& clip = clips_[selected_];
     // Rebuilt each draw: the clip's markers can be replaced (a save over it) between draws.
     marker_groups_.clear();
@@ -2862,18 +2862,18 @@ void ClipsScreen::DrawMarkers(Canvas& canvas, const Theme& theme, const D2D1_REC
     for (size_t gi = 0; gi < marker_groups_.size(); ++gi) {
         MarkerGroup& g = marker_groups_[gi];
         const ombra::FileMarker& m = clip.markers[g.lead];
-        const D2D1_COLOR_F col = color_of(m);
+        const Color col = color_of(m);
         const float size = m.important ? icon + z.space_xxs() * s : icon;  // Steam's "more prominent"
         std::wstring n;
         if (g.members.size() > 1) n = g.members.size() > 9 ? L"9+" : std::to_wstring(g.members.size());
         const float x0 = g.x + icon * 0.5f + 1.0f * s;
         const float right = n.empty() ? g.x + size * 0.5f : x0 + p.TextW(n, TypeRole::Caption) + 1.0f;
         const float pad = z.space_xxs() * s;
-        g.icon = D2D1::RectF(g.x - size * 0.5f - pad, cy - half_h - pad, right + pad, cy + half_h + pad);
+        g.icon = Rect{g.x - size * 0.5f - pad, cy - half_h - pad, right + pad, cy + half_h + pad};
         if (static_cast<int>(gi) == marker_hover_) p.Fill(g.icon, z.radius_control() * s, c.HoverLayer());
         DrawIcon(canvas, theme, MarkerIcon(m), g.x, cy, size, p.A(col));
         if (!n.empty())
-            p.Text(n, TypeRole::Caption, D2D1::RectF(x0, cy - lh * 0.5f, x0 + p.TextW(n, TypeRole::Caption) + 1.0f, cy + lh * 0.5f), c.text3);
+            p.Text(n, TypeRole::Caption, Rect{x0, cy - lh * 0.5f, x0 + p.TextW(n, TypeRole::Caption) + 1.0f, cy + lh * 0.5f}, c.text3);
     }
 }
 
@@ -2898,11 +2898,11 @@ std::wstring ClipsScreen::MarkerTooltip(const MarkerGroup& g) const {
 
 // ---- input ---------------------------------------------------------------------------------
 
-ClipsScreen::Hit ClipsScreen::HitAt(D2D1_POINT_2F pt) const {
+ClipsScreen::Hit ClipsScreen::HitAt(Point pt) const {
     Hit h;
     if (selected_ < 0) {
         if (!PointIn(grid_rect_, pt)) return h;
-        const D2D1_POINT_2F p = D2D1::Point2F(pt.x, pt.y + scroll_y_);
+        const Point p{pt.x, pt.y + scroll_y_};
         for (size_t i = 0; i < tile_rects_.size(); ++i) {
             if (PointIn(tile_rects_[i], p)) return {Hit::Tile, static_cast<int>(i)};
         }
@@ -2924,7 +2924,7 @@ ClipsScreen::Hit ClipsScreen::HitAt(D2D1_POINT_2F pt) const {
         if (pt.x >= timeline_rect_.left - grab && pt.x <= timeline_rect_.right + grab) return {Hit::Timeline, 0};
     }
     if (full_screen_ && PointIn(bar_rect_, pt)) return h;
-    const D2D1_RECT_F crop = CropRect();
+    const Rect crop = CropRect();
     if (crop.right > crop.left && !full_screen_) {
         const bool l = std::abs(pt.x - crop.left) <= grab, r = std::abs(pt.x - crop.right) <= grab;
         const bool t = std::abs(pt.y - crop.top) <= grab, b = std::abs(pt.y - crop.bottom) <= grab;
@@ -2939,20 +2939,20 @@ ClipsScreen::Hit ClipsScreen::HitAt(D2D1_POINT_2F pt) const {
     return h;
 }
 
-bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
+bool ClipsScreen::OnMouseMove(Point pt) {
     // Windows also sends moves without one (a window appearing, a repaint): they don't bring the bar back.
     const bool moved = !pointer_ || pointer_->x != pt.x || pointer_->y != pt.y;
     pointer_ = pt;
     bool rep = moved && WakeBar();
     for (Control* b : Buttons()) rep |= b->OnMouseMove(pt);
-    for (Control* b : SidebarControls()) rep |= b->OnMouseMove(b->pressed || PointIn(addon_view_, pt) ? pt : D2D1::Point2F(-1e6f, -1e6f));
+    for (Control* b : SidebarControls()) rep |= b->OnMouseMove(b->pressed || PointIn(addon_view_, pt) ? pt : Point{-1e6f, -1e6f});
     if (selected_ >= 0 && addon_bar_.Drag(pt, addon_scroll_)) return true;
     if (selected_ < 0 && bar_.Drag(pt, scroll_y_)) {
         hover_tile_ = -1;
         return true;
     }
     if (selected_ >= 0 && drag_ == Drag::Crop) {
-        const D2D1_RECT_F pic = PictureRect();
+        const Rect pic = PictureRect();
         const float dx = pt.x - crop_drag_.at.x, dy = pt.y - crop_drag_.at.y;
         if (!crop_drag_.moved && std::hypot(dx, dy) < 4.0f * s_) return rep;
         crop_drag_.moved = true;
@@ -3004,7 +3004,7 @@ bool ClipsScreen::OnMouseMove(D2D1_POINT_2F pt) {
     return rep;
 }
 
-CursorKind ClipsScreen::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind ClipsScreen::CursorAt(Point pt) const {
     if (PointerHidden()) return CursorKind::Hidden;
     if (drag_ == Drag::In || drag_ == Drag::Out) return CursorKind::Move;
     const auto crop_cursor = [&](int ex, int ey) {
@@ -3030,7 +3030,7 @@ CursorKind ClipsScreen::CursorAt(D2D1_POINT_2F pt) const {
     }
 }
 
-void ClipsScreen::PressVideo(D2D1_POINT_2F pt) {
+void ClipsScreen::PressVideo(Point pt) {
     // The first press acts at once; a second one undoes it, so a double-click only changes the size.
     const double now = motion::NowMs();
     const bool twice = now - video_press_ms_ <= GetDoubleClickTime() &&
@@ -3042,7 +3042,7 @@ void ClipsScreen::PressVideo(D2D1_POINT_2F pt) {
     if (twice) SetFullScreen(!full_screen_);
 }
 
-bool ClipsScreen::OnMouseDown(D2D1_POINT_2F pt) {
+bool ClipsScreen::OnMouseDown(Point pt) {
     if (selected_ < 0) {
         for (Control* b : Buttons()) {
             if (b->OnMouseDown(pt)) return true;
@@ -3100,12 +3100,12 @@ bool ClipsScreen::PointerLeft() {
     pointer_.reset();
     bool rep = restore_hover_ >= 0;
     restore_hover_ = -1;
-    for (Control* b : Buttons()) rep |= b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
-    for (Control* b : SidebarControls()) rep |= b->OnMouseMove(D2D1::Point2F(-1e6f, -1e6f));
+    for (Control* b : Buttons()) rep |= b->OnMouseMove(Point{-1e6f, -1e6f});
+    for (Control* b : SidebarControls()) rep |= b->OnMouseMove(Point{-1e6f, -1e6f});
     return rep;
 }
 
-bool ClipsScreen::OnMouseUp(D2D1_POINT_2F pt) {
+bool ClipsScreen::OnMouseUp(Point pt) {
     pressed_ = false;
     WakeBar();
     bool released = false;

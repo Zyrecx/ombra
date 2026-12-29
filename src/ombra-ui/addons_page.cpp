@@ -983,7 +983,7 @@ void SettingsScreen::BuildAddonsPage() {
             IconButtonControl* raw = more.get();
             more->on_click = [this, raw, id = a.id, catalog = a.catalog] {
                 if (!host_) return;
-                D2D1_RECT_F at = raw->bounds;
+                Rect at = raw->bounds;
                 at.top -= scroll_area_.scroll_y;
                 at.bottom -= scroll_area_.scroll_y;
                 std::vector<MenuItem> items;
@@ -2096,7 +2096,7 @@ void SettingsScreen::BuildAddonsBrowsePage() {
         IconButtonControl* raw = more.get();
         more->on_click = [this, raw, id = src.id] {
             if (!host_) return;
-            D2D1_RECT_F at = raw->bounds;
+            Rect at = raw->bounds;
             at.top -= scroll_area_.scroll_y;
             at.bottom -= scroll_area_.scroll_y;
             MenuItem remove;

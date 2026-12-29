@@ -966,8 +966,8 @@ float HomeScreen::UpdateRow(Canvas* canvas, const Theme& t, float s, float x, fl
     const float sp = z.space_sm() * s, dot = z.space_xs() * 0.75f * s;
     std::wstring head = UpdateHeadline();
     const float chip_w = scoop ? p.TextW(kScoopUpdateCommand, TypeRole::Mono) + 2 * z.space_xs() * s : 0.0f;
-    const D2D1_SIZE_F nm = update_notes_btn_.visible ? update_notes_btn_.Measure({}, ctx) : D2D1_SIZE_F{};
-    const D2D1_SIZE_F am = update_action_btn_.visible ? update_action_btn_.Measure({}, ctx) : D2D1_SIZE_F{};
+    const Size nm = update_notes_btn_.visible ? update_notes_btn_.Measure({}, ctx) : Size{};
+    const Size am = update_action_btn_.visible ? update_action_btn_.Measure({}, ctx) : Size{};
     const float fixed = 2 * dot + sp + (scoop ? sp + chip_w : 0.0f) + (nm.width > 0 ? sp * 1.5f + nm.width : 0.0f) +
                         (am.width > 0 ? sp + am.width : 0.0f);
     // A long name would cut the end off, which is the part that matters.
@@ -979,13 +979,13 @@ float HomeScreen::UpdateRow(Canvas* canvas, const Theme& t, float s, float x, fl
     p.Circle(x + dot, cy, dot, exclusive ? t.color.warning : t.color.accent);
     w += 2 * dot + sp;
     const float lh = LineHeight(TypeRole::Label) * s;
-    p.Text(head, TypeRole::Label, D2D1::RectF(x + w, cy - lh * 0.5f, x + w + head_w + 1, cy + lh * 0.5f), t.color.text,
+    p.Text(head, TypeRole::Label, Rect{x + w, cy - lh * 0.5f, x + w + head_w + 1, cy + lh * 0.5f}, t.color.text,
            {TextAlign::Leading, false, true});
     w += head_w;
     if (scoop) {
         w += sp;
         const float ch = z.control_xs() * s;
-        const auto chip = D2D1::RectF(x + w, cy - ch * 0.5f, x + w + chip_w, cy + ch * 0.5f);
+        const auto chip = Rect{x + w, cy - ch * 0.5f, x + w + chip_w, cy + ch * 0.5f};
         // The plate is already `raised`: the outline is what makes the command read as one piece.
         p.Fill(chip, z.radius_inner() * s, t.color.raised);
         p.Stroke(chip, z.radius_inner() * s, t.color.line);
@@ -994,13 +994,13 @@ float HomeScreen::UpdateRow(Canvas* canvas, const Theme& t, float s, float x, fl
     }
     if (nm.width > 0) {
         w += sp * 1.5f;
-        update_notes_btn_.Arrange(D2D1::RectF(x + w, cy - nm.height * 0.5f, x + w + nm.width, cy + nm.height * 0.5f), ctx);
+        update_notes_btn_.Arrange(Rect{x + w, cy - nm.height * 0.5f, x + w + nm.width, cy + nm.height * 0.5f}, ctx);
         update_notes_btn_.Draw(*canvas, t, s);
         w += nm.width;
     }
     if (am.width <= 0) return w;
     w += sp;
-    update_action_btn_.Arrange(D2D1::RectF(x + w, cy - am.height * 0.5f, x + w + am.width, cy + am.height * 0.5f), ctx);
+    update_action_btn_.Arrange(Rect{x + w, cy - am.height * 0.5f, x + w + am.width, cy + am.height * 0.5f}, ctx);
     update_action_btn_.Draw(*canvas, t, s);
     return w + am.width;
 }
@@ -1256,11 +1256,11 @@ float HomeScreen::RowTileMinHeight(float s) const {
     return (2 * z.card_padding() + z.control_sm() + words + foot) * s;
 }
 
-D2D1_SIZE_F HomeScreen::Measure(float max_w, float max_h, float s, float fit_h) const {
+Size HomeScreen::Measure(float max_w, float max_h, float s, float fit_h) const {
     const Sizes z = host_ ? host_->GetTheme().size : Sizes{};
     const float gap = z.space_lg() * s, below = BelowTiles(s);
     if (column_)
-        return D2D1::SizeF((std::min)(max_w, (std::max)(kColumnTileWidthDip * s, HintPlateWidth(s))), ColumnHeight(s));
+        return Size{(std::min)(max_w, (std::max)(kColumnTileWidthDip * s, HintPlateWidth(s))), ColumnHeight(s)};
     // The extra plates are added under the body rather than taken from the tiles: at 150% the
     // body is too short to give up their height, and the tiles' words would overlap.
     const float plates = ExtraPlatesHeight(s);
@@ -1269,15 +1269,15 @@ D2D1_SIZE_F HomeScreen::Measure(float max_w, float max_h, float s, float fit_h) 
     const float body_h = (std::max)(0.0f, (std::min)(room_w, max_h - (below - plates)) * kTileShrink);
     const float tile_h = (std::max)(body_h, (std::min)(RowTileMinHeight(s), fit_h - below));
     const float tile_w = (std::min)((std::max)(tile_h * kTileAspect, RowTileMinWidth(s)), room_w);
-    return D2D1::SizeF(tile_w * 3 + gap * 2, tile_h + below);
+    return Size{tile_w * 3 + gap * 2, tile_h + below};
 }
 
-void HomeScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
+void HomeScreen::Layout(const Rect& bounds, float dpi_scale) {
     bounds_ = bounds;
     const float s = dpi_scale;
     const Sizes z = host_ ? host_->GetTheme().size : Sizes{};
 
-    const D2D1_RECT_F& area = bounds;
+    const Rect& area = bounds;
     const float gap = z.space_lg() * s;
     const float hint_h = z.control_xs() * s, stats_h = LineHeight(TypeRole::Caption) * s;
     const float below = BelowTiles(s);
@@ -1292,9 +1292,9 @@ void HomeScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
         tiles_w = avail_w;
         tiles_h = full * 2 + shrt + gap * 2;
         const float x = area.left, top = area.top + (std::max)(0.0f, avail_h - tiles_h - below) * 0.5f;
-        replay_card_.bounds = D2D1::RectF(x, top, x + tiles_w, top + full);
-        record_card_.bounds = D2D1::RectF(x, top + full + gap, x + tiles_w, top + full * 2 + gap);
-        clips_card_.bounds  = D2D1::RectF(x, top + (full + gap) * 2, x + tiles_w, top + (full + gap) * 2 + shrt);
+        replay_card_.bounds = Rect{x, top, x + tiles_w, top + full};
+        record_card_.bounds = Rect{x, top + full + gap, x + tiles_w, top + full * 2 + gap};
+        clips_card_.bounds  = Rect{x, top + (full + gap) * 2, x + tiles_w, top + (full + gap) * 2 + shrt};
     } else {
         const float room_w = (std::max)(0.0f, (avail_w - gap * 2) / 3);
         const float tile_h = (std::max)(0.0f, (std::min)((std::max)(room_w / kTileAspect, RowTileMinHeight(s)), avail_h - below));
@@ -1302,17 +1302,17 @@ void HomeScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
         tiles_w = tile_w * 3 + gap * 2;
         tiles_h = tile_h;
         const float x = area.left + (avail_w - tiles_w) * 0.5f, top = area.top + (avail_h - tiles_h - below) * 0.5f;
-        replay_card_.bounds = D2D1::RectF(x, top, x + tile_w, top + tile_h);
-        record_card_.bounds = D2D1::RectF(x + tile_w + gap, top, x + tile_w * 2 + gap, top + tile_h);
-        clips_card_.bounds  = D2D1::RectF(x + tile_w * 2 + gap * 2, top, x + tiles_w, top + tile_h);
+        replay_card_.bounds = Rect{x, top, x + tile_w, top + tile_h};
+        record_card_.bounds = Rect{x + tile_w + gap, top, x + tile_w * 2 + gap, top + tile_h};
+        clips_card_.bounds  = Rect{x + tile_w * 2 + gap * 2, top, x + tiles_w, top + tile_h};
     }
 
     // Centred under the tiles rather than the panel, on a plate space_sm round them, a tile gap below.
     const float lx = area.left + (avail_w - tiles_w) * 0.5f;
     const float hint_top = replay_card_.bounds.top + tiles_h + z.space_lg() * s + z.space_sm() * s;
-    hint_bounds_  = D2D1::RectF(lx, hint_top, lx + tiles_w, hint_top + hint_h);
-    stats_bounds_ = D2D1::RectF(lx, hint_bounds_.bottom + z.space_xs() * s, lx + tiles_w,
-                                hint_bounds_.bottom + z.space_xs() * s + stats_h);
+    hint_bounds_  = Rect{lx, hint_top, lx + tiles_w, hint_top + hint_h};
+    stats_bounds_ = Rect{lx, hint_bounds_.bottom + z.space_xs() * s, lx + tiles_w,
+                         hint_bounds_.bottom + z.space_xs() * s + stats_h};
 }
 
 void HomeScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
@@ -1331,7 +1331,7 @@ void HomeScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     const float pw = press.empty() ? 0.0f : p.TextW(press, TypeRole::Body), sw = suffix.empty() ? 0.0f : p.TextW(suffix, TypeRole::Body);
     const float kw = p.Keys(keys, 0, 0, kh, false);
     const float hint_w = (press.empty() ? 0.0f : pw + sp) + kw + (suffix.empty() ? 0.0f : (keys.empty() ? 0.0f : sp) + sw);
-    D2D1_RECT_F hint_plate{};
+    Rect hint_plate{};
     float plates_bottom = 0;  // the lowest plate so far: the next goes under it
     {
         // On the bare scrim a light theme's dark text vanishes over a bright game: the lines sit on
@@ -1343,7 +1343,7 @@ void HomeScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
                                       hint_bounds_.right - hint_bounds_.left + 2 * pad) * 0.5f;
         const float cx = (hint_bounds_.left + hint_bounds_.right) * 0.5f, v = theme.size.space_sm() * s;
         const float bottom = (live_stats_str_.empty() ? hint_bounds_.bottom : stats_bounds_.bottom) + v;
-        const auto plate = D2D1::RectF(cx - half, hint_bounds_.top - v, cx + half, bottom);
+        const auto plate = Rect{cx - half, hint_bounds_.top - v, cx + half, bottom};
         p.Fill(plate, theme.size.radius_card() * s, c.raised);
         p.CardEdge(plate, theme.size.radius_card() * s);
         hint_plate = plate;
@@ -1351,21 +1351,21 @@ void HomeScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     }
     // Another plate under the lowest, as wide as the hint's.
     const auto next_plate = [&] {
-        const auto plate = D2D1::RectF(hint_plate.left, plates_bottom + theme.size.space_sm() * s, hint_plate.right,
-                                       plates_bottom + PlateHeight(s));
+        const auto plate = Rect{hint_plate.left, plates_bottom + theme.size.space_sm() * s, hint_plate.right,
+                                plates_bottom + PlateHeight(s)};
         p.Fill(plate, theme.size.radius_card() * s, c.raised);
         p.CardEdge(plate, theme.size.radius_card() * s);
         plates_bottom = plate.bottom;
         return plate;
     };
     // What's down, centred in `plate`.
-    const auto draw_outage = [&](const D2D1_RECT_F& plate, const D2D1_COLOR_F& dot_color) {
+    const auto draw_outage = [&](const Rect& plate, const Color& dot_color) {
         const float pad = theme.size.space_md() * s, dot = theme.size.space_xs() * 0.75f * s;
         const float room = plate.right - plate.left - 2 * pad, w = (std::min)(OutageWidth(theme, s), room);
         const float x = (plate.left + plate.right - w) * 0.5f, cy = paint::Cy(plate);
         const float lh = LineHeight(TypeRole::Label) * s;
         p.Circle(x + dot, cy, dot, dot_color);
-        p.Text(OutageText(), TypeRole::Label, D2D1::RectF(x + 2 * dot + sp, cy - lh * 0.5f, x + w, cy + lh * 0.5f),
+        p.Text(OutageText(), TypeRole::Label, Rect{x + 2 * dot + sp, cy - lh * 0.5f, x + w, cy + lh * 0.5f},
                c.text, {TextAlign::Leading, false, true});
     };
     if (some_down_.Any()) draw_outage(next_plate(), c.warning);
@@ -1385,19 +1385,19 @@ void HomeScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     }
     float hx = (hint_bounds_.left + hint_bounds_.right - hint_w) * 0.5f;
     if (!press.empty()) {
-        p.Text(press, TypeRole::Body, D2D1::RectF(hx, hint_bounds_.top, hx + pw + 1, hint_bounds_.bottom), c.text);
+        p.Text(press, TypeRole::Body, Rect{hx, hint_bounds_.top, hx + pw + 1, hint_bounds_.bottom}, c.text);
         hx += pw + sp;
     }
     p.Keys(keys, hx, paint::Cy(hint_bounds_), kh);
     if (!keys.empty()) hx += kw + sp;
     if (!suffix.empty())
-        p.Text(suffix, TypeRole::Body, D2D1::RectF(hx, hint_bounds_.top, hx + sw + 1, hint_bounds_.bottom), c.text);
+        p.Text(suffix, TypeRole::Body, Rect{hx, hint_bounds_.top, hx + sw + 1, hint_bounds_.bottom}, c.text);
 
     if (!live_stats_str_.empty())
         p.Text(live_stats_str_, TypeRole::Caption, stats_bounds_, c.text2, {TextAlign::Center, false, true});
 }
 
-bool HomeScreen::OnMouseMove(D2D1_POINT_2F pt) {
+bool HomeScreen::OnMouseMove(Point pt) {
     bool rep = replay_card_.OnMouseMove(pt);
     rep |= record_card_.OnMouseMove(pt);
     rep |= clips_card_.OnMouseMove(pt);
@@ -1406,7 +1406,7 @@ bool HomeScreen::OnMouseMove(D2D1_POINT_2F pt) {
     return rep;
 }
 
-CursorKind HomeScreen::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind HomeScreen::CursorAt(Point pt) const {
     for (const Control* w : {static_cast<const Control*>(&replay_card_), static_cast<const Control*>(&record_card_),
                              static_cast<const Control*>(&clips_card_), static_cast<const Control*>(&update_notes_btn_),
                              static_cast<const Control*>(&update_action_btn_)}) {
@@ -1415,7 +1415,7 @@ CursorKind HomeScreen::CursorAt(D2D1_POINT_2F pt) const {
     return CursorKind::Arrow;
 }
 
-bool HomeScreen::OnMouseDown(D2D1_POINT_2F pt) {
+bool HomeScreen::OnMouseDown(Point pt) {
     FocusStop(nullptr);  // also from the switch and the segment inside the tiles
     bool took = replay_card_.OnMouseDown(pt);
     took |= record_card_.OnMouseDown(pt);  // disabled: never takes it
@@ -1425,7 +1425,7 @@ bool HomeScreen::OnMouseDown(D2D1_POINT_2F pt) {
     return took;
 }
 
-bool HomeScreen::OnMouseUp(D2D1_POINT_2F pt) {
+bool HomeScreen::OnMouseUp(Point pt) {
     replay_card_.OnMouseUp(pt);
     record_card_.OnMouseUp(pt);
     clips_card_.OnMouseUp(pt);
@@ -2286,7 +2286,7 @@ void SettingsScreen::RevealFocus() {
     const float margin = (host_ ? host_->GetTheme().size.space_md() : 12.0f) * current_dpi_scale_;  // the ring's room
     if (auto list = games_list_.lock())
         if (FindWidget({list}, [&](const Widget& w) { return &w == c; })) list->Reveal(c->FocusRect(), margin);
-    const D2D1_RECT_F r = c->FocusRect();
+    const Rect r = c->FocusRect();
     const float view_h = scroll_area_.bounds.bottom - scroll_area_.bounds.top;
     const float top = r.top - scroll_area_.bounds.top - margin, bottom = r.bottom - scroll_area_.bounds.top + margin;
     float& y = scroll_area_.scroll_y;
@@ -2408,8 +2408,8 @@ void SettingsScreen::RebuildGroupRows(float dpi_scale) {
             page_h = page->Measure(LayoutConstraints::Available(area_w), ctx).height;
         }
     }
-    page->Arrange(D2D1::RectF(scroll_area_.bounds.left, scroll_area_.bounds.top,
-                              scroll_area_.bounds.left + area_w, scroll_area_.bounds.top + page_h), ctx);
+    page->Arrange(Rect{scroll_area_.bounds.left, scroll_area_.bounds.top,
+                       scroll_area_.bounds.left + area_w, scroll_area_.bounds.top + page_h}, ctx);
     for (const auto& it : page->items) scroll_area_.children.push_back(it.widget);
     if (tabs_.tabs.empty()) tabs_.focused = tabs_.focus_visible = false;
     const std::vector<Control*> stops = PageStops();
@@ -2571,7 +2571,7 @@ void SettingsScreen::OpenMenuFrom(const std::shared_ptr<SelectControl>& sel) {
             s.open = false;
             return;
         }
-        D2D1_RECT_F at = s.bounds;
+        Rect at = s.bounds;
         at.top -= scroll_area_.scroll_y;
         at.bottom -= scroll_area_.scroll_y;
         host_->ShowDropdown(at, s.options, s.selected, s.on_change, [this, weak] {
@@ -2672,8 +2672,8 @@ std::shared_ptr<ColorPickerControl> SettingsScreen::BuildAccentPicker() {
         if (const FieldSpec* spec = FindSpec("ui.accent"); spec && i >= 0 && i < kAccentSwatchCount)
             ApplySettingChange(*spec, ombra::JsonValue::MakeStr(AccentIdToKey(kAccentSwatches[i])));
     };
-    cp->on_edit_custom = [this, custom = cp->custom](const D2D1_RECT_F& swatch) {
-        D2D1_RECT_F at = swatch;
+    cp->on_edit_custom = [this, custom = cp->custom](const Rect& swatch) {
+        Rect at = swatch;
         at.top -= scroll_area_.scroll_y;
         at.bottom -= scroll_area_.scroll_y;
         OpenAccentEditor(at, custom);
@@ -2682,7 +2682,7 @@ std::shared_ptr<ColorPickerControl> SettingsScreen::BuildAccentPicker() {
     return cp;
 }
 
-void SettingsScreen::OpenAccentEditor(const D2D1_RECT_F& anchor, uint32_t custom) {
+void SettingsScreen::OpenAccentEditor(const Rect& anchor, uint32_t custom) {
     const FieldSpec* found = FindSpec("ui.accent");
     if (!host_ || !found) return;
     const FieldSpec spec = *found;  // by value: a commit rebuilds the page and its specs' rows
@@ -2793,8 +2793,8 @@ std::shared_ptr<ThemePickerControl> SettingsScreen::BuildThemePicker(ThemeTiles 
         const std::string key = keys[i];  // by value: the change rebuilds the page and this lambda
         if (const FieldSpec* found = FindSpec("ui.theme")) ApplySettingChange(*found, ombra::JsonValue::MakeStr(key));
     };
-    tp->on_edit_field = [this](int field, const D2D1_RECT_F& at) {
-        D2D1_RECT_F r = at;
+    tp->on_edit_field = [this](int field, const Rect& at) {
+        Rect r = at;
         r.top -= scroll_area_.scroll_y;
         r.bottom -= scroll_area_.scroll_y;
         OpenThemeFieldEditor(field, r);
@@ -2831,7 +2831,7 @@ void SettingsScreen::DeleteUserTheme(const std::string& id) {
     StageThemes(mine, select);
 }
 
-void SettingsScreen::OpenThemeNamePrompt(const std::string& id, const D2D1_RECT_F& anchor) {
+void SettingsScreen::OpenThemeNamePrompt(const std::string& id, const Rect& anchor) {
     if (!host_) return;
     const std::vector<ombra::UserTheme> mine = StagedUserThemes();
     const ombra::UserTheme* u = ombra::FindUserTheme(mine, id);
@@ -2857,7 +2857,7 @@ void SettingsScreen::RenameUserTheme(const std::string& id, const std::string& n
     StageThemes(themes, StagedThemeKey());
 }
 
-void SettingsScreen::OpenThemeFieldEditor(int field, const D2D1_RECT_F& anchor) {
+void SettingsScreen::OpenThemeFieldEditor(int field, const Rect& anchor) {
     if (field < 0 || field >= ThemePickerControl::kFields || !host_) return;
     const std::string id = StagedThemeKey();
     const std::vector<ombra::UserTheme> mine = StagedUserThemes();
@@ -3008,7 +3008,7 @@ void SettingsScreen::BuildThemeGalleryPage() {
             rename->on_click = [this, id, weak] {
                 auto b = weak.lock();
                 if (!b) return;
-                D2D1_RECT_F at = b->bounds;
+                Rect at = b->bounds;
                 at.top -= scroll_area_.scroll_y;
                 at.bottom -= scroll_area_.scroll_y;
                 OpenThemeNamePrompt(id, at);
@@ -3987,7 +3987,7 @@ void SettingsScreen::FetchGameIcons(std::vector<std::wstring> missing, UINT px) 
 // Built from list_windows, not list_processes: the process list is one entry per exe *name*, so with
 // two javaw.exe running (a game and an IDE's JVM) it offered one path, whichever came first.
 // Every window carries its own image path; one choice per distinct path.
-void SettingsScreen::OpenAddGamePicker(const D2D1_RECT_F& anchor) {
+void SettingsScreen::OpenAddGamePicker(const Rect& anchor) {
     if (!host_) return;
     PrefetchProcessNames();  // the game's name rather than "javaw" where the engine can name it
     host_->ShowDropdown(anchor, {ombra::Tr(L"Loading…")}, -1, [](int) {});
@@ -4189,7 +4189,7 @@ void SettingsScreen::BuildGamesPage() {
             IconButtonControl* raw = more.get();
             more->on_click = [this, raw, any_removable] {
                 if (!host_) return;
-                D2D1_RECT_F at = raw->bounds;
+                Rect at = raw->bounds;
                 at.top -= scroll_area_.scroll_y;
                 at.bottom -= scroll_area_.scroll_y;
                 std::vector<std::wstring> labels{ombra::Tr(L"Add game"), ombra::Tr(L"Rescan launchers")};
@@ -6058,7 +6058,7 @@ void SettingsScreen::DiscardAudioSources() {
 }
 
 void SettingsScreen::OpenFreshProcessPicker(
-    const D2D1_RECT_F& anchor, std::function<void(const std::vector<ProcessEntry>&)> open_picker) {
+    const Rect& anchor, std::function<void(const std::vector<ProcessEntry>&)> open_picker) {
     if (!host_) return;
     host_->ShowDropdown(anchor, {ombra::Tr(L"Loading…")}, -1, [](int) {});
     host_->RequestProcessListAsync([this, open_picker](std::vector<ProcessEntry> processes) {
@@ -6384,7 +6384,7 @@ void SettingsScreen::BuildAudioPage() {
                !str_field(audio_sources_ui_[di], "target").empty();
     }();
     auto anchor_of = [this](const Widget& w) {
-        D2D1_RECT_F at = w.bounds;
+        Rect at = w.bounds;
         at.top -= scroll_area_.scroll_y;
         at.bottom -= scroll_area_.scroll_y;
         return at;
@@ -6404,7 +6404,7 @@ void SettingsScreen::BuildAudioPage() {
         };
     };
     // A ⋯ button whose menu runs `actions[i]` for option i.
-    struct MenuItem { std::wstring label; std::function<void(const D2D1_RECT_F&)> run; };
+    struct MenuItem { std::wstring label; std::function<void(const Rect&)> run; };
     auto more_button = [this, anchor_of](std::string id, std::vector<MenuItem> items) {
         auto b = std::make_shared<IconButtonControl>();
         b->id = std::move(id);
@@ -6412,7 +6412,7 @@ void SettingsScreen::BuildAudioPage() {
         IconButtonControl* raw = b.get();
         b->on_click = [this, raw, items, anchor_of] {
             if (!host_) return;
-            const D2D1_RECT_F at = anchor_of(*raw);
+            const Rect at = anchor_of(*raw);
             std::vector<std::wstring> labels;
             for (const auto& it : items) labels.push_back(it.label);
             host_->ShowDropdown(at, labels, -1, [items, at](int i) {
@@ -6422,7 +6422,7 @@ void SettingsScreen::BuildAudioPage() {
         return b;
     };
     // The process picker: `group_id` empty puts the app on a track of its own.
-    auto pick_app = [this, str_field](const D2D1_RECT_F& at, std::string group_id) {
+    auto pick_app = [this, str_field](const Rect& at, std::string group_id) {
         OpenFreshProcessPicker(at, [this, at, group_id, str_field](const std::vector<ProcessEntry>& processes) {
             std::vector<std::wstring> options_w;
             std::vector<std::string> options_utf8;
@@ -6483,9 +6483,9 @@ void SettingsScreen::BuildAudioPage() {
             card->actions = {done};
         } else {
             std::vector<MenuItem> items;
-            if (audio_per_app_mode_) items.push_back({ombra::Tr(L"Add app"), [pick_app](const D2D1_RECT_F& at) { pick_app(at, {}); }});
+            if (audio_per_app_mode_) items.push_back({ombra::Tr(L"Add app"), [pick_app](const Rect& at) { pick_app(at, {}); }});
             if (!has_mic) {
-                items.push_back({ombra::Tr(L"Add microphone"), [this](const D2D1_RECT_F&) {
+                items.push_back({ombra::Tr(L"Add microphone"), [this](const Rect&) {
                     ombra::JsonValue m = ombra::JsonValue::MakeObject();
                     m.Set("id", ombra::JsonValue::MakeStr("mic"));
                     m.Set("kind", ombra::JsonValue::MakeStr("input"));
@@ -6496,7 +6496,7 @@ void SettingsScreen::BuildAudioPage() {
                 }});
             }
             if (any_removable) {
-                items.push_back({ombra::Tr(L"Edit list"), [this](const D2D1_RECT_F&) {
+                items.push_back({ombra::Tr(L"Edit list"), [this](const Rect&) {
                     audio_edit_list_ = true;
                     RebuildGroupRows(current_dpi_scale_);
                     if (host_) host_->RequestRepaint();
@@ -6541,12 +6541,12 @@ void SettingsScreen::BuildAudioPage() {
         for (size_t oi = 0; oi < tracks.size(); ++oi) {
             if (oi == ti) continue;
             const std::string to = str_field(audio_sources_ui_[tracks[oi].members.front()], "id");
-            items.push_back({ombra::TrF(L"Mix with {0}", {track_titles[oi]}), [this, gid = t.gid, to](const D2D1_RECT_F&) { MixAudioTrackInto(gid, to); }});
+            items.push_back({ombra::TrF(L"Mix with {0}", {track_titles[oi]}), [this, gid = t.gid, to](const Rect&) { MixAudioTrackInto(gid, to); }});
         }
         if (t.members.size() > 1) {
             std::vector<std::string> ids;
             for (size_t i : t.members) ids.push_back(str_field(audio_sources_ui_[i], "id"));
-            items.push_back({ombra::Tr(L"Split into separate tracks"), [this, ids](const D2D1_RECT_F&) {
+            items.push_back({ombra::Tr(L"Split into separate tracks"), [this, ids](const Rect&) {
                 for (const auto& id : ids)
                     if (const int idx = FindAudioSourceIndexById(id); idx >= 0)
                         audio_sources_ui_[idx].Set("group_id", ombra::JsonValue::MakeStr(id));
@@ -6554,7 +6554,7 @@ void SettingsScreen::BuildAudioPage() {
             }});
         }
         if (audio_per_app_mode_) {
-            items.push_back({ombra::Tr(L"Add app to this track"), [this, pick_app, first_id](const D2D1_RECT_F& at) {
+            items.push_back({ombra::Tr(L"Add app to this track"), [this, pick_app, first_id](const Rect& at) {
                 const int idx = FindAudioSourceIndexById(first_id);
                 if (idx >= 0) pick_app(at, EnsureAudioGroup(idx));
             }});
@@ -7157,29 +7157,29 @@ void SettingsScreen::DiscardAll() {
     FetchPreviewAsync();
 }
 
-void SettingsScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
+void SettingsScreen::Layout(const Rect& bounds, float dpi_scale) {
     bounds_ = bounds;
 
     const float gap = kPanelGapDip * dpi_scale;
 
     // The memory card is a sibling box: the host widened `bounds` by MemoryCardExtraWidth(), and
     // the card takes that slice on the side away from the rail; the panel gets the rest.
-    D2D1_RECT_F row = bounds;
+    Rect row = bounds;
     memory_card_.visible = memory_card_slot_;
     if (memory_card_slot_) {
         const float cw = MemoryCard::Width(dpi_scale);
         if (memory_card_inside_) {  // attached panel: the host widened `bounds`, carve the slice out
             if (memory_card_left_) {
-                memory_card_.bounds = D2D1::RectF(bounds.left, bounds.top, bounds.left + cw, bounds.bottom);
+                memory_card_.bounds = Rect{bounds.left, bounds.top, bounds.left + cw, bounds.bottom};
                 row.left = bounds.left + cw + gap;
             } else {
-                memory_card_.bounds = D2D1::RectF(bounds.right - cw, bounds.top, bounds.right, bounds.bottom);
+                memory_card_.bounds = Rect{bounds.right - cw, bounds.top, bounds.right, bounds.bottom};
                 row.right = bounds.right - cw - gap;
             }
         } else if (memory_card_left_) {  // floating: hangs off the outside, row untouched
-            memory_card_.bounds = D2D1::RectF(bounds.left - gap - cw, bounds.top, bounds.left - gap, bounds.bottom);
+            memory_card_.bounds = Rect{bounds.left - gap - cw, bounds.top, bounds.left - gap, bounds.bottom};
         } else {
-            memory_card_.bounds = D2D1::RectF(bounds.right + gap, bounds.top, bounds.right + gap + cw, bounds.bottom);
+            memory_card_.bounds = Rect{bounds.right + gap, bounds.top, bounds.right + gap + cw, bounds.bottom};
         }
         UpdateMemoryCard();
     }
@@ -7192,32 +7192,32 @@ void SettingsScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
     const Theme& t = host_ ? host_->GetTheme() : kNoTheme;
     const LayoutContext ctx{dpi_scale, &t};
     const float pad = t.size.space_xl() * dpi_scale, space = t.size.space_md() * dpi_scale;
-    D2D1_RECT_F col = D2D1::RectF(row.left + pad, row.top + pad, row.right - pad, row.bottom - pad);
+    Rect col{row.left + pad, row.top + pad, row.right - pad, row.bottom - pad};
     const RailPosition side = t.rail_position;
     rail_.horizontal = side == RailPosition::Top || side == RailPosition::Bottom;
-    const D2D1_SIZE_F rs = rail_.Measure(LayoutConstraints{}, ctx);
+    const Size rs = rail_.Measure(LayoutConstraints{}, ctx);
     switch (side) {
         case RailPosition::Right:
-            rail_.Arrange(D2D1::RectF(col.right - rs.width, col.top, col.right, (std::min)(col.top + rs.height, col.bottom)), ctx);
+            rail_.Arrange(Rect{col.right - rs.width, col.top, col.right, (std::min)(col.top + rs.height, col.bottom)}, ctx);
             col.right -= rs.width + pad;
             break;
         case RailPosition::Top:
-            rail_.Arrange(D2D1::RectF(col.left, col.top, col.left + rs.width, col.top + rs.height), ctx);
+            rail_.Arrange(Rect{col.left, col.top, col.left + rs.width, col.top + rs.height}, ctx);
             col.top += rs.height + space;
             break;
         case RailPosition::Bottom:
-            rail_.Arrange(D2D1::RectF(col.left, col.bottom - rs.height, col.left + rs.width, col.bottom), ctx);
+            rail_.Arrange(Rect{col.left, col.bottom - rs.height, col.left + rs.width, col.bottom}, ctx);
             col.bottom -= rs.height + space;
             break;
         default:
-            rail_.Arrange(D2D1::RectF(col.left, col.top, col.left + rs.width, (std::min)(col.top + rs.height, col.bottom)), ctx);
+            rail_.Arrange(Rect{col.left, col.top, col.left + rs.width, (std::min)(col.top + rs.height, col.bottom)}, ctx);
             col.left += rs.width + pad;
             break;
     }
     const float edge = col.right - kScrollbarRoomDip * dpi_scale;
     if (!tabs_.tabs.empty()) {
         const float th = tabs_.Measure(LayoutConstraints::Available(edge - col.left), ctx).height;
-        tabs_.Arrange(D2D1::RectF(col.left, col.top, edge, col.top + th), ctx);
+        tabs_.Arrange(Rect{col.left, col.top, edge, col.top + th}, ctx);
         col.top += th + space;
     }
     save_bar_.visible = HasPendingChanges();
@@ -7227,7 +7227,7 @@ void SettingsScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
         save_bar_.detail = save_bar_.failed ? save_error_
                          : pending_worst_apply_ == ApplyKind::Realloc ? ombra::Tr(L"Saving reallocates the replay buffer.") : L"";
         const float bh = save_bar_.Measure(LayoutConstraints::Available(edge - col.left), ctx).height;
-        save_bar_.Arrange(D2D1::RectF(col.left, col.bottom - bh, edge, col.bottom), ctx);
+        save_bar_.Arrange(Rect{col.left, col.bottom - bh, edge, col.bottom}, ctx);
         col.bottom -= bh + space;
     } else {  // the next edit's bar mustn't come up with the keys on it
         for (ButtonControl* b : {&save_bar_.discard, &save_bar_.save}) b->focused = b->focus_visible = false;
@@ -7279,7 +7279,7 @@ void SettingsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
         const float w = 360.0f * dpi_scale;
         const float h = drag_audio_ghost_->Measure(LayoutConstraints::Exact(w), ctx).height;
         const float x = drag_audio_pt_.x - 2.0f * theme.size.card_padding() * dpi_scale, y = drag_audio_pt_.y - h * 0.5f;
-        const auto box = D2D1::RectF(x, y, x + w, y + h);
+        const auto box = Rect{x, y, x + w, y + h};
         const float rad = theme.size.radius_card() * dpi_scale;
         drag_audio_shadow_.Draw(canvas, theme, dpi_scale, box, rad);
         p.Fill(box, rad, theme.color.raised);
@@ -7289,11 +7289,11 @@ void SettingsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     }
 }
 
-bool SettingsScreen::OnMouseMove(D2D1_POINT_2F pt) {
+bool SettingsScreen::OnMouseMove(Point pt) {
     last_mouse_pt_ = pt;
     if (dragging_audio_) {
         drag_audio_pt_ = pt;
-        D2D1_POINT_2F content_pt = pt;
+        Point content_pt = pt;
         content_pt.y += scroll_area_.scroll_y;
         drag_audio_hover_id_.clear();
         for (const auto& t : audio_track_cards_) {
@@ -7318,7 +7318,7 @@ bool SettingsScreen::OnMouseMove(D2D1_POINT_2F pt) {
     return rep;
 }
 
-CursorKind SettingsScreen::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind SettingsScreen::CursorAt(Point pt) const {
     if (dragging_audio_) return CursorKind::Move;
     if (rail_.CursorAt(pt) != CursorKind::Arrow) return CursorKind::Hand;
     if (!tabs_.tabs.empty() && tabs_.CursorAt(pt) != CursorKind::Arrow) return CursorKind::Hand;
@@ -7326,16 +7326,16 @@ CursorKind SettingsScreen::CursorAt(D2D1_POINT_2F pt) const {
     return scroll_area_.CursorAt(pt);
 }
 
-bool SettingsScreen::OnMouseDown(D2D1_POINT_2F pt) {
+bool SettingsScreen::OnMouseDown(Point pt) {
     if (auto tf = FocusedTemplateField()) {
-        D2D1_POINT_2F scrolled = pt;
+        Point scrolled = pt;
         scrolled.y += scroll_area_.scroll_y;
         if (!tf->HitTest(scrolled)) EndTemplateEdit(false);
     }
     // Same for a recording shortcut row: Save, Discard and the tabs never route a click to it, and
     // their rebuild would otherwise put it straight back into recording.
     if (auto row = recording_row_.lock(); row && row->Recording()) {
-        D2D1_POINT_2F scrolled = pt;
+        Point scrolled = pt;
         scrolled.y += scroll_area_.scroll_y;
         if (!row->HitTest(scrolled)) row->CancelRecording();
     }
@@ -7370,7 +7370,7 @@ void SettingsScreen::ApplyQueuedNavigate() {
     if (host_) host_->RequestRepaint();
 }
 
-bool SettingsScreen::OnMouseUp(D2D1_POINT_2F pt) {
+bool SettingsScreen::OnMouseUp(Point pt) {
     if (dragging_audio_) {
         const std::string dragged = drag_audio_id_, target = drag_audio_hover_id_;
         dragging_audio_ = false;
@@ -7467,14 +7467,14 @@ bool SettingsScreen::OnKeyDown(UINT vk) {
 
 void SettingsScreen::OnMouseWheel(float delta) {
     if (auto sent = sent_list_.lock(); sent && PointIn(scroll_area_.bounds, last_mouse_pt_)) {
-        const D2D1_POINT_2F content_pt = D2D1::Point2F(last_mouse_pt_.x, last_mouse_pt_.y + scroll_area_.scroll_y);
+        const Point content_pt{last_mouse_pt_.x, last_mouse_pt_.y + scroll_area_.scroll_y};
         if (sent->OnWheel(content_pt, delta)) {
             if (host_) host_->RequestRepaint();
             return;
         }
     }
     if (auto list = games_list_.lock(); list && PointIn(scroll_area_.bounds, last_mouse_pt_)) {
-        const D2D1_POINT_2F content_pt = D2D1::Point2F(last_mouse_pt_.x, last_mouse_pt_.y + scroll_area_.scroll_y);
+        const Point content_pt{last_mouse_pt_.x, last_mouse_pt_.y + scroll_area_.scroll_y};
         if (list->OnWheel(content_pt, delta)) {
             scroll_area_.OnMouseMove(last_mouse_pt_);  // the rows moved under a still mouse
             if (host_) host_->RequestRepaint();
@@ -7488,17 +7488,17 @@ void SettingsScreen::OnMouseWheel(float delta) {
     else scroll_area_.OnMouseMove(last_mouse_pt_);
 }
 
-bool SettingsScreen::QueryHoverTooltip(std::wstring* text_out, D2D1_POINT_2F* pos_out) const {
+bool SettingsScreen::QueryHoverTooltip(std::wstring* text_out, Point* pos_out) const {
     // The rail sits outside the scroll area and never scrolls, so its anchor needs no adjustment.
     {
-        D2D1_POINT_2F anchor{};
+        Point anchor{};
         if (rail_.QueryTooltip(text_out, &anchor)) {
             if (pos_out) *pos_out = anchor;
             return true;
         }
     }
     for (const auto& child : scroll_area_.children) {
-        D2D1_POINT_2F anchor{};
+        Point anchor{};
         if (child && child->QueryTooltip(text_out, &anchor)) {
             if (pos_out) {
                 // The anchor is in the scroll area's absolute (unscrolled) coordinate space (widget

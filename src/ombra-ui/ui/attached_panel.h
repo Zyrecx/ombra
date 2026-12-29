@@ -28,8 +28,8 @@ CornerShapes AttachedCornerShapes(PanelEdge edge);
 
 struct AttachedPanelGeometry {
     PanelEdge   edge = PanelEdge::Top;
-    D2D1_RECT_F content{};   // the panel proper: what layout and hit-testing see
-    D2D1_RECT_F bg{};        // background bounds: content plus the concave overhang on the edge side
+    Rect        content{};   // the panel proper: what layout and hit-testing see
+    Rect        bg{};        // background bounds: content plus the concave overhang on the edge side
     // Two radii on purpose (Noctalia keeps them apart so the open/close reveal can animate the
     // bulge alone). Nothing animates yet, so callers pass the same value for both -- but don't
     // collapse them into one field, that turns a later reveal into a refactor.
@@ -39,7 +39,7 @@ struct AttachedPanelGeometry {
 
 // `content` must already touch the screen edge on `edge`'s side. Radii are clamped so they can't
 // exceed half the content's smaller dimension.
-AttachedPanelGeometry MakeAttachedGeometry(PanelEdge edge, const D2D1_RECT_F& content,
+AttachedPanelGeometry MakeAttachedGeometry(PanelEdge edge, const Rect& content,
                                            float corner_radius, float bulge_radius);
 
 // Closed silhouette of the panel including the two concave fillets.

@@ -306,7 +306,7 @@ public:
     // (the window itself never moves, see RunToast).
     void SetSpot(ToastSpot spot, bool attached) { spot_ = spot; attached_ = attached; }
     // The card's place in the window (ToastPlacement::card).
-    void SetCardRect(const D2D1_RECT_F& card) { card_ = card; }
+    void SetCardRect(const Rect& card) { card_ = card; }
 
     // A "save" toast: shown at the hotkey press, pending until one of the result handles is
     // signalled (ok, nothing_new, failed events, the engine process exiting, elsewhere), then it
@@ -414,7 +414,7 @@ private:
     int64_t start_qpc_ = 0, end_qpc_ = 0, qpc_freq_ = 1;
     ToastSpot spot_ = ToastSpot::TopRight;
     bool attached_ = false;
-    D2D1_RECT_F card_{};
+    Rect card_{};
 
     PopupGraphics gfx_;
     PopupSurface  surface_;
@@ -505,7 +505,7 @@ bool ToastWindow::StartBar(double delay_sec) {
 bool ToastWindow::StartBarOnce(double delay_sec) {
     if (!time_bar_ || compact_ || !gfx_.dcomp || !surface_.visual || !surface_.bitmap) return false;
     const ToastCard card = MakeCard();
-    const D2D1_RECT_F track = card.BarTrack(theme_, dpi_scale);
+    const Rect track = card.BarTrack(theme_, dpi_scale);
     const UINT w = static_cast<UINT>(std::ceil(track.right - track.left));
     const UINT h = static_cast<UINT>(std::ceil(track.bottom - track.top));
     if (!w || !h) return false;
@@ -525,8 +525,8 @@ bool ToastWindow::StartBarOnce(double delay_sec) {
         gfx_.dc->SetTarget(target.Get());
         gfx_.dc->BeginDraw();
         Canvas(gfx_.dc.Get())
-            .Fill(D2D1::RectF(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.x + w),
-                              static_cast<float>(at.y + h)), 0, card.Hue(theme_));
+            .Fill(Rect{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.x + w),
+                       static_cast<float>(at.y + h)}, 0, card.Hue(theme_));
         hr = gfx_.dc->EndDraw();
         gfx_.dc->SetTarget(surface_.bitmap.Get());
     }
@@ -613,20 +613,20 @@ bool ToastWindow::RenderOffscreenTest(int width, int height, const std::wstring&
         gfx_.dc->CreateGradientStopCollection(gs, 3, &stops);
         ComPtr<ID2D1LinearGradientBrush> grad;
         gfx_.dc->CreateLinearGradientBrush(
-            D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(static_cast<float>(width), static_cast<float>(height))),
+            D2D1::LinearGradientBrushProperties(Point{0, 0}, Point{static_cast<float>(width), static_cast<float>(height)}),
             stops.Get(), &grad);
-        gfx_.dc->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width), static_cast<float>(height)), grad.Get());
+        gfx_.dc->FillRectangle(Rect{0, 0, static_cast<float>(width), static_cast<float>(height)}, grad.Get());
         ComPtr<ID2D1SolidColorBrush> spot;
         gfx_.dc->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 0.9f, 0.9f), &spot);
-        gfx_.dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(m + 60.0f, m + 10.0f), 40.0f, 26.0f), spot.Get());
+        gfx_.dc->FillEllipse(D2D1::Ellipse(Point{m + 60.0f, m + 10.0f}, 40.0f, 26.0f), spot.Get());
         spot->SetColor(D2D1::ColorF(0.9f, 0.2f, 0.2f, 1.0f));
-        gfx_.dc->FillRectangle(D2D1::RectF(width - m - 90.0f, m + 30.0f, width - m - 30.0f, height - 6.0f), spot.Get());
+        gfx_.dc->FillRectangle(Rect{width - m - 90.0f, m + 30.0f, width - m - 30.0f, height - 6.0f}, spot.Get());
         }
         // In the middle, moved onto the edges an attached one grows out of.
-        card_ = D2D1::RectF(m, m, width - m, height - m);
+        card_ = Rect{m, m, width - m, height - m};
         if (attached_) {
             const float dx = ToastSpotCenter(spot_) ? 0.0f : ToastSpotRight(spot_) ? m : -m, dy = ToastSpotTop(spot_) ? -m : m;
-            card_ = D2D1::RectF(card_.left + dx, card_.top + dy, card_.right + dx, card_.bottom + dy);
+            card_ = Rect{card_.left + dx, card_.top + dy, card_.right + dx, card_.bottom + dy};
         }
         DrawCard();
         gfx_.dc->EndDraw();
@@ -951,8 +951,8 @@ ToastPlacement PlaceToast(ToastSpot spot, bool attached, const RECT& area, int c
         up = top ? 0 : fillet;
     }
     p.y = top ? area.top + margin : area.bottom - p.h - margin;
-    p.card = D2D1::RectF(static_cast<float>(left), static_cast<float>(up), static_cast<float>(left + card_w),
-                         static_cast<float>(up + card_h));
+    p.card = Rect{static_cast<float>(left), static_cast<float>(up), static_cast<float>(left + card_w),
+                  static_cast<float>(up + card_h)};
     return p;
 }
 

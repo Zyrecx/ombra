@@ -49,13 +49,13 @@ public:
     // The scale to Layout and Draw at, so the current step fits a panel `panel_height` pixels tall:
     // dpi_scale when it fits, less when it doesn't.
     float FitScale(const Theme& theme, float panel_height, float dpi_scale) const;
-    void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
+    void Layout(const Rect& bounds, float dpi_scale);
     void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
-    bool OnMouseMove(D2D1_POINT_2F pt);
-    CursorKind CursorAt(D2D1_POINT_2F pt) const;
-    bool QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const;
-    bool OnMouseDown(D2D1_POINT_2F pt);
-    bool OnMouseUp(D2D1_POINT_2F pt);
+    bool OnMouseMove(Point pt);
+    CursorKind CursorAt(Point pt) const;
+    bool QueryHoverTooltip(std::wstring* text, Point* anchor) const;
+    bool OnMouseDown(Point pt);
+    bool OnMouseUp(Point pt);
 
     // A shortcut field is recording: the overlay sends it every key first.
     bool IsRecordingShortcut() const;
@@ -85,9 +85,9 @@ public:
 
     // Where the notification picture's six places sit in a screen of w x h (DIPs): the top row's
     // left, centre and right, then the bottom's.
-    static std::array<D2D1_RECT_F, 6> NotifySlots(float w, float h, bool attached);
+    static std::array<Rect, 6> NotifySlots(float w, float h, bool attached);
 private:
-    struct Zone { D2D1_RECT_F rect; std::function<void()> fn; };
+    struct Zone { Rect rect; std::function<void()> fn; };
 
     void Recommend(bool keep_preferences);
     void Finish();
@@ -104,8 +104,8 @@ private:
     // clickable. Returns its width in DIPs.
     float Put(Widget& w, float x, float y);
     float PutMid(Widget& w, float x, float row_y, float row_h);
-    D2D1_RECT_F R(float x, float y, float w, float h) const;
-    bool Hovering(const D2D1_RECT_F& r) const;
+    Rect R(float x, float y, float w, float h) const;
+    bool Hovering(const Rect& r) const;
     SwitchControl& Switch(const std::string& name, bool on, std::function<void(bool)> fn);
     SegmentedControl& Seg(const std::string& name, std::vector<std::wstring> options, int selected, std::function<void(int)> fn);
     SelectControl& Select(const std::string& name, std::vector<std::wstring> options, int selected, float width, std::function<void(int)> fn);
@@ -134,7 +134,7 @@ private:
     void DrawCornerTile(float x, float y, float w, float h, float radius, const std::wstring& name, const std::string& key);
 
     ScreenHost* host_ = nullptr;
-    D2D1_RECT_F bounds_{};
+    Rect bounds_{};
     float s_ = 1.0f;
     Canvas* canvas_ = nullptr;      // only during Draw
     const Theme* theme_ = nullptr;  // only during Draw
@@ -158,7 +158,7 @@ private:
     std::unordered_map<std::string, std::shared_ptr<Widget>> widgets_;
     std::vector<Widget*> live_;
     std::vector<Zone> zones_;
-    D2D1_POINT_2F mouse_{-1.0f, -1.0f};
+    Point mouse_{-1.0f, -1.0f};
     KeyCaptureControl* recording_ = nullptr;
 };
 

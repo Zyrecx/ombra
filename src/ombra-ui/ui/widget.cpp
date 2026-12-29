@@ -17,23 +17,23 @@ void DrawIcon(Canvas& canvas, const Theme& theme, IconType icon, float cx, float
 
 // --- Widget Base ---------------------------------------------------------------------------------
 
-D2D1_SIZE_F Widget::Measure(const LayoutConstraints& c, const LayoutContext&) {
-    return D2D1::SizeF(c.BoundedWidth() ? c.max_w : c.min_w, c.min_h);
+Size Widget::Measure(const LayoutConstraints& c, const LayoutContext&) {
+    return Size{c.BoundedWidth() ? c.max_w : c.min_w, c.min_h};
 }
 
-bool Widget::HitTest(D2D1_POINT_2F pt) const {
+bool Widget::HitTest(Point pt) const {
     if (!visible || !enabled) return false;
     return (pt.x >= bounds.left && pt.x <= bounds.right &&
             pt.y >= bounds.top  && pt.y <= bounds.bottom);
 }
 
-bool Widget::OnMouseMove(D2D1_POINT_2F pt) {
+bool Widget::OnMouseMove(Point pt) {
     const bool was_hover = hovered;
     hovered = HitTest(pt);
     return was_hover != hovered;
 }
 
-bool Widget::OnMouseDown(D2D1_POINT_2F pt) {
+bool Widget::OnMouseDown(Point pt) {
     if (HitTest(pt)) {
         focused = true;
         return true;
@@ -42,7 +42,7 @@ bool Widget::OnMouseDown(D2D1_POINT_2F pt) {
     return false;
 }
 
-bool Widget::OnMouseUp(D2D1_POINT_2F) {
+bool Widget::OnMouseUp(Point) {
     return false;
 }
 
@@ -53,11 +53,11 @@ bool Widget::OnKeyDown(UINT) {
 
 // --- ScrollAreaWidget ----------------------------------------------------------------------------
 
-D2D1_RECT_F ScrollAreaWidget::ClipRect(const Theme& theme, float dpi_scale) const {
+Rect ScrollAreaWidget::ClipRect(const Theme& theme, float dpi_scale) const {
     const float room = theme.size.focus_room() * dpi_scale;
     const float below = content_height - scroll_y - (bounds.bottom - bounds.top);  // content past the bottom edge
-    return D2D1::RectF(bounds.left - room, bounds.top - std::clamp(room - scroll_y, 0.0f, room), bounds.right + room,
-                       bounds.bottom + std::clamp(room - below, 0.0f, room));
+    return Rect{bounds.left - room, bounds.top - std::clamp(room - scroll_y, 0.0f, room), bounds.right + room,
+                bounds.bottom + std::clamp(room - below, 0.0f, room)};
 }
 
 void ScrollAreaWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
@@ -82,13 +82,13 @@ void ScrollAreaWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale)
     bar_.Place(cx, bounds.top, bounds.bottom - bounds.top, content_height, theme.size.control_xs() * dpi_scale, half);
 }
 
-bool ScrollAreaWidget::HitTest(D2D1_POINT_2F pt) const {
+bool ScrollAreaWidget::HitTest(Point pt) const {
     return Widget::HitTest(pt);
 }
 
-bool ScrollAreaWidget::OnMouseMove(D2D1_POINT_2F pt) {
+bool ScrollAreaWidget::OnMouseMove(Point pt) {
     if (bar_.Drag(pt, scroll_y)) return true;  // the button is held on the bar: nothing else hovers
-    D2D1_POINT_2F adj_pt = pt;
+    Point adj_pt = pt;
     adj_pt.y += scroll_y;
     for (auto& child : children) {
         if (child) child->OnMouseMove(adj_pt);
@@ -98,9 +98,9 @@ bool ScrollAreaWidget::OnMouseMove(D2D1_POINT_2F pt) {
 
 // Mouse and key routing walks a copy: a control's change can rebuild the page under it (every
 // staged settings edit does), which would free the card mid-call and invalidate the loop.
-bool ScrollAreaWidget::OnMouseDown(D2D1_POINT_2F pt) {
+bool ScrollAreaWidget::OnMouseDown(Point pt) {
     if (visible && bar_.Press(pt, scroll_y)) return true;
-    D2D1_POINT_2F adj_pt = pt;
+    Point adj_pt = pt;
     adj_pt.y += scroll_y;
     const auto kids = children;
     // The ones the press missed first, so a control in any of them lets go of the focus.
@@ -114,12 +114,12 @@ bool ScrollAreaWidget::OnMouseDown(D2D1_POINT_2F pt) {
     return took;
 }
 
-bool ScrollAreaWidget::OnMouseUp(D2D1_POINT_2F pt) {
+bool ScrollAreaWidget::OnMouseUp(Point pt) {
     if (bar_.Release()) {  // the bar's press: no control saw it, none gets its release
         OnMouseMove(pt);   // hover picks up where the pointer is now
         return false;
     }
-    D2D1_POINT_2F adj_pt = pt;
+    Point adj_pt = pt;
     adj_pt.y += scroll_y;
     const auto kids = children;
     for (auto& child : kids) {

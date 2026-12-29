@@ -61,7 +61,7 @@ FlexWidget::Solution FlexWidget::SolveColumn(float avail_w, const LayoutContext&
             h = it.basis_dip >= 0.0f ? it.basis_dip * s
                                      : it.widget->Measure(LayoutConstraints::Exact(w), ctx).height;
         } else {
-            const D2D1_SIZE_F natural = it.widget->Measure(LayoutConstraints::Available(avail_w), ctx);
+            const Size natural = it.widget->Measure(LayoutConstraints::Available(avail_w), ctx);
             w = (std::min)(natural.width, avail_w);
             h = it.basis_dip >= 0.0f ? it.basis_dip * s : natural.height;
         }
@@ -201,17 +201,17 @@ FlexWidget::Solution FlexWidget::SolveRow(float avail_w, const LayoutContext& ct
     return out;
 }
 
-D2D1_SIZE_F FlexWidget::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size FlexWidget::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float pl = Pad(padding_dip.left, ctx), pr = Pad(padding_dip.right, ctx);
     const float pt = Pad(padding_dip.top, ctx), pb = Pad(padding_dip.bottom, ctx);
     const float inner_w = c.BoundedWidth() ? (std::max)(0.0f, c.max_w - pl - pr) : kUnbounded;
     const Solution sol = Solve(inner_w, ctx);
     const float w = c.BoundedWidth() ? c.max_w : sol.content_w + pl + pr;
-    return D2D1::SizeF(std::clamp(w, c.min_w, (std::max)(c.min_w, c.max_w)),
-                       (std::max)(c.min_h, sol.content_h + pt + pb));
+    return Size{std::clamp(w, c.min_w, (std::max)(c.min_w, c.max_w)),
+                (std::max)(c.min_h, sol.content_h + pt + pb)};
 }
 
-void FlexWidget::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void FlexWidget::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     const float pl = Pad(padding_dip.left, ctx), pr = Pad(padding_dip.right, ctx);
     const float pt = Pad(padding_dip.top, ctx);
@@ -220,7 +220,7 @@ void FlexWidget::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
     for (const Slot& sl : sol.slots) {
         const float l = rect.left + pl + sl.x;
         const float t = rect.top + pt + sl.y;
-        items[sl.index].widget->Arrange(D2D1::RectF(l, t, l + sl.w, t + sl.h), ctx);
+        items[sl.index].widget->Arrange(Rect{l, t, l + sl.w, t + sl.h}, ctx);
     }
 }
 
@@ -231,7 +231,7 @@ void FlexWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     }
 }
 
-bool FlexWidget::OnMouseMove(D2D1_POINT_2F pt) {
+bool FlexWidget::OnMouseMove(Point pt) {
     bool used = false;
     for (auto& it : items) {
         if (it.widget) used = it.widget->OnMouseMove(pt) || used;
@@ -239,7 +239,7 @@ bool FlexWidget::OnMouseMove(D2D1_POINT_2F pt) {
     return used;
 }
 
-bool FlexWidget::OnMouseDown(D2D1_POINT_2F pt) {
+bool FlexWidget::OnMouseDown(Point pt) {
     // The ones the press missed first, so a control in any of them lets go of the focus.
     bool took = false;
     for (auto& it : items) {
@@ -251,7 +251,7 @@ bool FlexWidget::OnMouseDown(D2D1_POINT_2F pt) {
     return took;
 }
 
-bool FlexWidget::OnMouseUp(D2D1_POINT_2F pt) {
+bool FlexWidget::OnMouseUp(Point pt) {
     bool used = false;
     for (auto& it : items) {
         if (it.widget) used = it.widget->OnMouseUp(pt) || used;
@@ -266,7 +266,7 @@ bool FlexWidget::OnKeyDown(UINT vk) {
     return false;
 }
 
-bool FlexWidget::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+bool FlexWidget::QueryTooltip(std::wstring* text, Point* anchor) const {
     for (const auto& it : items) {
         if (it.widget && it.widget->QueryTooltip(text, anchor)) return true;
     }

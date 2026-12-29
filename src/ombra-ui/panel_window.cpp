@@ -139,7 +139,7 @@ void PanelBoard::Set(const ombra::PanelFeed& feed) {
 void PanelBoard::Place(const Theme& t, const RECT& area, float s, const std::vector<RECT>& keep_clear) {
     std::vector<StackPanel> stack;
     for (const Panel& p : panels_) {
-        const D2D1_SIZE_F size = p.view->Measure(t, s * static_cast<float>(p.item.scale));
+        const Size size = p.view->Measure(t, s * static_cast<float>(p.item.scale));
         stack.push_back({ParseToastSpot(p.item.spot), p.item.attached, p.item.in_clips, static_cast<int>(size.width),
                          static_cast<int>(size.height)});
     }
@@ -150,8 +150,8 @@ void PanelBoard::Place(const Theme& t, const RECT& area, float s, const std::vec
 
 void PanelBoard::Draw(Canvas& canvas, const Theme& t, float s, const StackWindow& w) {
     const auto rect = [](const RECT& r) {
-        return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right),
-                           static_cast<float>(r.bottom));
+        return Rect{static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right),
+                    static_cast<float>(r.bottom)};
     };
     Path shape;
     if (w.attached) {
@@ -170,8 +170,8 @@ std::vector<PanelButtonAt> PanelBoard::Buttons(const Theme& t, float s, const St
     std::vector<PanelButtonAt> out;
     for (const StackWindow::Item& i : w.items) {
         const Panel&      p    = panels_[i.panel];
-        const D2D1_RECT_F card = D2D1::RectF(static_cast<float>(i.rect.left), static_cast<float>(i.rect.top),
-                                             static_cast<float>(i.rect.right), static_cast<float>(i.rect.bottom));
+        const Rect card{static_cast<float>(i.rect.left), static_cast<float>(i.rect.top),
+                        static_cast<float>(i.rect.right), static_cast<float>(i.rect.bottom)};
         PanelCard         on{w.attached ? w.shape : i.rect,
                              w.attached ? ToastCard::EdgeRadius(t, s) : p.view->Radius(t, s * static_cast<float>(p.item.scale), card),
                              w.attached ? static_cast<int>(w.spot) : -1};
@@ -186,11 +186,11 @@ std::vector<PanelButtonAt> PanelBoard::Buttons(const Theme& t, float s, const St
     return out;
 }
 
-bool PanelBoard::Point(const PanelButtonId& pointed, bool down) {
+bool PanelBoard::SetPointed(const PanelButtonId& pointed, bool down) {
     bool changed = false;
     for (Panel& p : panels_) {
         const bool here = !pointed.None() && p.item.addon == pointed.addon && p.item.id == pointed.panel;
-        if (p.view->Point(here ? pointed.button : std::string(), here && down)) {
+        if (p.view->SetPointed(here ? pointed.button : std::string(), here && down)) {
             p.revision = ++revisions_;
             changed    = true;
         }
@@ -308,7 +308,7 @@ public:
         if (!placed_ && !Arrange()) return false;
         SetButtons();
         bool changed = false;
-        for (auto& [device, side] : sides_) changed |= side.board.Point(buttons_.Pointed(), buttons_.Down());
+        for (auto& [device, side] : sides_) changed |= side.board.SetPointed(buttons_.Pointed(), buttons_.Down());
         if (!changed) return true;
         placed_ = false;
         if (!Arrange()) return false;

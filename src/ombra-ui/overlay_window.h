@@ -97,10 +97,10 @@ public:
     bool HeadlessOpen() const { return hwnd_ != nullptr; }  // false once Esc/close hid it
     ActiveScreen ActiveScreenForDriver() const { return active_screen_; }
     SetupScreen* GetSetupScreen() { return setup_screen_.get(); }
-    D2D1_RECT_F HeaderButtonBounds(bool close) const;  // gear (Home) / back (Settings), or close
-    D2D1_RECT_F BellBounds() const { return bell_btn_.bounds; }  // empty off Home
-    D2D1_RECT_F HudBounds() const { return hud_btn_.bounds; }    // empty while it doesn't show
-    D2D1_RECT_F HudEditBounds() const { return hud_edit_btn_.bounds; }
+    Rect HeaderButtonBounds(bool close) const;  // gear (Home) / back (Settings), or close
+    Rect BellBounds() const { return bell_btn_.bounds; }  // empty off Home
+    Rect HudBounds() const { return hud_btn_.bounds; }    // empty while it doesn't show
+    Rect HudEditBounds() const { return hud_edit_btn_.bounds; }
     HudScreen*  GetHudScreen() { return hud_screen_.get(); }
     // Shows the screen that arranges the panels, from the engine's answers. False: they weren't usable.
     bool OpenHud(const ombra::JsonValue& panels, const ombra::JsonValue& config, const ombra::JsonValue* addons = nullptr,
@@ -130,13 +130,13 @@ public:
                    std::function<void()> on_cancel = nullptr,
                    ModalButtons buttons = {}, const std::wstring& note = {}) override;
     void ShowSheet(std::unique_ptr<ModalDialog> sheet) override;
-    void ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std::wstring>& options,
+    void ShowDropdown(const Rect& anchor, const std::vector<std::wstring>& options,
                       int selected, std::function<void(int)> on_select,
                       std::function<void()> on_close = nullptr) override;
-    void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
+    void ShowMenu(const Rect& anchor, std::vector<MenuItem> items,
                   std::function<void(int row, int child)> on_select,
                   std::function<void()> on_close = nullptr, bool end_aligned = false) override;
-    void ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anchor) override;
+    void ShowPopup(std::unique_ptr<Popup> popup, const Rect& anchor) override;
     void RequestWindowListAsync(std::function<void(std::vector<WindowEntry>)> on_result) override;
     void RequestMonitorListAsync(std::function<void(std::vector<MonitorEntry>)> on_result) override;
     void RequestMonitorThumbnailsAsync(
@@ -245,7 +245,7 @@ private:
     // on and an edge position, a backing panel is drawn around the content and fused into the screen
     // edge (ui/attached_panel.h); ui.screen_frame optionally rounds the screen's corners.
     struct Placement {
-        D2D1_RECT_F content{};              // what the active screen lays itself out in
+        Rect content{};              // what the active screen lays itself out in
         bool attached = false;
         AttachedPanelGeometry panel{};      // valid only when `attached`
     };
@@ -254,7 +254,7 @@ private:
     // Places a w x h content row per ui.panel_position / ui.panel_attach / the frame border. When
     // attached, the caller passes the width/height already reduced by the panel padding.
     Placement ComputePlacement(float w, float h, float view_w, float view_h) const;
-    D2D1_COLOR_F SurfaceFill() const;
+    Color SurfaceFill() const;
     float PanelPadding() const;             // an attached panel's padding around the content, 0 floating
     float MaxContentHeight(float view_h) const;  // the tallest content ComputePlacement fits
     void DrawScreenFrame(Canvas& canvas, float view_w, float view_h);
@@ -401,15 +401,15 @@ private:
     void ReapClosedPopup();
     // ShowDropdown and ShowMenu: places `menu` at `anchor` and makes it active_popup_; a pick
     // (row, child or -1) or a dismissal (-1, -1) destroys it, then runs `on_pick` and `on_close`.
-    void OpenMenu(std::unique_ptr<MenuPopup> menu, const D2D1_RECT_F& anchor,
+    void OpenMenu(std::unique_ptr<MenuPopup> menu, const Rect& anchor,
                   std::function<void(int row, int child)> on_pick, std::function<void()> on_close);
     // WM_CONTEXTMENU: `pt` in client pixels, or keyboard (Shift+F10, the menu key) for no point.
     // True when a menu opened.
-    bool OnContextMenu(std::optional<D2D1_POINT_2F> pt);
+    bool OnContextMenu(std::optional<Point> pt);
 
     // Pointer shape for the spot under the mouse (UpdateCursor, after each mouse move); WM_SETCURSOR
     // re-applies it so Windows doesn't reset it to the class arrow.
-    void UpdateCursor(D2D1_POINT_2F pt);
+    void UpdateCursor(Point pt);
     CursorKind cursor_ = CursorKind::Arrow;
 
     IconButtonControl& NavButton();  // gear on Home, back everywhere else
@@ -422,7 +422,7 @@ private:
     void ClearHeaderFocus();
     void ClearScreenFocus();
     void FocusAfterSwitch(ActiveScreen from);  // a key opened this screen: where its ring starts
-    bool HeaderMouseDown(D2D1_POINT_2F pt);
+    bool HeaderMouseDown(Point pt);
     // The focused button's place in HeaderStops: Tab goes on from it when that button is gone (a
     // pill whose recording ended).
     std::optional<size_t> header_place_;
@@ -539,9 +539,9 @@ private:
     bool     in_frame_ = false, draw_again_ = false;  // RenderFrame's, asked for again while it draws
     bool     device_lost_ = false;
     // What the overlay's own boxes cover, as last drawn; elsewhere a click may be a panel's under it.
-    std::vector<D2D1_RECT_F> boxes_;
-    bool                     OverPanels(D2D1_POINT_2F pt) const;
-    POINT                    OnDesktop(D2D1_POINT_2F pt) const;
+    std::vector<Rect> boxes_;
+    bool                     OverPanels(Point pt) const;
+    POINT                    OnDesktop(Point pt) const;
     PanelButtonPointer       panel_pointer_;
     std::vector<PanelCard>   bright_;  // panels to press, as last drawn: the scrim leaves them out
     std::vector<PanelCard>   CardsToPress() const;

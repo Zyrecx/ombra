@@ -21,12 +21,12 @@ using Align = PanelNode::Align;
 constexpr float kButtonDip = 28.0f, kButtonPadDip = 6.0f, kButtonTextPadDip = 10.0f, kButtonTextPadYDip = 5.0f, kButtonTextMinDip = 24.0f, kButtonGapDip = 6.0f;
 constexpr float kStretchMinDip = 48.0f;  // a bar or graph without a width of its own, where nothing else gives it one
 
-D2D1_COLOR_F Own(uint32_t rgba) {
-    return D2D1::ColorF((rgba >> 24 & 255) / 255.0f, (rgba >> 16 & 255) / 255.0f, (rgba >> 8 & 255) / 255.0f, (rgba & 255) / 255.0f);
+Color Own(uint32_t rgba) {
+    return Color{(rgba >> 24 & 255) / 255.0f, (rgba >> 16 & 255) / 255.0f, (rgba >> 8 & 255) / 255.0f, (rgba & 255) / 255.0f};
 }
 
 // `text`: on text the accent is the shade that stays readable, elsewhere the fill.
-D2D1_COLOR_F ColorOf(const PanelColor& c, const Theme& t, bool text) {
+Color ColorOf(const PanelColor& c, const Theme& t, bool text) {
     switch (c.kind) {
         case PanelColor::Kind::kText:    return t.color.text;
         case PanelColor::Kind::kMuted:   return t.color.text2;
@@ -57,7 +57,7 @@ std::unique_ptr<TextLayout> MakeText(const Theme& t, const PanelNode& n, const s
     return t.LayOut(ombra::WideFromUtf8(n.text), ombra::WideFromUtf8(font), n.weight, static_cast<float>(n.size) * s, align);
 }
 
-void DrawGraph(const paint::Paint& p, const PanelNode& n, const D2D1_RECT_F& r, const D2D1_COLOR_F& c, float s) {
+void DrawGraph(const paint::Paint& p, const PanelNode& n, const Rect& r, const Color& c, float s) {
     if (n.points.size() < 2) return;
     const auto [min, max] = std::minmax_element(n.points.begin(), n.points.end());
     const double low = n.low.value_or(*min), high = n.high.value_or(*max);
@@ -66,8 +66,8 @@ void DrawGraph(const paint::Paint& p, const PanelNode& n, const D2D1_RECT_F& r, 
         // Nothing past the one end given: flat along it. Neither given: flat in the middle.
         const double flat = n.low ? 0.0 : n.high ? 1.0 : 0.5;
         const double part = high > low ? std::clamp((n.points[i] - low) / (high - low), 0.0, 1.0) : flat;
-        return D2D1::Point2F(r.left + (r.right - r.left) * static_cast<float>(i) / static_cast<float>(n.points.size() - 1),
-                             r.bottom - inset - (r.bottom - r.top - 2 * inset) * static_cast<float>(part));
+        return Point{r.left + (r.right - r.left) * static_cast<float>(i) / static_cast<float>(n.points.size() - 1),
+                     r.bottom - inset - (r.bottom - r.top - 2 * inset) * static_cast<float>(part)};
     };
     Path path;
     path.Move(at(0));
@@ -166,7 +166,7 @@ void PanelView::MeasureBox(Box& b, const Theme& t, float s) const {
     }
 }
 
-D2D1_SIZE_F PanelView::Measure(const Theme& t, float s) {
+Size PanelView::Measure(const Theme& t, float s) {
     if (!root_.node) return {};
     MeasureBox(root_, t, s);
     const float pad = 2 * static_cast<float>(layout_.pad.value_or(t.size.space_md())) * s;
@@ -174,18 +174,18 @@ D2D1_SIZE_F PanelView::Measure(const Theme& t, float s) {
             (std::min)(std::ceil(root_.h + pad), std::floor(static_cast<float>(ombra::kPanelMaxHeight) * s))};
 }
 
-D2D1_COLOR_F PanelView::Surface(const Theme& t, bool attached) const {
-    D2D1_COLOR_F c = layout_.background ? ColorOf(*layout_.background, t, false) : attached ? t.color.panel : t.color.raised;
+Color PanelView::Surface(const Theme& t, bool attached) const {
+    Color c = layout_.background ? ColorOf(*layout_.background, t, false) : attached ? t.color.panel : t.color.raised;
     c.a *= static_cast<float>(layout_.opacity);
     return c;
 }
 
-D2D1_RECT_F PanelView::Inside(const Theme& t, float s, const D2D1_RECT_F& card) const {
+Rect PanelView::Inside(const Theme& t, float s, const Rect& card) const {
     const float pad = static_cast<float>(layout_.pad.value_or(t.size.space_md())) * s;
-    return D2D1::RectF(card.left + pad, card.top + pad, card.right - pad, card.bottom - pad);
+    return Rect{card.left + pad, card.top + pad, card.right - pad, card.bottom - pad};
 }
 
-std::vector<PanelView::Button> PanelView::Buttons(const Theme& t, float s, const D2D1_RECT_F& card) {
+std::vector<PanelView::Button> PanelView::Buttons(const Theme& t, float s, const Rect& card) {
     std::vector<Button> out;
     if (!root_.node) return out;
     Arrange(root_, s, Inside(t, s, card));
@@ -194,15 +194,15 @@ std::vector<PanelView::Button> PanelView::Buttons(const Theme& t, float s, const
         if (n.opacity <= 0) return;
         for (const Box& child : b.children) self(self, child);
         if (n.type != Type::kButton || !n.enabled) return;
-        const auto r = D2D1::RectF((std::max)(b.at.left, card.left), (std::max)(b.at.top, card.top),
-                                   (std::min)(b.at.right, card.right), (std::min)(b.at.bottom, card.bottom));
+        const auto r = Rect{(std::max)(b.at.left, card.left), (std::max)(b.at.top, card.top),
+                            (std::min)(b.at.right, card.right), (std::min)(b.at.bottom, card.bottom)};
         if (r.left < r.right && r.top < r.bottom) out.push_back({n.button, r});
     };
     add(add, root_);
     return out;
 }
 
-bool PanelView::Point(std::string_view button, bool down) {
+bool PanelView::SetPointed(std::string_view button, bool down) {
     down = down && !button.empty();
     if (pointed_ == button && down_ == down) return false;
     pointed_ = button;
@@ -210,18 +210,18 @@ bool PanelView::Point(std::string_view button, bool down) {
     return true;
 }
 
-float PanelView::Radius(const Theme& t, float s, const D2D1_RECT_F& card) const {
+float PanelView::Radius(const Theme& t, float s, const Rect& card) const {
     return paint::Paint::Cap(card, static_cast<float>(layout_.radius.value_or(t.size.radius_panel())) * s);
 }
 
-void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, const Path* shape) {
+void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const Rect& card, const Path* shape) {
     if (!root_.node) return;
     const paint::Paint p{&canvas, t, s};
     const float radius = static_cast<float>(layout_.radius.value_or(t.size.radius_panel())) * s;
     if (!shape) {
         p.Fill(card, radius, Surface(t, false));
         if (!layout_.background) {
-            D2D1_COLOR_F line = t.color.line_strong;
+            Color line = t.color.line_strong;
             line.a *= static_cast<float>(layout_.opacity);
             p.Stroke(card, radius, line);
         }
@@ -243,7 +243,7 @@ void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F&
     DrawBox(canvas, t, s, root_);
 }
 
-void PanelView::Arrange(Box& b, float s, const D2D1_RECT_F& r) const {
+void PanelView::Arrange(Box& b, float s, const Rect& r) const {
     b.at = r;
     if (b.children.empty()) return;
     const PanelNode& n   = *b.node;
@@ -273,7 +273,7 @@ void PanelView::Arrange(Box& b, float s, const D2D1_RECT_F& r) const {
         side = (std::min)(side, across);
         const float off = (row ? r.top : r.left) + pad +
                           (n.align == Align::kCenter ? (across - side) / 2 : n.align == Align::kEnd ? across - side : 0.0f);
-        Arrange(child, s, row ? D2D1::RectF(at, off, at + size, off + side) : D2D1::RectF(off, at, off + side, at + size));
+        Arrange(child, s, row ? Rect{at, off, at + size, off + side} : Rect{off, at, off + side, at + size});
         at += size + gap;
     }
 }
@@ -289,12 +289,12 @@ void PanelView::DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b
     const bool         over = n.enabled && pointed_ == n.button, down = over && down_;
     const float        h = b.at.bottom - b.at.top;
     const float        radius = t.size.control_radius(h, s);
-    D2D1_COLOR_F ink = ColorOf(n.color, t, true);
+    Color ink = ColorOf(n.color, t, true);
     if (n.primary) {
         p.Fill(b.at, radius, !n.enabled ? t.color.PressedLayer() : down ? t.color.accent_pressed : over ? t.color.accent_hover : t.color.accent);
         ink = t.color.on_accent;
     } else if (over) {  // stronger than the overlay's layers: a panel's card is see-through
-        p.Fill(b.at, radius, D2D1::ColorF(t.color.text.r, t.color.text.g, t.color.text.b, down ? 0.18f : 0.10f));
+        p.Fill(b.at, radius, Color{t.color.text.r, t.color.text.g, t.color.text.b, down ? 0.18f : 0.10f});
     }
     if (!n.enabled) ink = t.color.text_off;
     const float icon = n.icon.empty() ? 0.0f : static_cast<float>(n.size) * s;
@@ -321,7 +321,7 @@ void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
 
 void PanelView::DrawSolid(Canvas& canvas, const Theme& t, float s, Box& b) const {
     const PanelNode&  n = *b.node;
-    const D2D1_RECT_F r = b.at;
+    const Rect        r = b.at;
     const paint::Paint p{&canvas, t, s};
     const float        w = (std::max)(0.0f, r.right - r.left), h = (std::max)(0.0f, r.bottom - r.top);
     switch (n.type) {
@@ -361,11 +361,11 @@ void PanelView::DrawSolid(Canvas& canvas, const Theme& t, float s, Box& b) const
             break;
         }
         case Type::kBar: {
-            D2D1_COLOR_F track = n.track ? ColorOf(*n.track, t, false) : t.color.text;
+            Color track = n.track ? ColorOf(*n.track, t, false) : t.color.text;
             if (!n.track) track.a *= 0.16f;
             p.Fill(r, h / 2, track);
             const float fill = w * static_cast<float>(n.value);
-            if (fill > 0) p.Fill(D2D1::RectF(r.left, r.top, r.left + (std::max)(fill, (std::min)(h, w)), r.bottom), h / 2, ColorOf(n.color, t, false));
+            if (fill > 0) p.Fill(Rect{r.left, r.top, r.left + (std::max)(fill, (std::min)(h, w)), r.bottom}, h / 2, ColorOf(n.color, t, false));
             break;
         }
         case Type::kGraph:

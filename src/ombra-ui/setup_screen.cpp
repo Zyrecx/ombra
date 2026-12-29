@@ -179,19 +179,19 @@ template <class T> T& SetupScreen::Get(const std::string& name) {
     return *static_cast<T*>(slot.get());
 }
 
-D2D1_RECT_F SetupScreen::R(float x, float y, float w, float h) const {
-    return D2D1::RectF(bounds_.left + x * s_, bounds_.top + y * s_, bounds_.left + (x + w) * s_, bounds_.top + (y + h) * s_);
+Rect SetupScreen::R(float x, float y, float w, float h) const {
+    return Rect{bounds_.left + x * s_, bounds_.top + y * s_, bounds_.left + (x + w) * s_, bounds_.top + (y + h) * s_};
 }
 
-bool SetupScreen::Hovering(const D2D1_RECT_F& r) const {
+bool SetupScreen::Hovering(const Rect& r) const {
     return mouse_.x >= r.left && mouse_.x < r.right && mouse_.y >= r.top && mouse_.y < r.bottom;
 }
 
 float SetupScreen::Put(Widget& w, float x, float y) {
     const LayoutContext ctx{s_, theme_};
-    const D2D1_SIZE_F m = w.Measure(LayoutConstraints{}, ctx);
+    const Size m = w.Measure(LayoutConstraints{}, ctx);
     const float px = bounds_.left + x * s_, py = bounds_.top + y * s_;
-    w.Arrange(D2D1::RectF(px, py, px + m.width, py + m.height), ctx);
+    w.Arrange(Rect{px, py, px + m.width, py + m.height}, ctx);
     w.Draw(*canvas_, *theme_, s_);
     live_.push_back(&w);
     return m.width / s_;
@@ -435,7 +435,7 @@ void SetupScreen::Finish() {
     });
 }
 
-void SetupScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
+void SetupScreen::Layout(const Rect& bounds, float dpi_scale) {
     bounds_ = bounds;
     s_ = dpi_scale;
 }
@@ -457,13 +457,13 @@ void SetupScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     canvas_ = nullptr;
 }
 
-bool SetupScreen::OnMouseMove(D2D1_POINT_2F pt) {
+bool SetupScreen::OnMouseMove(Point pt) {
     mouse_ = pt;
     for (Widget* w : live_) w->OnMouseMove(pt);
     return true;
 }
 
-CursorKind SetupScreen::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind SetupScreen::CursorAt(Point pt) const {
     for (const Widget* w : live_) {
         const CursorKind c = w->CursorAt(pt);
         if (c != CursorKind::Arrow) return c;
@@ -473,13 +473,13 @@ CursorKind SetupScreen::CursorAt(D2D1_POINT_2F pt) const {
     return CursorKind::Arrow;
 }
 
-bool SetupScreen::QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+bool SetupScreen::QueryHoverTooltip(std::wstring* text, Point* anchor) const {
     for (const Widget* w : live_)
         if (w->QueryTooltip(text, anchor)) return true;
     return false;
 }
 
-bool SetupScreen::OnMouseDown(D2D1_POINT_2F pt) {
+bool SetupScreen::OnMouseDown(Point pt) {
     for (Widget* w : live_)
         if (w->OnMouseDown(pt)) return true;
     for (const Zone& z : zones_) {
@@ -492,7 +492,7 @@ bool SetupScreen::OnMouseDown(D2D1_POINT_2F pt) {
     return false;
 }
 
-bool SetupScreen::OnMouseUp(D2D1_POINT_2F pt) {
+bool SetupScreen::OnMouseUp(Point pt) {
     bool any = false;
     for (Widget* w : live_) any |= w->OnMouseUp(pt);
     return any;
@@ -914,14 +914,14 @@ void SetupScreen::DrawRecording() {
 
 // -- Step 2 ---------------------------------------------------------------------------------------
 
-std::array<D2D1_RECT_F, 6> SetupScreen::NotifySlots(float w, float h, bool attached) {
+std::array<Rect, 6> SetupScreen::NotifySlots(float w, float h, bool attached) {
     // One size for all six, so no choice can reach its neighbour; the gap holds two attached fillets.
     const float m = attached ? 0.0f : 8.0f, gap = 20, sh = 36, sw = (std::min)(w * 0.28f, (w - 2 * m - 2 * gap) / 3);
-    std::array<D2D1_RECT_F, 6> slots;
+    std::array<Rect, 6> slots;
     for (int i = 0; i < 6; ++i) {
         const int col = i % 3;
         const float x = col == 0 ? m : col == 1 ? (w - sw) / 2 : w - m - sw, y = i < 3 ? m : h - m - sh;
-        slots[i] = D2D1::RectF(x, y, x + sw, y + sh);
+        slots[i] = Rect{x, y, x + sw, y + sh};
     }
     return slots;
 }
@@ -1228,7 +1228,7 @@ void SetupScreen::DrawAppearance() {
             ApplyThemePreview();
         }
     };
-    accent.on_edit_custom = [this, custom = accent.custom](const D2D1_RECT_F& swatch) {
+    accent.on_edit_custom = [this, custom = accent.custom](const Rect& swatch) {
         const auto hex = [](uint32_t rgb) {
             char buf[8];
             snprintf(buf, sizeof(buf), "#%06x", rgb & 0xffffff);

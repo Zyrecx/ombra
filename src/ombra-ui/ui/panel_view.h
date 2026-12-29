@@ -31,27 +31,27 @@ public:
 
     // The card's size in whole pixels at scale `s`, at most kPanelMaxWidth x kPanelMaxHeight DIPs.
     // `s` needn't be the theme's font scale: only the font's name is taken from there.
-    D2D1_SIZE_F Measure(const Theme& t, float s);
+    Size Measure(const Theme& t, float s);
 
     // The card and what is in it. `shape`: only what is in it, kept inside the attached shape it is
     // part of (DrawAttachedShape's). Measure first.
-    void Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, const Path* shape = nullptr);
+    void Draw(Canvas& canvas, const Theme& t, float s, const Rect& card, const Path* shape = nullptr);
 
     // The card's corners, unless it is part of an attached shape.
-    float Radius(const Theme& t, float s, const D2D1_RECT_F& card) const;
+    float Radius(const Theme& t, float s, const Rect& card) const;
 
     // Where its buttons that can be pressed are, for a card as Draw is given; cut at the card.
     struct Button {
         std::string id;
-        D2D1_RECT_F rect{};
+        Rect rect{};
     };
-    std::vector<Button> Buttons(const Theme& t, float s, const D2D1_RECT_F& card);
+    std::vector<Button> Buttons(const Theme& t, float s, const Rect& card);
     // The button the pointer is over, "" for none, and whether it is held down on it. By name, so a
     // panel sent again keeps it. True: it looks different now.
-    bool Point(std::string_view button, bool down);
+    bool SetPointed(std::string_view button, bool down);
 
     // The colour behind it all, its opacity included.
-    D2D1_COLOR_F Surface(const Theme& t, bool attached) const;
+    Color Surface(const Theme& t, bool attached) const;
 
 private:
     struct Box {
@@ -60,13 +60,13 @@ private:
         float                                    min_w = 0;     // no narrower than this, or it is drawn over its neighbour
         std::unique_ptr<TextLayout>              text;
         std::shared_ptr<const FileIcon>          picture;
-        D2D1_RECT_F                              at{};     // its place, from Arrange
+        Rect                                     at{};     // its place, from Arrange
         std::vector<Box>                         children;
     };
     Box  Build(const ombra::PanelNode& n) const;
     void MeasureBox(Box& b, const Theme& t, float s) const;
-    D2D1_RECT_F Inside(const Theme& t, float s, const D2D1_RECT_F& card) const;
-    void Arrange(Box& b, float s, const D2D1_RECT_F& r) const;
+    Rect Inside(const Theme& t, float s, const Rect& card) const;
+    void Arrange(Box& b, float s, const Rect& r) const;
     void DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const;
     void DrawSolid(Canvas& canvas, const Theme& t, float s, Box& b) const;  // without its opacity
     void DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b) const;
@@ -81,7 +81,7 @@ private:
 // One panel's part of an attached shape, from `top` to `bottom` across all of it.
 struct AttachedBand {
     float        top = 0, bottom = 0;
-    D2D1_COLOR_F color{};  // PanelView::Surface
+    Color        color{};  // PanelView::Surface
 };
 // The one silhouette attached panels share, grown out of the edges `spot` touches, each in its own
 // colour; `card` without its fillets. The silhouette comes back, for PanelView::Draw.

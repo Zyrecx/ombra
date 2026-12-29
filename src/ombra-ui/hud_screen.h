@@ -17,7 +17,6 @@
 #include "ombra/display_id.h"
 #include "ombra/json.h"
 
-#include <d2d1_1.h>
 
 #include <algorithm>
 #include <array>
@@ -35,9 +34,9 @@ namespace ombra_ui {
 // as they do on the desktop.
 struct HudDisplay {
     std::string device;  // ActiveDisplay::device
-    D2D1_RECT_F bounds{};
-    D2D1_RECT_F area{};  // the part panels may use
-    D2D1_RECT_F work{};  // the part without the taskbar, where a floating notification stands
+    Rect        bounds{};
+    Rect        area{};  // the part panels may use
+    Rect        work{};  // the part without the taskbar, where a floating notification stands
     float       scale = 1;
 };
 struct HudDisplays {
@@ -67,7 +66,7 @@ public:
     // Then each other one, as that Draw laid it out, on a target of its own.
     void DrawSide(Canvas& canvas, Theme& theme, size_t side);
     // With one display only.
-    void Draw(Canvas& canvas, Theme& theme, const D2D1_RECT_F& area, const D2D1_RECT_F& work, float s);
+    void Draw(Canvas& canvas, Theme& theme, const Rect& area, const Rect& work, float s);
 
     // What was changed and not saved, to leave for the notification settings and come back to: Open, then Resume.
     struct Edits {
@@ -85,10 +84,10 @@ public:
     const std::wstring& GameName() const { return game_name_; }  // empty: no game runs
     HWND                GameWindow() const { return game_window_; }  // null: not known
 
-    bool       OnMouseMove(D2D1_POINT_2F pt);
-    bool       OnMouseDown(D2D1_POINT_2F pt);
-    void       OnMouseUp(D2D1_POINT_2F pt);  // (-1,-1): the mouse was taken away, so a drag is off
-    CursorKind CursorAt(D2D1_POINT_2F pt) const;
+    bool       OnMouseMove(Point pt);
+    bool       OnMouseDown(Point pt);
+    void       OnMouseUp(Point pt);  // (-1,-1): the mouse was taken away, so a drag is off
+    CursorKind CursorAt(Point pt) const;
     bool       OnMouseWheel(float delta);
     bool       OnChar(wchar_t ch);
     bool       OnPaste(const std::wstring& line);
@@ -105,14 +104,14 @@ public:
     const ombra::JsonValue&    Toast() const { return toast_; }  // the `ui.toast_*` keys, as edited
     // Selected() is this for the notification.
     static constexpr size_t    kToast = static_cast<size_t>(-1);
-    std::optional<D2D1_RECT_F> ToastRect() const;  // the sample as last drawn; none: they are off
+    std::optional<Rect> ToastRect() const;  // the sample as last drawn; none: they are off
     std::optional<size_t>      Selected() const { return selected_; }
     bool                       Dragging() const { return drag_ && drag_->moving; }
-    std::optional<D2D1_RECT_F> PanelRect(const std::string& id) const;  // as last drawn; none: not on screen
+    std::optional<Rect> PanelRect(const std::string& id) const;  // as last drawn; none: not on screen
     std::string                SelectedForTest() const { return selected_ && *selected_ < panels_.size() ? panels_[*selected_].id : std::string(); }
     Control*                   FocusedForTest() const;
     Control*                   ControlForTest(const std::string& name) const;  // as last drawn; null: not there
-    D2D1_RECT_F                SettingsViewForTest() const { return view_; }
+    Rect                SettingsViewForTest() const { return view_; }
 
 private:
     struct Panel {
@@ -125,13 +124,13 @@ private:
     struct Shown {
         size_t      panel = 0;
         size_t      side  = 0;  // in shows_.sides
-        D2D1_RECT_F rect{};
+        Rect rect{};
         ToastSpot   spot     = ToastSpot::TopLeft;
         bool        attached = false;
     };
     struct Drag {
         size_t        panel = 0;  // or kToast
-        D2D1_POINT_2F from{}, grab{};  // where it was pressed: in the window, and in the panel
+        Point         from{}, grab{};  // where it was pressed: in the window, and in the panel
         bool          moving = false;
         std::optional<std::vector<Shown>> others;  // where they stand without it, so the target can't flicker
         size_t                side = 0;            // the display the pointer is on
@@ -153,7 +152,7 @@ private:
         bool   operator==(const Where&) const = default;
     };
     Where               WhereOf(const ombra::HudPanel& how) const;
-    size_t              SideAt(D2D1_POINT_2F pt) const;
+    size_t              SideAt(Point pt) const;
     // Has the panel's options name a display; the game's: none, it follows the game.
     void                NameDisplay(ombra::HudPanel& how, size_t side) const;
     void                StayOn(ombra::HudPanel& how, const std::string& id) const;
@@ -195,14 +194,14 @@ private:
     std::optional<size_t> Neighbour(size_t panel, bool to_edge) const;
 
     template <class T> T& Get(const std::string& name);
-    D2D1_RECT_F R(float x, float y, float w, float h) const;  // DIPs in the card
+    Rect R(float x, float y, float w, float h) const;         // DIPs in the card
     float       PutLeft(Control& c, float x, float cy);       // centred on cy; both return its width in DIPs
     float       PutRight(Control& c, float right, float cy);
-    void        Text(const std::wstring& text, TypeRole role, float x, float y, float w, float h, const D2D1_COLOR_F& colour);
+    void        Text(const std::wstring& text, TypeRole role, float x, float y, float w, float h, const Color& colour);
     void        Divider(float y);
     ButtonControl& Button(const std::string& name, const std::wstring& label, ButtonControl::Kind kind, std::function<void()> fn);
-    void DrawStage(size_t side, const D2D1_RECT_F& card);  // all but the card, which covers `card`
-    void DrawSpot(const D2D1_RECT_F& r, float s, const std::wstring& name, bool target);
+    void DrawStage(size_t side, const Rect& card);  // all but the card, which covers `card`
+    void DrawSpot(const Rect& r, float s, const std::wstring& name, bool target);
     void DrawCard();
     void DrawOptions(float& y);
     void DrawSettings(const AddonView& a, float top, float h);
@@ -214,7 +213,7 @@ private:
     // What the "Add-on settings" tab lists: the settings of no game in particular, and the running game's own.
     std::vector<const AddonView::Setting*> SettingsHere(const AddonView& a) const;
     const AddonView*  Configurable(size_t panel) const;  // its add-on, when that has such settings
-    bool              Reaches(const Control& c, D2D1_POINT_2F pt) const;  // not one scrolled out of view
+    bool              Reaches(const Control& c, Point pt) const;  // not one scrolled out of view
     float             ScrollMax() const { return (std::max)(0.0f, content_h_ - (view_.bottom - view_.top)); }
     TextFieldControl*     Typing() const;
     TemplateFieldControl* TypingTemplate() const;
@@ -228,7 +227,7 @@ private:
     float        ClipsNoteHeight() const;
     float        NoteHeight(const std::wstring& note) const;  // two lines where a language needs them
     void         Note(const std::wstring& note, float& y);
-    D2D1_COLOR_F Mark() const;
+    Color Mark() const;
 
     ScreenHost*        host_ = nullptr;
     HudEdit            edit_;
@@ -270,18 +269,18 @@ private:
     // Only during Draw.
     Canvas*             canvas_ = nullptr;
     Theme*              theme_ = nullptr;
-    D2D1_RECT_F         area_{};          // of the window's own display
+    Rect                area_{};          // of the window's own display
     float               s_ = 1, cs_ = 1;  // its scale; the card's, smaller where it wouldn't fit
 
-    D2D1_RECT_F   card_{};  // pixels; empty while dragging
+    Rect          card_{};  // pixels; empty while dragging
     SoftShadow    card_shadow_;
-    D2D1_POINT_2F mouse_{-1.0f, -1.0f};
+    Point         mouse_{-1.0f, -1.0f};
     std::unordered_map<std::string, std::shared_ptr<Control>> controls_;
     std::vector<Control*> live_;  // drawn last, in order
 
     // The "Add-on settings" tab, in place of the panel's options and as high; pixels.
     bool        settings_tab_ = false;
-    D2D1_RECT_F view_{};  // empty: not showing
+    Rect        view_{};  // empty: not showing
     float       scroll_ = 0, content_h_ = 0;
     size_t      in_view_first_ = 0, in_view_end_ = 0;  // its controls in live_
     ScrollBar   bar_;

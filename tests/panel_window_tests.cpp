@@ -114,14 +114,14 @@ TEST_CASE("a panel's buttons are found on the desktop, and the pointer stays on 
     CHECK(buttons[1].at.top == window.top + 10);
 
     const auto rest = board.Look(board.Windows()[0]);
-    board.Point({"other", "player", "play"}, false);
+    board.SetPointed({"other", "player", "play"}, false);
     CHECK(board.Look(board.Windows()[0]) == rest);
-    board.Point(buttons[0].id, true);
+    board.SetPointed(buttons[0].id, true);
     CHECK(board.Look(board.Windows()[0]) != rest);
     const auto pause = place("pause");
-    board.Point(buttons[0].id, true);  // it is so already
+    board.SetPointed(buttons[0].id, true);  // it is so already
     CHECK(board.Look(board.Windows()[0]) == pause);
-    board.Point({}, false);
+    board.SetPointed({}, false);
     CHECK(board.Look(board.Windows()[0]) != pause);
 }
 

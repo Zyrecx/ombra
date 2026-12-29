@@ -27,16 +27,16 @@ public:
     bool focus_visible = false;  // keyboard focus: draws the ring (a click focuses without one)
     int variant = 0;             // A/B candidates on the gallery --choices sheet; 0 = current pick
     std::wstring tooltip;        // shown while hovered, anchored above the control; "text\tkey" draws the key as a keycap
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override { return HitTest(pt) ? CursorKind::Hand : CursorKind::Arrow; }
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
+    CursorKind CursorAt(Point pt) const override { return HitTest(pt) ? CursorKind::Hand : CursorKind::Arrow; }
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
     // The part the keys are on, in the space of `bounds`: what scrolls into view.
-    virtual D2D1_RECT_F FocusRect() const { return bounds; }
+    virtual Rect FocusRect() const { return bounds; }
 
 protected:
     // Called from OnMouseDown when the press lands on the control.
-    virtual void Press(D2D1_POINT_2F pt) { (void)pt; }
+    virtual void Press(Point pt) { (void)pt; }
     // Hover as drawn, 0 or 1; `on` defaults to `hovered`.
     float Hover() const { return Hover(hovered); }
     float Hover(bool on) const { return on && enabled ? 1.0f : 0.0f; }
@@ -50,11 +50,11 @@ public:
     bool on = false;
     bool large = false;  // over a whole card, whose other controls it locks
     std::function<void(bool)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // Action: a labelled button. Primary is the accent fill (one per surface), Secondary the raised
@@ -72,11 +72,11 @@ public:
     std::vector<std::pair<std::wstring, IconType>> also;
     bool trim = false;  // its box is narrower than its label may be: "…"
     std::function<void()> on_click;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // Action as a glyph in a square: no fill or outline at rest, the hover layer under the mouse.
@@ -89,11 +89,11 @@ public:
     std::wstring label;  // after the icon, in a toolbar with room for it; its owner sizes the box
     std::function<void()> on_click;
     bool ring_inside = false;  // on a plate too tight for the focus ring outside it (the header)
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // Small enum (2-5 short options). The chosen option is a solid accent fill.
@@ -104,16 +104,16 @@ public:
     int hovered_index = -1;   // set by OnMouseMove; a gallery may set it directly
     bool fill = false;        // as wide as its bounds
     std::function<void(int)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     std::vector<float> seg_w_;  // DIPs, from the last Measure
     float total_dip_ = 0, inset_dip_ = 2;
-    int IndexAt(D2D1_POINT_2F pt) const;
+    int IndexAt(Point pt) const;
 };
 
 // An ordered level (diagnostics sharing: Off, Error reports, + Usage): one tile per
@@ -128,18 +128,18 @@ public:
     int hovered_index = -1;
     float width_dip = 440.0f;         // when measured without a width
     std::function<void(int)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     float s_ = 1.0f;   // DPI scale from the last Measure/Draw
     float gap_ = 8.0f; // px between tiles
     float TileHeight(const Theme& t, int i, float tile_w, float s) const;  // px, for a tile `tile_w` px wide
-    D2D1_RECT_F TileRect(int i) const;
-    int IndexAt(D2D1_POINT_2F pt) const;
+    Rect TileRect(int i) const;
+    int IndexAt(Point pt) const;
     void Pick(int i);
 };
 
@@ -153,17 +153,17 @@ public:
     int selected = 0;
     int hovered_index = -1;
     std::function<void(int)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
-    D2D1_RECT_F TileRect(int i) const;
+    Rect TileRect(int i) const;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     float gap_ = 4.0f;  // px between tiles
     float NameHeight(const Theme& t, float tile_w, float s) const;  // the tallest name's
-    int IndexAt(D2D1_POINT_2F pt) const;
+    int IndexAt(Point pt) const;
     void Pick(int i);
 };
 
@@ -171,7 +171,7 @@ private:
 class SoftShadow {
 public:
     // Under `r` (pixels), dropped by space_xs.
-    void Draw(Canvas& canvas, const Theme& theme, float s, const D2D1_RECT_F& r, float radius);
+    void Draw(Canvas& canvas, const Theme& theme, float s, const Rect& r, float radius);
     void Reset() { cache_.Reset(); }
 
 private:
@@ -181,7 +181,7 @@ private:
 // A hover label above `anchor` (a control's QueryTooltip), or under it with `below` (the header,
 // which has no room above): Caption text on the raised surface, wrapping past 260 DIP.
 // OverlayHost draws it last, above everything; no delay of its own.
-void DrawTooltip(Canvas& canvas, const Theme& theme, float s, const std::wstring& text, D2D1_POINT_2F anchor,
+void DrawTooltip(Canvas& canvas, const Theme& theme, float s, const std::wstring& text, Point anchor,
                  bool below = false);
 
 // One of an open-ended set of short labels (Clips' game filter): pills in a row, one chosen.
@@ -193,16 +193,16 @@ public:
     int selected = 0;
     int hovered_index = -1;
     std::function<void(int)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     std::vector<float> chip_w_;  // DIPs, from the last Measure
     float gap_dip_ = 8, scale_ = 1;
-    int IndexAt(D2D1_POINT_2F pt) const;
+    int IndexAt(Point pt) const;
 };
 
 // Bool as a labelled pill with an icon (a clip's audio track: heard and kept, or left out). On is
@@ -213,11 +213,11 @@ public:
     IconType icon = IconType::Volume, off_icon = IconType::VolumeOff;
     bool on = true;
     std::function<void(bool)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // A clip's playback volume: a speaker button that mutes, and its level (0..1) on a slider shown
@@ -229,22 +229,22 @@ public:
     bool muted = false;
     std::function<void(double)> on_change;  // a drag; the host unmutes
     std::function<void()> on_mute;          // the speaker clicked
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool HitTest(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool HitTest(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;  // Left/Right (Down/Up) step the level while focused
     bool Shown() const { return hovered || dragging_ || focus_visible; }
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     bool dragging_ = false;
     SoftShadow shadow_;
     float side_ = 0, track_ = 0, pad_ = 0;  // px from the last Measure: speaker square, track length, track inset
-    D2D1_RECT_F Speaker() const;
-    D2D1_RECT_F SliderBox() const;  // the column above the speaker
-    void SetFrom(D2D1_POINT_2F pt);
+    Rect Speaker() const;
+    Rect SliderBox() const;  // the column above the speaker
+    void SetFrom(Point pt);
 };
 
 // Long enum: a closed field with the value and a chevron. A click calls `on_open`, whose owner shows
@@ -259,11 +259,11 @@ public:
     bool fit_options = false;  // widen past width_dip so the widest option shows untrimmed
     std::function<void(int)> on_change;
     std::function<void(SelectControl&)> on_open;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // A floating surface above everything else: a menu, the colour editor. The host (OverlayHost) keeps
@@ -273,8 +273,8 @@ protected:
 class Popup : public Control {
 public:
     // Against `anchor` inside `view`, pixels; once per open (it ends with Opened()).
-    virtual void Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& theme, float s) = 0;
-    bool HitTest(D2D1_POINT_2F pt) const override { (void)pt; return visible; }
+    virtual void Place(const Rect& anchor, const Rect& view, const Theme& theme, float s) = 0;
+    bool HitTest(Point pt) const override { (void)pt; return visible; }
     virtual bool OnChar(wchar_t ch) { (void)ch; return true; }  // modal: no key reaches the page under it
     virtual void OnPaste(const std::wstring& line) { (void)line; }
     virtual void OnMouseWheel(float delta) { (void)delta; }
@@ -337,15 +337,15 @@ public:
     // a point (a right-click): the menu opens to its right, or to its left when it doesn't fit.
     // Pixels. Call once per open. `theme` must outlive the menu (the host's, the gallery's): an
     // open submenu is placed with it later.
-    void Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& theme, float s) override;
+    void Place(const Rect& anchor, const Rect& view, const Theme& theme, float s) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
+    CursorKind CursorAt(Point pt) const override;
     // A submenu opens when its row is clicked, on Right/Enter/Space, or after the pointer rests on
     // the row for Windows' menu show delay; resting on another row closes it after the same delay.
     // Keys and the wheel go to an open submenu once it was entered (Right, Enter, or the pointer in
     // it) until the pointer comes back over this menu. Left or Esc closes an open submenu first.
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void OnMouseWheel(float delta) override;
 
@@ -371,19 +371,19 @@ private:
     // rows on its way into the submenu.
     double child_due_ms_ = 0.0;
     int show_delay_ms_ = 400; // SPI_GETMENUSHOWDELAY, read on Place
-    D2D1_RECT_F view_{};
+    Rect view_{};
     const Theme* theme_ = nullptr;
     float s_ = 1.0f;
 
     // Rows, widths and heights from items/options; returns the natural width, pixels.
     float MeasureRows(const Theme& t, float s);
-    void PlaceBeside(const D2D1_RECT_F& row, const D2D1_RECT_F& view, const Theme& t, float s);
+    void PlaceBeside(const Rect& row, const Rect& view, const Theme& t, float s);
     void CloseSubmenu();
     void WantSubmenu(int row);
     void SettleSubmenu();
-    bool InChild(D2D1_POINT_2F pt) const;
+    bool InChild(Point pt) const;
     bool TakeChildPick();  // forwards a pick the child made; true if it made one
-    int IndexAt(D2D1_POINT_2F pt) const;
+    int IndexAt(Point pt) const;
     bool Pickable(int i) const;
     bool HasSubmenu(int i) const;
     float MaxScroll() const;
@@ -405,12 +405,12 @@ public:
     std::wstring widest;  // with `format`: the widest text it gives, so the width never follows the value
     std::function<double(double value, int direction)> next;  // uneven steps (a duration's); clamped to min..max
     std::function<void(double)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;     // Left/Down and Right/Up step while focused
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     void StepBy(int direction);
     std::wstring Format(double v) const;  // "40 Mbps"
@@ -431,16 +431,16 @@ public:
     std::function<void(double)> on_change;
     std::wstring Format(double v) const;
     double Snap(double v) const;  // clamped to min..max, on the step, rounded to the step's places
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     int Places() const;
-    D2D1_RECT_F Track() const;  // a zero-height line through the thumb's centre, pixels
+    Rect Track() const;  // a zero-height line through the thumb's centre, pixels
     void SetFromX(float x);
     double pressed_value_ = 0;
     float s_ = 1.0f;  // the last Draw's scale, for pointer maths
@@ -456,11 +456,11 @@ public:
     std::wstring label;
     bool chevron = true;
     std::function<void()> on_click;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 class LevelMeter : public Widget {
@@ -470,7 +470,7 @@ public:
     float db = -INFINITY;
     float width_dip = 168.0f;
     int LitBlocks() const;  // what Draw lights: a repaint is needed only when this changes
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
 };
 
@@ -486,9 +486,9 @@ public:
     std::function<bool(wchar_t)> accept_char;       // null accepts any printable character
     std::function<void(const std::wstring&)> on_edit;    // every change while typing
     std::function<void(const std::wstring&)> on_commit;  // Enter
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override { return HitTest(pt) ? CursorKind::IBeam : CursorKind::Arrow; }
+    CursorKind CursorAt(Point pt) const override { return HitTest(pt) ? CursorKind::IBeam : CursorKind::Arrow; }
     // While `focused`: Backspace, Delete, Left/Right, Home/End and Enter; Esc is the owner's.
     bool OnKeyDown(UINT vk) override;
     bool OnChar(wchar_t ch);
@@ -496,7 +496,7 @@ public:
     size_t Caret() const { return (std::min)(caret_, text.size()); }
     void SetCaret(size_t c) { caret_ = c; }
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     size_t caret_ = std::wstring::npos;  // npos = end
     wchar_t typed_half_ = 0;             // an emoji's first half, until the second comes
@@ -534,16 +534,16 @@ public:
     void InsertToken(int token);         // at the caret, unless it doesn't fit
     std::wstring Preview() const;        // samples substituted, plus suffix (once, like the engine)
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     bool OnChar(wchar_t ch);
     bool Paste(const std::wstring& line);  // what of it the field takes, as one edit; false: not focused
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
+    CursorKind CursorAt(Point pt) const override;
 
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 
 private:
     size_t caret_ = 0;
@@ -551,11 +551,11 @@ private:
     float scroll_ = 0.0f;
     // From the last Draw, for hit tests: each in-field chip's box, each insert chip's box, and the
     // x of every caret position in the field (index = position in `text`, NaN inside a chip).
-    std::vector<D2D1_RECT_F> chip_boxes_, insert_boxes_;
+    std::vector<Rect> chip_boxes_, insert_boxes_;
     std::vector<float> caret_x_;
-    D2D1_RECT_F field_ = {};
+    Rect field_ = {};
     std::vector<Chip> ChipsIn(const std::wstring& s) const;
-    std::vector<D2D1_RECT_F> InsertRow(const Theme& t, float s, float width) const;  // from the row's top left
+    std::vector<Rect> InsertRow(const Theme& t, float s, float width) const;  // from the row's top left
     void Changed();
 };
 
@@ -572,11 +572,11 @@ public:
     float width_dip = 300.0f;
     bool browse_hovered = false;
     std::function<void()> on_browse;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // Hotkey: keycaps. A click records a new combo in place: held modifiers show live as keycaps, the
@@ -609,12 +609,12 @@ public:
     UINT HeldModsForTest() const { return held_mods_; }
     void SetRecordingStateForSnapshot(UINT held_mods, const std::wstring& error);
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
+    bool OnMouseDown(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     void EndRecording();
     bool recording_ = false;
@@ -645,23 +645,23 @@ public:
     std::function<void(int)> on_change;
     // The custom swatch, chosen or not, opens the editor when this is set (its rect, pixels);
     // without it the swatch is picked like a preset.
-    std::function<void(const D2D1_RECT_F&)> on_edit_custom;
-    D2D1_RECT_F CustomSwatchRect() const;
+    std::function<void(const Rect&)> on_edit_custom;
+    Rect CustomSwatchRect() const;
     // The chosen colour is near the danger red, so the note shows under the swatches; the height
     // (DIPs) counts its line only then.
     bool ShowsNote(const Theme& theme) const;
     float HeightDip(const Theme& theme) const;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     int KeyIndex() const;  // where the keys are: `cursor`, else the chosen swatch
     void Choose(int i);
-    int IndexAt(D2D1_POINT_2F pt, float s) const;
+    int IndexAt(Point pt, float s) const;
     float SlotLeft(int i, float s) const;  // swatch i's left edge, pixels (presets.size() is custom)
     void SetDims(const Sizes& z, float s);
     float last_s_ = 1.0f, gap_dip_ = 8.0f, swatch_dip_ = 24.0f, pad_dip_ = 4.0f;  // from Arrange/Draw, for hit tests
@@ -678,7 +678,7 @@ void SetAccentSwatches(ColorPickerControl& cp, const Theme& theme);
 // line of small tiles without names or colours, for a row beside its label.
 class ThemePickerControl : public Control {
 public:
-    D2D1_RECT_F FocusRect() const override { return tile_rects_.empty() ? bounds : PartRect(KeyIndex()); }
+    Rect FocusRect() const override { return tile_rects_.empty() ? bounds : PartRect(KeyIndex()); }
     enum class Kind { Palette, System, User, New };
     struct Tile {
         Kind kind = Kind::Palette;
@@ -697,24 +697,24 @@ public:
     // once, but New and the fields wait for Space or Enter.
     int cursor = -1;
     std::function<void(int)> on_change;   // a tile index
-    std::function<void(int field, const D2D1_RECT_F&)> on_edit_field;  // pixels
+    std::function<void(int field, const Rect&)> on_edit_field;  // pixels
     bool ShowsFields() const;
-    D2D1_RECT_F FieldRect(int field) const;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Rect FieldRect(int field) const;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     int KeyIndex() const;  // where the keys are: `cursor`, else the chosen tile, else the first
     void Choose(int i);
-    D2D1_RECT_F PartRect(int i) const;  // a tile's or a field's
+    Rect PartRect(int i) const;  // a tile's or a field's
     // Every part's rect for width `w` (pixels) from (0, 0); returns the height.
-    float Place(float w, const Sizes& z, float s, std::vector<D2D1_RECT_F>* tiles, std::vector<D2D1_RECT_F>* fields) const;
-    int IndexAt(D2D1_POINT_2F pt) const;
-    std::vector<D2D1_RECT_F> tile_rects_, field_rects_;  // pixels, from Arrange
+    float Place(float w, const Sizes& z, float s, std::vector<Rect>* tiles, std::vector<Rect>* fields) const;
+    int IndexAt(Point pt) const;
+    std::vector<Rect> tile_rects_, field_rects_;  // pixels, from Arrange
     float name_band_ = 0;  // a tile's name under it, pixels
 };
 
@@ -730,10 +730,10 @@ public:
     std::function<void(const std::wstring&)> on_commit;
     void SetText(const std::wstring& text);
     TextFieldControl& Field() { return field_; }
-    void Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& theme, float s) override;
+    void Place(const Rect& anchor, const Rect& view, const Theme& theme, float s) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseDown(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     bool OnChar(wchar_t ch) override;
     void OnPaste(const std::wstring& line) override;
@@ -742,8 +742,8 @@ private:
     bool TryCommit();  // false (and the reason under the field) when `validate` refuses
     void Layout(const Theme& t, float s);
     TextFieldControl field_;
-    D2D1_RECT_F caption_{};
-    D2D1_RECT_F view_{};   // from Place: where `grow` may widen to
+    Rect caption_{};
+    Rect view_{};   // from Place: where `grow` may widen to
     float anchor_left_ = 0;
 };
 // Your own colour: a saturation/brightness square, a hue bar and the hex, under the custom swatch.
@@ -760,15 +760,15 @@ public:
     bool accent_foot = true;
 
     // Under `anchor` (above when it doesn't fit), right edges aligned, inside `view`. Pixels.
-    void Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& theme, float s) override;
+    void Place(const Rect& anchor, const Rect& view, const Theme& theme, float s) override;
     void SetColor(uint32_t rgb);  // also resets the hex field
-    uint32_t Color() const { return rgb_; }
+    uint32_t Picked() const { return rgb_; }
     TextFieldControl& HexField() { return hex_; }
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     bool OnChar(wchar_t ch) override;
     void OnPaste(const std::wstring& line) override;
@@ -776,13 +776,13 @@ public:
 private:
     enum class Drag { None, Square, Hue };
     void Layout(const Theme& t, float s);  // the parts' rects from `bounds`
-    void DragTo(D2D1_POINT_2F pt);
+    void DragTo(Point pt);
     void Commit();
     float hue_ = 0, sat_ = 0, val_ = 0;   // kept apart from rgb_ so a grey keeps its hue
     uint32_t rgb_ = 0, committed_ = 0;
     Drag drag_ = Drag::None;
     TextFieldControl hex_;
-    D2D1_RECT_F square_{}, hue_bar_{}, foot_{};  // pixels
+    Rect square_{}, hue_bar_{}, foot_{};  // pixels
     float s_ = 1.0f;
     const Theme* theme_ = nullptr;  // for Layout during input; set by Place and Draw
 };
@@ -805,18 +805,18 @@ public:
     std::function<void(int)> on_change;
 
     // Which option a point falls in, or -1 outside the screen. Public for tests.
-    int ZoneAt(D2D1_POINT_2F pt) const;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    int ZoneAt(Point pt) const;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;  // an arrow moves the panel that way, through the middle
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override { return ZoneAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow; }
+    CursorKind CursorAt(Point pt) const override { return ZoneAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow; }
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     void Choose(int i);
-    D2D1_RECT_F ScreenRect() const;
-    D2D1_RECT_F PanelRect(const std::wstring& pos, bool fused) const;
+    Rect ScreenRect() const;
+    Rect PanelRect(const std::wstring& pos, bool fused) const;
 };
 
 }  // namespace ombra_ui

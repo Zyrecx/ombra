@@ -60,7 +60,7 @@ bool same(uint32_t got, uint32_t want) {
     }
     return true;
 }
-uint32_t HexOf(const D2D1_COLOR_F& c) { return RgbToHex({c.r, c.g, c.b}); }
+uint32_t HexOf(const Color& c) { return RgbToHex({c.r, c.g, c.b}); }
 
 std::string Hex(uint32_t v) {
     char b[16];
@@ -395,7 +395,7 @@ TEST_CASE("your themes: ui.themes round-trips, and bad entries, names and ids ar
 }
 
 TEST_CASE("theme: a palette sets its surfaces and text, your theme its own colours, the accent stays legible") {
-    auto same = [](const D2D1_COLOR_F& c, uint32_t hex) {
+    auto same = [](const Color& c, uint32_t hex) {
         const Rgb r = RgbFromHex(hex);
         return std::abs(c.r - r.r) < 0.003f && std::abs(c.g - r.g) < 0.003f && std::abs(c.b - r.b) < 0.003f;
     };
@@ -413,7 +413,7 @@ TEST_CASE("theme: a palette sets its surfaces and text, your theme its own colou
     t.ApplyThemeKey("dark");
     CHECK(same(t.color.card, ombra::kUiPalettes[0].colors.cards));
     // Every palette keeps the accent fill visible on its cards and its label readable on the fill.
-    auto hex = [](const D2D1_COLOR_F& c) { return RgbToHex(Rgb{c.r, c.g, c.b}); };
+    auto hex = [](const Color& c) { return RgbToHex(Rgb{c.r, c.g, c.b}); };
     for (const auto& p : ombra::kUiPalettes) {
         t.ApplyThemeKey(p.key);
         CAPTURE(std::string(p.key));

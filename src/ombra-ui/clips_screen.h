@@ -21,7 +21,6 @@
 #include "ombra-ui/ui/widget.h"
 
 #include <windows.h>
-#include <d2d1_1.h>
 
 #include <atomic>
 #include <cmath>
@@ -137,20 +136,20 @@ public:
     static float PanelHeightFor(float width, const Theme& theme, float dpi_scale);
     // What the open clip's sidebar takes of a panel this wide, its gap included; 0 without one.
     float SidebarColumn(float width, const Theme& theme, float dpi_scale) const;
-    void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
+    void Layout(const Rect& bounds, float dpi_scale);
     void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
-    bool OnMouseMove(D2D1_POINT_2F pt);
-    CursorKind CursorAt(D2D1_POINT_2F pt) const;
-    bool OnMouseDown(D2D1_POINT_2F pt);
-    bool OnMouseUp(D2D1_POINT_2F pt);
+    bool OnMouseMove(Point pt);
+    CursorKind CursorAt(Point pt) const;
+    bool OnMouseDown(Point pt);
+    bool OnMouseUp(Point pt);
     bool OnKeyDown(UINT vk, bool ctrl = false, bool shift = false, bool held = false);
     void OnMouseWheel(float delta);
     // A right-click at `pt`, or the menu key / Shift+F10 (no point: the tile under the pointer):
     // the clip tile's menu. False when there's no tile there to open one for.
-    bool OnContextMenu(std::optional<D2D1_POINT_2F> pt);
+    bool OnContextMenu(std::optional<Point> pt);
     // The host's frame timer (SetFrameTimer): true when the screen needs a repaint.
     bool OnFrameTimer();
-    bool QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor);
+    bool QueryHoverTooltip(std::wstring* text, Point* anchor);
     void SetCanEncodeAv1(bool can);
     // The overlay's 1 s status timer while Clips shows: asks the engine which add-ons are running.
     void OnStatusTick();
@@ -178,9 +177,9 @@ public:
     SegmentedControl& FormatForTest() { return format_; }
     StepperControl& SizeMbForTest() { return size_mb_; }
     ButtonControl& CopyButtonForTest() { return copy_btn_; }
-    D2D1_RECT_F CropRectForTest() const { return CropRect(); }
-    D2D1_RECT_F SidebarForTest() const { return side_card_; }
-    D2D1_RECT_F VideoForTest() const { return video_rect_; }
+    Rect CropRectForTest() const { return CropRect(); }
+    Rect SidebarForTest() const { return side_card_; }
+    Rect VideoForTest() const { return video_rect_; }
     const std::wstring& Root() const { return root_; }
     size_t ClipCount() const { return clips_.size(); }
     bool PlayerOpen() const { return selected_ >= 0; }
@@ -190,25 +189,25 @@ public:
     void SetFullScreen(bool on);
     // Full screen, playing, mouse at rest: the bar and the pointer are gone.
     bool PointerHidden() const { return full_screen_ && bar_hidden_; }
-    void PointerAt(D2D1_POINT_2F pt) { pointer_ = pt; }  // it moved over a menu or a modal on top
+    void PointerAt(Point pt) { pointer_ = pt; }          // it moved over a menu or a modal on top
     bool PointerLeft();                                  // the overlay; true to repaint
     // A ready player without a video device: `playing` is what it is doing.
     void SetPlayingForTest(bool playing) { playing_for_test_ = playing; }
     bool PlayingForTest() const { return PlayingNow(); }
-    D2D1_RECT_F VideoRectForTest() const { return video_rect_; }
-    D2D1_RECT_F BarRectForTest() const { return bar_rect_; }
-    D2D1_RECT_F TimelineForTest() const { return timeline_rect_; }
-    D2D1_RECT_F StripForTest() const { return strip_rect_; }
-    std::vector<D2D1_RECT_F> RestoreButtonsForTest() const {
-        std::vector<D2D1_RECT_F> out;
+    Rect VideoRectForTest() const { return video_rect_; }
+    Rect BarRectForTest() const { return bar_rect_; }
+    Rect TimelineForTest() const { return timeline_rect_; }
+    Rect StripForTest() const { return strip_rect_; }
+    std::vector<Rect> RestoreButtonsForTest() const {
+        std::vector<Rect> out;
         for (const RestoreButton& b : restore_btns_) out.push_back(b.box);
         return out;
     }
     const VolumeControl& VolumeForTest() const { return volume_; }
-    D2D1_RECT_F FullButtonBoxForTest() const { return full_box_; }
+    Rect FullButtonBoxForTest() const { return full_box_; }
     void SetStatusForTest(const std::wstring& text) { SetStatus(text); }
     int SelectedForTest() const { return selected_; }
-    D2D1_RECT_F AddonViewForTest() const { return addon_view_; }
+    Rect AddonViewForTest() const { return addon_view_; }
     // The column's action buttons, then each add-on's ✕, as last laid out.
     std::vector<ButtonControl*> AddonButtonsForTest() const {
         std::vector<ButtonControl*> out;
@@ -222,7 +221,7 @@ public:
     void DeleteOpenForTest() { if (selected_ >= 0) DeleteClip(clips_[selected_].path); }
     std::pair<int, int> PlaceForTest() const { return {place_.at, place_.count}; }
     std::vector<int> VisibleForTest() const { return Visible(); }
-    D2D1_RECT_F NextClipForTest() const { return next_clip_btn_.bounds; }
+    Rect NextClipForTest() const { return next_clip_btn_.bounds; }
     void OpenClipForTest(int index) { OpenClip(index); }
     void CloseClipForTest() { CloseClip(); }
     // A refresh's reply holding these of the current entries, in this order.
@@ -248,7 +247,7 @@ public:
         committed_.tracks = edit_.tracks;
     }
     // The row's controls that are shown, in order; Reset's place even while it isn't.
-    std::vector<D2D1_RECT_F> RowForTest() const {
+    std::vector<Rect> RowForTest() const {
         return {play_btn_.bounds, volume_.bounds, speed_select_.bounds, tools_box_, reset_btn_.bounds};
     }
     void SetTrimForTest(double in, double out) { edit_.in = in; edit_.out = out; }
@@ -272,9 +271,9 @@ public:
     const std::wstring& ClipPathForTest(int index) const { return clips_[index].path; }
     const std::wstring& ClipGameForTest(int index) const { return clips_[index].game; }
     // The middle of grid tile `i` (Visible() order) as Layout placed it, unscrolled.
-    D2D1_POINT_2F TileCenterForTest(int i) const {
-        const D2D1_RECT_F& r = tile_rects_[i];
-        return D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f);
+    Point TileCenterForTest(int i) const {
+        const Rect& r = tile_rects_[i];
+        return Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f};
     }
     // As if addon_runs had answered `runs`.
     // `--drive`: the sample runs and failures stay, whatever the engine answers or misses.
@@ -307,7 +306,7 @@ public:
 
 private:
     struct Hit;  // what a point is over
-    Hit HitAt(D2D1_POINT_2F pt) const;
+    Hit HitAt(Point pt) const;
 
     void LoadList();
     void ApplyList(std::vector<ClipEntry> next);
@@ -328,7 +327,7 @@ private:
     double left_at_ = 0.0;      // where the open clip goes on, until its player is ready
     void Reopen();              // reopen_, once the list is in and it can be told whether an add-on has the clip
     void StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path);
-    void DrawRun(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run, size_t slot);
+    void DrawRun(Canvas& canvas, const Theme& theme, const Rect& thumb, const ClipAddonRun& run, size_t slot);
     void OpenClip(int index);
     // The clip before or after the open one, in the grid's order and filter; stays in full screen,
     // and playing if it was.
@@ -401,7 +400,7 @@ private:
     void ShowInFolder(const std::wstring& path);
     void DeleteClip(const std::wstring& path);  // asks first
     // A name prompt at `at` for a grid tile's clip; a good name renames it in its folder.
-    void OpenRenamePrompt(const std::wstring& path, D2D1_POINT_2F at);
+    void OpenRenamePrompt(const std::wstring& path, Point at);
     void RenameClip(const std::wstring& path, const std::wstring& name);
     bool ClipHeld(const ClipEntry& clip) const;  // an add-on or an export works on it: no rename or delete
     void RebuildGames();                         // the filter chips from clips_
@@ -411,10 +410,10 @@ private:
         float            x = 0.0f;
         int              lead = 0;   // index into the clip's markers
         std::vector<int> members;
-        D2D1_RECT_F      icon{};     // as last drawn: hover and click test this
+        Rect             icon{};     // as last drawn: hover and click test this
     };
     std::vector<MarkerGroup> GroupMarkers(float min_gap) const;
-    void DrawMarkers(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& track);
+    void DrawMarkers(Canvas& canvas, const Theme& theme, const Rect& track);
     std::wstring MarkerTooltip(const MarkerGroup& g) const;
     // Seeks to the open clip's marker `i`, onto its frame.
     void SeekToMarker(int i);
@@ -427,7 +426,7 @@ private:
     void   DropStripPictures();
     void   CloseFiles();  // nothing of the open clip's is read any more
     void   EndRangeAt(double end);
-    bool   OnTimelineMenu(std::optional<D2D1_POINT_2F> pt);
+    bool   OnTimelineMenu(std::optional<Point> pt);
 
     ScreenHost* host_ = nullptr;
     std::wstring root_;
@@ -441,7 +440,7 @@ private:
     float        content_h_ = 0.0f;
     ScrollBar    bar_;                 // the grid's, placed by Draw
     int          hover_tile_ = -1;
-    std::optional<D2D1_POINT_2F> pointer_;  // the last mouse move: the menu key's tile is under it
+    std::optional<Point> pointer_;  // the last mouse move: the menu key's tile is under it
     std::vector<ClipAddonRun> runs_;
     bool         runs_held_ = false;  // HoldAddonRunsForTest
     bool         runs_pending_ = false;
@@ -480,7 +479,7 @@ private:
         double                   fraction = -1;
         std::wstring             failure;      // why its last run on this clip failed
         int                      failed = -1;  // the button that run was from: `failure` stands under it
-        D2D1_RECT_F              head{};
+        Rect                     head{};
     };
     std::vector<std::unique_ptr<AddonRow>> addon_rows_;
     std::vector<ClipAddonFailure> addon_failures_;
@@ -488,7 +487,7 @@ private:
     struct AudioRow {
         IconButtonControl mute;
         SliderControl     level;
-        D2D1_RECT_F       name{};  // the level's number at its right end
+        Rect              name{};  // the level's number at its right end
     };
     std::vector<std::unique_ptr<AudioRow>> audio_rows_;  // one per track
     ChoiceTilesControl shape_tiles_, size_tiles_;
@@ -500,19 +499,19 @@ private:
     ButtonControl      save_btn_;
     struct SideText {
         std::wstring text;
-        D2D1_RECT_F  r{};
+        Rect         r{};
         TypeRole     role = TypeRole::Label;
         enum class Tone { Plain, Quiet, Warning, Danger } tone = Tone::Plain;
         bool         wrap = false;
     };
     std::vector<SideText> side_texts_;
     std::vector<float>    side_lines_;            // between its sections
-    D2D1_RECT_F  side_card_{}, side_foot_{}, side_summary_{};
+    Rect  side_card_{}, side_foot_{}, side_summary_{};
     ombra::ClipInfo info_;                        // the open clip's
     uint32_t     clip_w_ = 0, clip_h_ = 0;        // its picture, 0 unknown
     void InitSidebar();
     void SyncAudioRows();
-    void LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ctx);
+    void LayoutSidebar(const Rect& card, const LayoutContext& ctx);
     void DrawSidebar(Canvas& canvas, const Theme& theme);
     std::vector<Control*> SidebarControls();      // those that scroll; the foot's are in Buttons()
     std::wstring SizeText(SizeGoal goal) const;   // "35 MB"
@@ -530,7 +529,7 @@ private:
     bool Cropped() const { return edit_.crop.On() && (edit_.crop.w < clip_w_ || edit_.crop.h < clip_h_); }
     bool SaveChanges() const { return Changed() || size_goal_ != SizeGoal::Full; }
 
-    D2D1_RECT_F  addon_view_{};                   // the part that scrolls; empty without a sidebar
+    Rect         addon_view_{};                   // the part that scrolls; empty without a sidebar
     float        addon_scroll_ = 0.0f, addon_content_h_ = 0.0f;
     ScrollBar    addon_bar_;
     void SyncAddonRows();
@@ -553,11 +552,11 @@ private:
     enum class Drag { None, Scrub, In, Out, Crop } drag_ = Drag::None;
     // A drag of the crop: the frame and point it started from, the edges it moves (DragCrop), and
     // whether it went anywhere yet; one that didn't was a click on the video.
-    struct { ombra::ClipCrop from; D2D1_POINT_2F at{}; int ex = 0, ey = 0; bool moved = false; } crop_drag_;
-    D2D1_RECT_F PictureRect() const;                       // the picture inside video_rect_
-    D2D1_RECT_F CropRect() const;                          // the crop on it, on whole pixels
+    struct { ombra::ClipCrop from; Point at{}; int ex = 0, ey = 0; bool moved = false; } crop_drag_;
+    Rect PictureRect() const;                       // the picture inside video_rect_
+    Rect CropRect() const;                          // the crop on it, on whole pixels
     void DrawCrop(Canvas& canvas, const Theme& theme);
-    void PressVideo(D2D1_POINT_2F pt);
+    void PressVideo(Point pt);
     // The open clip's audio tracks, file order. One that is off (edit_.tracks) isn't heard, and is
     // left out of Save and Copy.
     std::vector<std::wstring> track_names_;
@@ -585,15 +584,15 @@ private:
 
     // Geometry from Layout (device pixels).
     float        s_ = 1.0f;
-    D2D1_RECT_F  card_rect_{};
-    D2D1_RECT_F  bounds_{};  // inside the card's padding
+    Rect         card_rect_{};
+    Rect         bounds_{};  // inside the card's padding
     float        main_right_ = 0.0f;  // of the player, of the row under the video
-    D2D1_RECT_F  grid_rect_{};
-    D2D1_RECT_F  video_rect_{};
+    Rect         grid_rect_{};
+    Rect         video_rect_{};
     // Everything about time under the video, all of it to scrub on: markers, the strip, its times.
-    D2D1_RECT_F  timeline_rect_{};
-    D2D1_RECT_F  strip_rect_{};  // the parts; not in full screen, which has a thin bar
-    struct RestoreButton { D2D1_RECT_F box; size_t part; };
+    Rect  timeline_rect_{};
+    Rect  strip_rect_{};  // the parts; not in full screen, which has a thin bar
+    struct RestoreButton { Rect box; size_t part; };
     std::vector<RestoreButton> restore_btns_;     // on the deleted parts with room for one, rebuilt each draw
     int          restore_hover_ = -1;
     float        drag_off_ = 0.0f;                // from the end being dragged to where it was taken
@@ -603,20 +602,20 @@ private:
     std::vector<MarkerGroup> marker_groups_;  // as DrawMarkers last drew them
     int          marker_hover_ = -1;          // index into marker_groups_
     ChipGroupControl filter_chips_;  // [0] = All, then games_
-    std::vector<D2D1_RECT_F> tile_rects_;  // per Visible() entry, unscrolled
+    std::vector<Rect> tile_rects_;  // per Visible() entry, unscrolled
 
     ButtonControl     open_folder_btn_;
     IconButtonControl close_btn_;
     IconButtonControl play_btn_;
     ButtonControl reset_btn_;
     IconButtonControl full_btn_;                  // on the video's corner, or the bar's right end
-    D2D1_RECT_F full_box_{};                      // the card behind it in the corner, as drawn
+    Rect full_box_{};                             // the card behind it in the corner, as drawn
     IconButtonControl step_back_btn_, step_fwd_btn_;
     IconButtonControl start_btn_, end_btn_;       // Start here, End here
     IconButtonControl undo_btn_, redo_btn_, split_btn_;
     IconButtonControl part_btn_;                  // deletes the part at the playhead, or restores it
     std::vector<float> tool_dividers_;            // x between its groups
-    D2D1_RECT_F tools_box_{};                     // the box behind them, undo to delete
+    Rect tools_box_{};                            // the box behind them, undo to delete
     // Widths kept for the widest label each button can take on this clip, so an edit moves nothing.
     // Measured when `key` changes, not on every frame.
     struct RowWidths { std::wstring key; float readout = 0, place = 0; } row_widths_;
@@ -641,9 +640,9 @@ private:
     bool        bar_hidden_ = false;
     bool        pressed_ = false;       // a mouse button went down here and isn't up yet
     double      bar_since_ = 0.0;       // the last thing that keeps the bar up, motion::NowMs
-    D2D1_RECT_F bar_rect_{};
+    Rect        bar_rect_{};
     double      video_press_ms_ = -1e9;  // for the double-click
-    D2D1_POINT_2F video_press_at_{};
+    Point video_press_at_{};
     std::optional<bool> playing_for_test_;
     bool PlayerReady() const { return playing_for_test_ || (player_ && player_->GetState() == ClipPlayer::State::Ready); }
     bool PlayingNow() const { return playing_for_test_ ? *playing_for_test_ : player_ && player_->Playing(); }

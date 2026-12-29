@@ -71,7 +71,7 @@ private:
     void Move(const Hit& hit, bool inside, bool down);
     void Hold(const Hit& hit);
     void Release(const Hit& hit, bool inside);
-    void Point(PanelButtonId pointed, PanelButtonId held);
+    void SetPointed(PanelButtonId pointed, PanelButtonId held);
     void PlaceOver(const Hit& hit, HWND panel) const;
 
     const Press                       press_;

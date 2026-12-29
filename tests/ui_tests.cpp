@@ -203,7 +203,7 @@ public:
     int dropdown_selected = -1;
     std::function<void(int)> dropdown_pick;
     std::function<void()> dropdown_close;
-    void ShowDropdown(const D2D1_RECT_F&, const std::vector<std::wstring>& options, int selected,
+    void ShowDropdown(const Rect&, const std::vector<std::wstring>& options, int selected,
                       std::function<void(int)> on_select, std::function<void()> on_close) override {
         dropdown_options = options;
         dropdown_selected = selected;
@@ -212,10 +212,10 @@ public:
     }
     // The last action menu asked for; a test picks with `menu_pick(row, child)`.
     std::vector<MenuItem> menu_items;
-    D2D1_RECT_F menu_anchor{};
+    Rect menu_anchor{};
     std::function<void(int, int)> menu_pick;
     int menu_count = 0;
-    void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items, std::function<void(int, int)> on_select,
+    void ShowMenu(const Rect& anchor, std::vector<MenuItem> items, std::function<void(int, int)> on_select,
                   std::function<void()>, bool) override {
         ++menu_count;
         menu_anchor = anchor;
@@ -224,10 +224,10 @@ public:
     }
     // The last popup asked for, kept open until a test drives it and drops it once it Closed().
     std::unique_ptr<Popup> popup;
-    D2D1_RECT_F popup_anchor{};
-    void ShowPopup(std::unique_ptr<Popup> p, const D2D1_RECT_F& anchor) override {
+    Rect popup_anchor{};
+    void ShowPopup(std::unique_ptr<Popup> p, const Rect& anchor) override {
         popup_anchor = anchor;
-        if (p) p->Place(anchor, D2D1::RectF(0, 0, 1920, 1080), theme, 1.0f);
+        if (p) p->Place(anchor, Rect{0, 0, 1920, 1080}, theme, 1.0f);
         popup = std::move(p);
     }
     void RequestWindowListAsync(std::function<void(std::vector<WindowEntry>)> on_result) override {
@@ -342,23 +342,23 @@ TEST_CASE("ui: a scrollbar's thumb drags, its track pages, and both stop at the 
     ScrollBar bar;
     bar.Place(10, 0, 100, 400, 20, 5);
     float y = 0;
-    CHECK_FALSE(bar.Press(D2D1::Point2F(30, 10), y));  // beside the strip
-    REQUIRE(bar.Press(D2D1::Point2F(10, 10), y));      // on the thumb
+    CHECK_FALSE(bar.Press(Point{30, 10}, y));  // beside the strip
+    REQUIRE(bar.Press(Point{10, 10}, y));      // on the thumb
     CHECK(bar.Dragging());
-    CHECK(bar.Drag(D2D1::Point2F(10, 40), y));  // 30 px of thumb is 120 px of scroll
+    CHECK(bar.Drag(Point{10, 40}, y));  // 30 px of thumb is 120 px of scroll
     CHECK(y == doctest::Approx(120.0f));
-    CHECK(bar.Drag(D2D1::Point2F(10, -500), y));  // past the window's top, as a captured drag goes
+    CHECK(bar.Drag(Point{10, -500}, y));  // past the window's top, as a captured drag goes
     CHECK(y == 0.0f);
     CHECK(bar.Release());
-    CHECK_FALSE(bar.Drag(D2D1::Point2F(10, 90), y));
-    REQUIRE(bar.Press(D2D1::Point2F(10, 90), y));  // below the thumb: one view down
+    CHECK_FALSE(bar.Drag(Point{10, 90}, y));
+    REQUIRE(bar.Press(Point{10, 90}, y));  // below the thumb: one view down
     CHECK(y == doctest::Approx(100.0f));
     CHECK_FALSE(bar.Dragging());
     y = 290;
-    REQUIRE(bar.Press(D2D1::Point2F(10, 5), y));  // above it: one view up
+    REQUIRE(bar.Press(Point{10, 5}, y));  // above it: one view up
     CHECK(y == doctest::Approx(190.0f));
     bar.Place(10, 0, 100, 90, 20, 5);  // it all fits: no thumb, no bar
-    CHECK_FALSE(bar.Press(D2D1::Point2F(10, 50), y));
+    CHECK_FALSE(bar.Press(Point{10, 50}, y));
 }
 
 TEST_CASE("ui: an edit made while a Save is on its way stays staged") {
@@ -369,7 +369,7 @@ TEST_CASE("ui: an edit made while a Save is on its way stays staged") {
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     screen.ApplySettingChangeForTest("buffer.seconds", JsonValue::MakeNum(90.0));
     screen.SaveAllForTest();
@@ -377,7 +377,7 @@ TEST_CASE("ui: an edit made while a Save is on its way stays staged") {
     screen.ApplySettingChangeForTest("buffer.seconds", JsonValue::MakeNum(150.0));  // no second Save
     host.pending_set_config_replies[0]();
 
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(screen.SettingsBarForTest().visible);  // this reply used to erase the 150
     CHECK_FALSE(screen.SettingsBarForTest().failed);
 }
@@ -390,11 +390,11 @@ TEST_CASE("ui: a value saved outside Settings drops the edit staged for it") {
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAdvanced);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     screen.ApplySettingChangeForTest("encode.preset", JsonValue::MakeStr("p7"));
     REQUIRE(screen.HasPendingChangesForTest());
     screen.AdoptSavedValue("encode.preset", JsonValue::MakeStr("auto"));
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK_FALSE(screen.HasPendingChangesForTest());
     CHECK_FALSE(screen.SettingsBarForTest().visible);
 }
@@ -407,7 +407,7 @@ TEST_CASE("ui: an edit put back to the saved value while a Save is on its way is
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     const double original = config.Find("buffer.seconds")->num;
 
     SUBCASE("the Save lands: the put-back is the next change") {
@@ -416,7 +416,7 @@ TEST_CASE("ui: an edit put back to the saved value while a Save is on its way is
         REQUIRE(host.pending_set_config_replies.size() == 1);
         screen.ApplySettingChangeForTest("buffer.seconds", JsonValue::MakeNum(original));
         host.pending_set_config_replies[0]();
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         CHECK(screen.HasPendingChangesForTest());  // the engine has +30, the user asked for the original
     }
 }
@@ -430,7 +430,7 @@ TEST_CASE("ui: Discard after a Save's reply goes back to the audio that was sent
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(1);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     screen.StageAudioGainForTest(-6.0);
     screen.SaveAudioSourcesForTest();
@@ -448,7 +448,7 @@ TEST_CASE("ui: a Save that fails says why in the bar and keeps the edits") {
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
-    const auto layout = [&] { screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f); };
+    const auto layout = [&] { screen.Layout(Rect{0, 0, 1280, 800}, 1.0f); };
     layout();
     const auto& bar = screen.SettingsBarForTest();
 
@@ -617,7 +617,7 @@ TEST_CASE("ui: SettingsScreen builds non-empty rows on every rail") {
 
     for (int rail : {kRailShortcuts, kRailCapture, kRailGames, kRailReplay, kRailAppearance, kRailAdvanced}) {
         screen.SetActiveRail(rail);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     }
 
     // TotalWiredControls sums every wired row across every group regardless of which rail is
@@ -659,11 +659,11 @@ TEST_CASE("ui: RebuildGroupRows never re-enters its own body") {
 
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(0);  // Monitors -- BuildMonitorRows fires RequestMonitorListAsync
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(screen.MaxRebuildBodyDepthForTest() == 1);
 
     screen.SetActiveSubTab(1);  // Audio -- BuildAudioSourceRows fires RequestProcessListAsync etc.
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(screen.MaxRebuildBodyDepthForTest() == 1);
 }
 
@@ -682,13 +682,13 @@ public:
     }
 };
 
-std::vector<D2D1_RECT_F> MonitorBoxes(MultiMonitorFakeScreenHost& host) {
+std::vector<Rect> MonitorBoxes(MultiMonitorFakeScreenHost& host) {
     SettingsScreen screen(&host);
     const auto config = DefaultConfigJson();
     screen.InitSchema(RealSpecs(), &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     return screen.MonitorCardBoundsForTest();
 }
 
@@ -707,8 +707,8 @@ TEST_CASE("ui: Displays diagram puts screens where the desktop does") {
                    PlacedMonitor(3, 2560, -240, 1080, 1920)};
     const auto t = MonitorBoxes(host);
     REQUIRE(t.size() == 3);
-    auto w = [](const D2D1_RECT_F& r) { return r.right - r.left; };
-    auto h = [](const D2D1_RECT_F& r) { return r.bottom - r.top; };
+    auto w = [](const Rect& r) { return r.right - r.left; };
+    auto h = [](const Rect& r) { return r.bottom - r.top; };
     CHECK(t[1].right <= t[0].left);   // the panel is left of the primary
     CHECK(t[2].left >= t[0].right);   // the portrait one right of it
     CHECK(t[2].top < t[0].top);       // and raised above it
@@ -758,7 +758,7 @@ TEST_CASE("ui: a display draws the engine's previous preview until a fresh one l
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(screen.MonitorThumbWidthForTest(device) == 64);
 
     DeleteFileW(path.c_str());
@@ -806,7 +806,7 @@ std::vector<ScreenControl*> CardScreens(const std::shared_ptr<CardContainer>& ca
 void OpenCaptureVideo(SettingsScreen& screen) {
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 }
 
 TEST_CASE("ui: Capture > Video is a Recording card, then the Displays card; When is in Recording") {
@@ -841,7 +841,7 @@ TEST_CASE("ui: Capture > Video is a Recording card, then the Displays card; When
     };
     CHECK(when_to_record_shown());
     screen.SetActiveRail(kRailGames);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK_FALSE(when_to_record_shown());
 }
 
@@ -960,7 +960,7 @@ TEST_CASE("ui: hiding a display takes it out of the diagram, which rescales to t
     const float before = screens[0]->bounds.right - screens[0]->bounds.left;
     REQUIRE(screens[1]->on_hide);
     screens[1]->on_hide();
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     screens = CardScreens(ContainerTitled(screen, L"Displays"));
     REQUIRE(screens.size() == 1);
     CHECK_FALSE(screens[0]->on_hide);  // the last visible one stays
@@ -1106,7 +1106,7 @@ TEST_CASE("ui: Advanced tab's Audio card isn't silently empty below the fold") {
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(1);  // [Monitors, Audio] -- index 1 is Audio (kMonAudioGroups[1])
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     CHECK(screen.RowCountForGroup(L"Audio") > 0);
 }
@@ -1159,13 +1159,13 @@ TEST_CASE("ui: rail/card geometry is non-degenerate and scales with dpi") {
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
 
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
-    const D2D1_RECT_F rail_1x = screen.RailBoundsForTest();
-    const D2D1_RECT_F card_1x = screen.ViewBoundsForTest();
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
+    const Rect rail_1x = screen.RailBoundsForTest();
+    const Rect card_1x = screen.ViewBoundsForTest();
 
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.5f);
-    const D2D1_RECT_F rail_15x = screen.RailBoundsForTest();
-    const D2D1_RECT_F card_15x = screen.ViewBoundsForTest();
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.5f);
+    const Rect rail_15x = screen.RailBoundsForTest();
+    const Rect card_15x = screen.ViewBoundsForTest();
 
     for (const auto& r : {rail_1x, card_1x, rail_15x, card_15x}) {
         CHECK(r.right > r.left);
@@ -1192,7 +1192,7 @@ TEST_CASE("ui: repeated Layout with unchanged bounds skips RebuildGroupRows (row
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
 
-    const D2D1_RECT_F bounds = D2D1::RectF(0, 0, 1280, 800);
+    const Rect bounds{0, 0, 1280, 800};
     screen.Layout(bounds, 1.0f);
     const size_t count_after_first = screen.RebuildCountForTest();
     CHECK(count_after_first > 0);
@@ -1204,7 +1204,7 @@ TEST_CASE("ui: repeated Layout with unchanged bounds skips RebuildGroupRows (row
     // Changing bounds/dpi must still trigger a rebuild -- otherwise this would vacuously pass by a
     // gate that's stuck permanently closed, not one that's correctly comparing against last-seen
     // bounds.
-    screen.Layout(D2D1::RectF(0, 0, 1000, 700), 1.0f);
+    screen.Layout(Rect{0, 0, 1000, 700}, 1.0f);
     CHECK(screen.RebuildCountForTest() == count_after_first + 1);
 }
 
@@ -1233,7 +1233,7 @@ void OpenAudioPage(SettingsScreen& screen, const JsonValue& config) {
     screen.InitSchema(RealSpecs(), &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(1);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 }
 template <class T> std::shared_ptr<T> ControlOf(const std::shared_ptr<Widget>& w) {
     if (auto row = std::dynamic_pointer_cast<SettingRow>(w))
@@ -1336,7 +1336,7 @@ TEST_CASE("ui: Audio page meters show each source's level after its gain; an off
     // The meters stop when the page goes.
     host.timer_calls.clear();
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(host.timer_calls == std::vector<bool>{false});
     CHECK_FALSE(screen.OnMeterTick());
 }
@@ -1517,7 +1517,7 @@ TEST_CASE("ui: dragging a source by its grip mixes it into the track it's droppe
     OpenAudioPage(screen, AudioConfig({AudioSource("desktop", "output_loopback", "all"),
                                        AudioSource("only_League.exe", "output_loopback", "only", "League.exe", "g1"),
                                        AudioSource("only_Discord.exe", "output_loopback", "only", "Discord.exe", "g1")}, true));
-    auto center = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f); };
+    auto center = [](const Rect& r) { return Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f}; };
     auto grip_down = [&](const char* id) {
         auto row = screen.AudioRowForTest(id);
         REQUIRE(row);
@@ -1550,7 +1550,7 @@ TEST_CASE("ui: dragging a source by its grip mixes it into the track it's droppe
     // A source alone on its track has nowhere new to go; a drop on nothing changes nothing.
     grip_down("only_Discord.exe");
     CHECK(screen.AudioDropSlotForTest() == nullptr);
-    screen.OnMouseUp(D2D1::Point2F(1, 1));
+    screen.OnMouseUp(Point{1, 1});
     CHECK(screen.AudioTrackTitlesForTest() == std::vector<std::wstring>{L"Desktop", L"League", L"Discord"});
 }
 
@@ -1605,7 +1605,7 @@ TEST_CASE("ui: staged audio gain is dirty until saved, restored on discard") {
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(1);  // populates audio_sources_ui_ via BuildAudioSourceRows
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     const double committed_before = screen.CommittedDesktopGainForTest();
     CHECK_FALSE(screen.AudioSourcesDirtyForTest());
@@ -1640,7 +1640,7 @@ TEST_CASE("ui: an edit set back to the saved value leaves staging") {
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(1);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     SUBCASE("field") {
         const auto* saved = config.Find("buffer.seconds");
@@ -1679,7 +1679,7 @@ TEST_CASE("ui: BuildAudioSourceRows' default source carries no legacy \"track\" 
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(1);  // populates audio_sources_ui_ via BuildAudioSourceRows
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     CHECK_FALSE(screen.AudioSourceHasKeyForTest(0, "track"));
 }
@@ -1695,7 +1695,7 @@ TEST_CASE("ui: ApplySettingChange stages, not commits, until SaveAll") {
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAdvanced);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     const int set_config_calls_before = host.pipe.counts["set_config"];
     screen.ApplySettingChangeForTest("capture.capture_cursor", JsonValue::MakeBool(false));
@@ -1726,7 +1726,7 @@ TEST_CASE("ui: Diagnostics' sharing tiles and Detailed logging stage their keys"
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(1);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     auto slider = std::dynamic_pointer_cast<LevelTilesControl>(screen.ControlForTest("diagnostics.sharing"));
     REQUIRE(slider);
     CHECK(slider->selected == 1);  // Error reports, the schema default
@@ -1776,7 +1776,7 @@ TEST_CASE("ui: a quality preset pick stages at once and stages the engine's deri
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailShortcuts);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     host.sent.clear();
     host.held.clear();
@@ -1810,7 +1810,7 @@ TEST_CASE("ui: a resolution pick under a preset asks for the derived bitrate and
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     host.sent.clear();
     host.held.clear();
@@ -1838,7 +1838,7 @@ TEST_CASE("ui: a derived bitrate reply is dropped after Discard or a switch to c
         const auto config = DefaultConfigJson();
         screen.InitSchema(specs, &config);
         screen.SetActiveRail(kRailShortcuts);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         const double before = config.Find("encode.bitrate_kbps")->num;
 
         screen.ChoosePresetForTest("encode.quality_preset", "ultra");
@@ -1936,7 +1936,7 @@ TEST_CASE("ui: an older preview reply landing last doesn't overwrite After Save"
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     host.held.clear();
 
     screen.ApplySettingChangeForTest("encode.bitrate_kbps", JsonValue::MakeNum(10000));
@@ -1956,7 +1956,7 @@ TEST_CASE("ui: DiscardAll reverts a staged edit without ever calling set_config"
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAdvanced);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     const int set_config_calls_before = host.pipe.counts["set_config"];
     screen.ApplySettingChangeForTest("capture.capture_cursor", JsonValue::MakeBool(false));
@@ -1981,7 +1981,7 @@ TEST_CASE("ui: SaveAll shows one Realloc confirm modal for a batch, not one per 
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     screen.ApplySettingChangeForTest("capture.capture_cursor", JsonValue::MakeBool(false));  // Free
     screen.ApplySettingChangeForTest("buffer.seconds", JsonValue::MakeNum(90.0));             // Realloc
@@ -2011,7 +2011,7 @@ TEST_CASE("ui: an older set_config reply can't stomp a newer one to the same key
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     // buffer.seconds defaults to 60 (config.h) -- both requests below use values that differ from
     // the default and from each other, so which one (if either) actually landed is unambiguous.
@@ -2055,7 +2055,7 @@ TEST_CASE("ui: a newer staged audio edit isn't marked saved by an older Save's r
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailCapture);
     screen.SetActiveSubTab(1);  // Audio -- populates audio_sources_ui_ via BuildAudioSourceRows
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     screen.StageAudioGainForTest(-6.0);
     CHECK(screen.AudioSourcesDirtyForTest());
@@ -2346,11 +2346,11 @@ TEST_CASE("ui: HomeScreen lays its three tiles on one centered row, stats clear 
     FakeScreenHost host;
     HomeScreen screen(&host);
     screen.UpdateState(nullptr, nullptr);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     CHECK(screen.ActionCardCount() == 3);
-    const D2D1_RECT_F a = screen.ReplayCardBoundsForTest();
-    const D2D1_RECT_F b = screen.OpenRecordingsCardBoundsForTest();
+    const Rect a = screen.ReplayCardBoundsForTest();
+    const Rect b = screen.OpenRecordingsCardBoundsForTest();
     CHECK(a.top == doctest::Approx(b.top));
     CHECK(a.bottom == doctest::Approx(b.bottom));
     CHECK(a.right - a.left == doctest::Approx(b.right - b.left));
@@ -2359,7 +2359,7 @@ TEST_CASE("ui: HomeScreen lays its three tiles on one centered row, stats clear 
 
     // The live stats line was drawn at a hardcoded bounds_.top + 210dip, which landed inside the
     // tile row and ran through the Buffer On/Off toggle. It belongs below the tiles.
-    const D2D1_RECT_F stats = screen.StatsBoundsForTest();
+    const Rect stats = screen.StatsBoundsForTest();
     CHECK(stats.top > a.bottom);
     CHECK(stats.top > screen.HintBarBoundsForTest().bottom - 0.5f);
 }
@@ -2377,10 +2377,10 @@ TEST_CASE("ui: HomeScreen's row tiles stay tall enough for their words in a shor
         for (const float w : {480.0f, 700.0f}) {
             CAPTURE(s);
             CAPTURE(w);
-            const D2D1_SIZE_F box = screen.Measure(w * s, 220.0f * s, s, 600.0f * s);
+            const Size box = screen.Measure(w * s, 220.0f * s, s, 600.0f * s);
             CHECK(box.width <= w * s + 0.01f);
-            screen.Layout(D2D1::RectF(0, 0, box.width, box.height), s);
-            const D2D1_RECT_F a = screen.ReplayCardBoundsForTest();
+            screen.Layout(Rect{0, 0, box.width, box.height}, s);
+            const Rect a = screen.ReplayCardBoundsForTest();
             CHECK(a.bottom - a.top >= need * s - 0.01f);
             CHECK(a.left >= -0.01f);
             CHECK(screen.OpenRecordingsCardBoundsForTest().right <= box.width + 0.01f);
@@ -2398,12 +2398,12 @@ TEST_CASE("ui: HomeScreen's column layout stacks wide tiles and fills the box it
     screen.SetColumn(true);
     for (const float s : {1.0f, 1.5f}) {
         CAPTURE(s);
-        const D2D1_SIZE_F box = screen.Measure(1100.0f * s, 300.0f * s, s, 600.0f * s);
+        const Size box = screen.Measure(1100.0f * s, 300.0f * s, s, 600.0f * s);
         CHECK(box.width < box.height);  // a column suits the panel on a side edge
         CHECK(box.height == doctest::Approx(screen.ColumnHeight(s)));  // what the overlay checks fits
-        screen.Layout(D2D1::RectF(0, 0, box.width, box.height), s);
-        const D2D1_RECT_F a = screen.ReplayCardBoundsForTest();
-        const D2D1_RECT_F c = screen.OpenRecordingsCardBoundsForTest();
+        screen.Layout(Rect{0, 0, box.width, box.height}, s);
+        const Rect a = screen.ReplayCardBoundsForTest();
+        const Rect c = screen.OpenRecordingsCardBoundsForTest();
         CHECK(a.left == doctest::Approx(0.0f));
         CHECK(a.right == doctest::Approx(box.width));
         CHECK(c.left == doctest::Approx(a.left));
@@ -2426,9 +2426,9 @@ TEST_CASE("ui: replay reports an unconfirmed save without offering an automatic 
         }
     } host;
     HomeScreen screen(&host);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     const auto bounds = screen.ReplayCardBoundsForTest();
-    const auto point = D2D1::Point2F((bounds.left + bounds.right) / 2, bounds.top + 20);
+    const auto point = Point{(bounds.left + bounds.right) / 2, bounds.top + 20};
     screen.OnMouseDown(point);
     screen.OnMouseUp(point);
     CHECK(host.modal_count == 1);
@@ -2452,8 +2452,8 @@ TEST_CASE("ui: a one-button modal maps Esc onto its sole (confirm) action") {
     ModalDialog one_click;
     one_click.visible = true;
     one_click.cancel_text.clear();
-    one_click.OnMouseMove(D2D1::Point2F(0, 0));
-    one_click.OnMouseDown(D2D1::Point2F(0, 0));
+    one_click.OnMouseMove(Point{0, 0});
+    one_click.OnMouseDown(Point{0, 0});
     CHECK(one_click.last_result != ModalDialog::Result::Cancel);
 }
 
@@ -2467,7 +2467,7 @@ Microsoft::WRL::ComPtr<ID2D1Factory> MakeD2DFactory() {
 }
 bool Filled(ID2D1Geometry* g, float x, float y) {
     BOOL hit = FALSE;
-    g->FillContainsPoint(D2D1::Point2F(x, y), nullptr, &hit);
+    g->FillContainsPoint(Point{x, y}, nullptr, &hit);
     return hit != FALSE;
 }
 }  // namespace
@@ -2486,20 +2486,20 @@ TEST_CASE("ui: attached-panel corner shapes match Noctalia's table") {
 }
 
 TEST_CASE("ui: attached-panel geometry overhangs along the edge and clamps radii") {
-    const D2D1_RECT_F c = D2D1::RectF(100, 0, 400, 200);
+    const Rect c{100, 0, 400, 200};
     auto g = MakeAttachedGeometry(PanelEdge::Top, c, 12.0f, 12.0f);
     CHECK(g.bg.left == doctest::Approx(88.0f));
     CHECK(g.bg.right == doctest::Approx(412.0f));
     CHECK(g.bg.top == doctest::Approx(0.0f));
     CHECK(g.bg.bottom == doctest::Approx(200.0f));
 
-    auto side = MakeAttachedGeometry(PanelEdge::Left, D2D1::RectF(0, 100, 200, 400), 12.0f, 12.0f);
+    auto side = MakeAttachedGeometry(PanelEdge::Left, Rect{0, 100, 200, 400}, 12.0f, 12.0f);
     CHECK(side.bg.top == doctest::Approx(88.0f));
     CHECK(side.bg.bottom == doctest::Approx(412.0f));
     CHECK(side.bg.left == doctest::Approx(0.0f));
 
     // A radius bigger than half the panel is clamped instead of producing a self-crossing path.
-    auto tiny = MakeAttachedGeometry(PanelEdge::Top, D2D1::RectF(0, 0, 20, 20), 50.0f, 50.0f);
+    auto tiny = MakeAttachedGeometry(PanelEdge::Top, Rect{0, 0, 20, 20}, 50.0f, 50.0f);
     CHECK(tiny.corner_radius == doctest::Approx(10.0f));
     CHECK(tiny.bulge_radius == doctest::Approx(10.0f));
 }
@@ -2509,12 +2509,12 @@ TEST_CASE("ui: attached-panel path is concave on the edge side and convex away f
     REQUIRE(factory);
     const float b = 12.0f;
     // Each case: the panel content rect, and probe points relative to it.
-    struct Case { PanelEdge edge; D2D1_RECT_F c; };
+    struct Case { PanelEdge edge; Rect c; };
     const Case cases[] = {
-        {PanelEdge::Top,    D2D1::RectF(100, 0, 400, 200)},
-        {PanelEdge::Bottom, D2D1::RectF(100, 800, 400, 1000)},
-        {PanelEdge::Left,   D2D1::RectF(0, 100, 200, 400)},
-        {PanelEdge::Right,  D2D1::RectF(800, 100, 1000, 400)},
+        {PanelEdge::Top,    Rect{100, 0, 400, 200}},
+        {PanelEdge::Bottom, Rect{100, 800, 400, 1000}},
+        {PanelEdge::Left,   Rect{0, 100, 200, 400}},
+        {PanelEdge::Right,  Rect{800, 100, 1000, 400}},
     };
     for (const auto& k : cases) {
         CAPTURE(static_cast<int>(k.edge));
@@ -2565,7 +2565,7 @@ TEST_CASE("ui: a corner panel fills its screen corner, with a fillet on both edg
     for (int i = 0; i < 4; ++i) {
         CAPTURE(i);
         const bool right = (i & 1) != 0, bottom = (i & 2) != 0;
-        const D2D1_RECT_F c = D2D1::RectF(right ? 1000 - w : 0, bottom ? 600 - h : 0, right ? 1000 : w, bottom ? 600 : h);
+        const Rect c{right ? 1000 - w : 0, bottom ? 600 - h : 0, right ? 1000 : w, bottom ? 600 : h};
         auto path = GeometryOf(factory.Get(), CornerPanelPath(c, right, bottom, b, b));
         REQUIRE(path);
         const auto filled = [&](float u, float v) {  // from the screen's corner inwards
@@ -2726,8 +2726,8 @@ namespace {
 struct StubTile : Widget {
     float h;
     explicit StubTile(float height) : h(height) {}
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext&) override {
-        return D2D1::SizeF(c.BoundedWidth() ? c.max_w : 10.0f, h);
+    Size Measure(const LayoutConstraints& c, const LayoutContext&) override {
+        return Size{c.BoundedWidth() ? c.max_w : 10.0f, h};
     }
     void Draw(Canvas&, const Theme&, float) override {}
 };
@@ -2741,7 +2741,7 @@ TEST_CASE("ui: flex column stacks full-width with per-item margins") {
     col->Add(b).margin_after_dip = 4.0f;
     LayoutContext ctx;
     const auto sz = col->Measure(LayoutConstraints::Available(400.0f), ctx);
-    col->Arrange(D2D1::RectF(100, 50, 100 + 400, 50 + sz.height), ctx);
+    col->Arrange(Rect{100, 50, 100 + 400, 50 + sz.height}, ctx);
     CHECK(a->bounds.top == doctest::Approx(50.0f + 8.0f));
     CHECK(a->bounds.right - a->bounds.left == doctest::Approx(400.0f));
     CHECK(b->bounds.top == doctest::Approx(a->bounds.bottom));
@@ -2760,7 +2760,7 @@ TEST_CASE("ui: flex row wraps on basis, clamps a full-row basis, and fill_line o
     row->Add(huge).basis_dip = 100000.0f;  // the old "force a full row" trick: clamps to the line
     LayoutContext ctx;
     const auto sz = row->Measure(LayoutConstraints::Available(500.0f), ctx);
-    row->Arrange(D2D1::RectF(0, 0, 500, sz.height), ctx);
+    row->Arrange(Rect{0, 0, 500, sz.height}, ctx);
     CHECK(t1->bounds.top == doctest::Approx(t2->bounds.top));
     CHECK(t3->bounds.top > t1->bounds.top);
     CHECK(huge->bounds.right - huge->bounds.left == doctest::Approx(500.0f));
@@ -2780,7 +2780,7 @@ TEST_CASE("ui: flex equal columns share the width and wrap every N") {
     grid->Add(c);
     LayoutContext ctx;
     const auto sz = grid->Measure(LayoutConstraints::Available(420.0f), ctx);
-    grid->Arrange(D2D1::RectF(0, 0, 420, sz.height), ctx);
+    grid->Arrange(Rect{0, 0, 420, sz.height}, ctx);
     CHECK(a->bounds.right - a->bounds.left == doctest::Approx(200.0f));
     CHECK(b->bounds.left == doctest::Approx(220.0f));
     CHECK(c->bounds.left == doctest::Approx(0.0f));
@@ -2799,14 +2799,14 @@ TEST_CASE("ui: flex scales DIP inputs by dpi and skips invisible children") {
     LayoutContext ctx;
     ctx.dpi_scale = 2.0f;
     const auto sz = col->Measure(LayoutConstraints::Available(300.0f), ctx);
-    col->Arrange(D2D1::RectF(0, 0, 300, sz.height), ctx);
+    col->Arrange(Rect{0, 0, 300, sz.height}, ctx);
     CHECK(b->bounds.top == doctest::Approx(20.0f + 10.0f * 2.0f));
 }
 
 TEST_CASE("ui: light theme swaps the palette, flips mono to black, and round-trips") {
     Theme t;
-    const D2D1_COLOR_F dark_bg = t.color.panel;
-    const D2D1_COLOR_F dark_text = t.color.text;
+    const Color dark_bg = t.color.panel;
+    const Color dark_text = t.color.text;
     const float dark_scrim = t.color.scrim.a;
     t.ApplyMode(ThemeMode::Light);
     CHECK(t.color.panel.r > 0.9f);
@@ -2847,17 +2847,17 @@ struct ClickTile : Widget {
     float h;
     int clicks = 0;
     explicit ClickTile(float height) : h(height) {}
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext&) override {
-        return D2D1::SizeF(c.BoundedWidth() ? c.max_w : 10.0f, h);
+    Size Measure(const LayoutConstraints& c, const LayoutContext&) override {
+        return Size{c.BoundedWidth() ? c.max_w : 10.0f, h};
     }
     void Draw(Canvas&, const Theme&, float) override {}
-    bool OnMouseDown(D2D1_POINT_2F pt) override {
+    bool OnMouseDown(Point pt) override {
         if (!HitTest(pt)) return false;
         ++clicks;
         return true;
     }
 };
-D2D1_POINT_2F Center(const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f); }
+Point Center(const Rect& r) { return Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f}; }
 }  // namespace
 
 TEST_CASE("ui: flex routes a click to exactly the tile under it, in a wrapped grid and at 2x dpi") {
@@ -2873,7 +2873,7 @@ TEST_CASE("ui: flex routes a click to exactly the tile under it, in a wrapped gr
         ctx.dpi_scale = dpi;
         const float w = 420.0f * dpi;
         const auto sz = grid->Measure(LayoutConstraints::Available(w), ctx);
-        grid->Arrange(D2D1::RectF(0, 0, w, sz.height), ctx);
+        grid->Arrange(Rect{0, 0, w, sz.height}, ctx);
 
         for (size_t target = 0; target < tiles.size(); ++target) {
             for (auto& t : tiles) t->clicks = 0;
@@ -2883,7 +2883,7 @@ TEST_CASE("ui: flex routes a click to exactly the tile under it, in a wrapped gr
         // The gap between two columns belongs to no tile.
         for (auto& t : tiles) t->clicks = 0;
         const float gap_x = (tiles[0]->bounds.right + tiles[1]->bounds.left) * 0.5f;
-        CHECK_FALSE(grid->OnMouseDown(D2D1::Point2F(gap_x, tiles[0]->bounds.top + 5.0f * dpi)));
+        CHECK_FALSE(grid->OnMouseDown(Point{gap_x, tiles[0]->bounds.top + 5.0f * dpi}));
         for (auto& t : tiles) CHECK(t->clicks == 0);
     }
 }
@@ -2901,7 +2901,7 @@ TEST_CASE("ui: flex click reaches a tile in a nested column, and skips an invisi
     outer->Add(inner);
     LayoutContext ctx;
     const auto sz = outer->Measure(LayoutConstraints::Available(300.0f), ctx);
-    outer->Arrange(D2D1::RectF(0, 0, 300, sz.height), ctx);
+    outer->Arrange(Rect{0, 0, 300, sz.height}, ctx);
     CHECK(outer->OnMouseDown(Center(b->bounds)));
     CHECK(b->clicks == 1);
     CHECK(a->clicks == 0);
@@ -2921,7 +2921,7 @@ TEST_CASE("ui: a row whose controls move under its text keeps its switch at the 
     LayoutContext ctx;
     const float w = 460.0f;
     const auto sz = row->Measure(LayoutConstraints::Available(w), ctx);
-    row->Arrange(D2D1::RectF(0, 0, w, sz.height), ctx);
+    row->Arrange(Rect{0, 0, w, sz.height}, ctx);
     CHECK(sw->bounds.right == doctest::Approx(w - Sizes{}.card_padding()));
     CHECK(sw->bounds.bottom <= a->bounds.top);
     CHECK(a->bounds.right <= b->bounds.left);
@@ -2972,7 +2972,7 @@ struct HeadlessDraw {
         REQUIRE(SUCCEEDED(dc->EndDraw()));
     }
     // One drawn pixel, as straight (non-premultiplied) 0..1 RGB.
-    D2D1_COLOR_F Pixel(UINT x, UINT y) {
+    Color Pixel(UINT x, UINT y) {
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> cpu;
         const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                                                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -2982,8 +2982,8 @@ struct HeadlessDraw {
         REQUIRE(SUCCEEDED(cpu->Map(D2D1_MAP_OPTIONS_READ, &m)));
         const BYTE* p = m.bits + y * m.pitch + x * 4;
         const float a = p[3] / 255.0f;
-        D2D1_COLOR_F c = a > 0 ? D2D1::ColorF(p[2] / 255.0f / a, p[1] / 255.0f / a, p[0] / 255.0f / a, a)
-                               : D2D1::ColorF(0, 0, 0, 0);
+        Color c = a > 0 ? Color{p[2] / 255.0f / a, p[1] / 255.0f / a, p[0] / 255.0f / a, a}
+                               : Color{0, 0, 0, 0};
         cpu->Unmap();
         return c;
     }
@@ -3001,18 +3001,18 @@ std::unique_ptr<PanelView> MakePanel(const std::string& json, PanelView::Picture
     return view;
 }
 // Draws it at 0,0 in its own size; the size comes back.
-D2D1_SIZE_F DrawPanel(HeadlessDraw& h, PanelView& view) {
+Size DrawPanel(HeadlessDraw& h, PanelView& view) {
     struct Drawn {
         PanelView&  view;
-        D2D1_SIZE_F size;
+        Size        size;
         void Draw(Canvas& canvas, const Theme& t, float s) {
-            view.Draw(canvas, t, s, D2D1::RectF(0, 0, size.width, size.height));
+            view.Draw(canvas, t, s, Rect{0, 0, size.width, size.height});
         }
     } drawn{view, view.Measure(h.theme, 1.0f)};
     h.Draw(drawn);
     return drawn.size;
 }
-bool Near(const D2D1_COLOR_F& c, float r, float g, float b) {
+bool Near(const Color& c, float r, float g, float b) {
     INFO(c.r, " ", c.g, " ", c.b, " ", c.a);
     const bool same = std::abs(c.r - r) < 0.02f && std::abs(c.g - g) < 0.02f && std::abs(c.b - b) < 0.02f && c.a > 0.98f;
     CHECK(same);
@@ -3077,7 +3077,7 @@ TEST_CASE("panel view: grow, bars and own colours land where they should") {
     const auto view = MakePanel(R"({"panel":"p","pad":0,"radius":0,"background":"#0000ff","layout":{"column":[
         {"bar":0.5,"width":200,"height":20,"color":"#ff0000","track":"#00ff00"},
         {"row":[{"bar":1,"width":20,"height":20,"color":"#ffffff"},{"text":"","grow":1},{"bar":1,"width":20,"height":20,"color":"#ff0000"}]}],"gap":10}})");
-    const D2D1_SIZE_F size = DrawPanel(h, *view);
+    const Size size = DrawPanel(h, *view);
     CHECK(size.width == 200);
     CHECK(size.height == 50);
     Near(h.Pixel(50, 10), 1, 0, 0);
@@ -3114,9 +3114,9 @@ TEST_CASE("panel view: buttons are where they are drawn, and show the pointer") 
             {"row":[{"button":"gone","icon":"stop"}],"opacity":0},{"button":"next","text":"Next"}],"gap":10}})";
     };
     const auto        view = MakePanel(json("play"));
-    const D2D1_SIZE_F size = view->Measure(h.theme, 1.0f);
+    const Size        size = view->Measure(h.theme, 1.0f);
     CHECK(size.height == 28);
-    const auto buttons = view->Buttons(h.theme, 1.0f, D2D1::RectF(0, 0, size.width, size.height));
+    const auto buttons = view->Buttons(h.theme, 1.0f, Rect{0, 0, size.width, size.height});
     REQUIRE(buttons.size() == 2);
     CHECK(buttons[0].id == "play");
     CHECK(buttons[0].rect.left == 0);
@@ -3125,12 +3125,12 @@ TEST_CASE("panel view: buttons are where they are drawn, and show the pointer") 
     CHECK(buttons[1].rect.left == 114);  // the two between keep their places
     CHECK(buttons[1].rect.right == size.width);
     // Cut at a card with less room, and out of it.
-    const auto cut = view->Buttons(h.theme, 1.0f, D2D1::RectF(0, 0, 20, 28));
+    const auto cut = view->Buttons(h.theme, 1.0f, Rect{0, 0, 20, 28});
     REQUIRE(cut.size() == 1);
     CHECK(cut[0].rect.right == 20);
     // At the smallest scale, for a card elsewhere.
-    const D2D1_SIZE_F little = view->Measure(h.theme, 0.85f);
-    const auto        at    = view->Buttons(h.theme, 0.85f, D2D1::RectF(100, 50, 100 + little.width, 50 + little.height));
+    const Size little = view->Measure(h.theme, 0.85f);
+    const auto        at    = view->Buttons(h.theme, 0.85f, Rect{100, 50, 100 + little.width, 50 + little.height});
     REQUIRE(at.size() == 2);
     CHECK(at[0].rect.left == 100);
     CHECK(at[1].rect.right <= 100 + little.width);
@@ -3138,8 +3138,8 @@ TEST_CASE("panel view: buttons are where they are drawn, and show the pointer") 
     // A long text gives way: the button after it stays on the card.
     const auto        longer = MakePanel(R"({"panel":"p","pad":0,"layout":{"row":[{"button":"a","text":")" + std::string(200, 'W') +
                                   R"("},{"button":"b","icon":"next"}],"gap":10}})");
-    const D2D1_SIZE_F full   = longer->Measure(h.theme, 1.0f);
-    const auto        both   = longer->Buttons(h.theme, 1.0f, D2D1::RectF(0, 0, full.width, full.height));
+    const Size full   = longer->Measure(h.theme, 1.0f);
+    const auto        both   = longer->Buttons(h.theme, 1.0f, Rect{0, 0, full.width, full.height});
     REQUIRE(both.size() == 2);
     CHECK(both[1].rect.right == full.width);
     CHECK(both[1].rect.right - both[1].rect.left == 28);
@@ -3150,18 +3150,18 @@ TEST_CASE("panel view: buttons are where they are drawn, and show the pointer") 
         return h.Pixel(14, 3).r;
     };
     CHECK(shade() < 0.01f);
-    CHECK(view->Point("play", false));
-    CHECK_FALSE(view->Point("play", false));
+    CHECK(view->SetPointed("play", false));
+    CHECK_FALSE(view->SetPointed("play", false));
     const float over = shade();
     CHECK(over > 0.05f);
-    CHECK(view->Point("play", true));
+    CHECK(view->SetPointed("play", true));
     const float held = shade();
     CHECK(held > over + 0.03f);
     // The panel sent again keeps it, by the button's name.
     std::string error;
     view->Set(*ombra::ParsePanelLayout(ombra::ParseJson(json("pause")), error));
     CHECK(shade() == held);
-    CHECK(view->Point("", false));
+    CHECK(view->SetPointed("", false));
     CHECK(shade() < 0.01f);
 }
 
@@ -3256,8 +3256,8 @@ TEST_CASE("panel view: attached panels keep their colours inside one rounded sha
     REQUIRE(h.ok);
     struct Shape {
         void Draw(Canvas& canvas, const Theme&, float) {
-            DrawAttachedShape(canvas, ToastSpot::TopLeft, D2D1::RectF(0, 0, 200, 100), 20,
-                              {{0, 50, D2D1::ColorF(1, 0, 0)}, {50, 100, D2D1::ColorF(0, 0, 1)}});
+            DrawAttachedShape(canvas, ToastSpot::TopLeft, Rect{0, 0, 200, 100}, 20,
+                              {{0, 50, Color{1, 0, 0, 1}}, {50, 100, Color{0, 0, 1, 1}}});
         }
     } shape;
     h.Draw(shape);
@@ -3302,7 +3302,7 @@ TEST_CASE("canvas: a clip cuts at its box, moves with the offset and ends with i
     REQUIRE(h.ok);
     struct Clipped {
         void Draw(Canvas& canvas, const Theme&, float) {
-            const Color red = D2D1::ColorF(1, 0, 0), blue = D2D1::ColorF(0, 0, 1);
+            const Color red{1, 0, 0, 1}, blue = Color{0, 0, 1, 1};
             const Rect  all{-100, 0, 100, 20};
             {
                 const auto moved = canvas.Offset(10, 0);
@@ -3350,7 +3350,7 @@ TEST_CASE("canvas: a fill leaves its holes open, also where they overlap or reac
             triangle.Close();
             const std::vector<Hole> holes{{{10, 10, 40, 40}, 10, {}}, {{30, 10, 60, 40}, 0, {}}, {{}, 0, triangle}, {{90, 40, 200, 200}, 0, {}}};
             const auto              moved = canvas.Offset(10, 0);
-            canvas.FillExcept({0, 0, 100, 50}, holes, D2D1::ColorF(1, 0, 0, 0.5f));
+            canvas.FillExcept({0, 0, 100, 50}, holes, Color{1, 0, 0, 0.5f});
         }
     } dimmed;
     h.Draw(dimmed);
@@ -3387,7 +3387,7 @@ TEST_CASE("ui: the screen frame leaves a rounded box open, at most as round as i
         void  Draw(Canvas& canvas, const Theme&, float) {
             const Rect all{0, 0, 200, 100};
             const Hole inside = ScreenFrameHole(all, thickness, 24);
-            canvas.FillExcept(all, {&inside, 1}, D2D1::ColorF(1, 0, 0));
+            canvas.FillExcept(all, {&inside, 1}, Color{1, 0, 0, 1});
         }
     } bare{0}, border{8};
     h.Draw(bare);
@@ -3404,7 +3404,7 @@ TEST_CASE("canvas: text outside a clip reads as hidden") {
     struct Texts {
         void Draw(Canvas& canvas, const Theme& t, float) {
             const TextFont* const font = t.Font(TypeRole::Body);
-            const Color           white = D2D1::ColorF(1, 1, 1);
+            const Color           white = Color{1, 1, 1, 1};
             canvas.Text(L"before", font, {0, 0, 100, 20}, white);
             const auto moved = canvas.Offset(0, 40);
             const auto clip = canvas.Clip({0, 0, 200, 20}, Edge::Smooth);
@@ -3430,11 +3430,11 @@ TEST_CASE("canvas: a round clip cuts the corners and hides the text outside it")
             const auto moved = canvas.Offset(10, 0);
             {
                 const auto clip = canvas.ClipRound({0, 0, 40, 40}, 12);
-                canvas.Fill({-10, 0, 100, 60}, 0, D2D1::ColorF(1, 0, 0));
-                canvas.Text(L"in", t.Font(TypeRole::Body), {5, 5, 40, 25}, D2D1::ColorF(1, 0, 0));
-                canvas.Text(L"out", t.Font(TypeRole::Body), {60, 5, 100, 25}, D2D1::ColorF(1, 0, 0));
+                canvas.Fill({-10, 0, 100, 60}, 0, Color{1, 0, 0, 1});
+                canvas.Text(L"in", t.Font(TypeRole::Body), {5, 5, 40, 25}, Color{1, 0, 0, 1});
+                canvas.Text(L"out", t.Font(TypeRole::Body), {60, 5, 100, 25}, Color{1, 0, 0, 1});
             }
-            canvas.Fill({80, 0, 100, 40}, 0, D2D1::ColorF(0, 0, 1));
+            canvas.Fill({80, 0, 100, 40}, 0, Color{0, 0, 1, 1});
         }
     } rounded;
     DrawProbe probe;
@@ -3536,7 +3536,7 @@ TEST_CASE("canvas: a dashed outline has gaps, a plain one none") {
     REQUIRE(h.ok);
     struct Outline {
         bool dashed = false;
-        void Draw(Canvas& canvas, const Theme&, float) { canvas.Stroke({10, 10, 90, 90}, 0, D2D1::ColorF(1, 0, 0), 2, dashed); }
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Stroke({10, 10, 90, 90}, 0, Color{1, 0, 0, 1}, 2, dashed); }
     } outline;
     const auto drawn = [&] {
         h.Draw(outline);
@@ -3562,7 +3562,7 @@ TEST_CASE("canvas: a path fills its inside, an arc curving the way it was told")
             path.Line({90, 90});
             path.Line({10, 90});
             path.Close();
-            canvas.FillPath(path, D2D1::ColorF(1, 0, 0));
+            canvas.FillPath(path, Color{1, 0, 0, 1});
         }
     } shape;
     h.Draw(shape);
@@ -3588,13 +3588,13 @@ TEST_CASE("canvas: a path is filled only within a box, and cuts what is drawn in
             path.Line({10, 90});
             path.Close();
             const Rect within{0, 50, 100, 70};
-            if (!clip) return canvas.FillPath(path, D2D1::ColorF(1, 0, 0), &within);
+            if (!clip) return canvas.FillPath(path, Color{1, 0, 0, 1}, &within);
             {
                 const auto cut = canvas.ClipPath(path, {10, 10, 90, 90});
-                canvas.Fill({0, 0, 100, 100}, 0, D2D1::ColorF(1, 0, 0));
-                canvas.Text(L"out", t.Font(TypeRole::Body), {92, 5, 100, 25}, D2D1::ColorF(1, 0, 0));
+                canvas.Fill({0, 0, 100, 100}, 0, Color{1, 0, 0, 1});
+                canvas.Text(L"out", t.Font(TypeRole::Body), {92, 5, 100, 25}, Color{1, 0, 0, 1});
             }
-            canvas.Fill({80, 0, 100, 20}, 0, D2D1::ColorF(0, 0, 1));
+            canvas.Fill({80, 0, 100, 20}, 0, Color{0, 0, 1, 1});
         }
     } shape;
     h.Draw(shape);
@@ -3624,7 +3624,7 @@ TEST_CASE("canvas: a path's line is open, with round ends") {
             path.Move({20, 20});
             path.Line({80, 20});
             path.Line({80, 80});
-            canvas.StrokePath(path, D2D1::ColorF(1, 0, 0), 12);
+            canvas.StrokePath(path, Color{1, 0, 0, 1}, 12);
         }
     } bend;
     h.Draw(bend);
@@ -3643,10 +3643,10 @@ TEST_CASE("canvas: a fade takes what is in it as one picture") {
         void Draw(Canvas& canvas, const Theme&, float) {
             {
                 const auto half = canvas.Fade(0.5f);
-                canvas.Fill({0, 0, 60, 60}, 0, D2D1::ColorF(1, 0, 0));
-                canvas.Fill({20, 20, 80, 80}, 0, D2D1::ColorF(0, 0, 1));
+                canvas.Fill({0, 0, 60, 60}, 0, Color{1, 0, 0, 1});
+                canvas.Fill({20, 20, 80, 80}, 0, Color{0, 0, 1, 1});
             }
-            canvas.Fill({90, 90, 100, 100}, 0, D2D1::ColorF(0, 0, 1));
+            canvas.Fill({90, 90, 100, 100}, 0, Color{0, 0, 1, 1});
         }
     } faded;
     h.Draw(faded);
@@ -3669,7 +3669,7 @@ TEST_CASE("canvas: a kept text measures itself, digits of one width, and is cut 
     struct Kept {
         std::unique_ptr<TextLayout> text;
         bool                        cut = true;
-        void Draw(Canvas& canvas, const Theme&, float) { canvas.Text(*text, {10, 10}, D2D1::ColorF(1, 0, 0), cut); }
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Text(*text, {10, 10}, Color{1, 0, 0, 1}, cut); }
     } kept{h.theme.LayOut(L"WWWWWWWWWWWW", L"", 700, 20, TextAlign::Leading)};
     REQUIRE(kept.text);
     const auto drawn = [&](int left, int top, int right, int bottom) {
@@ -3696,7 +3696,7 @@ TEST_CASE("canvas: a gradient runs from its first point to its last, inside roun
     struct Ramp {
         Point to{90, 10};
         void Draw(Canvas& canvas, const Theme&, float) {
-            const GradientStop stops[] = {{0, D2D1::ColorF(1, 0, 0)}, {1, D2D1::ColorF(0, 0, 1)}};
+            const GradientStop stops[] = {{0, Color{1, 0, 0, 1}}, {1, Color{0, 0, 1, 1}}};
             canvas.FillGradient({10, 10, 90, 90}, 20, {10, 10}, to, stops);
         }
     } ramp;
@@ -3718,7 +3718,7 @@ TEST_CASE("canvas: a shadow is blurred again for another colour or device, not f
     struct Caster {
         ShadowCache cache;
         Rect box{30, 30, 60, 60};
-        Color color = D2D1::ColorF(1, 0, 0, 1);
+        Color color{1, 0, 0, 1};
         void Draw(Canvas& canvas, const Theme&, float) { canvas.Shadow(cache, box, 4, 3, 5, color); }
     } caster;
     const int before = ShadowCache::RendersForTest();
@@ -3728,7 +3728,7 @@ TEST_CASE("canvas: a shadow is blurred again for another colour or device, not f
     caster.box = {40, 30, 70, 60};
     h.Draw(caster);
     CHECK(ShadowCache::RendersForTest() == before + 1);
-    caster.color = D2D1::ColorF(0, 0, 1, 1);
+    caster.color = Color{0, 0, 1, 1};
     h.Draw(caster);
     CHECK(h.Pixel(55, 50).b > 0.9f);
     CHECK(ShadowCache::RendersForTest() == before + 2);
@@ -3806,7 +3806,7 @@ TEST_CASE("ui: an icon is as see-through as the colour it is drawn with") {
     struct Icon {
         float alpha;
         void Draw(Canvas& canvas, const Theme& t, float) {
-            DrawIcon(canvas, t, IconType::Kill, 24, 24, 48, D2D1::ColorF(1, 1, 1, alpha));
+            DrawIcon(canvas, t, IconType::Kill, 24, 24, 48, Color{1, 1, 1, alpha});
         }
     };
     // The strongest pixel on the row through the middle, where the ring and its ticks cross.
@@ -3828,7 +3828,7 @@ TEST_CASE("ui: every icon draws") {
     struct Icon {
         IconType type;
         void Draw(Canvas& canvas, const Theme& t, float) {
-            DrawIcon(canvas, t, type, 24, 24, 48, D2D1::ColorF(1, 1, 1));
+            DrawIcon(canvas, t, type, 24, 24, 48, Color{1, 1, 1, 1});
         }
     };
     for (int i = 1; i < static_cast<int>(IconType::Count); ++i) {
@@ -3907,7 +3907,7 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
     REQUIRE(host.GetTheme().InitFonts());
     HomeScreen screen(&host);
     screen.UpdateState(nullptr, nullptr);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     const float plain = screen.Measure(1280, 800, 1.0f, 1000).height;
 
     UpdateView v;
@@ -3920,7 +3920,7 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
     v.notes = {{"0.2.9", long_body}, {"0.2.8", "### Fixed\n- One fix."}};
     screen.SeedUpdateForSnapshot(v);
     CHECK(screen.Measure(1280, 800, 1.0f, 1000).height > plain);  // the plate's room under the tiles
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     DrawProbe probe;
     g_draw_probe = &probe;
@@ -3940,7 +3940,7 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
     CHECK(head->rect.top > screen.HintBarBoundsForTest().bottom);  // under the hint's plate
 
     // Update now opens the notes first; nothing reaches the engine until the sheet's own button.
-    const D2D1_POINT_2F at{(update_now->rect.left + update_now->rect.right) / 2, (update_now->rect.top + update_now->rect.bottom) / 2};
+    const Point at{(update_now->rect.left + update_now->rect.right) / 2, (update_now->rect.top + update_now->rect.bottom) / 2};
     host.sent.clear();
     screen.OnMouseDown(at);
     screen.OnMouseUp(at);
@@ -3955,7 +3955,7 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
 
     // Taller than the window: the notes scroll inside a card that fits it.
     sheet->visible = true;
-    sheet->bounds = D2D1::RectF(0, 0, 1280, 800);
+    sheet->bounds = Rect{0, 0, 1280, 800};
     h.Draw(*sheet);
     CHECK(sheet->MaxScroll() > 0);
     CHECK(sheet->ViewForTest().bottom < 800);
@@ -3999,7 +3999,7 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
         s.Set("target", JsonValue::MakeStr(target));
         s.Set("exclusive_fullscreen", std::move(e));
         screen.UpdateState(&s, nullptr);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     };
     const auto draw = [&] {
         DrawProbe probe;
@@ -4023,7 +4023,7 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
         const auto texts = draw();
         const DrawnText* button = find(texts, L"How to fix");
         if (!button) return nullptr;
-        const D2D1_POINT_2F at{(button->rect.left + button->rect.right) / 2, (button->rect.top + button->rect.bottom) / 2};
+        const Point at{(button->rect.left + button->rect.right) / 2, (button->rect.top + button->rect.bottom) / 2};
         screen.OnMouseDown(at);
         screen.OnMouseUp(at);
         return dynamic_cast<NotesSheet*>(host.sheet.get());
@@ -4045,7 +4045,7 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
 
     // A row too narrow for a long name keeps the message and drops the name.
     status("game", true, false, "user", false, "A Game With A Very Long Name That Goes On And On, Remastered Definitive Anniversary Edition");
-    screen.Layout(D2D1::RectF(0, 0, 900, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 900, 800}, 1.0f);
     CHECK(find(draw(), L"This game can't be recorded in this fullscreen mode"));
     status("game", true, false, "user", false);
 
@@ -4106,7 +4106,7 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
     CHECK(find(texts, L"Ombra 0.2.9 is ready"));
 }
 
-bool Near(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
+bool Near(const Color& a, const Color& b) {
     return std::abs(a.r - b.r) < 0.02f && std::abs(a.g - b.g) < 0.02f && std::abs(a.b - b.b) < 0.02f;
 }
 }  // namespace
@@ -4218,7 +4218,7 @@ TEST_CASE("ui: the brand mark's SVG matches the raster mark, and the committed f
     stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(svg.data()), static_cast<UINT>(svg.size())));
     REQUIRE(stream);
     Microsoft::WRL::ComPtr<ID2D1SvgDocument> doc;
-    REQUIRE(SUCCEEDED(dc5->CreateSvgDocument(stream.Get(), D2D1::SizeF(kSize, kSize), &doc)));
+    REQUIRE(SUCCEEDED(dc5->CreateSvgDocument(stream.Get(), Size{kSize, kSize}, &doc)));
     h.dc->BeginDraw();
     h.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
     dc5->DrawSvgDocument(doc.Get());
@@ -4263,11 +4263,11 @@ TEST_CASE("ui: a scrolled menu's cut row stays inside it, and its text reads as 
     MenuPopup menu;
     for (int i = 0; i < 20; ++i) menu.options.push_back(L"Row " + std::to_wstring(i));
     menu.selected = -1;
-    menu.Place(D2D1::RectF(50, 10, 250, 38), D2D1::RectF(0, 0, 400, 300), h.theme, 1.0f);
+    menu.Place(Rect{50, 10, 250, 38}, Rect{0, 0, 400, 300}, h.theme, 1.0f);
     const float bottom = std::floor(menu.bounds.bottom);
     const UINT x = static_cast<UINT>(menu.bounds.right) - 20;
     h.Draw(menu);
-    const D2D1_COLOR_F plain = h.Pixel(x, static_cast<UINT>(bottom) - 3);  // the padding under the last row
+    const Color plain = h.Pixel(x, static_cast<UINT>(bottom) - 3);  // the padding under the last row
 
     int cut = 0;
     for (int step = 0; step < 12; ++step) {
@@ -4297,7 +4297,7 @@ TEST_CASE("ui: a menu blurs its shadow once per open, and it shows under the men
     MenuPopup menu;
     menu.options = {L"Native", L"1440p", L"1080p", L"720p"};
     menu.selected = 2;
-    menu.Place(D2D1::RectF(100, 100, 300, 128), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.Place(Rect{100, 100, 300, 128}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);
     const int before = MenuPopup::ShadowRendersForTest();
     h.Draw(menu);
     menu.hovered_index = 1;  // a hover's repaint
@@ -4308,7 +4308,7 @@ TEST_CASE("ui: a menu blurs its shadow once per open, and it shows under the men
     CHECK(h.Pixel(x, static_cast<UINT>(menu.bounds.bottom) + 4).a > 0.02f);
     CHECK(h.Pixel(x, static_cast<UINT>(menu.bounds.bottom) + 60).a < 0.01f);
 
-    menu.Place(D2D1::RectF(100, 100, 300, 128), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);  // opened again
+    menu.Place(Rect{100, 100, 300, 128}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);  // opened again
     h.Draw(menu);
     CHECK(MenuPopup::ShadowRendersForTest() == before + 2);
 }
@@ -4338,7 +4338,7 @@ std::vector<MenuItem> ClipMenuForTest() {
             MenuOf(MenuItem::Kind::Separator), MenuAct(L"Delete")};
 }
 
-D2D1_POINT_2F RowCenter(const MenuPopup& m, const wchar_t* label, const Theme& t) {
+Point RowCenter(const MenuPopup& m, const wchar_t* label, const Theme& t) {
     // Rows top to bottom from the padding, by the same heights Place uses.
     const Sizes& z = t.size;
     float y = m.bounds.top + z.space_xs();
@@ -4346,10 +4346,10 @@ D2D1_POINT_2F RowCenter(const MenuPopup& m, const wchar_t* label, const Theme& t
         const float h = r.kind == MenuItem::Kind::Separator ? z.space_sm()
                         : r.kind == MenuItem::Kind::Heading ? z.control_sm() * 0.75f
                                                             : z.control_sm();
-        if (r.label == label) return D2D1::Point2F((m.bounds.left + m.bounds.right) / 2, y + h / 2);
+        if (r.label == label) return Point{(m.bounds.left + m.bounds.right) / 2, y + h / 2};
         y += h;
     }
-    return D2D1::Point2F(-1, -1);
+    return Point{-1, -1};
 }
 
 // The submenu's show delay on a hand-driven clock.
@@ -4366,7 +4366,7 @@ struct MenuClock {
 };
 
 // The pointer resting at `pt` past any show delay.
-void RestAt(MenuPopup& m, D2D1_POINT_2F pt) {
+void RestAt(MenuPopup& m, Point pt) {
     m.OnMouseMove(pt);
     g_menu_now += 5000.0;
     m.OnMouseMove(pt);
@@ -4382,7 +4382,7 @@ TEST_CASE("ui: menu rows: headings, separators and disabled rows are never picke
     menu.items = ClipMenuForTest();
     int picked = -2;
     menu.on_select = [&](int i) { picked = i; };
-    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.Place(Rect{100, 100, 100, 100}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);
     menu.OnKeyDown(VK_DOWN);
     CHECK(menu.hovered_index == 0);
     menu.OnKeyDown(VK_DOWN);  // past Copy (off) and the line
@@ -4406,7 +4406,7 @@ TEST_CASE("ui: a submenu opens from the keyboard, picks through on_select_child,
     int picked = -2, row = -1, child = -1;
     menu.on_select = [&](int i) { picked = i; };
     menu.on_select_child = [&](int r, int c) { row = r; child = c; };
-    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.Place(Rect{100, 100, 100, 100}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);
     menu.OnKeyDown(VK_DOWN);
     menu.OnKeyDown(VK_DOWN);
     REQUIRE(menu.hovered_index == 3);
@@ -4445,13 +4445,13 @@ TEST_CASE("ui: a submenu follows the pointer, takes a click, and flips left at t
     int picked = -2, child = -1;
     menu.on_select = [&](int i) { picked = i; };
     menu.on_select_child = [&](int, int c) { child = c; };
-    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.Place(Rect{100, 100, 100, 100}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);
     RestAt(menu, RowCenter(menu, L"Add-ons", h.theme));
     REQUIRE(menu.Submenu() != nullptr);
     const MenuPopup* sub = menu.Submenu();
     CHECK(sub->bounds.top < RowCenter(menu, L"Add-ons", h.theme).y);
-    const D2D1_POINT_2F gif = RowCenter(*sub, L"Make a GIF", h.theme);
-    RestAt(menu, D2D1::Point2F(menu.bounds.right + 2, 50));  // outside both: it stays
+    const Point gif = RowCenter(*sub, L"Make a GIF", h.theme);
+    RestAt(menu, Point{menu.bounds.right + 2, 50});  // outside both: it stays
     CHECK(menu.Submenu() != nullptr);
     RestAt(menu, gif);
     CHECK(sub->hovered_index == 4);
@@ -4462,7 +4462,7 @@ TEST_CASE("ui: a submenu follows the pointer, takes a click, and flips left at t
     REQUIRE(menu.Submenu() != nullptr);
     sub = menu.Submenu();
     RestAt(menu, gif);
-    menu.OnMouseMove(D2D1::Point2F(menu.bounds.left + 1, menu.bounds.top + 1));  // back over this menu's padding
+    menu.OnMouseMove(Point{menu.bounds.left + 1, menu.bounds.top + 1});  // back over this menu's padding
     menu.OnKeyDown(VK_UP);  // keys followed the pointer back
     CHECK(menu.Submenu() == nullptr);
     CHECK(menu.hovered_index == 5);  // Up from no row: the last
@@ -4478,7 +4478,7 @@ TEST_CASE("ui: a submenu follows the pointer, takes a click, and flips left at t
 
     MenuPopup edge;  // no room on the right: the submenu opens on the left
     edge.items = ClipMenuForTest();
-    edge.Place(D2D1::RectF(880, 100, 880, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    edge.Place(Rect{880, 100, 880, 100}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);
     edge.OpenSubmenu(3, true);
     REQUIRE(edge.Submenu() != nullptr);
     CHECK(edge.Submenu()->bounds.right == doctest::Approx(edge.bounds.left));
@@ -4493,7 +4493,7 @@ TEST_CASE("ui: a submenu waits for the menu show delay, with Animation effects o
     if (delay == 0) { MESSAGE("the menu show delay is 0 here: nothing to wait for"); return; }
     MenuPopup menu;
     menu.items = ClipMenuForTest();
-    menu.Place(D2D1::RectF(100, 100, 100, 100), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    menu.Place(Rect{100, 100, 100, 100}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);
     menu.OnMouseMove(RowCenter(menu, L"Add-ons", h.theme));
     CHECK(menu.Submenu() == nullptr);
     h.Draw(menu);
@@ -4506,7 +4506,7 @@ TEST_CASE("ui: a submenu waits for the menu show delay, with Animation effects o
     menu.OnMouseMove(RowCenter(menu, L"Delete", h.theme));
     CHECK(menu.Submenu() != nullptr);
     g_menu_now += delay / 2.0;
-    menu.OnMouseMove(D2D1::Point2F(menu.Submenu()->bounds.left + 10, menu.Submenu()->bounds.bottom - 10));
+    menu.OnMouseMove(Point{menu.Submenu()->bounds.left + 10, menu.Submenu()->bounds.bottom - 10});
     g_menu_now += delay + 1;
     h.Draw(menu);
     CHECK(menu.Submenu() != nullptr);
@@ -4530,13 +4530,13 @@ TEST_CASE("ui: each rail position puts the page somewhere different") {
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
 
-    std::vector<D2D1_RECT_F> cards;
+    std::vector<Rect> cards;
     size_t rebuilds_before = 0;
     for (const RailPosition pos : {RailPosition::Left, RailPosition::Right,
                                    RailPosition::Top, RailPosition::Bottom}) {
         host.GetTheme().rail_position = pos;
         rebuilds_before = screen.RebuildCountForTest();
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         CHECK(screen.RebuildCountForTest() > rebuilds_before);  // not short-circuited
         cards.push_back(screen.ViewBoundsForTest());
     }
@@ -4597,12 +4597,12 @@ TEST_CASE("ui: Appearance shows a setting's dependents only while they apply") {
     config.Set("ui.panel_position", JsonValue::MakeStr("center"));
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAppearance);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(screen.ControlForTest("ui.theme"));
     CHECK(screen.ControlForTest("ui.accent"));
 
     screen.SetActiveSubTab(kLayout);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(PageCard(screen, L"Panel"));
     CHECK(screen.ControlForTest("ui.screen_frame"));         // the frame card's header switch
     CHECK_FALSE(screen.ControlForTest("ui.screen_frame_radius"));
@@ -4615,7 +4615,7 @@ TEST_CASE("ui: Appearance shows a setting's dependents only while they apply") {
     }
 
     screen.SetActiveSubTab(kNotifications);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     for (const char* key : {"ui.toast_on_save", "ui.toast_on_record", "ui.toast_on_screenshot", "ui.toast_on_bookmark",
                             "ui.toast_on_buffer_toggle", "ui.toast_on_problem", "ui.toast_sound_on_save",
                             "ui.toast_sound_on_record", "ui.toast_sound_on_screenshot", "ui.toast_sound_on_bookmark",
@@ -4865,7 +4865,7 @@ TEST_CASE("ui: Appearance's Layout tab fits without scrolling with everything ex
         for (const float s : {1.0f, 1.5f}) {
             CAPTURE(tab);
             CAPTURE(s);
-            screen.Layout(D2D1::RectF(0, 0, 780.0f * s, 560.0f * s), s);
+            screen.Layout(Rect{0, 0, 780.0f * s, 560.0f * s}, s);
             CHECK(screen.MaxScrollForTest() <= 0.0f);
         }
     }
@@ -4879,7 +4879,7 @@ TEST_CASE("ui: Appearance's Layout tab fits without scrolling with everything ex
     dense.ApplySettingChangeForTest("ui.card_borders", JsonValue::MakeBool(false));
     for (const float s : {1.0f, 1.5f}) {
         CAPTURE(s);
-        dense.Layout(D2D1::RectF(0, 0, 780.0f * s, 560.0f * s), s);
+        dense.Layout(Rect{0, 0, 780.0f * s, 560.0f * s}, s);
         REQUIRE(dense.ControlForTest("ui.density"));
     }
     // Look's widest Theme row: your own theme chosen (four chips, then All themes), the near-red
@@ -4894,7 +4894,7 @@ TEST_CASE("ui: Appearance's Layout tab fits without scrolling with everything ex
     own.ApplySettingChangeForTest("ui.card_borders", JsonValue::MakeBool(false));
     for (const float s : {1.0f, 1.5f}) {
         CAPTURE(s);
-        own.Layout(D2D1::RectF(0, 0, 780.0f * s, 560.0f * s), s);
+        own.Layout(Rect{0, 0, 780.0f * s, 560.0f * s}, s);
         auto chips = std::dynamic_pointer_cast<ThemePickerControl>(own.ControlForTest("ui.theme"));
         REQUIRE(chips);
         CHECK(chips->compact);
@@ -4914,7 +4914,7 @@ TEST_CASE("ui: your themes are made, renamed and deleted as staged edits") {
     screen.SetActiveRail(kRailAppearance);
     screen.SetActiveSubTab(kLook);
     screen.OpenThemeGalleryForTest(true);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK_FALSE(screen.ControlForTest("ui.themes"));  // a preset: no colours to change
 
     screen.NewUserThemeForTest();
@@ -4983,7 +4983,7 @@ TEST_CASE("ui: every Appearance and Notifications setting has a control on one o
         } else {
             screen.SetActiveSubTab(tab);
         }
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         for (const auto& spec : specs)
             if (screen.ControlForTest(spec.key)) found.insert(spec.key);
     }
@@ -5025,36 +5025,36 @@ TEST_CASE("ui: the cursor is a hand over controls and an arrow elsewhere") {
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAppearance);
     screen.SetActiveSubTab(2);  // Notifications
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     auto card = PageCard(screen, L"Notifications");
     auto sw = screen.ControlForTest("ui.toast_enabled");
     REQUIRE(card);
     REQUIRE(sw);
-    const D2D1_RECT_F hc = sw->bounds;
-    auto mid = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f); };
+    const Rect hc = sw->bounds;
+    auto mid = [](const Rect& r) { return Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f}; };
     CHECK(screen.CursorAt(mid(hc)) == CursorKind::Hand);                                   // the on/off switch
-    CHECK(screen.CursorAt(D2D1::Point2F(card->bounds.left + 20, card->bounds.top + 20)) == CursorKind::Arrow);  // card title
-    CHECK(screen.CursorAt(D2D1::Point2F(5, 790)) == CursorKind::Arrow);
+    CHECK(screen.CursorAt(Point{card->bounds.left + 20, card->bounds.top + 20}) == CursorKind::Arrow);  // card title
+    CHECK(screen.CursorAt(Point{5, 790}) == CursorKind::Arrow);
 
     // Scrolled: the same control is now higher on screen by the scroll amount. A short viewport,
     // since Appearance doesn't scroll at full height.
-    screen.Layout(D2D1::RectF(0, 0, 1280, 450), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 450}, 1.0f);
     const float sy = 40.0f;
     REQUIRE(screen.MaxScrollForTest() >= sy);
     sw = screen.ControlForTest("ui.toast_attach");  // lower down: still in view once scrolled
     REQUIRE(sw);
-    const D2D1_RECT_F hs = sw->bounds;
+    const Rect hs = sw->bounds;
     REQUIRE(hs.top - sy > 0.0f);
     REQUIRE(hs.bottom - sy < 450.0f - 60.0f);  // above the Save bar's room
     screen.ScrollForTest(sy);
-    CHECK(screen.CursorAt(D2D1::Point2F(mid(hs).x, mid(hs).y - sy)) == CursorKind::Hand);
+    CHECK(screen.CursorAt(Point{mid(hs).x, mid(hs).y - sy}) == CursorKind::Hand);
 }
 
 TEST_CASE("ui: the panel position picker maps edges and middle to their options") {
     PanelPositionControl picker;
     picker.options = {L"center", L"top", L"bottom", L"left", L"right"};
-    picker.bounds = D2D1::RectF(0, 0, 160, 90);  // exactly 16:9
-    auto at = [&](float x, float y) { return picker.ZoneAt(D2D1::Point2F(x, y)); };
+    picker.bounds = Rect{0, 0, 160, 90};  // exactly 16:9
+    auto at = [&](float x, float y) { return picker.ZoneAt(Point{x, y}); };
     CHECK(at(80, 45) == 0);
     CHECK(at(80, 5) == 1);
     CHECK(at(80, 85) == 2);
@@ -5063,7 +5063,7 @@ TEST_CASE("ui: the panel position picker maps edges and middle to their options"
     CHECK(at(200, 45) == -1);
     int picked = -1;
     picker.on_change = [&](int i) { picked = i; };
-    CHECK(picker.OnMouseDown(D2D1::Point2F(80, 85)));
+    CHECK(picker.OnMouseDown(Point{80, 85}));
     CHECK(picked == 2);
     CHECK(picker.selected == 2);
 }
@@ -5076,7 +5076,7 @@ TEST_CASE("ui: Replay length names its lengths without changing the committed va
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto replay = ContainerTitled(screen, L"Replay");
     REQUIRE(replay);
@@ -5105,7 +5105,7 @@ TEST_CASE("ui: Replay length's Custom steps a length of its own") {
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto menu = [&] { return std::dynamic_pointer_cast<SelectControl>(screen.ControlForTest("buffer.seconds")); };
     auto custom = [&] { return std::dynamic_pointer_cast<StepperControl>(screen.ControlForTest("buffer.seconds.custom")); };
@@ -5152,8 +5152,8 @@ TEST_CASE("ui: Replay length's Custom steps a length of its own") {
 
 namespace {
 void PressAt(SettingsScreen& screen, const Widget& w) {
-    const D2D1_POINT_2F pt = D2D1::Point2F((w.bounds.left + w.bounds.right) * 0.5f,
-                                           (w.bounds.top + w.bounds.bottom) * 0.5f - screen.ScrollYForTest());
+    const Point pt{(w.bounds.left + w.bounds.right) * 0.5f,
+                   (w.bounds.top + w.bounds.bottom) * 0.5f - screen.ScrollYForTest()};
     screen.OnMouseDown(pt);
     screen.OnMouseUp(pt);
 }
@@ -5230,7 +5230,7 @@ TEST_CASE("ui: arrows pick an accent, and the custom swatch waits for Enter") {
     colors.selected = 1;
     colors.focused = true;
     colors.on_change = [&](int) { ++changed; };
-    colors.on_edit_custom = [&](const D2D1_RECT_F&) { ++edited; };
+    colors.on_edit_custom = [&](const Rect&) { ++edited; };
     CHECK(colors.OnKeyDown(VK_RIGHT));
     CHECK(colors.selected == 2);
     CHECK(colors.OnKeyDown(VK_RIGHT));
@@ -5257,7 +5257,7 @@ TEST_CASE("ui: arrows walk the theme tiles, and New waits for Enter") {
     const Theme theme;
     ctx.theme = &theme;
     const float h = themes.Measure(LayoutConstraints::Available(500), ctx).height;
-    themes.Arrange(D2D1::RectF(0, 0, 500, h), ctx);
+    themes.Arrange(Rect{0, 0, 500, h}, ctx);
     CHECK_FALSE(themes.OnKeyDown(VK_LEFT));
     CHECK_FALSE(themes.OnKeyDown(VK_UP));
     CHECK(themes.OnKeyDown(VK_DOWN));  // the tile under the first, so not its neighbour
@@ -5300,7 +5300,7 @@ TEST_CASE("ui: the sent list's lines take keys and clicks, its buttons after the
     LayoutContext ctx;
     const Theme theme;
     ctx.theme = &theme;
-    list.Arrange(D2D1::RectF(0, 0, 800, 600), ctx);
+    list.Arrange(Rect{0, 0, 800, 600}, ctx);
     std::vector<Widget*> kids;
     list.AppendChildren(kids);
     REQUIRE(kids.size() == 6);
@@ -5310,16 +5310,16 @@ TEST_CASE("ui: the sent list's lines take keys and clicks, its buttons after the
     CHECK(kids[4] == list.notepad.get());
     kids[5]->focused = true;
     CHECK(list.OnKeyDown(VK_RETURN));
-    const D2D1_RECT_F r = list.RowRect(0);
-    CHECK(list.OnMouseDown(D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2)));
+    const Rect r = list.RowRect(0);
+    CHECK(list.OnMouseDown(Point{(r.left + r.right) / 2, (r.top + r.bottom) / 2}));
     CHECK(toggled == std::vector<int>{2, 0});
     CHECK(kids[1]->focused);
     CHECK_FALSE(kids[5]->focused);
     bool row_had_keys = true;  // Copy rebuilds the page, which hands the focus on to the row that has it
     list.copy->on_click = [&] { row_had_keys = kids[1]->focused; };
-    const D2D1_RECT_F c = list.copy->bounds;
-    CHECK(list.OnMouseDown(D2D1::Point2F((c.left + c.right) / 2, (c.top + c.bottom) / 2)));
-    list.OnMouseUp(D2D1::Point2F((c.left + c.right) / 2, (c.top + c.bottom) / 2));
+    const Rect c = list.copy->bounds;
+    CHECK(list.OnMouseDown(Point{(c.left + c.right) / 2, (c.top + c.bottom) / 2}));
+    list.OnMouseUp(Point{(c.left + c.right) / 2, (c.top + c.bottom) / 2});
     CHECK_FALSE(row_had_keys);
 }
 
@@ -5374,7 +5374,7 @@ TEST_CASE("ui: every stop on every Settings page has an id of its own") {
     screen.InitSchema(RealSpecs(), &config);
     std::set<std::string> problems;
     const auto check = [&](const std::string& where) {
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         std::map<std::string, int> seen;
         for (Control* c : screen.KeyStopsForTest()) {
             std::string what = where + ": " + typeid(*c).name();
@@ -5388,7 +5388,7 @@ TEST_CASE("ui: every stop on every Settings page has an id of its own") {
     screen.SeedAddonsForSnapshot();
     for (int rail = kRailCapture; rail <= kRailAddons; ++rail) {
         screen.SetActiveRail(rail);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         const auto* tabs = screen.SubTabBarForTest();
         const int n = tabs ? static_cast<int>(tabs->tabs.size()) : 1;
         for (int sub = 0; sub < n; ++sub) {
@@ -5451,7 +5451,7 @@ TEST_CASE("ui: every stop on every Settings page has an id of its own") {
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(1);
     screen.ReloadSentRecords();
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     for (Control* c : screen.KeyStopsForTest())
         if (c->id.starts_with("sent:")) {
             c->focused = true;
@@ -5474,7 +5474,7 @@ TEST_CASE("ui: Tab goes round every stop of a Settings page and Shift+Tab back, 
     config.Set("ui.themes", ombra::SerializeUserThemes({{"user1", "Mine", ombra::kUiPalettes[0].colors}}));
     config.Set("ui.theme", JsonValue::MakeStr("user1"));
     screen.InitSchema(RealSpecs(), &config);
-    const auto layout = [&] { screen.Layout(D2D1::RectF(0, 0, 1100, 460), 1.0f); };
+    const auto layout = [&] { screen.Layout(Rect{0, 0, 1100, 460}, 1.0f); };
     std::set<std::string> problems;
     const auto round = [&](const std::string& where) {
         layout();
@@ -5513,12 +5513,12 @@ TEST_CASE("ui: Tab goes round every stop of a Settings page and Shift+Tab back, 
                 w->AppendChildren(open);
             }
             if (!in_page) return;
-            const D2D1_RECT_F view = screen.PageViewForTest(), r = on->FocusRect();
+            const Rect view = screen.PageViewForTest(), r = on->FocusRect();
             const float y = screen.PageScrollForTest();
             const bool top_in = r.top - y >= view.top - 0.5f && r.top - y < view.bottom;
             const bool fits = r.bottom - r.top <= view.bottom - view.top;
             if (!top_in || (fits && r.bottom - y > view.bottom + 0.5f)) problems.insert(where + ": out of view: " + want);
-            const D2D1_RECT_F clip = screen.ScrollAreaForTest().ClipRect(host.GetTheme(), 1.0f);
+            const Rect clip = screen.ScrollAreaForTest().ClipRect(host.GetTheme(), 1.0f);
             const float room = host.GetTheme().size.focus_room() - 0.01f;
             if (r.left - room < clip.left || r.right + room > clip.right || r.top - y - room < clip.top ||
                 (fits && r.bottom - y + room > clip.bottom))
@@ -5556,7 +5556,7 @@ TEST_CASE("ui: the keys stay where they were when Settings changes under them") 
     SettingsScreen screen(&host);
     auto config = DefaultConfigJson();
     screen.InitSchema(RealSpecs(), &config);
-    const auto layout = [&] { screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f); };
+    const auto layout = [&] { screen.Layout(Rect{0, 0, 1280, 800}, 1.0f); };
     const auto key = [&](UINT vk) {
         const bool took = screen.OnKeyDown(vk);
         layout();
@@ -5672,7 +5672,7 @@ TEST_CASE("ui: the keys stay where they were when Settings changes under them") 
     SUBCASE("a control scrolled away is back in view before its menu opens") {
         screen.SetActiveRail(kRailAppearance);
         screen.SetActiveSubTab(kLook);
-        screen.Layout(D2D1::RectF(0, 0, 1100, 300), 1.0f);
+        screen.Layout(Rect{0, 0, 1100, 300}, 1.0f);
         for (Control* c : screen.KeyStopsForTest())
             if (c->id == "ui.language") c->focused = true;
         REQUIRE(on() == "ui.language;");
@@ -5684,8 +5684,8 @@ TEST_CASE("ui: the keys stay where they were when Settings changes under them") 
     }
     SUBCASE("a click takes them from the rail, and a reopen from everything") {
         key(VK_TAB);
-        const D2D1_RECT_F v = screen.PageViewForTest();
-        screen.OnMouseDown(D2D1::Point2F(v.left + 1, v.bottom - 1));
+        const Rect v = screen.PageViewForTest();
+        screen.OnMouseDown(Point{v.left + 1, v.bottom - 1});
         CHECK(on() == "");
         key(VK_TAB);
         CHECK(on() == "rail;");
@@ -5712,7 +5712,7 @@ TEST_CASE("ui: a settings control keeps the keyboard focus across the rebuild it
     sources.arr.push_back(desktop);
     config.Set("audio.sources", sources);
     screen.InitSchema(RealSpecs(), &config);
-    const auto layout = [&] { screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f); };  // every frame does
+    const auto layout = [&] { screen.Layout(Rect{0, 0, 1280, 800}, 1.0f); };  // every frame does
     const auto key = [&](UINT vk) {
         const bool took = screen.OnKeyDown(vk);
         layout();
@@ -5822,7 +5822,7 @@ TEST_CASE("ui: a settings control keeps the keyboard focus across the rebuild it
         CHECK_FALSE(key(VK_RETURN));
         CHECK(screen.StagedValueForTest("ui.toast_enabled"));
         bar.discard.focused = true;
-        screen.OnMouseDown(D2D1::Point2F(1, 1));  // off the bar
+        screen.OnMouseDown(Point{1, 1});  // off the bar
         CHECK_FALSE(bar.discard.focused);
     }
     SUBCASE("a click off the page takes the keys from a shortcut row") {
@@ -5830,7 +5830,7 @@ TEST_CASE("ui: a settings control keeps the keyboard focus across the rebuild it
         auto row = screen.ShortcutRowForTest("hotkeys.save_replay").capture;
         REQUIRE(row);
         row->focused = true;
-        screen.OnMouseDown(D2D1::Point2F(1, 1));
+        screen.OnMouseDown(Point{1, 1});
         CHECK(FocusedIn(screen).empty());
         CHECK_FALSE(key(VK_RETURN));
         CHECK_FALSE(screen.IsRecordingShortcut());
@@ -5870,9 +5870,9 @@ TEST_CASE("ui: a settings control keeps the keyboard focus across the rebuild it
         screen.ApplySettingChangeForTest("ui.toast_time_bar", JsonValue::MakeBool(false));  // the Save bar shows
         layout();
         REQUIRE(FocusedIn(screen).size() == 1);
-        const D2D1_RECT_F b = screen.SettingsBarForTest().discard.bounds;
+        const Rect b = screen.SettingsBarForTest().discard.bounds;
         REQUIRE(b.right > b.left);
-        const D2D1_POINT_2F discard = D2D1::Point2F((b.left + b.right) * 0.5f, (b.top + b.bottom) * 0.5f);
+        const Point discard{(b.left + b.right) * 0.5f, (b.top + b.bottom) * 0.5f};
         CHECK(screen.OnMouseDown(discard));
         screen.OnMouseUp(discard);
         layout();
@@ -5936,7 +5936,7 @@ TEST_CASE("ui: a choice shows a current value that isn't one of its presets") {
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     // Replay length has a Custom of its own: the menu says Custom and the stepper holds the length.
     auto menu = std::dynamic_pointer_cast<SelectControl>(screen.ControlForTest("buffer.seconds"));
@@ -5969,7 +5969,7 @@ void OpenOutputPage(SettingsScreen& screen, JsonValue& config, const char* filen
     screen.InitSchema(RealSpecs(), &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(1);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 }
 
 TEST_CASE("ui: the file name stages as typed; refused characters, Enter and Esc") {
@@ -6108,7 +6108,7 @@ TEST_CASE("ui: every Custom setting has a control on some Settings page") {
         const int subtabs = screen.SubTabBarForTest() ? static_cast<int>(screen.SubTabBarForTest()->tabs.size()) : 0;
         for (int sub = 0; sub < (std::max)(1, subtabs); ++sub) {
             if (subtabs) screen.SetActiveSubTab(sub);
-            screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+            screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
             std::set<const Widget*> on_page;
             for (const auto& w : screen.PageChildrenForTest()) walk(w, on_page);
             for (const auto& spec : specs) {
@@ -6159,7 +6159,7 @@ TEST_CASE("ui: the approved removals render nowhere, and duplicates render once"
         const int subtabs = screen.SubTabBarForTest() ? static_cast<int>(screen.SubTabBarForTest()->tabs.size()) : 0;
         for (int sub = 0; sub < (std::max)(1, subtabs); ++sub) {
             if (subtabs) screen.SetActiveSubTab(sub);
-            screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+            screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
             for (const auto& w : screen.PageChildrenForTest()) walk(w);
         }
     }
@@ -6181,7 +6181,7 @@ TEST_CASE("ui: Video's Change GPU button opens Advanced > Encoder after the clic
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 1400), 1.0f);  // tall enough that nothing scrolls
+    screen.Layout(Rect{0, 0, 1280, 1400}, 1.0f);  // tall enough that nothing scrolls
 
     auto video = ContainerTitled(screen, L"Video");
     REQUIRE(video);
@@ -6190,8 +6190,8 @@ TEST_CASE("ui: Video's Change GPU button opens Advanced > Encoder after the clic
     REQUIRE(gpu->controls.size() == 1);
     auto change = std::dynamic_pointer_cast<ButtonControl>(gpu->controls[0]);
     REQUIRE(change);
-    const D2D1_RECT_F b = change->bounds;
-    const D2D1_POINT_2F at = D2D1::Point2F((b.left + b.right) * 0.5f, (b.top + b.bottom) * 0.5f - screen.ScrollYForTest());
+    const Rect b = change->bounds;
+    const Point at{(b.left + b.right) * 0.5f, (b.top + b.bottom) * 0.5f - screen.ScrollYForTest()};
     REQUIRE(screen.OnMouseDown(at));
     screen.OnMouseUp(at);
     CHECK(screen.RailForTest().selected == kRailAdvanced);
@@ -6211,7 +6211,7 @@ TEST_CASE("ui: Video rows show what each choice records; Custom adds a bitrate s
     screen.SeedDisplayFpsForSnapshot(144);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto video = ContainerTitled(screen, L"Video");
     REQUIRE(video);
@@ -6257,12 +6257,12 @@ TEST_CASE("ui: a Select opens its menu through the host, and a pick stages throu
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 1400), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 1400}, 1.0f);
 
     auto res = std::dynamic_pointer_cast<SelectControl>(screen.ControlForTest("capture.resolution"));
     REQUIRE(res);
-    const D2D1_RECT_F b = res->bounds;
-    const D2D1_POINT_2F at = D2D1::Point2F((b.left + b.right) * 0.5f, (b.top + b.bottom) * 0.5f - screen.ScrollYForTest());
+    const Rect b = res->bounds;
+    const Point at{(b.left + b.right) * 0.5f, (b.top + b.bottom) * 0.5f - screen.ScrollYForTest()};
     REQUIRE(screen.OnMouseDown(at));
     screen.OnMouseUp(at);
     CHECK(res->open);
@@ -6289,8 +6289,8 @@ namespace {
 ColorEditorPopup* OpenAccentEditorForTest(SettingsScreen& screen, FakeScreenHost& host) {
     auto cp = std::dynamic_pointer_cast<ColorPickerControl>(screen.ControlForTest("ui.accent"));
     REQUIRE(cp);
-    const D2D1_RECT_F r = cp->CustomSwatchRect();
-    const D2D1_POINT_2F at = D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f - screen.ScrollYForTest());
+    const Rect r = cp->CustomSwatchRect();
+    const Point at{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f - screen.ScrollYForTest()};
     REQUIRE(screen.OnMouseDown(at));
     screen.OnMouseUp(at);
     REQUIRE(host.popup);
@@ -6314,18 +6314,18 @@ TEST_CASE("ui: the accent editor previews a drag, stages once on release, and Es
     const auto config = DefaultConfigJson();  // theme
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAppearance);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     ColorEditorPopup* editor = OpenAccentEditorForTest(screen, host);
     CHECK(StagedAccent(screen) == "#f97316");  // opening it chooses your own colour, as any swatch click does
-    CHECK(editor->Color() == 0xf97316);
+    CHECK(editor->Picked() == 0xf97316);
 
     // Into the square (it starts at the popup's padded top left), then along it.
-    const D2D1_RECT_F b = editor->bounds;
-    const D2D1_POINT_2F from = D2D1::Point2F(b.left + 40, b.top + 40), to = D2D1::Point2F(b.left + 120, b.top + 60);
+    const Rect b = editor->bounds;
+    const Point from{b.left + 40, b.top + 40}, to = Point{b.left + 120, b.top + 60};
     REQUIRE(editor->OnMouseDown(from));
     editor->OnMouseMove(to);
-    const uint32_t dragged = editor->Color();
+    const uint32_t dragged = editor->Picked();
     CHECK(dragged != 0xf97316);
     CHECK(host.theme.accent_id == AccentId::Custom);
     CHECK(host.theme.accent_rgb == dragged);              // the page repaints with it...
@@ -6364,7 +6364,7 @@ TEST_CASE("ui: the accent row leads with the theme's own swatch, chosen by defau
     screen.InitSchema(specs, &config);
     host.theme.ApplyThemeKey("mocha");
     screen.SetActiveRail(kRailAppearance);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     auto cp = std::dynamic_pointer_cast<ColorPickerControl>(screen.ControlForTest("ui.accent"));
     REQUIRE(cp);
     REQUIRE(cp->presets.size() == static_cast<size_t>(kAccentSwatchCount));
@@ -6391,7 +6391,7 @@ TEST_CASE("ui: an accent near the error red makes room for its note") {
     screen.InitSchema(specs, &config);
     host.theme.ApplyAccentKey("#830000");
     screen.SetActiveRail(kRailAppearance);
-    screen.Layout(D2D1::RectF(0, 0, 780, 560), 1.0f);
+    screen.Layout(Rect{0, 0, 780, 560}, 1.0f);
     auto cp = std::dynamic_pointer_cast<ColorPickerControl>(screen.ControlForTest("ui.accent"));
     auto corners = screen.ControlForTest("ui.corners");
     REQUIRE(cp);
@@ -6416,17 +6416,17 @@ TEST_CASE("ui: a chosen custom accent reopens its editor, and a click outside ke
     config.Set("ui.accent", JsonValue::MakeStr("#3366ff"));
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAppearance);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto cp = std::dynamic_pointer_cast<ColorPickerControl>(screen.ControlForTest("ui.accent"));
     REQUIRE(cp);
     CHECK(cp->selected == static_cast<int>(cp->presets.size()));
     ColorEditorPopup* editor = OpenAccentEditorForTest(screen, host);
-    CHECK(editor->Color() == 0x3366ff);
+    CHECK(editor->Picked() == 0x3366ff);
     CHECK_FALSE(screen.StagedValueForTest("ui.accent"));  // already chosen: opening stages nothing
 
     for (wchar_t ch : std::wstring(L"#00aa55")) editor->OnChar(ch);
-    editor->OnMouseDown(D2D1::Point2F(editor->bounds.right + 50, editor->bounds.bottom + 50));
+    editor->OnMouseDown(Point{editor->bounds.right + 50, editor->bounds.bottom + 50});
     CHECK(editor->Closed());
     CHECK(StagedAccent(screen) == "#00aa55");
 }
@@ -6436,7 +6436,7 @@ TEST_CASE("ui: the colour editor blurs its shadow once per open and draws the pi
     REQUIRE(h.ok);
     ColorEditorPopup editor;
     editor.SetColor(0x1e3a8a);  // deep navy: on dark, the fill has to move lighter
-    editor.Place(D2D1::RectF(400, 100, 424, 124), D2D1::RectF(0, 0, 1000, 700), h.theme, 1.0f);
+    editor.Place(Rect{400, 100, 424, 124}, Rect{0, 0, 1000, 700}, h.theme, 1.0f);
     CHECK(editor.bounds.right == doctest::Approx(424));  // right edges aligned with the swatch
     CHECK(editor.bounds.top > 124);
     const int before = Popup::ShadowRendersForTest();
@@ -6457,7 +6457,7 @@ TEST_CASE("ui: Match display names the rate it records at, and nothing before it
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailReplay);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto fps = std::dynamic_pointer_cast<SelectControl>(screen.ControlForTest("capture.framerate"));
     REQUIRE(fps);
@@ -6481,7 +6481,7 @@ TEST_CASE("ui: rate control steps max bitrate under VBR, CQ under constant quali
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(0);  // Encoder
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto rc_row = [&] {
         auto card = ContainerTitled(screen, L"Encoding");
@@ -6524,7 +6524,7 @@ TEST_CASE("ui: the Recording GPU card stages encode.adapter; no B-frames or look
     screen.SeedRecordingGpusForSnapshot();  // RTX (recording, display) + 780M
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(0);  // Encoder
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto tiles = CardTiles(ContainerTitled(screen, L"Recording GPU"));
     REQUIRE(tiles.size() == 4);
@@ -6573,7 +6573,7 @@ TEST_CASE("ui: a CPU fallback states itself on the Auto and CPU tiles without wa
     screen.SeedRecordingGpusForSnapshot(/*cpu_fallback=*/true);
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto card = ContainerTitled(screen, L"Recording GPU");
     REQUIRE(card);
@@ -6603,7 +6603,7 @@ TEST_CASE("ui: an NVIDIA driver too old dims its tile and names the cause") {
                                         SettingsScreen::SnapshotNvidiaDriver::TooOld);
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto card = ContainerTitled(screen, L"Recording GPU");
     REQUIRE(card);
@@ -6628,7 +6628,7 @@ TEST_CASE("ui: a GPU without an encoder says a driver update won't help") {
                                         SettingsScreen::SnapshotNvidiaDriver::NoEncoder);
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto card = ContainerTitled(screen, L"Recording GPU");
     REQUIRE(card);
@@ -6650,7 +6650,7 @@ TEST_CASE("ui: a driver too old for AV1 says the driver, not the GPU, lacks it")
     screen.SeedRecordingGpusForSnapshot(false, false, false, SettingsScreen::SnapshotNvidiaDriver::NoAv1);
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(0);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto card = ContainerTitled(screen, L"Recording GPU");
     REQUIRE(card);
@@ -6677,7 +6677,7 @@ struct HotkeysPage {
         const auto config = DefaultConfigJson();
         screen.InitSchema(specs, &config);
         screen.SetActiveRail(kRailShortcuts);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     }
     ~HotkeysPage() { g_test_mods = 0; }
 };
@@ -6747,7 +6747,7 @@ TEST_CASE("ui: recording a shortcut suspends the engine's hotkeys, refuses bad c
 TEST_CASE("ui: a shortcut another action already uses is refused against the staged values") {
     HotkeysPage p;
     p.screen.ApplySettingChangeForTest("hotkeys.screenshot", ombra::JsonValue::MakeStr("F14"));
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     auto row = p.screen.ShortcutRowForTest("hotkeys.save_replay").capture;
     REQUIRE(row);
     row->BeginRecording();
@@ -6776,7 +6776,7 @@ TEST_CASE("ui: Backspace while recording takes any shortcut away") {
         const auto* staged = p.screen.StagedValueForTest(key);
         REQUIRE(staged);
         CHECK(staged->str.empty());
-        p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         const auto v = p.screen.ShortcutRowForTest(key);
         CHECK(v.capture->spec.empty());
         CHECK(v.reset->visible);  // back to the default
@@ -6787,12 +6787,12 @@ TEST_CASE("ui: reset to a default another action took records with the reason, i
     HotkeysPage p;
     p.screen.ApplySettingChangeForTest("hotkeys.save_replay", ombra::JsonValue::MakeStr("F13"));
     p.screen.ApplySettingChangeForTest("hotkeys.screenshot", ombra::JsonValue::MakeStr("Alt+F10"));
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     auto v = p.screen.ShortcutRowForTest("hotkeys.save_replay");
     REQUIRE(v.reset);
     REQUIRE(v.reset->visible);
-    const D2D1_RECT_F& r = v.reset->bounds;
-    p.screen.OnMouseDown(D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f));
+    const Rect& r = v.reset->bounds;
+    p.screen.OnMouseDown(Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f});
     CHECK(p.screen.IsRecordingShortcut());
     CHECK(v.capture->Refusal().find(L"Screenshot") != std::wstring::npos);
     CHECK(v.row->help == v.capture->Refusal());
@@ -6818,7 +6818,7 @@ TEST_CASE("ui: with every shortcut off, Settings doesn't claim they work and say
     HotkeysPage p;
     const auto method_note = [&](const char* status) {
         p.screen.ApplyHotkeyStatusForTest(ombra::ParseJson(status));
-        p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         const auto card = ContainerTitled(p.screen, L"Troubleshooting");
         REQUIRE(card);
         return std::dynamic_pointer_cast<SettingRow>(card->rows.at(0))->note;
@@ -6829,7 +6829,7 @@ TEST_CASE("ui: with every shortcut off, Settings doesn't claim they work and say
 
     CHECK(p.screen.ShortcutRowForTest("hotkeys.overlay").row->help == L"Opens and closes this overlay");
     p.screen.ApplySettingChangeForTest("hotkeys.overlay", ombra::JsonValue::MakeStr(""));
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(p.screen.ShortcutRowForTest("hotkeys.overlay").row->help == L"Without a shortcut, open it from the tray icon");
 }
 
@@ -6840,31 +6840,31 @@ TEST_CASE("ui: Buffer on/off has no shortcut by default; one set is taken away b
     CHECK(v.capture->spec.empty());  // drawn "Not set"
     CHECK_FALSE(v.reset->visible);
     p.screen.ApplySettingChangeForTest("hotkeys.toggle_buffer", ombra::JsonValue::MakeStr("F15"));
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     v = p.screen.ShortcutRowForTest("hotkeys.toggle_buffer");
     REQUIRE(v.reset);
     REQUIRE(v.reset->visible);
     CHECK(v.reset->tooltip == L"Remove this shortcut");
-    const D2D1_RECT_F& r = v.reset->bounds;
-    p.screen.OnMouseDown(D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f));
+    const Rect& r = v.reset->bounds;
+    p.screen.OnMouseDown(Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f});
     CHECK_FALSE(p.screen.IsRecordingShortcut());
     // Back to the saved value (none), so nothing is left staged.
     const auto* staged = p.screen.StagedValueForTest("hotkeys.toggle_buffer");
     CHECK((!staged || staged->str.empty()));
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(p.screen.ShortcutRowForTest("hotkeys.toggle_buffer").capture->spec.empty());
 }
 
 TEST_CASE("ui: a click outside a recording row (the Save bar) stops recording and resumes hotkeys") {
     HotkeysPage p;
     p.screen.ApplySettingChangeForTest("hotkeys.backend", ombra::JsonValue::MakeStr("poll"));
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     auto row = p.screen.ShortcutRowForTest("hotkeys.save_replay").capture;
     REQUIRE(row);
     row->BeginRecording();
     REQUIRE(p.screen.IsRecordingShortcut());
     // Bottom-right corner of the page: the Save/Discard bar, never a shortcut row.
-    p.screen.OnMouseDown(D2D1::Point2F(1270.0f, 790.0f));
+    p.screen.OnMouseDown(Point{1270.0f, 790.0f});
     CHECK_FALSE(row->Recording());
     CHECK_FALSE(p.screen.IsRecordingShortcut());
     CHECK(p.host.hotkey_suspends.back() == false);
@@ -6877,7 +6877,7 @@ TEST_CASE("ui: leaving the General page mid-recording resumes the engine's hotke
     row->BeginRecording();
     REQUIRE(p.host.hotkey_suspends.back() == true);
     p.screen.SetActiveRail(kRailAppearance);
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK_FALSE(p.screen.IsRecordingShortcut());
     CHECK(p.host.hotkey_suspends.back() == false);
 }
@@ -6891,7 +6891,7 @@ TEST_CASE("ui: modal confirm and cancel buttons are hit-testable after Draw; one
         m.title = L"T";
         m.message = L"Message";
         if (one_button) m.cancel_text.clear();
-        m.bounds = D2D1::RectF(0, 0, 1000, 700);
+        m.bounds = Rect{0, 0, 1000, 700};
         h.Draw(m);
         bool saw_confirm = false, saw_cancel = false;
         float confirm_x = 0.0f, cancel_x = 0.0f;
@@ -6899,7 +6899,7 @@ TEST_CASE("ui: modal confirm and cancel buttons are hit-testable after Draw; one
             for (float x = 300.0f; x < 700.0f; x += 4.0f) {
                 m.visible = true;
                 m.last_result = ModalDialog::Result::None;
-                const auto pt = D2D1::Point2F(x, y);
+                const auto pt = Point{x, y};
                 m.OnMouseMove(pt);
                 m.OnMouseDown(pt);
                 if (m.last_result == ModalDialog::Result::Confirm && !saw_confirm) { saw_confirm = true; confirm_x = x; }
@@ -6928,7 +6928,7 @@ TEST_CASE("ui: a long modal message stays inside the card, above the buttons, at
                     L"the quality preset was limited by GPU load from another application during the run. "
                     L"Close other GPU-heavy programs and run Auto-Tune again for a result that reflects how "
                     L"your games will actually record.\n\nApply encoder preset p5?";
-        m.bounds = D2D1::RectF(0, 0, 1600, 1000);
+        m.bounds = Rect{0, 0, 1600, 1000};
         probe.Clear();
         h.dc->BeginDraw();
         Canvas canvas = h.Frame();
@@ -6958,13 +6958,13 @@ TEST_CASE("ui: the quality preset lives only on Replay & Quality; Auto-Tune ride
     const auto config = DefaultConfigJson();
     screen.InitSchema(specs, &config);
     screen.SetActiveRail(kRailShortcuts);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK_FALSE(screen.ControlForTest("encode.quality_preset"));
     CHECK_FALSE(screen.ControlForTest("engine.autotune"));
 
     screen.SetActiveRail(kRailAdvanced);
     screen.SetActiveSubTab(0);  // Encoder
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     auto encoding = ContainerTitled(screen, L"Encoding");
     REQUIRE(encoding);
     auto preset = RowTitled(*encoding, L"Preset");
@@ -6988,13 +6988,13 @@ TEST_CASE("ui: header pills fit what they can and count the rest") {
     pills.on_stop = [&](const RecordingPillsControl::Entry& e) { stopped = e; };
     pills.SetEntries(entries);
     pills.Place(0, 2000, 50, h.theme, 1.0f);
-    CHECK(pills.HitTest(D2D1::Point2F(5, 50)));
+    CHECK(pills.HitTest(Point{5, 50}));
     // A narrow header: the first pill and "+3".
     pills.Place(0, 260, 50, h.theme, 1.0f);
     CHECK(pills.bounds.right <= 260);
     std::wstring tip;
-    D2D1_POINT_2F at{};
-    pills.OnMouseMove(D2D1::Point2F(pills.bounds.right + 10, 50));  // on "+3"
+    Point at{};
+    pills.OnMouseMove(Point{pills.bounds.right + 10, 50});  // on "+3"
     REQUIRE(pills.QueryTooltip(&tip, &at));
     CHECK(tip.find(L"App 3") != std::wstring::npos);
     CHECK(tip.find(L"App 0") == std::wstring::npos);
@@ -7003,7 +7003,7 @@ TEST_CASE("ui: header pills fit what they can and count the rest") {
     // A pill's Stop (its rightmost button; `bounds` ends a gap past the pill) reports that entry.
     pills.SetEntries({entries[0]});
     pills.Place(0, 2000, 50, h.theme, 1.0f);
-    const D2D1_POINT_2F stop = D2D1::Point2F(pills.bounds.right - 24, 50);
+    const Point stop{pills.bounds.right - 24, 50};
     CHECK(pills.CursorAt(stop) == CursorKind::Hand);
     REQUIRE(pills.OnMouseDown(stop));
     pills.OnMouseUp(stop);
@@ -7016,11 +7016,11 @@ TEST_CASE("ui: fonts follow the monitor's DPI, and MeasureText reports layout pi
     HeadlessDraw h;
     REQUIRE(h.ok);
     const std::wstring text = L"Replay buffer length";
-    const D2D1_SIZE_F at100 = h.theme.MeasureText(h.theme.Font(TypeRole::Label), text);
+    const Size at100 = h.theme.MeasureText(h.theme.Font(TypeRole::Label), text);
     REQUIRE(at100.width > 0.0f);
 
     h.theme.SetFontScale(1.5f);
-    const D2D1_SIZE_F at150 = h.theme.MeasureText(h.theme.Font(TypeRole::Label), text);
+    const Size at150 = h.theme.MeasureText(h.theme.Font(TypeRole::Label), text);
     CHECK(at150.width == doctest::Approx(at100.width * 1.5f).epsilon(0.08));
     CHECK(at150.height == doctest::Approx(at100.height * 1.5f).epsilon(0.08));
     CHECK(h.theme.Font(TypeRole::Caption)->format->GetFontSize() == doctest::Approx(SpecFor(TypeRole::Caption).size * 1.5f));
@@ -7100,7 +7100,7 @@ struct GamesPage {
         const JsonValue reply = GamesReply();
         screen.ApplyGamesReply(&reply);
         screen.SetActiveRail(kRailGames);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     }
     const std::vector<GameRow>& List() {
         REQUIRE(screen.GamesListForTest());
@@ -7136,7 +7136,7 @@ TEST_CASE("ui: Games lists detected games, your decisions and undecided apps, ga
 // Only the list scrolls. The card's title and the page stay put.
 TEST_CASE("ui: the wheel over the Games list scrolls its rows, not the page") {
     GamesPage p;
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 340), 1.0f);  // short enough that five rows don't fit
+    p.screen.Layout(Rect{0, 0, 1280, 340}, 1.0f);  // short enough that five rows don't fit
     auto list = p.screen.GamesListForTest();
     REQUIRE(list);
     REQUIRE(list->rows.size() == 5);
@@ -7145,7 +7145,7 @@ TEST_CASE("ui: the wheel over the Games list scrolls its rows, not the page") {
     CHECK(p.screen.ScrollYForTest() == 0.0f);
     const float first_top = list->rows[0]->bounds.top;
 
-    const D2D1_POINT_2F over = D2D1::Point2F((list->bounds.left + list->bounds.right) / 2, list->bounds.top + 10);
+    const Point over{(list->bounds.left + list->bounds.right) / 2, list->bounds.top + 10};
     p.screen.OnMouseMove(over);
     p.screen.OnMouseWheel(-1.0f);
     CHECK(list->scroll_y > 0.0f);
@@ -7156,7 +7156,7 @@ TEST_CASE("ui: the wheel over the Games list scrolls its rows, not the page") {
     const float kept = list->scroll_y;
     auto toggle = p.List()[1].on_toggle;
     toggle(false);
-    p.screen.Layout(D2D1::RectF(0, 0, 1280, 420), 1.0f);
+    p.screen.Layout(Rect{0, 0, 1280, 420}, 1.0f);
     list = p.screen.GamesListForTest();
     REQUIRE(list);
     CHECK(list->scroll_y == doctest::Approx(kept));
@@ -7236,7 +7236,7 @@ public:
     void RequestWindowListAsync(std::function<void(std::vector<WindowEntry>)> on_result) override {
         if (on_result) on_result(windows);
     }
-    void ShowDropdown(const D2D1_RECT_F&, const std::vector<std::wstring>& opts, int,
+    void ShowDropdown(const Rect&, const std::vector<std::wstring>& opts, int,
                       std::function<void(int)> on_select, std::function<void()>) override {
         options = opts;
         pick = std::move(on_select);
@@ -7269,7 +7269,7 @@ TEST_CASE("ui: Add a game offers each running program by its own full path") {
     const JsonValue reply = GamesReply();
     screen.ApplyGamesReply(&reply);
     screen.SetActiveRail(kRailGames);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     screen.OpenAddGamePickerForTest();
     // Browse, then one entry per javaw.exe path (the second window is the same program).
@@ -7366,7 +7366,7 @@ TEST_CASE("ui: Games rows draw the scan's icon or the exe's own; a file without 
     const_cast<JsonValue*>(reply.Find("games"))->arr[0].Set("icon", JsonValue::MakeStr(ombra::NarrowUtf8(explorer)));  // Apex
     screen.ApplyGamesReply(&reply);
     screen.SetActiveRail(kRailGames);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     // One request for the page: Apex's scanned icon and the undecided app's own exe. A folder
     // entry has nothing to ask for, and neither has a bare migrated name (not a full path).
@@ -7395,7 +7395,7 @@ TEST_CASE("ui: Games rows draw the scan's icon or the exe's own; a file without 
 
     // More rebuilds (a toggle, a scroll) don't ask again, for the failure either.
     screen.ScrollGamesListForTest(0.0f);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(host.file_icon_requests.size() == 1);
 }
 
@@ -7415,7 +7415,7 @@ TEST_CASE("ui: Games icons the page needed while a fetch was out are asked for o
     config.Set("games.list", ombra::SerializeGamesList(d));
     screen.InitSchema(RealSpecs(), &config);
     screen.SetActiveRail(kRailGames);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     REQUIRE(host.file_icon_requests.size() == 1);
 
     // The scan's reply lands while that fetch is still out.
@@ -7423,7 +7423,7 @@ TEST_CASE("ui: Games icons the page needed while a fetch was out are asked for o
     const_cast<JsonValue*>(reply.Find("games"))->arr[0].Set("icon", JsonValue::MakeStr(ombra::NarrowUtf8(explorer)));
     screen.ApplyGamesReply(&reply);
     screen.ScrollGamesListForTest(0.0f);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(host.file_icon_requests.size() == 1);  // one at a time
 
     auto flush = host.pending_file_icons[0];
@@ -7441,7 +7441,7 @@ TEST_CASE("ui: the Games page opens with its list and has no group on Capture") 
     const auto config = DefaultConfigJson();
     screen.InitSchema(RealSpecs(), &config);
     screen.SetActiveRail(kRailCapture);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(screen.RowCountForGroup(L"Games") == 0);
     screen.SetActiveRail(kRailGames);
     REQUIRE(screen.GamesListForTest());
@@ -7468,27 +7468,27 @@ struct DrawnSettings {
         screen.InitSchema(specs, &config);
     }
     void Frame() {
-        screen.Layout(D2D1::RectF(0, 0, kViewW, kViewH), 1.0f);
+        screen.Layout(Rect{0, 0, kViewW, kViewH}, 1.0f);
         h.Draw(screen);
     }
-    void Click(D2D1_POINT_2F pt) {
+    void Click(Point pt) {
         screen.OnMouseDown(pt);
         screen.OnMouseUp(pt);
         Frame();
     }
-    static D2D1_POINT_2F Center(const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f); }
+    static Point Center(const Rect& r) { return Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f}; }
     // Where `r` (content space, as row bounds are kept) is on screen at the current scroll.
-    D2D1_RECT_F OnScreen(const D2D1_RECT_F& r) const {
+    Rect OnScreen(const Rect& r) const {
         const float y = screen.ScrollYForTest();
-        return D2D1::RectF(r.left, r.top - y, r.right, r.bottom - y);
+        return Rect{r.left, r.top - y, r.right, r.bottom - y};
     }
     // Scrolls until `key`'s control is fully inside the card above the Save bar; false if it can't be.
     bool BringIntoView(const std::string& key) {
         for (int attempt = 0; attempt < 3; ++attempt) {
             auto control = screen.ControlForTest(key);
             if (!control || !control->visible || control->bounds.right <= control->bounds.left) return false;
-            const D2D1_RECT_F c    = OnScreen(control->bounds);
-            const D2D1_RECT_F view = screen.ViewBoundsForTest();
+            const Rect c    = OnScreen(control->bounds);
+            const Rect view = screen.ViewBoundsForTest();
             if (c.top >= view.top && c.bottom <= view.bottom) return true;
             screen.ScrollForTest((std::max)(0.0f, screen.ScrollYForTest() + c.top - (view.top + 60.0f)));
             Frame();
@@ -7502,7 +7502,7 @@ std::vector<std::pair<int, int>> AllPages(SettingsScreen& screen) {
     std::vector<std::pair<int, int>> pages;
     for (int rail = 0; rail < kRailCount; ++rail) {
         screen.SetActiveRail(rail);
-        screen.Layout(D2D1::RectF(0, 0, kViewW, kViewH), 1.0f);
+        screen.Layout(Rect{0, 0, kViewW, kViewH}, 1.0f);
         const TabBar* bar = screen.SubTabBarForTest();
         const int tabs = bar ? static_cast<int>(bar->tabs.size()) : 1;
         for (int t = 0; t < (std::max)(tabs, 1); ++t) pages.emplace_back(rail, t);
@@ -7529,7 +7529,7 @@ TEST_CASE("ui: Settings routes a real click to every rail tile and every sub-tab
         std::set<int> reached{bar->selected};
         const float y = (bar->bounds.top + bar->bounds.bottom) * 0.5f;
         for (float x = bar->bounds.left + 2.0f; x < bar->bounds.right; x += 8.0f) {
-            d.Click(D2D1::Point2F(x, y));
+            d.Click(Point{x, y});
             bar = d.screen.SubTabBarForTest();
             REQUIRE(bar);
             reached.insert(bar->selected);
@@ -7656,7 +7656,7 @@ TEST_CASE("ui: a drawn stepper increments, decrements, clamps and saves or disca
         REQUIRE(d.BringIntoView(key));
         const auto r = d.OnScreen(stepper()->bounds);
         const float inset = (r.bottom - r.top) * 0.5f;
-        d.Click(D2D1::Point2F(direction < 0 ? r.left + inset : r.right - inset, (r.top + r.bottom) * 0.5f));
+        d.Click(Point{direction < 0 ? r.left + inset : r.right - inset, (r.top + r.bottom) * 0.5f});
     };
     const int before = d.host.pipe.counts["set_config"];
     click_side(1);
@@ -7710,16 +7710,16 @@ TEST_CASE("ui: a real click into the file name focuses it; a click elsewhere lea
     REQUIRE(d.BringIntoView("output.filename"));
     auto field = d.screen.ControlForTest("output.filename");
     REQUIRE(field);
-    const D2D1_RECT_F f = d.OnScreen(field->bounds);
-    d.Click(D2D1::Point2F(f.right - 60.0f, f.top + 8.0f));  // the field line, by the .mp4 suffix
+    const Rect f = d.OnScreen(field->bounds);
+    d.Click(Point{f.right - 60.0f, f.top + 8.0f});  // the field line, by the .mp4 suffix
     CHECK(d.screen.IsEditingText());
     for (wchar_t c : std::wstring(L"x")) d.screen.OnChar(c);
     const JsonValue* staged = d.screen.StagedValueForTest("output.filename");
     REQUIRE(staged);
     CHECK(staged->str == "{game} {date} {time}{monitor_suffix}x");
 
-    const D2D1_RECT_F folder = d.OnScreen(d.screen.ControlForTest("output.root")->bounds);
-    d.Click(D2D1::Point2F(folder.left - 200.0f, (folder.top + folder.bottom) * 0.5f));  // the Folder row's text
+    const Rect folder = d.OnScreen(d.screen.ControlForTest("output.root")->bounds);
+    d.Click(Point{folder.left - 200.0f, (folder.top + folder.bottom) * 0.5f});  // the Folder row's text
     CHECK(!d.screen.IsEditingText());
     d.screen.OnKeyDown(VK_ESCAPE);  // no edit left to revert
     staged = d.screen.StagedValueForTest("output.filename");
@@ -7752,9 +7752,9 @@ TEST_CASE("ui: a segmented row stages the option under a real click, first and l
                 CAPTURE(target);
                 auto control = d.screen.ControlForTest(spec.key);
                 REQUIRE(control);
-                const D2D1_RECT_F c = d.OnScreen(control->bounds);
+                const Rect c = d.OnScreen(control->bounds);
                 const float w = (c.right - c.left) / static_cast<float>(n);
-                d.Click(D2D1::Point2F(c.left + w * (static_cast<float>(target) + 0.5f), (c.top + c.bottom) * 0.5f));
+                d.Click(Point{c.left + w * (static_cast<float>(target) + 0.5f), (c.top + c.bottom) * 0.5f});
                 CHECK(state(spec.key).second == target);
             }
             ++checked;
@@ -7775,14 +7775,14 @@ TEST_CASE("ui: a click on a place in the notifications picture stages it") {
     d.Frame();
     auto corner = d.screen.ControlForTest("ui.toast_position");
     REQUIRE(corner);
-    const D2D1_RECT_F b = d.OnScreen(corner->bounds);
+    const Rect b = d.OnScreen(corner->bounds);
     // Into the top-left outline (the default corner is top right).
-    d.Click(D2D1::Point2F(b.left + (b.right - b.left) * 0.1f, b.top + (b.bottom - b.top) * 0.2f));
+    d.Click(Point{b.left + (b.right - b.left) * 0.1f, b.top + (b.bottom - b.top) * 0.2f});
     const JsonValue* staged = d.screen.StagedValueForTest("ui.toast_position");
     REQUIRE(staged);
     CHECK(staged->str == "top_left");
     d.Frame();
-    d.Click(D2D1::Point2F((b.left + b.right) * 0.5f, b.bottom - (b.bottom - b.top) * 0.2f));
+    d.Click(Point{(b.left + b.right) * 0.5f, b.bottom - (b.bottom - b.top) * 0.2f});
     staged = d.screen.StagedValueForTest("ui.toast_position");
     REQUIRE(staged);
     CHECK(staged->str == "bottom_center");
@@ -7977,7 +7977,7 @@ TEST_CASE("clips: a clip an add-on is working on opens, and its end lists the ne
     const auto polls = [&] { return std::count(host.asked.begin(), host.asked.end(), "addon_runs"); };
 
     // Its tile is the first (newest) or wherever it sorted: click every tile's middle until ours.
-    clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+    clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
     const std::vector<std::wstring> grid = clips.GridNamesForTest(0);
     const auto pos = std::find(grid.begin(), grid.end(), std::filesystem::path(src).filename().wstring());
     REQUIRE(pos != grid.end());
@@ -8045,7 +8045,7 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     FakeScreenHost host;
     ClipsScreen clips(&host);
     clips.Open(L"");
-    clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+    clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
     const std::vector<std::wstring> grid = clips.GridNamesForTest(0);
     auto tile_of = [&](const std::wstring& path) {
         const auto pos = std::find(grid.begin(), grid.end(), std::filesystem::path(path).filename().wstring());
@@ -8059,11 +8059,11 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     };
 
     // Nothing under the pointer: no menu.
-    CHECK_FALSE(clips.OnContextMenu(D2D1::Point2F(5, 5)));
+    CHECK_FALSE(clips.OnContextMenu(Point{5, 5}));
     CHECK(host.menu_count == 0);
 
     // A right-click at the tile: the menu opens at that point, Delete last in the danger colour.
-    const D2D1_POINT_2F at = tile_of(b);
+    const Point at = tile_of(b);
     clips.OnContextMenu(at);
     REQUIRE(host.menu_count == 1);
     CHECK(host.menu_anchor.left == at.x);
@@ -8084,8 +8084,8 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     CHECK(clips.OnKeyDown(VK_ESCAPE));
 
     // The menu key: the tile under the pointer, opened at the pointer; none off the tiles.
-    clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
-    clips.OnMouseMove(D2D1::Point2F(5, 5));
+    clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
+    clips.OnMouseMove(Point{5, 5});
     CHECK_FALSE(clips.OnContextMenu(std::nullopt));
     clips.OnMouseMove(tile_of(a));
     CHECK(clips.OnContextMenu(std::nullopt));
@@ -8102,11 +8102,11 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     const std::wstring taken = sandbox + L"\\Menu taken.mp4";
     REQUIRE(CopyFileW(b.c_str(), taken.c_str(), FALSE));
     auto rename_prompt = [&] {
-        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
         const std::vector<std::wstring> now = clips.GridNamesForTest(0);
         const auto pos = std::find(now.begin(), now.end(), std::filesystem::path(b).filename().wstring());
         REQUIRE(pos != now.end());
-        const D2D1_POINT_2F p = clips.TileCenterForTest(static_cast<int>(pos - now.begin()));
+        const Point p = clips.TileCenterForTest(static_cast<int>(pos - now.begin()));
         REQUIRE(clips.OnContextMenu(p));
         REQUIRE(row(L"Rename") == row(L"Show in folder") + 1);
         CHECK(host.menu_items[row(L"Rename")].enabled);
@@ -8179,7 +8179,7 @@ TEST_CASE("clips: a tile's right-click menu acts on that clip, and on none an ad
     run.addon = "test.blur";
     run.path = b;
     clips.SetAddonRunsForTest({run});
-    clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+    clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
     {
         const std::vector<std::wstring> now = clips.GridNamesForTest(0);
         const auto pos = std::find(now.begin(), now.end(), std::filesystem::path(b).filename().wstring());
@@ -8260,7 +8260,7 @@ TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on t
         return -1;
     };
     auto open_menu = [&] {
-        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
         const std::vector<std::wstring> grid = clips.GridNamesForTest(0);
         const auto pos = std::find(grid.begin(), grid.end(), std::filesystem::path(clip).filename().wstring());
         REQUIRE(pos != grid.end());
@@ -8413,31 +8413,31 @@ TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on t
     {
         const ombra::ClipBusyLock lock(clip);
         const int asked = host.modal_count;
-        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
         clips.OnMouseDown(clips.TileCenterForTest(0));
         REQUIRE(clips.OpenPathForTest() == clip);
         CHECK(host.modal_count == asked);
-        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
         REQUIRE(clips.AddonCancelForTest(0).visible);
         CHECK_FALSE(clips.AddonButtonsForTest()[0]->visible);  // the progress has its place
         clips.DeleteOpenForTest();                             // the question's answer finds it in use
         CHECK(GetFileAttributesW(clip.c_str()) != INVALID_FILE_ATTRIBUTES);
         CHECK(clips.StatusForTest() == L"The clip is in use");
-        const D2D1_RECT_F x = clips.AddonCancelForTest(0).bounds;
+        const Rect        x = clips.AddonCancelForTest(0).bounds;
         const size_t      had = host.cancels.size();
-        clips.OnMouseDown(D2D1::Point2F((x.left + x.right) / 2, (x.top + x.bottom) / 2));
+        clips.OnMouseDown(Point{(x.left + x.right) / 2, (x.top + x.bottom) / 2});
         CHECK(host.cancels.size() == had + 1);
         CHECK(host.cancels.back() == "a.blur");
     }
     clips.SetAddonRunsForTest({});
     // Done: its button starts it again, on the open clip.
     {
-        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
         ButtonControl& go = *clips.AddonButtonsForTest()[0];
         REQUIRE((go.visible && go.enabled));
         for (size_t i = 1; i < clips.AddonButtonsForTest().size(); ++i) CHECK_FALSE(clips.AddonButtonsForTest()[i]->enabled);
         const size_t had = host.runs_asked.size();
-        clips.OnMouseDown(D2D1::Point2F((go.bounds.left + go.bounds.right) / 2, (go.bounds.top + go.bounds.bottom) / 2));
+        clips.OnMouseDown(Point{(go.bounds.left + go.bounds.right) / 2, (go.bounds.top + go.bounds.bottom) / 2});
         REQUIRE(host.runs_asked.size() == had + 1);
         CHECK(ombra::WideFromUtf8(host.runs_asked.back().Find("path")->str) == clip);
         clips.CloseClip();
@@ -8908,7 +8908,7 @@ TEST_CASE("ui inventory: every setting's shape and the widget that renders it" *
         const int subtabs = screen.SubTabBarForTest() ? static_cast<int>(screen.SubTabBarForTest()->tabs.size()) : 0;
         for (int sub = 0; sub < (std::max)(1, subtabs); ++sub) {
             if (subtabs) screen.SetActiveSubTab(sub);
-            screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+            screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
             Page page;
             page.name = utf8(SettingsRailLabel(rail));
             if (const auto* bar = screen.SubTabBarForTest(); bar && sub < static_cast<int>(bar->tabs.size()))
@@ -8981,14 +8981,14 @@ void PumpHostMessages(int ms) {
 TEST_CASE("ui: a press on one flex item takes the focus from the ones after it") {
     FlexWidget flex;
     const auto first = std::make_shared<SwitchControl>(), second = std::make_shared<SwitchControl>();
-    first->bounds = D2D1::RectF(0, 0, 40, 20);
-    second->bounds = D2D1::RectF(0, 30, 40, 50);
+    first->bounds = Rect{0, 0, 40, 20};
+    second->bounds = Rect{0, 30, 40, 50};
     for (const auto& w : {first, second}) {
         flex.items.emplace_back();
         flex.items.back().widget = w;
     }
     second->focused = true;
-    CHECK(flex.OnMouseDown(D2D1::Point2F(20, 10)));
+    CHECK(flex.OnMouseDown(Point{20, 10}));
     CHECK(first->focused);
     CHECK_FALSE(second->focused);
 }
@@ -9163,13 +9163,13 @@ TEST_CASE("ui: a paste is one edit, cut where the field is full and never throug
     ColorEditorPopup editor;
     Theme theme;
     editor.SetColor(0x3d7eff);
-    editor.Place(D2D1::RectF(0, 0, 10, 10), D2D1::RectF(0, 0, 1000, 1000), theme, 1.0f);
+    editor.Place(Rect{0, 0, 10, 10}, Rect{0, 0, 1000, 1000}, theme, 1.0f);
     editor.OnPaste(L"red");
     CHECK(editor.HexField().text == L"#3d7eff");
     editor.HexField().focused = true;
     editor.OnPaste(L"112233");
     CHECK(editor.HexField().text == L"#112233");
-    CHECK(editor.Color() == 0x112233);
+    CHECK(editor.Picked() == 0x112233);
 }
 
 TEST_CASE("ui: the key that opened the colour editor doesn't start its hex field") {
@@ -9235,7 +9235,7 @@ TEST_CASE("clips: the timeline's handles, Restore and menu work with the mouse a
     REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
     DeleteFileW(ombra::ClipEditsPath().c_str());
 
-    const auto mid = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
+    const auto mid = [](const Rect& r) { return Point{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; };
     SUBCASE("handles and Restore") {
         OverlayHost host;
         REQUIRE(host.StartHeadless(1920, 1080, 1.0f, nullptr));
@@ -9257,8 +9257,8 @@ TEST_CASE("clips: the timeline's handles, Restore and menu work with the mouse a
         clips->SetPartRemovedForTest(1, true);
         const ombra::ClipEdit cut = clips->EditNowForTest();
         host.RenderForDriver();
-        const std::vector<D2D1_RECT_F> restore = clips->RestoreButtonsForTest();
-        const D2D1_RECT_F strip = clips->StripForTest();
+        const std::vector<Rect> restore = clips->RestoreButtonsForTest();
+        const Rect strip = clips->StripForTest();
         REQUIRE(restore.size() == 1);
         CHECK(restore[0].left > strip.left + (strip.right - strip.left) * 1.0 / dur);
         CHECK(restore[0].right < strip.left + (strip.right - strip.left) * 2.0 / dur);
@@ -9266,7 +9266,7 @@ TEST_CASE("clips: the timeline's handles, Restore and menu work with the mouse a
         CHECK(restore[0].bottom <= strip.bottom);
 
         // Dragging the start: many moves, one step.
-        D2D1_POINT_2F at = D2D1::Point2F(strip.left - 3.0f, mid(strip).y);
+        Point at{strip.left - 3.0f, mid(strip).y};
         REQUIRE(clips->OnMouseDown(at));
         for (int i = 0; i < 10; ++i) {
             at.x += 8.0f;
@@ -9293,15 +9293,15 @@ TEST_CASE("clips: the timeline's handles, Restore and menu work with the mouse a
         FakeScreenHost host;
         ClipsScreen clips(&host);
         clips.Open(L"");
-        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
         clips.OpenClipForTest(0);
         clips.SetPlayingForTest(false);
-        clips.Layout(D2D1::RectF(0, 0, 1600, 900), 1.0f);
+        clips.Layout(Rect{0, 0, 1600, 900}, 1.0f);
         const double dur = clips.EditNowForTest().out;
-        const D2D1_RECT_F strip = clips.StripForTest();
+        const Rect strip = clips.StripForTest();
         const auto open_at = [&](double t) {
             const int before = host.menu_count;
-            REQUIRE(clips.OnContextMenu(D2D1::Point2F(static_cast<float>(strip.left + (strip.right - strip.left) * t / dur), mid(strip).y)));
+            REQUIRE(clips.OnContextMenu(Point{static_cast<float>(strip.left + (strip.right - strip.left) * t / dur), mid(strip).y}));
             REQUIRE(host.menu_count == before + 1);
         };
         const auto pick = [&](const wchar_t* label) {
@@ -9373,12 +9373,12 @@ TEST_CASE("clips: an edit, a reset and its undo move nothing in the player's row
             clips->EditForTest(0.0, dur, all);
             host.RenderForDriver();
             ButtonControl& reset = clips->ResetButtonForTest();
-            const auto mid = D2D1::Point2F((reset.bounds.left + reset.bounds.right) / 2, (reset.bounds.top + reset.bounds.bottom) / 2);
+            const auto mid = Point{(reset.bounds.left + reset.bounds.right) / 2, (reset.bounds.top + reset.bounds.bottom) / 2};
             CHECK_FALSE(reset.visible);
             CHECK(clips->CursorAt(mid) == CursorKind::Arrow);
 
-            const std::vector<D2D1_RECT_F> row = clips->RowForTest();
-            const auto overlap = [](const D2D1_RECT_F& a, const D2D1_RECT_F& b) {
+            const std::vector<Rect> row = clips->RowForTest();
+            const auto overlap = [](const Rect& a, const Rect& b) {
                 return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
             };
             const bool speed = row[2].right <= row[3].left;
@@ -9390,7 +9390,7 @@ TEST_CASE("clips: an edit, a reset and its undo move nothing in the player's row
 
             const auto same = [&] {
                 host.RenderForDriver();
-                const std::vector<D2D1_RECT_F> now = clips->RowForTest();
+                const std::vector<Rect> now = clips->RowForTest();
                 REQUIRE(now.size() == row.size());
                 for (size_t i = 0; i < row.size(); ++i) CHECK(memcmp(&now[i], &row[i], sizeof(row[i])) == 0);
             };
@@ -9509,12 +9509,12 @@ TEST_CASE("clips: add-ons in the sidebar leave the video its size, and a run mov
         clips->OpenClipForTest(0);
         clips->SetPlayingForTest(true);
         host.RenderForDriver();
-        const D2D1_RECT_F bare = clips->VideoRectForTest();
+        const Rect bare = clips->VideoRectForTest();
         CHECK(clips->AddonButtonsForTest().empty());
 
         clips->SetAddonActionsForTest(five);
         host.RenderForDriver();
-        const D2D1_RECT_F video = clips->VideoRectForTest(), view = clips->AddonViewForTest();
+        const Rect video = clips->VideoRectForTest(), view = clips->AddonViewForTest();
         CHECK(view.right > view.left);
         CHECK(view.left > video.right);
         CHECK(view.bottom > view.top + 100.0f);
@@ -9522,8 +9522,8 @@ TEST_CASE("clips: add-ons in the sidebar leave the video its size, and a run mov
         CHECK(video.right - video.left == bare.right - bare.left);
         CHECK(video.bottom - video.top == bare.bottom - bare.top);
         CHECK(clips->SidebarForTest().bottom == video.bottom);
-        const std::vector<D2D1_RECT_F> row = clips->RowForTest();
-        for (const D2D1_RECT_F& r : row) CHECK(r.top >= clips->SidebarForTest().bottom);  // under both, the full width
+        const std::vector<Rect> row = clips->RowForTest();
+        for (const Rect& r : row) CHECK(r.top >= clips->SidebarForTest().bottom);  // under both, the full width
         for (size_t i = 0; i < row.size(); ++i)
             for (size_t j = i + 1; j < row.size(); ++j)
                 if (i != 2 && j != 2)  // speed gives way
@@ -9533,7 +9533,7 @@ TEST_CASE("clips: add-ons in the sidebar leave the video its size, and a run mov
         REQUIRE(buttons.size() == 6);
         CHECK(buttons[0]->tooltip.empty());
         CHECK_FALSE(buttons[2]->tooltip.empty());
-        std::vector<D2D1_RECT_F> at;
+        std::vector<Rect> at;
         for (ButtonControl* b : buttons) at.push_back(b->bounds);
         // Where each add-on's name is drawn.
         const auto names = [&] {
@@ -9552,7 +9552,7 @@ TEST_CASE("clips: add-ons in the sidebar leave the video its size, and a run mov
             CHECK(names() == named);
             CHECK(clips->AddonButtonsForTest() == buttons);  // the same controls: hover stays
             for (size_t i = 0; i < buttons.size(); ++i) CHECK(memcmp(&buttons[i]->bounds, &at[i], sizeof(at[i])) == 0);
-            const D2D1_RECT_F v = clips->VideoRectForTest();
+            const Rect v = clips->VideoRectForTest();
             CHECK(memcmp(&v, &video, sizeof(v)) == 0);
         };
         ClipAddonRun run;
@@ -9616,11 +9616,11 @@ TEST_CASE("clips: the crop is dragged on the video, a file size offers its forma
     clips->ShapeTilesForTest().on_change(2);  // 1:1
     host.RenderForDriver();
     CHECK(clips->SaveButtonForTest().enabled);
-    const D2D1_RECT_F r = clips->CropRectForTest(), video = clips->VideoRectForTest();
+    const Rect r = clips->CropRectForTest(), video = clips->VideoRectForTest();
     REQUIRE(r.right > r.left);
     CHECK(std::abs((r.right - r.left) - (r.bottom - r.top)) <= 4.0f);
     const ombra::ClipCrop was = clips->EditNowForTest().crop;
-    const D2D1_POINT_2F mid{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f};
+    const Point mid{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f};
     // Moved whole, as one step to undo.
     CHECK(clips->OnMouseDown(mid));
     clips->OnMouseMove({mid.x + 40.0f, mid.y});
@@ -9653,7 +9653,7 @@ TEST_CASE("clips: the crop is dragged on the video, a file size offers its forma
     host.RenderForDriver();
     REQUIRE(clips->FormatForTest().visible);
     CHECK(clips->FormatForTest().selected == 0);  // the clip's own
-    const D2D1_RECT_F format = clips->FormatForTest().bounds;
+    const Rect format = clips->FormatForTest().bounds;
     CHECK_FALSE(clips->SizeMbForTest().visible);
     clips->SizeTilesForTest().on_change(2);
     host.RenderForDriver();
@@ -9683,7 +9683,7 @@ TEST_CASE("clips: the crop is dragged on the video, a file size offers its forma
     // A level's slider follows the pointer out of the sidebar, and closing the clip under it keeps the level.
     clips->SetTracksForTest({L"Desktop"});
     host.RenderForDriver();
-    const D2D1_RECT_F level = clips->LevelForTest(0).bounds;
+    const Rect level = clips->LevelForTest(0).bounds;
     const float level_y = (level.top + level.bottom) * 0.5f;
     CHECK(clips->OnMouseDown({(level.left + level.right) * 0.5f, level_y}));
     clips->OnMouseMove({level.right + 300.0f, level_y});
@@ -9732,7 +9732,7 @@ TEST_CASE("clips: previous and next follow the grid's order and filter, also in 
     CHECK(clips->SelectedForTest() == order[0]);
     for (int i = 1; i < n; ++i) {
         host.RenderForDriver();
-        const D2D1_RECT_F r = clips->NextClipForTest();
+        const Rect r = clips->NextClipForTest();
         const LPARAM at = MAKELPARAM(static_cast<int>((r.left + r.right) / 2), static_cast<int>((r.top + r.bottom) / 2));
         host.DispatchForDriver(WM_MOUSEMOVE, 0, at);
         host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at);
@@ -9804,20 +9804,20 @@ TEST_CASE("clips: full screen covers the header, goes back a step at a time, and
     clips->SetPlayingForTest(true);
     host.RenderForDriver();
 
-    const auto at = [](D2D1_POINT_2F p) { return MAKELPARAM(static_cast<int>(p.x), static_cast<int>(p.y)); };
-    const auto mid = [](const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); };
-    const auto move = [&](D2D1_POINT_2F p) { host.DispatchForDriver(WM_MOUSEMOVE, 0, at(p)); };
-    const auto click = [&](D2D1_POINT_2F p) {
+    const auto at = [](Point p) { return MAKELPARAM(static_cast<int>(p.x), static_cast<int>(p.y)); };
+    const auto mid = [](const Rect& r) { return Point{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; };
+    const auto move = [&](Point p) { host.DispatchForDriver(WM_MOUSEMOVE, 0, at(p)); };
+    const auto click = [&](Point p) {
         move(p);
         host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at(p));
         host.DispatchForDriver(WM_LBUTTONUP, 0, at(p));
     };
-    const D2D1_POINT_2F back = mid(host.HeaderButtonBounds(false));
-    const D2D1_POINT_2F video = mid(clips->VideoRectForTest());
+    const Point back = mid(host.HeaderButtonBounds(false));
+    const Point video = mid(clips->VideoRectForTest());
 
     // The rim around the full-screen button isn't the video.
-    const D2D1_RECT_F box = clips->FullButtonBoxForTest();
-    click(D2D1::Point2F(box.left + 1.0f, (box.top + box.bottom) / 2));
+    const Rect box = clips->FullButtonBoxForTest();
+    click(Point{box.left + 1.0f, (box.top + box.bottom) / 2});
     CHECK(clips->PlayingForTest());
     CHECK_FALSE(clips->FullScreen());
 
@@ -9839,7 +9839,7 @@ TEST_CASE("clips: full screen covers the header, goes back a step at a time, and
     CHECK(clips->PlayingForTest());
 
     host.RenderForDriver();
-    const D2D1_RECT_F all = clips->VideoRectForTest();
+    const Rect all = clips->VideoRectForTest();
     CHECK(all.left == 0.0f);
     CHECK(all.top == 0.0f);
     CHECK(all.right == 1280.0f);
@@ -9866,7 +9866,7 @@ TEST_CASE("clips: full screen covers the header, goes back a step at a time, and
     move(back);
     CHECK(clips->PointerHidden());
     CHECK(host.CursorForTest() == CursorKind::Hidden);
-    move(D2D1::Point2F(back.x - 5.0f, back.y));
+    move(Point{back.x - 5.0f, back.y});
     CHECK_FALSE(clips->PointerHidden());
     CHECK(host.CursorForTest() == CursorKind::Arrow);
 
@@ -9879,10 +9879,10 @@ TEST_CASE("clips: full screen covers the header, goes back a step at a time, and
 
     // The volume's slider opens above the bar, and holds it up all the same.
     const VolumeControl& volume = clips->VolumeForTest();
-    const D2D1_POINT_2F speaker = mid(volume.bounds);
+    const Point speaker = mid(volume.bounds);
     move(speaker);
     REQUIRE(volume.Shown());
-    const D2D1_POINT_2F slider = D2D1::Point2F(speaker.x, clips->BarRectForTest().top - 10.0f);
+    const Point slider{speaker.x, clips->BarRectForTest().top - 10.0f};
     move(slider);
     REQUIRE(volume.Shown());
     now += 9000;
@@ -9963,7 +9963,7 @@ TEST_CASE("overlay: the header's Back leaves an open clip for the grid, then the
     REQUIRE(clips->PlayerOpen());
     const auto press_back = [&] {
         host.RenderForDriver();
-        const D2D1_RECT_F b = host.HeaderButtonBounds(false);
+        const Rect b = host.HeaderButtonBounds(false);
         const LPARAM at = MAKELPARAM(static_cast<int>((b.left + b.right) / 2), static_cast<int>((b.top + b.bottom) / 2));
         host.DispatchForDriver(WM_MOUSEMOVE, 0, at);
         host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at);
@@ -9983,7 +9983,7 @@ void PressKey(OverlayHost& host, UINT vk, bool shift = false) {
     host.DispatchForDriver(WM_KEYUP, vk, 0);
     HoldShift(false);
 }
-void ClickAt(OverlayHost& host, const D2D1_RECT_F& b) {
+void ClickAt(OverlayHost& host, const Rect& b) {
     const LPARAM at = MAKELPARAM(static_cast<int>((b.left + b.right) / 2), static_cast<int>((b.top + b.bottom) / 2));
     host.DispatchForDriver(WM_MOUSEMOVE, 0, at);
     host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at);
@@ -10090,7 +10090,7 @@ TEST_CASE("overlay: Space and Enter act on Home and the header only where Tab pu
         }
         return false;
     };
-    const auto at = [&](const D2D1_RECT_F& b) {
+    const auto at = [&](const Rect& b) {
         return [b](const Control* c) { return c->bounds.left == b.left && c->bounds.top == b.top; };
     };
     REQUIRE(tab_to(at(host.HeaderButtonBounds(false))));
@@ -10119,7 +10119,7 @@ TEST_CASE("overlay: Space and Enter act on Home and the header only where Tab pu
     CHECK(at(home->OpenRecordingsCardBoundsForTest())(Ringed(host)));
 
     // A press anywhere takes the ring away.
-    ClickAt(host, D2D1::RectF(2, 2, 4, 4));
+    ClickAt(host, Rect{2, 2, 4, 4});
     CHECK(Rings(host) == 0);
 }
 
@@ -10530,7 +10530,7 @@ TEST_CASE("ui: Now leads with a game in exclusive fullscreen, its How to fix clo
     panel.now = NowItemsFromStatus(status(true, false));
     NowAction got = NowAction::None;
     panel.on_now_action = [&](NowAction a) { got = a; };
-    panel.Place(D2D1::RectF(800, 10, 840, 50), D2D1::RectF(0, 0, 900, 800), theme, 1.0f);
+    panel.Place(Rect{800, 10, 840, 50}, Rect{0, 0, 900, 800}, theme, 1.0f);
     DrawProbe probe;
     g_draw_probe = &probe;
     h.dc->BeginDraw();
@@ -10543,8 +10543,8 @@ TEST_CASE("ui: Now leads with a game in exclusive fullscreen, its How to fix clo
     for (const auto& d : probe.texts)
         if (d.text == L"How to fix") button = &d;
     REQUIRE(button);
-    CHECK(PointIn(panel.bounds, D2D1::Point2F(button->rect.left, button->rect.bottom)));
-    const D2D1_POINT_2F at = D2D1::Point2F((button->rect.left + button->rect.right) / 2, (button->rect.top + button->rect.bottom) / 2);
+    CHECK(PointIn(panel.bounds, Point{button->rect.left, button->rect.bottom}));
+    const Point at{(button->rect.left + button->rect.right) / 2, (button->rect.top + button->rect.bottom) / 2};
     CHECK(panel.CursorAt(at) == CursorKind::Hand);
     CHECK(panel.OnMouseDown(at));
     CHECK(got == NowAction::ExclusiveHowTo);
@@ -10576,7 +10576,7 @@ TEST_CASE("ui: Tab goes round the Notifications panel, and the keys follow their
     panel.on_dismiss = [&](uint64_t id) { gone.push_back(id); };
     NowAction acted = NowAction::None;
     panel.on_now_action = [&](NowAction a) { acted = a; };
-    panel.Place(D2D1::RectF(800, 10, 840, 50), D2D1::RectF(0, 0, 900, 400), theme, 1.0f);  // short: it scrolls
+    panel.Place(Rect{800, 10, 840, 50}, Rect{0, 0, 900, 400}, theme, 1.0f);  // short: it scrolls
     const auto tab = [&](bool back = false) {
         HoldShift(back);
         panel.OnKeyDown(VK_TAB);
@@ -10593,7 +10593,7 @@ TEST_CASE("ui: Tab goes round the Notifications panel, and the keys follow their
     CHECK(tab() == L"dismiss 2");
     for (int id = 3; id <= 12; ++id) {
         CHECK(tab() == L"dismiss " + std::to_wstring(id));
-        const D2D1_RECT_F r = panel.KeyRectForTest();
+        const Rect r = panel.KeyRectForTest();
         CHECK(r.top >= panel.bounds.top);
         CHECK(r.bottom <= panel.bounds.bottom);
     }
@@ -10630,7 +10630,7 @@ TEST_CASE("ui: Tab goes round the Notifications panel, and the keys follow their
     CHECK(tab(true) == L"dismiss 2");
 
     // A press takes the ring away; the card's button closes the panel and acts.
-    panel.OnMouseDown(D2D1::Point2F(panel.bounds.left + 2, panel.bounds.top + 2));
+    panel.OnMouseDown(Point{panel.bounds.left + 2, panel.bounds.top + 2});
     CHECK(panel.KeyForTest().empty());
     CHECK(tab() == now);
     panel.OnKeyDown(VK_SPACE);
@@ -10666,7 +10666,7 @@ TEST_CASE("ui: Add-ons stage settings as a per-add-on diff and switches as addon
         {"addon":"sorter","state":"off","name":"Sorter","settings":[{"id":"by","type":"text","default":""}]}]})");
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     // The diff names only what changed; an id missing from the staged object goes out as null.
     const JsonValue saved = *config.Find("addons");
@@ -10762,10 +10762,10 @@ TEST_CASE("ui: an add-on's picture is loaded once, and again when its file chang
         a.Set("icon", JsonValue::MakeStr(ombra::NarrowUtf8(path)));
         a.Set("icon_time", JsonValue::MakeNum(time));
         screen.ApplyAddonsReply(&reply);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         screen.SetActiveRail(kRailCapture);  // the page is built again
         screen.SetActiveRail(kRailAddons);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     };
     const auto picture = [&](const wchar_t* name) -> std::shared_ptr<const FileIcon> {
         std::vector<std::shared_ptr<AddonRow>> rows;
@@ -10809,7 +10809,7 @@ TEST_CASE("ui: a see-through picture that would vanish into what it sits on gets
         }
         return PictureLuminance(px);
     };
-    const D2D1_COLOR_F dark = D2D1::ColorF(0x1C1C21), light = D2D1::ColorF(0xFFFFFF);
+    const Color dark = ToColor(RgbFromHex(0x1C1C21)), light = ToColor(RgbFromHex(0xFFFFFF));
     const float black = flat(0, 255, 40), white = flat(255, 255, 40), faint_white = flat(128, 128, 40);
     CHECK(black == doctest::Approx(0));
     CHECK(white == doctest::Approx(1));
@@ -10833,7 +10833,7 @@ TEST_CASE("ui: an add-on that comes with Ombra is tagged Official and offers no 
         {"addon":"fake","state":"ready","name":"Fake","author":"Ombra","settings":[]}]})");
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     REQUIRE(screen.AddonsForTest().size() == 2);
     CHECK(screen.AddonsForTest()[0].scopes == std::vector<std::string>{"clips", "cs2_data"});
 
@@ -10876,7 +10876,7 @@ TEST_CASE("ui: an add-on with panels is arranged from its own page, once it runs
     screen.SetActiveRail(kRailAddons);
     const auto arrange = [&](const char* addon) {
         screen.OpenAddonPage(addon);
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         std::shared_ptr<ButtonControl> found;
         for (const auto& w : screen.PageChildrenForTest())
             if (auto card = std::dynamic_pointer_cast<CardContainer>(w))
@@ -10900,7 +10900,7 @@ TEST_CASE("ui: an add-on with panels is arranged from its own page, once it runs
     // Its panels alone are reason enough for a way to the page.
     const auto linked = [&](const std::string& addon) {
         screen.OpenAddonPage("");
-        screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+        screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
         auto card = PageCard(screen, L"Add-ons");
         REQUIRE(card);
         for (const auto& r : card->rows)
@@ -10915,7 +10915,7 @@ TEST_CASE("ui: an add-on with panels is arranged from its own page, once it runs
     // Back from the editor: that page again, whatever was opened meanwhile.
     screen.SetActiveRail(0);
     screen.ReturnToAddon("stats");
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(screen.OpenAddonPageForTest() == "stats");
     CHECK(screen.FocusById("addon-arrange"));
     CHECK_FALSE(screen.FocusById("no-such-control"));
@@ -10932,7 +10932,7 @@ TEST_CASE("ui: an add-on's name line fits its row: a linked folder shortens befo
     DrawProbe probe;
     auto draw = [&](float w) {  // probe.texts: the name, then `by`
         const LayoutContext ctx{1.0f, &h.theme};
-        row.Arrange(D2D1::RectF(0, 0, w, row.Measure(LayoutConstraints::Available(w), ctx).height), ctx);
+        row.Arrange(Rect{0, 0, w, row.Measure(LayoutConstraints::Available(w), ctx).height}, ctx);
         probe.Clear();
         g_draw_probe = &probe;
         h.dc->BeginDraw();
@@ -10944,7 +10944,7 @@ TEST_CASE("ui: an add-on's name line fits its row: a linked folder shortens befo
         REQUIRE(probe.texts.size() >= 2);
     };
     auto hover = [&](const DrawnText& t) {
-        row.OnMouseMove(D2D1::Point2F(t.rect.left + 4, (t.rect.top + t.rect.bottom) * 0.5f));
+        row.OnMouseMove(Point{t.rect.left + 4, (t.rect.top + t.rect.bottom) * 0.5f});
         std::wstring tip;
         return row.QueryTooltip(&tip, nullptr) ? tip : std::wstring();
     };
@@ -10969,13 +10969,13 @@ TEST_CASE("ui: an add-on's name line fits its row: a linked folder shortens befo
 
     // A rebuilt row hears where the mouse is before its first draw.
     AddonRow rebuilt = row;
-    const D2D1_RECT_F by_at = probe.texts[1].rect;
+    const Rect by_at = probe.texts[1].rect;
     row = AddonRow();
     row.name = rebuilt.name;
     row.by = folder;
     row.by_is_folder = true;
     row.controls = rebuilt.controls;
-    row.OnMouseMove(D2D1::Point2F(by_at.left + 4, (by_at.top + by_at.bottom) * 0.5f));
+    row.OnMouseMove(Point{by_at.left + 4, (by_at.top + by_at.bottom) * 0.5f});
     draw(460);
     std::wstring tip;
     CHECK(row.QueryTooltip(&tip, nullptr));
@@ -11021,7 +11021,7 @@ TEST_CASE("ui: an add-on whose Counter-Strike 2 must restart says so, unless it 
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
     screen.OpenAddonPage("events");
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     // Built afresh by every change, so looked up each time.
     auto header = [&] {
         std::vector<std::shared_ptr<AddonRow>> out;
@@ -11061,7 +11061,7 @@ TEST_CASE("ui: an add-on's dropdown opens its menu, and an edit drops what the a
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
     screen.OpenAddonPage("p");
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     std::shared_ptr<SelectControl> mode;
     std::vector<std::shared_ptr<SettingRow>> rows;
@@ -11100,7 +11100,7 @@ TEST_CASE("ui: a stored value an add-on no longer takes shows its default and go
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
     screen.OpenAddonPage("p");
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto row = [&](const wchar_t* title) {
         std::vector<std::shared_ptr<SettingRow>> rows;
@@ -11177,7 +11177,7 @@ TEST_CASE("ui: an add-on's template stages as typed, each field its own edit") {
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
     screen.OpenAddonPage("p");
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     const auto field = [&](const wchar_t* title) {
         std::vector<std::shared_ptr<SettingRow>> rows;
         for (const auto& w : screen.PageChildrenForTest()) FindAllIn<SettingRow>(w, rows);
@@ -11247,7 +11247,7 @@ TEST_CASE("ui: an add-on's games are cards of their own, folded, locked while sw
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
     screen.OpenAddonPage("events");
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     // Built afresh by every change, so looked up each time.
     auto rows = [&] {
@@ -11379,7 +11379,7 @@ TEST_CASE("ui: a catalog add-on's Update by itself stages as addon_set_updates, 
     CHECK_FALSE(screen.AddonsForTest()[0].updates);
     CHECK(screen.AddonsForTest()[1].updates);  // absent: on
     screen.SetActiveRail(kRailAddons);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto more = [&](const wchar_t* name) -> std::shared_ptr<IconButtonControl> {
         auto card = PageCard(screen, L"Add-ons");
@@ -11641,7 +11641,7 @@ TEST_CASE("ui: a linked add-on's Update that needs a newer Ombra says so in the 
     host.list_reply = offered;
     screen.ApplyAddonsReply(&offered);
     screen.SetActiveRail(kRailAddons);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     const auto row = [&]() -> std::shared_ptr<AddonRow> {
         const auto card = PageCard(screen, L"Add-ons");
         REQUIRE(card);
@@ -11738,7 +11738,7 @@ TEST_CASE("ui: Add-ons install asks with the access card and uninstall asks in p
         {"addon":"blur","state":"ready","name":"Blur","settings":[]}]})");
     screen.ApplyAddonsReply(&reply);
     screen.SetActiveRail(kRailAddons);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
 
     auto rows = [&] {
         auto card = PageCard(screen, L"Add-ons");
@@ -11834,7 +11834,7 @@ TEST_CASE("ui: Browse lists before its pictures are downloaded, and asks for the
     screen.InitSchema(RealSpecs(), &config);
     screen.SetActiveRail(kRailAddons);
     screen.SetActiveSubTab(1);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     REQUIRE(host.asked.size() == 1);
     CHECK(host.asked[0].first.Find("refresh")->b);
 
@@ -11900,7 +11900,7 @@ TEST_CASE("ui: Browse lists the catalog by group and opens the access card under
     screen.ApplyCatalogReply(&catalog);
     screen.SetActiveRail(kRailAddons);
     screen.SetActiveSubTab(1);
-    screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
+    screen.Layout(Rect{0, 0, 1280, 800}, 1.0f);
     CHECK(host.catalogs == 0);  // a reply already applied: Browse doesn't ask again
 
     auto row = [&](const wchar_t* card, const wchar_t* name) -> std::shared_ptr<AddonRow> {
@@ -11990,13 +11990,13 @@ TEST_CASE("ui: an end-aligned menu ends at its anchor's right edge") {
     item.label = L"Uninstall";
     menu.items = {item};
     menu.end_aligned = true;
-    const auto anchor = D2D1::RectF(900, 100, 928, 128);
-    menu.Place(anchor, D2D1::RectF(0, 0, 1280, 800), h.theme, 1.0f);
+    const auto anchor = Rect{900, 100, 928, 128};
+    menu.Place(anchor, Rect{0, 0, 1280, 800}, h.theme, 1.0f);
     CHECK(menu.bounds.right == doctest::Approx(anchor.right));
     CHECK(menu.bounds.right - menu.bounds.left > anchor.right - anchor.left);
     MenuPopup plain;
     plain.items = {item};
-    plain.Place(anchor, D2D1::RectF(0, 0, 1280, 800), h.theme, 1.0f);
+    plain.Place(anchor, Rect{0, 0, 1280, 800}, h.theme, 1.0f);
     CHECK(plain.bounds.left == doctest::Approx(anchor.left));
 }
 
@@ -12075,8 +12075,8 @@ struct HudBench {
     HeadlessDraw h{1280, 720};
     HudHost      host;
     HudScreen    screen{&host};
-    D2D1_RECT_F  area = D2D1::RectF(0, 0, 1280, 720);
-    std::optional<D2D1_RECT_F> work;  // without the taskbar; none: `area`
+    Rect         area = Rect{0, 0, 1280, 720};
+    std::optional<Rect> work;  // without the taskbar; none: `area`
     float        scale = 1;
 
     static JsonValue Panels(const char* game = "") {
@@ -12096,18 +12096,18 @@ struct HudBench {
         screen.Draw(canvas, h.theme, area, work.value_or(area), scale);
         REQUIRE(SUCCEEDED(h.dc->EndDraw()));
     }
-    D2D1_POINT_2F Middle(const char* id) {
+    Point Middle(const char* id) {
         const auto r = screen.PanelRect(id);
         REQUIRE(r);
-        return D2D1::Point2F((r->left + r->right) / 2, (r->top + r->bottom) / 2);
+        return Point{(r->left + r->right) / 2, (r->top + r->bottom) / 2};
     }
-    void Click(D2D1_POINT_2F at) {
+    void Click(Point at) {
         screen.OnMouseMove(at);
         screen.OnMouseDown(at);
         screen.OnMouseUp(at);
         Draw();
     }
-    void Drag(D2D1_POINT_2F from, D2D1_POINT_2F to) {
+    void Drag(Point from, Point to) {
         screen.OnMouseMove(from);
         screen.OnMouseDown(from);
         screen.OnMouseMove(to);
@@ -12127,7 +12127,7 @@ struct HudSidesBench : HudBench {
         HudDisplays d;
         d.on   = on;
         d.game = game;
-        const D2D1_RECT_F own = D2D1::RectF(0, 0, 1280, 720), other = D2D1::RectF(1280, 0, 2560, 720);
+        const Rect own{0, 0, 1280, 720}, other = Rect{1280, 0, 2560, 720};
         d.sides.push_back({"first", own, own, own, 1});
         if (one) d.on.pop_back();
         else d.sides.push_back({"second", other, other, other, 1.5f});
@@ -12142,8 +12142,8 @@ struct HudSidesBench : HudBench {
         CHECK(left.IsIdentity());
         REQUIRE(SUCCEEDED(h.dc->EndDraw()));
     }
-    void Drop(const char* id, D2D1_POINT_2F to) {
-        const D2D1_POINT_2F from = Middle(id);
+    void Drop(const char* id, Point to) {
+        const Point from = Middle(id);
         screen.OnMouseMove(from);
         screen.OnMouseDown(from);
         screen.OnMouseMove(to);
@@ -12182,7 +12182,7 @@ TEST_CASE("hud screen: a panel dragged to another display is put there, and back
     REQUIRE(b.h.ok);
     REQUIRE(b.screen.Open(HudBench::Panels(), HudBench::Config(R"([{"game":"","panels":[{"addon":"a.x","id":"one","spot":"top_right"}]}])")));
     b.Draw();
-    b.Drop("one", D2D1::Point2F(1300, 700));
+    b.Drop("one", Point{1300, 700});
     ombra::HudPanel how = b.screen.Edit().Get(0);
     CHECK(how.spot == "bottom_left");
     CHECK(how.display == R"(\\?\DISPLAY#BBB0002#2)");
@@ -12192,7 +12192,7 @@ TEST_CASE("hud screen: a panel dragged to another display is put there, and back
     CHECK(b.Middle("one").x < 1500);
     CHECK(b.Middle("one").y > 600);
 
-    b.Drop("one", D2D1::Point2F(1270, 20));
+    b.Drop("one", Point{1270, 20});
     how = b.screen.Edit().Get(0);
     CHECK(how.spot == "top_right");
     CHECK(how.display.empty());
@@ -12200,7 +12200,7 @@ TEST_CASE("hud screen: a panel dragged to another display is put there, and back
     CHECK_FALSE(b.screen.Edit().Dirty());
 
     // Only the display changes: the same spot across.
-    b.Drop("one", D2D1::Point2F(2550, 20));
+    b.Drop("one", Point{2550, 20});
     CHECK(b.screen.Edit().Get(0).spot == "top_right");
     CHECK(b.screen.Edit().Get(0).display_name == "Side");
 }
@@ -12213,7 +12213,7 @@ TEST_CASE("hud screen: with the game on another display, panels that name none a
     b.Draw();
     CHECK(b.Middle("one").x > 1280);
     CHECK(b.screen.ToastRect()->left >= 1280);
-    b.Drop("one", D2D1::Point2F(10, 10));
+    b.Drop("one", Point{10, 10});
     CHECK(b.screen.Edit().Get(0).display_name == "Desk");
     CHECK(b.Middle("one").x < 1280);
 }
@@ -12229,7 +12229,7 @@ TEST_CASE("hud screen: a panel whose display is off stands last on the game's an
     CHECK(b.Middle("one").x < 1280);
     CHECK(b.Middle("one").y > b.Middle("two").y);
 
-    b.Drop("one", D2D1::Point2F(1270, 710));
+    b.Drop("one", Point{1270, 710});
     CHECK(b.screen.Edit().Get(0).spot == "bottom_right");
     CHECK(b.screen.Edit().Get(0).display_name == "Side");
 
@@ -12246,7 +12246,7 @@ TEST_CASE("hud screen: an open Display menu still means its own displays once on
     REQUIRE(b.screen.Open(HudBench::Panels(), HudBench::Config("[]")));
     const auto draw = [&](bool all) {
         HudDisplays d;
-        const D2D1_RECT_F own = D2D1::RectF(0, 0, 1280, 720), second = D2D1::RectF(1280, 0, 2560, 720), third = D2D1::RectF(2560, 0, 3840, 720);
+        const Rect own{0, 0, 1280, 720}, second = Rect{1280, 0, 2560, 720}, third = Rect{2560, 0, 3840, 720};
         d.on = b.on;
         d.sides.push_back({"first", own, own, own, 1});
         if (all) d.sides.push_back({"second", second, second, second, 1});
@@ -12281,7 +12281,7 @@ TEST_CASE("hud screen: another display of the same model as the one a panel is p
     REQUIRE(b.h.ok);
     REQUIRE(b.screen.Open(HudBench::Panels(), HudBench::Config("[]")));
     b.Draw();
-    b.Drop("one", D2D1::Point2F(1300, 700));
+    b.Drop("one", Point{1300, 700});
     CHECK(b.screen.Edit().Get(0).display_alike);
 }
 
@@ -12297,32 +12297,32 @@ TEST_CASE("hud screen: a dragged panel lands in the spot and place it is let go 
     CHECK(b.Middle("two").x < 640);
     CHECK_FALSE(b.screen.Edit().Dirty());
 
-    b.Drag(b.Middle("two"), D2D1::Point2F(640, 700));
+    b.Drag(b.Middle("two"), Point{640, 700});
     CHECK(b.screen.Dragging());
     CHECK_FALSE(b.screen.Edit().Dirty());  // not before it is let go
-    b.screen.OnMouseUp(D2D1::Point2F(640, 700));
+    b.screen.OnMouseUp(Point{640, 700});
     b.Draw();
     CHECK(b.screen.Edit().Get(1).spot == "bottom_center");
     CHECK(b.screen.Selected() == 1);
 
     // Above another in its spot: before it.
     const auto one = *b.screen.PanelRect("one");
-    b.Drag(b.Middle("two"), D2D1::Point2F(1200, one.top + 1));
-    b.screen.OnMouseUp(D2D1::Point2F(1200, one.top + 1));
+    b.Drag(b.Middle("two"), Point{1200, one.top + 1});
+    b.screen.OnMouseUp(Point{1200, one.top + 1});
     b.Draw();
     CHECK(b.Middle("two").y < b.Middle("one").y);
 
     // Taken away mid-drag, or Esc: it stays where it was.
     b.screen.Escape();
     const auto before = b.screen.Edit().Get(0).spot;
-    b.Drag(b.Middle("one"), D2D1::Point2F(100, 700));
-    b.screen.OnMouseUp(D2D1::Point2F(-1, -1));
+    b.Drag(b.Middle("one"), Point{100, 700});
+    b.screen.OnMouseUp(Point{-1, -1});
     CHECK(b.screen.Edit().Get(0).spot == before);
     b.Draw();
-    b.Drag(b.Middle("one"), D2D1::Point2F(100, 700));
+    b.Drag(b.Middle("one"), Point{100, 700});
     b.screen.Escape();
     CHECK_FALSE(b.screen.Dragging());
-    b.screen.OnMouseUp(D2D1::Point2F(100, 700));
+    b.screen.OnMouseUp(Point{100, 700});
     CHECK(b.screen.Edit().Get(0).spot == before);
 }
 
@@ -12473,9 +12473,9 @@ TEST_CASE("hud screen: a drop back in place, Discard and a pressed button leave 
         {"addon":"a.x","id":"two","spot":"bottom_right"},{"addon":"b.y","id":"bare","spot":"top_right","hidden":true}]}])")));
     b.Draw();
     const auto one = b.Middle("one");
-    b.Drag(one, D2D1::Point2F(one.x + 20, one.y));
+    b.Drag(one, Point{one.x + 20, one.y});
     REQUIRE(b.screen.Dragging());
-    b.screen.OnMouseUp(D2D1::Point2F(one.x + 20, one.y));
+    b.screen.OnMouseUp(Point{one.x + 20, one.y});
     b.Draw();
     CHECK_FALSE(b.screen.Edit().Dirty());
 
@@ -12502,8 +12502,8 @@ TEST_CASE("hud screen: a drop back in place, Discard and a pressed button leave 
 
     // Shown, which selects it, then discarded: the hidden list is back.
     REQUIRE(press(L"Discard"));
-    b.screen.OnMouseDown(D2D1::Point2F(640, 40));
-    b.screen.OnMouseUp(D2D1::Point2F(640, 40));
+    b.screen.OnMouseDown(Point{640, 40});
+    b.screen.OnMouseUp(Point{640, 40});
     b.Draw();
     REQUIRE(press(L"Show"));
     REQUIRE(b.screen.Selected());
@@ -12582,8 +12582,8 @@ struct HudSetsBench : HudBench {
         REQUIRE(screen.Open(Panels(game), HudAddonConfig(), &addons));
         Draw();
     }
-    static D2D1_POINT_2F Centre(const Control& c) {
-        return D2D1::Point2F((c.bounds.left + c.bounds.right) / 2, (c.bounds.top + c.bounds.bottom) / 2);
+    static Point Centre(const Control& c) {
+        return Point{(c.bounds.left + c.bounds.right) / 2, (c.bounds.top + c.bounds.bottom) / 2};
     }
     Control& At(const std::string& name) {
         Control* c = screen.ControlForTest(name);
@@ -12593,7 +12593,7 @@ struct HudSetsBench : HudBench {
     void Tab() {
         Click(Middle("one"));
         const auto r = At("tabs").bounds;
-        Click(D2D1::Point2F(r.right - 10, (r.top + r.bottom) / 2));
+        Click(Point{r.right - 10, (r.top + r.bottom) / 2});
         REQUIRE(static_cast<SegmentedControl&>(At("tabs")).selected == 1);
     }
     void Answer(const char* json) { std::exchange(host.answer, nullptr)(ombra::ParseJson(json)); }
@@ -12632,7 +12632,7 @@ TEST_CASE("hud screen: the add-on settings tab shows for an add-on with settings
     CHECK(b.screen.ControlForTest("set:a.x/many#dropdown:menu"));
     CHECK_FALSE(b.screen.Dirty());
     const auto tabs = b.At("tabs").bounds;
-    b.Click(D2D1::Point2F(tabs.left + 10, (tabs.top + tabs.bottom) / 2));
+    b.Click(Point{tabs.left + 10, (tabs.top + tabs.bottom) / 2});
     CHECK(b.At("tabs").bounds.top == tabs.top);  // the card keeps its height
     CHECK_FALSE(b.screen.ControlForTest("set:a.x/bars#checkbox"));
 
@@ -12766,14 +12766,14 @@ TEST_CASE("hud screen: a panel is drawn anew once its add-on's settings are save
 TEST_CASE("hud screen: the settings tab scrolls, and what is scrolled out takes no click") {
     HudSetsBench b(R"(,"game":{"exe":"cs2.exe","name":"CS"})");
     b.Tab();
-    const D2D1_RECT_F view = b.screen.SettingsViewForTest();
+    const Rect        view = b.screen.SettingsViewForTest();
     const Control&    bomb = b.At("set:a.x/bomb#checkbox");
     const Control&    below = b.At("set:a.x/cs#checkbox");
     REQUIRE(below.bounds.top > view.bottom);
     b.Click(HudSetsBench::Centre(below));  // on the footer
     CHECK_FALSE(b.screen.Dirty());
 
-    b.screen.OnMouseMove(D2D1::Point2F(view.left + 40, view.top + 40));
+    b.screen.OnMouseMove(Point{view.left + 40, view.top + 40});
     REQUIRE(b.screen.OnMouseWheel(-20));
     b.Draw();
     CHECK(bomb.bounds.bottom <= view.bottom);
@@ -12790,7 +12790,7 @@ TEST_CASE("hud screen: the settings tab scrolls, and what is scrolled out takes 
     CHECK(bars.bounds.top >= view.top);
 
     // Hover follows the rows under a still mouse.
-    const D2D1_POINT_2F over = HudSetsBench::Centre(bars);
+    const Point over = HudSetsBench::Centre(bars);
     b.screen.OnMouseMove(over);
     CHECK(bars.hovered);
     b.screen.OnMouseWheel(-20);
@@ -12854,7 +12854,7 @@ TEST_CASE("hud screen: an add-on's template is typed in its card, and saved") {
     b.Draw();
     b.Click(b.Middle("one"));
     const auto tabs = b.screen.ControlForTest("tabs")->bounds;
-    b.Click(D2D1::Point2F(tabs.right - 10, (tabs.top + tabs.bottom) / 2));
+    b.Click(Point{tabs.right - 10, (tabs.top + tabs.bottom) / 2});
     auto* line = dynamic_cast<TemplateFieldControl*>(b.screen.ControlForTest("set:a.x/line#template"));
     REQUIRE(line);
     CHECK(line->text == L"{fps} fps");
@@ -12862,7 +12862,7 @@ TEST_CASE("hud screen: an add-on's template is typed in its card, and saved") {
     REQUIRE(bars);
     CHECK(bars->bounds.top > line->bounds.bottom);  // the wrapped chips have their room
 
-    const auto top = D2D1::Point2F(line->bounds.right - 20, line->bounds.top + 10);
+    const auto top = Point{line->bounds.right - 20, line->bounds.top + 10};
     b.Click(top);
     REQUIRE(line->focused);
     CHECK(b.screen.OnChar(L'!'));
@@ -12917,7 +12917,7 @@ TEST_CASE("hud screen: it opens only on answers it can use") {
 TEST_CASE("hud screen: panels with no room are offered another spot") {
     HudBench b;
     REQUIRE(b.h.ok);
-    b.area = D2D1::RectF(0, 0, 1280, 110);  // one panel to a spot
+    b.area = Rect{0, 0, 1280, 110};  // one panel to a spot
     REQUIRE(b.screen.Open(HudBench::Panels(), HudBench::Config("[]")));
     b.Draw();
     REQUIRE(b.screen.PanelRect("one"));
@@ -12940,9 +12940,9 @@ TEST_CASE("hud screen: panels with no room are offered another spot") {
 }
 
 namespace {
-D2D1_POINT_2F MiddleOf(const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2); }
+Point MiddleOf(const Rect& r) { return Point{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; }
 struct HudToastBench : HudBench {
-    D2D1_RECT_F Toast() {
+    Rect Toast() {
         const auto r = screen.ToastRect();
         REQUIRE(r);
         return *r;
@@ -12970,10 +12970,10 @@ TEST_CASE("hud screen: the notification is dragged to a spot, past the panels th
     CHECK(b.Toast().left == 0);  // attached, nothing at its edge
     CHECK(b.Toast().top == 0);
 
-    b.Drag(MiddleOf(b.Toast()), D2D1::Point2F(1270, 10));
+    b.Drag(MiddleOf(b.Toast()), Point{1270, 10});
     CHECK(b.screen.Dragging());
     CHECK_FALSE(b.screen.Dirty());
-    b.screen.OnMouseUp(D2D1::Point2F(1270, 10));
+    b.screen.OnMouseUp(Point{1270, 10});
     b.Draw();
     CHECK(b.screen.Selected() == HudScreen::kToast);
     CHECK(b.screen.Toast().Find("ui.toast_position")->str == "top_right");
@@ -12987,7 +12987,7 @@ TEST_CASE("hud screen: the notification is dragged to a spot, past the panels th
     CHECK(b.screen.ControlForTest("ui.toast_time_bar")->enabled);
     const auto wide = b.Toast();
     const auto style = b.screen.ControlForTest("ui.toast_style")->bounds;
-    b.Click(D2D1::Point2F(style.right - 10, (style.top + style.bottom) / 2));
+    b.Click(Point{style.right - 10, (style.top + style.bottom) / 2});
     CHECK(b.screen.Toast().Find("ui.toast_style")->str == "compact");
     CHECK_FALSE(b.screen.ControlForTest("ui.toast_time_bar")->enabled);  // a pill has none
     const auto pill = b.Toast();
@@ -12997,7 +12997,7 @@ TEST_CASE("hud screen: the notification is dragged to a spot, past the panels th
     CHECK(b.host.opened_settings == 1);
 
     // Delete turns nothing off, the arrows take it along the spots.
-    b.Click(D2D1::Point2F(640, 20));
+    b.Click(Point{640, 20});
     REQUIRE_FALSE(b.screen.Selected());
     for (int i = 0; i < 40 && b.screen.Selected() != HudScreen::kToast; ++i) {
         b.screen.MoveFocus(false);
@@ -13018,7 +13018,7 @@ TEST_CASE("hud screen: the notification is dragged to a spot, past the panels th
 TEST_CASE("hud screen: the notification floats clear of the taskbar and covers a panel only with no room") {
     HudToastBench b;
     REQUIRE(b.h.ok);
-    b.work = D2D1::RectF(0, 0, 1280, 672);
+    b.work = Rect{0, 0, 1280, 672};
     REQUIRE(b.screen.Open(HudBench::Panels(), HudToastBench::With(R"("ui.toast_position":"bottom_right","ui.toast_attach":"floating",)", kOneTopRight)));
     b.Draw();
     CHECK(b.Toast().bottom <= 672);
@@ -13046,7 +13046,7 @@ TEST_CASE("hud screen: with a panel in its spot the card asks which gives way, a
     const auto before = b.Toast();
     CHECK(before.top >= b.screen.PanelRect("one")->bottom);
     const auto pick = b.screen.ControlForTest("ui.toast_with_panel")->bounds;
-    b.Click(D2D1::Point2F(pick.right - 10, (pick.top + pick.bottom) / 2));
+    b.Click(Point{pick.right - 10, (pick.top + pick.bottom) / 2});
     b.Draw();
     CHECK(b.screen.Toast().Find("ui.toast_with_panel")->str == "replace");
     CHECK(b.screen.Dirty());
@@ -13054,8 +13054,8 @@ TEST_CASE("hud screen: with a panel in its spot the card asks which gives way, a
     CHECK(b.screen.PanelRect("one"));
 
     // No panel where it goes: nothing to ask.
-    b.Drag(MiddleOf(b.Toast()), D2D1::Point2F(10, 10));
-    b.screen.OnMouseUp(D2D1::Point2F(10, 10));
+    b.Drag(MiddleOf(b.Toast()), Point{10, 10});
+    b.screen.OnMouseUp(Point{10, 10});
     b.Draw();
     b.Draw();
     REQUIRE(b.screen.Selected() == HudScreen::kToast);
@@ -13068,13 +13068,13 @@ TEST_CASE("hud screen: a panel that names no spot keeps out of the corner the no
     REQUIRE(b.screen.Open(HudBench::Panels(), HudBench::Config("[]")));
     b.Draw();
     CHECK(b.Middle("one").x > 640);
-    b.Drag(MiddleOf(b.Toast()), D2D1::Point2F(1270, 10));
-    b.screen.OnMouseUp(D2D1::Point2F(1270, 10));
+    b.Drag(MiddleOf(b.Toast()), Point{1270, 10});
+    b.screen.OnMouseUp(Point{1270, 10});
     b.Draw();
     CHECK(b.Middle("one").x < 640);
-    b.Drag(MiddleOf(b.Toast()), D2D1::Point2F(10, 10));
+    b.Drag(MiddleOf(b.Toast()), Point{10, 10});
     CHECK(b.Middle("one").x > 640);  // while it is dragged, too
-    b.screen.OnMouseUp(D2D1::Point2F(10, 10));
+    b.screen.OnMouseUp(Point{10, 10});
     b.Draw();
     CHECK(b.Middle("one").x > 640);
 }
@@ -13086,8 +13086,8 @@ TEST_CASE("hud screen: notifications can be arranged without add-ons, and turned
     b.Draw();
     b.Click(MiddleOf(b.Toast()));
     CHECK(b.screen.Selected() == HudScreen::kToast);
-    b.Drag(MiddleOf(b.Toast()), D2D1::Point2F(640, 700));
-    b.screen.OnMouseUp(D2D1::Point2F(640, 700));
+    b.Drag(MiddleOf(b.Toast()), Point{640, 700});
+    b.screen.OnMouseUp(Point{640, 700});
     b.Draw();
     CHECK(b.screen.Dirty());
     b.Press("reset");
@@ -13108,8 +13108,8 @@ TEST_CASE("hud screen: only the notification keys that changed are saved, and a 
     b.screen.on_saved = [&](const std::string& key, const JsonValue&) { told.push_back(key); };
     REQUIRE(b.screen.Open(HudBench::Panels(), HudToastBench::With(R"("ui.toast_position":"top_left",)", kOneTopRight)));
     b.Draw();
-    b.Drag(MiddleOf(b.Toast()), D2D1::Point2F(640, 700));
-    b.screen.OnMouseUp(D2D1::Point2F(640, 700));
+    b.Drag(MiddleOf(b.Toast()), Point{640, 700});
+    b.screen.OnMouseUp(Point{640, 700});
     b.Draw();
     b.Press("ui.toast_details");
     b.Press("save");
@@ -13136,11 +13136,11 @@ TEST_CASE("hud screen: edits left for Settings come back over what was saved the
     HudSetsBench b;
     b.Tab();
     b.Click(HudSetsBench::Centre(b.At("set:a.x/bars#checkbox")));
-    b.Drag(b.Middle("two"), D2D1::Point2F(640, 700));
-    b.screen.OnMouseUp(D2D1::Point2F(640, 700));
+    b.Drag(b.Middle("two"), Point{640, 700});
+    b.screen.OnMouseUp(Point{640, 700});
     b.Draw();
-    b.Drag(MiddleOf(*b.screen.ToastRect()), D2D1::Point2F(1270, 700));
-    b.screen.OnMouseUp(D2D1::Point2F(1270, 700));
+    b.Drag(MiddleOf(*b.screen.ToastRect()), Point{1270, 700});
+    b.screen.OnMouseUp(Point{1270, 700});
     b.Draw();
     const HudScreen::Edits left = b.screen.Unsaved();
     CHECK(left.dirty);
@@ -13222,11 +13222,11 @@ TEST_CASE("overlay: letting go of what is dragged shows at once where it landed"
     REQUIRE(host.FrameResultForTest() == S_OK);
     HudScreen* hud = host.GetHudScreen();
     REQUIRE(hud->ToastRect());
-    const D2D1_RECT_F was = *hud->ToastRect();
+    const Rect was = *hud->ToastRect();
     const int  x = static_cast<int>((was.left + was.right) / 2), y = static_cast<int>((was.top + was.bottom) / 2);
     // Another spot (the other side), then its own again.
     for (const int to : {1280 - x, x}) {
-        const D2D1_RECT_F at = *hud->ToastRect();
+        const Rect at = *hud->ToastRect();
         const int from = static_cast<int>((at.left + at.right) / 2);
         host.DispatchForDriver(WM_MOUSEMOVE, 0, MAKELPARAM(from, y));
         host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(from, y));

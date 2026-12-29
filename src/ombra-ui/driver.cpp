@@ -213,9 +213,9 @@ std::vector<std::string> Words(const std::string& line) {
     return out;
 }
 
-D2D1_POINT_2F Center(const D2D1_RECT_F& r) { return D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f); }
+Point Center(const Rect& r) { return Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f}; }
 
-std::string RectStr(const D2D1_RECT_F& r) {
+std::string RectStr(const Rect& r) {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "@%.0f,%.0f %.0fx%.0f", r.left, r.top, r.right - r.left, r.bottom - r.top);
     return buf;
@@ -407,18 +407,18 @@ private:
         host_.RenderForDriver();
     }
 
-    void Send(UINT msg, WPARAM wp, D2D1_POINT_2F pt) {
+    void Send(UINT msg, WPARAM wp, Point pt) {
         host_.DispatchForDriver(msg, wp, MAKELPARAM(static_cast<int>(pt.x), static_cast<int>(pt.y)));
     }
-    void Move(D2D1_POINT_2F pt) { Send(WM_MOUSEMOVE, 0, pt); }
+    void Move(Point pt) { Send(WM_MOUSEMOVE, 0, pt); }
 
     // ---- targets ---------------------------------------------------------------------------
     struct Hit {
-        D2D1_RECT_F rect{};
+        Rect rect{};
         std::string what;
     };
 
-    bool InView(const D2D1_RECT_F& r) const {
+    bool InView(const Rect& r) const {
         return r.right > r.left && r.bottom > r.top && r.right > 0 && r.bottom > 0 &&
                r.left < static_cast<float>(opt_.width + opt_.second_w) && r.top < static_cast<float>((std::max)(opt_.height, opt_.second_h));
     }
@@ -510,7 +510,7 @@ private:
                 return std::nullopt;
             }
             // Page widgets keep unscrolled bounds; the scroll view offsets them when it draws.
-            D2D1_RECT_F r = w->bounds;
+            Rect r = w->bounds;
             r.top -= s->ScrollYForTest();
             r.bottom -= s->ScrollYForTest();
             return Hit{r, spec};
@@ -518,7 +518,7 @@ private:
         if (spec == "gear" || spec == "back" || spec == "close") return Hit{host_.HeaderButtonBounds(spec == "close"), spec};
         if (spec == "bell") return Hit{host_.BellBounds(), spec};
         if (spec == "hud" || spec == "hudedit") {
-            const D2D1_RECT_F r = spec == "hud" ? host_.HudBounds() : host_.HudEditBounds();
+            const Rect r = spec == "hud" ? host_.HudBounds() : host_.HudEditBounds();
             if (r.right > r.left) return Hit{r, spec};
             std::printf("  %s doesn't show here\n", spec.c_str());
             return std::nullopt;
@@ -534,8 +534,8 @@ private:
             return std::nullopt;
         }
         float x = 0, y = 0, w = 0, h = 0;
-        if (sscanf_s(spec.c_str(), "%f,%f,%f,%f", &x, &y, &w, &h) == 4) return Hit{D2D1::RectF(x, y, x + w, y + h), spec};
-        if (sscanf_s(spec.c_str(), "%f,%f", &x, &y) == 2) return Hit{D2D1::RectF(x, y, x + 1, y + 1), spec};
+        if (sscanf_s(spec.c_str(), "%f,%f,%f,%f", &x, &y, &w, &h) == 4) return Hit{Rect{x, y, x + w, y + h}, spec};
+        if (sscanf_s(spec.c_str(), "%f,%f", &x, &y) == 2) return Hit{Rect{x, y, x + 1, y + 1}, spec};
         std::printf("  bad target %s\n", spec.c_str());
         return std::nullopt;
     }
@@ -949,7 +949,7 @@ private:
     void Click(const std::string& spec, UINT down) {
         auto h = Target(spec);
         if (!h) return Fail("click target");
-        const D2D1_POINT_2F pt = Center(h->rect);
+        const Point pt = Center(h->rect);
         Move(pt);
         Send(down, down == WM_LBUTTONDOWN ? MK_LBUTTON : MK_RBUTTON, pt);
         if (host_.HeadlessOpen()) Send(down == WM_LBUTTONDOWN ? WM_LBUTTONUP : WM_RBUTTONUP, 0, pt);
@@ -958,17 +958,17 @@ private:
     }
 
     bool held_ = false;
-    D2D1_POINT_2F held_pt_{};
+    Point held_pt_{};
 
     void Drag(const std::string& from, const std::string& to, bool hold) {
         auto a = Target(from);
         if (!a) return Fail("drag source");
-        const D2D1_POINT_2F p0 = Center(a->rect);
-        D2D1_POINT_2F p1{};
+        const Point p0 = Center(a->rect);
+        Point p1{};
         float dx = 0, dy = 0;
         if (!to.empty() && to[0] != '"' && to.rfind("key:", 0) != 0 && sscanf_s(to.c_str(), "%f,%f", &dx, &dy) == 2 &&
             to.find(',') != std::string::npos && (to[0] == '+' || to[0] == '-')) {
-            p1 = D2D1::Point2F(p0.x + dx, p0.y + dy);
+            p1 = Point{p0.x + dx, p0.y + dy};
         } else {
             auto b = Target(to);
             if (!b) return Fail("drag destination");
@@ -978,7 +978,7 @@ private:
         Send(WM_LBUTTONDOWN, MK_LBUTTON, p0);
         for (int i = 1; i <= 10; ++i) {
             const float t = static_cast<float>(i) / 10.0f;
-            Send(WM_MOUSEMOVE, MK_LBUTTON, D2D1::Point2F(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t));
+            Send(WM_MOUSEMOVE, MK_LBUTTON, Point{p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t});
         }
         if (hold) {
             held_ = true;
@@ -1300,10 +1300,10 @@ private:
     int                        rec_fps_ = 60;
     int                        rec_frame_ = 0;
     bool                       rec_pressed_ = false;
-    D2D1_POINT_2F              cursor_{-1, -1};
+    Point                      cursor_{-1, -1};
     std::vector<std::array<float, 3>> rec_track_;
     std::vector<std::pair<std::string, int>> rec_marks_;
-    std::vector<std::pair<std::string, D2D1_RECT_F>> rec_rects_;
+    std::vector<std::pair<std::string, Rect>> rec_rects_;
 
     void RecordStart(const std::string& dir, const std::string& fps) {
         if (rec_) return Fail("already recording");
@@ -1319,7 +1319,7 @@ private:
         rec_track_.clear();
         rec_marks_.clear();
         rec_rects_.clear();
-        if (cursor_.x < 0) cursor_ = D2D1::Point2F(opt_.width * 0.5f, opt_.height * 0.62f);
+        if (cursor_.x < 0) cursor_ = Point{opt_.width * 0.5f, opt_.height * 0.62f};
         g_vclock_ms = motion::NowMs();
         motion::SetClockForTest(&VClock);
         std::printf("  recording to %s at %d fps\n", Narrow(rec_dir_).c_str(), rec_fps_);
@@ -1338,7 +1338,7 @@ private:
         for (size_t i = 0; i < rec_marks_.size(); ++i) f << (i ? "," : "") << "\"" << rec_marks_[i].first << "\":" << rec_marks_[i].second;
         f << "},\"rects\":{";
         for (size_t i = 0; i < rec_rects_.size(); ++i) {
-            const D2D1_RECT_F& r = rec_rects_[i].second;
+            const Rect& r = rec_rects_[i].second;
             f << (i ? "," : "") << "\"" << rec_rects_[i].first << "\":[" << r.left << "," << r.top << "," << r.right - r.left << ","
               << r.bottom - r.top << "]";
         }
@@ -1391,15 +1391,15 @@ private:
 
     // The cursor eases to `to` over `ms` (default from the distance), a mouse move every frame so
     // hovers come and go as it passes.
-    void GlideTo(D2D1_POINT_2F to, int ms) {
+    void GlideTo(Point to, int ms) {
         const float dist = std::hypot(to.x - cursor_.x, to.y - cursor_.y) / opt_.dpi;
         if (ms <= 0) ms = static_cast<int>((std::clamp)(220.0f + dist * 0.45f, 260.0f, 700.0f));
-        const D2D1_POINT_2F from = cursor_;
+        const Point from = cursor_;
         const int n = (std::max)(1, static_cast<int>(std::lround(ms * rec_fps_ / 1000.0)));
         for (int i = 1; i <= n && host_.HeadlessOpen(); ++i) {
             const float u = static_cast<float>(i) / n;
             const float e = u < 0.5f ? 4 * u * u * u : 1 - std::pow(-2 * u + 2, 3.0f) / 2;  // ease in-out cubic
-            cursor_ = D2D1::Point2F(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
+            cursor_ = Point{from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e};
             Send(WM_MOUSEMOVE, rec_pressed_ ? MK_LBUTTON : 0, cursor_);
             RecTick();
         }
@@ -1430,11 +1430,11 @@ private:
         auto a = Target(from);
         if (!a) return Fail("drag source");
         GlideTo(Center(a->rect), 0);
-        const D2D1_POINT_2F p0 = cursor_;
-        D2D1_POINT_2F p1{};
+        const Point p0 = cursor_;
+        Point p1{};
         float dx = 0, dy = 0;
         if (!to.empty() && (to[0] == '+' || to[0] == '-') && sscanf_s(to.c_str(), "%f,%f", &dx, &dy) == 2) {
-            p1 = D2D1::Point2F(p0.x + dx * opt_.dpi, p0.y + dy * opt_.dpi);
+            p1 = Point{p0.x + dx * opt_.dpi, p0.y + dy * opt_.dpi};
         } else {
             auto b = Target(to);
             if (!b) return Fail("drag destination");
@@ -1823,10 +1823,10 @@ private:
                     const DrawnText& b = *shown[j];
                     if (a.text == b.text || a.text_w <= 0 || b.text_w <= 0) continue;
                     auto ink = [](const DrawnText& t) {
-                        return D2D1::RectF(t.rect.left, t.rect.top, t.rect.left + (std::min)(t.text_w, t.rect.right - t.rect.left),
-                                           t.rect.top + (std::min)(t.text_h, t.rect.bottom - t.rect.top));
+                        return Rect{t.rect.left, t.rect.top, t.rect.left + (std::min)(t.text_w, t.rect.right - t.rect.left),
+                                    t.rect.top + (std::min)(t.text_h, t.rect.bottom - t.rect.top)};
                     };
-                    const D2D1_RECT_F ra = ink(a), rb = ink(b);
+                    const Rect ra = ink(a), rb = ink(b);
                     const float iw = (std::min)(ra.right, rb.right) - (std::max)(ra.left, rb.left);
                     const float ih = (std::min)(ra.bottom, rb.bottom) - (std::max)(ra.top, rb.top);
                     if (iw > 2.0f && ih > 4.0f) {
@@ -1853,7 +1853,7 @@ private:
             Widget* w = todo.back();
             todo.pop_back();
             if (!w || !w->visible) continue;
-            const D2D1_RECT_F& b = w->bounds;
+            const Rect& b = w->bounds;
             const bool frame = dynamic_cast<ButtonControl*>(w) || dynamic_cast<TextFieldControl*>(w) ||
                                dynamic_cast<SelectControl*>(w) || dynamic_cast<StepperControl*>(w) ||
                                dynamic_cast<SegmentedControl*>(w) || dynamic_cast<PathControl*>(w) ||
@@ -1864,13 +1864,13 @@ private:
         int problems = 0;
         for (size_t i = 0; i < framed.size(); ++i) {
             for (size_t j = i + 1; j < framed.size(); ++j) {
-                const D2D1_RECT_F &a = framed[i]->bounds, &b = framed[j]->bounds;
+                const Rect &a = framed[i]->bounds, &b = framed[j]->bounds;
                 if (a.left < b.right && b.left < a.right) continue;  // one over the other
                 const float ha = a.bottom - a.top, hb = b.bottom - b.top;
                 if (std::abs(Center(a).y - Center(b).y) > 1.5f * opt_.dpi || std::abs(ha - hb) <= 1.0f) continue;
                 ++problems;
                 const float dy = s->ScrollYForTest();
-                const auto shown = [&](D2D1_RECT_F q) { q.top -= dy; q.bottom -= dy; return RectStr(q); };
+                const auto shown = [&](Rect q) { q.top -= dy; q.bottom -= dy; return RectStr(q); };
                 std::printf("  row heights %.0f and %.0f: %s beside %s\n", ha, hb, shown(a).c_str(), shown(b).c_str());
             }
         }
@@ -1947,7 +1947,7 @@ private:
             h  = both_h;
         }
 
-        D2D1_RECT_F crop = D2D1::RectF(0, 0, static_cast<float>(w), static_cast<float>(h));
+        Rect crop{0, 0, static_cast<float>(w), static_cast<float>(h)};
         float scale = 1.0f;
         std::string region_spec = region;
         if (!region.empty() && std::isdigit(static_cast<unsigned char>(region[0])) && region.find(',') == std::string::npos) {

@@ -128,7 +128,7 @@ enum class CursorKind { Arrow, Hand, Move, IBeam, SizeWe, SizeNs, SizeNwse, Size
 // report for this card (engine down, a source not saved yet, a live-only session) -- no tag drawn.
 enum class AudioSourceStatus { None, Live, Quiet, Waiting, NoGame, Failed, Off, Paused };
 
-inline bool PointIn(const D2D1_RECT_F& r, D2D1_POINT_2F pt) {
+inline bool PointIn(const Rect& r, Point pt) {
     return pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom;
 }
 
@@ -137,7 +137,7 @@ public:
     virtual ~Widget() = default;
 
     std::string id;
-    D2D1_RECT_F bounds = D2D1::RectF(0, 0, 0, 0);
+    Rect bounds{0, 0, 0, 0};
     bool visible = true;
     bool enabled = true;
     bool hovered = false;
@@ -150,19 +150,19 @@ public:
     // constraints" -- a widget placed in a container MUST override it (the default answers 0 tall,
     // which is never right for something that draws). Arrange() receives the final ABSOLUTE rect;
     // leaf widgets just take it as `bounds`, containers place their children inside it.
-    virtual D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx);
-    virtual void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) { (void)ctx; bounds = rect; }
+    virtual Size Measure(const LayoutConstraints& c, const LayoutContext& ctx);
+    virtual void Arrange(const Rect& rect, const LayoutContext& ctx) { (void)ctx; bounds = rect; }
     // Hover tooltip, if this widget (or a child) is currently showing one. `anchor` is in the same
     // absolute, unscrolled space as `bounds`; the caller adjusts for scrolling.
-    virtual bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const { (void)text; (void)anchor; return false; }
+    virtual bool QueryTooltip(std::wstring* text, Point* anchor) const { (void)text; (void)anchor; return false; }
 
-    virtual bool HitTest(D2D1_POINT_2F pt) const;
+    virtual bool HitTest(Point pt) const;
     // Arrow unless the widget acts on a click at `pt`. Containers ask their children, in the same
     // order they route OnMouseDown.
-    virtual CursorKind CursorAt(D2D1_POINT_2F pt) const { (void)pt; return CursorKind::Arrow; }
-    virtual bool OnMouseMove(D2D1_POINT_2F pt);
-    virtual bool OnMouseDown(D2D1_POINT_2F pt);
-    virtual bool OnMouseUp(D2D1_POINT_2F pt);
+    virtual CursorKind CursorAt(Point pt) const { (void)pt; return CursorKind::Arrow; }
+    virtual bool OnMouseMove(Point pt);
+    virtual bool OnMouseDown(Point pt);
+    virtual bool OnMouseUp(Point pt);
     virtual bool OnKeyDown(UINT vk);
     // Adds the widgets this one passes keys to, in the order it does.
     virtual void AppendChildren(std::vector<Widget*>& out) const { (void)out; }
@@ -170,9 +170,9 @@ public:
 
 class ScrollAreaWidget : public Widget {
 public:
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override {  // children are in unscrolled space
+    CursorKind CursorAt(Point pt) const override {  // children are in unscrolled space
         if (!visible || !PointIn(bounds, pt)) return CursorKind::Arrow;
-        const D2D1_POINT_2F adj = D2D1::Point2F(pt.x, pt.y + scroll_y);
+        const Point adj{pt.x, pt.y + scroll_y};
         for (const auto& c : children) {
             if (c && c->CursorAt(adj) != CursorKind::Arrow) return c->CursorAt(adj);
         }
@@ -185,12 +185,12 @@ public:
 
     // What Draw clips to: `bounds`, plus the focus ring's room at the sides and past the content's
     // first and last line. Content scrolled out still ends at `bounds`.
-    D2D1_RECT_F ClipRect(const Theme& theme, float dpi_scale) const;
+    Rect ClipRect(const Theme& theme, float dpi_scale) const;
     void Draw(Canvas& canvas, const Theme& theme, float dpi_scale) override;
-    bool HitTest(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool HitTest(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void OnMouseWheel(float delta);
 

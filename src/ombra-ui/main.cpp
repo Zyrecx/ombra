@@ -1040,7 +1040,7 @@ int RunSelfTest() {
                 settings_screen->SetActiveRail(ombra_ui::kRailCapture);
                 settings_screen->SetActiveSubTab(1);
                 host.SetTestScreen(ombra_ui::ActiveScreen::Settings, ombra_ui::kRailCapture, 1);  // Capture > Audio
-                settings_screen->Layout(D2D1::RectF(0, 0, 1000, 1100), 1.0f);
+                settings_screen->Layout(ombra_ui::Rect{0, 0, 1000, 1100}, 1.0f);
                 check(settings_screen->AudioTrackTitlesForTest() == std::vector<std::wstring>{L"Desktop", L"Mic"},
                       "screens: Simple mode shows Desktop and Mic, the app hidden");
                 const bool simple_snapshot_ok = host.RenderOffscreenTest(

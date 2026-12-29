@@ -18,7 +18,6 @@
 
 #include <algorithm>
 #include <array>
-#include <d2d1_1.h>
 #include <d3d11.h>
 #include <functional>
 #include <map>
@@ -266,19 +265,19 @@ public:
     virtual bool Covered() const { return false; }
     // A menu of `options` against `anchor` (view pixels). `on_select` gets the pick (never -1);
     // `on_close` runs after any close, a pick or a dismissal (Esc, a click outside).
-    virtual void ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std::wstring>& options,
+    virtual void ShowDropdown(const Rect& anchor, const std::vector<std::wstring>& options,
                               int selected, std::function<void(int)> on_select,
                               std::function<void()> on_close = nullptr) = 0;
     // A menu of actions (a right-click menu) at `anchor`, a zero-width rect for a point. `on_select`
     // gets the picked row and, for a pick in that row's submenu, the child's index (else -1); the
     // menu is already gone when it runs. `on_close` runs after any close, as ShowDropdown's.
     // `end_aligned`: a menu wider than its anchor (a "More" button) ends at the anchor's right edge.
-    virtual void ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
+    virtual void ShowMenu(const Rect& anchor, std::vector<MenuItem> items,
                           std::function<void(int row, int child)> on_select,
                           std::function<void()> on_close = nullptr, bool end_aligned = false) = 0;
     // Any other popup (the colour editor) against `anchor` (view pixels): the host places it, draws
     // it above the page, routes input to it first and destroys it once it reports Closed().
-    virtual void ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anchor) = 0;
+    virtual void ShowPopup(std::unique_ptr<Popup> popup, const Rect& anchor) = 0;
     // list_windows off the UI thread. Runs
     // on a dedicated worker thread with its own PipeClient connection (a second connection, not
     // GetPipeClient()'s -- that one belongs to the UI thread and PipeServer already accepts
@@ -407,14 +406,14 @@ public:
     // takes its own height; row tiles too short for their words outgrow `max_h`, up to `fit_h` in all,
     // the height the screen has). The overlay sizes its panel to it, then hands the box to Layout,
     // which fills it exactly.
-    D2D1_SIZE_F Measure(float max_w, float max_h, float dpi_scale, float fit_h) const;
-    void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
+    Size Measure(float max_w, float max_h, float dpi_scale, float fit_h) const;
+    void Layout(const Rect& bounds, float dpi_scale);
     void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
 
-    bool OnMouseMove(D2D1_POINT_2F pt);
-    CursorKind CursorAt(D2D1_POINT_2F pt) const;
-    bool OnMouseDown(D2D1_POINT_2F pt);
-    bool OnMouseUp(D2D1_POINT_2F pt);
+    bool OnMouseMove(Point pt);
+    CursorKind CursorAt(Point pt) const;
+    bool OnMouseDown(Point pt);
+    bool OnMouseUp(Point pt);
     bool OnKeyDown(UINT vk);
     // Tab and Shift+Tab over the tiles, the switch and the segment in them, and the offer's buttons.
     // False when there is no stop left that way. Never wraps: the header always follows Home.
@@ -424,17 +423,17 @@ public:
     Control* FocusedForTest();
     // A start or stop still in flight is dropped with the window: Record takes clicks again.
     void OnOverlayHidden() { record_request_pending_ = false; record_changed_ms_ = 0; }
-    bool QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+    bool QueryHoverTooltip(std::wstring* text, Point* anchor) const {
         return record_card_.QueryTooltip(text, anchor);
     }
 
     // Headless testing accessors
     size_t ActionCardCount() const { return 3; }
     // Tile geometry is assigned in Layout(); a test reads it back rather than recomputing it.
-    const D2D1_RECT_F& ReplayCardBoundsForTest() const { return replay_card_.bounds; }
-    const D2D1_RECT_F& OpenRecordingsCardBoundsForTest() const { return clips_card_.bounds; }
-    const D2D1_RECT_F& StatsBoundsForTest() const { return stats_bounds_; }
-    const D2D1_RECT_F& HintBarBoundsForTest() const { return hint_bounds_; }
+    const Rect& ReplayCardBoundsForTest() const { return replay_card_.bounds; }
+    const Rect& OpenRecordingsCardBoundsForTest() const { return clips_card_.bounds; }
+    const Rect& StatsBoundsForTest() const { return stats_bounds_; }
+    const Rect& HintBarBoundsForTest() const { return hint_bounds_; }
     // --drive and tests: Home as if update_status said `v` (the engine is never asked or told).
     void SeedUpdateForSnapshot(UpdateView v);
     const UpdateView& UpdateForTest() const { return update_; }
@@ -455,7 +454,7 @@ private:
     };
     std::vector<Stop> KeyStops();
     ScreenHost* host_ = nullptr;
-    D2D1_RECT_F bounds_{};
+    Rect bounds_{};
     bool  column_ = false;
     float BelowTiles(float s) const;       // the gap, hint and stats lines under the tiles
     float HintPlateWidth(float s) const;   // the wider of the hint and stats lines, plate included
@@ -471,8 +470,8 @@ private:
     std::wstring      hint_keys_;         // hotkeys.save_replay
     std::wstring      hint_suffix_ = L"to save your replay";
     std::vector<std::wstring> HintKeys() const;
-    D2D1_RECT_F       hint_bounds_{};     // "Press [keys] to save ...", under the tiles
-    D2D1_RECT_F       stats_bounds_{};    // live stats line, under the hint
+    Rect       hint_bounds_{};     // "Press [keys] to save ...", under the tiles
+    Rect       stats_bounds_{};    // live stats line, under the hint
 
     std::wstring output_folder_str_;
     bool         is_armed_ = true;  // the Instant Replay switch (get_status.enabled); matches the tile's switch
@@ -717,7 +716,7 @@ public:
     // The Games page's list as last built (empty when the page isn't showing).
     const std::vector<GameRow>& GameRowsForTest() const { return game_rows_; }
     std::shared_ptr<RowList> GamesListForTest() const { return games_list_.lock(); }
-    void OpenAddGamePickerForTest() { OpenAddGamePicker(D2D1::RectF(0, 0, 0, 0)); }
+    void OpenAddGamePickerForTest() { OpenAddGamePicker(Rect{0, 0, 0, 0}); }
     // Scrolls the games list (clamped when it's next arranged), as the wheel over it would.
     void ScrollGamesListForTest(float y) { games_list_scroll_ = y; rows_dirty_ = true; }
     // Reads sent_reports\ again when Diagnostics is next built (a fixture just wrote records).
@@ -732,13 +731,13 @@ public:
     // `key` was saved outside this page (a Now card's fix): it becomes the committed value, and an
     // edit of it still staged here is dropped, so a later Save can't undo the fix.
     void AdoptSavedValue(const std::string& key, const ombra::JsonValue& val);
-    void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
+    void Layout(const Rect& bounds, float dpi_scale);
     void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
 
-    bool OnMouseMove(D2D1_POINT_2F pt);
-    CursorKind CursorAt(D2D1_POINT_2F pt) const;
-    bool OnMouseDown(D2D1_POINT_2F pt);
-    bool OnMouseUp(D2D1_POINT_2F pt);
+    bool OnMouseMove(Point pt);
+    CursorKind CursorAt(Point pt) const;
+    bool OnMouseDown(Point pt);
+    bool OnMouseUp(Point pt);
     bool OnKeyDown(UINT vk);
     // WM_CHAR, for the text field being edited (if any).
     bool OnChar(wchar_t ch);
@@ -773,7 +772,7 @@ public:
     // True if some row's severity dot is currently hovered -- fills *text_out/*pos_out (device
     // pixels, same space as mouse events) with its tooltip text and anchor point. OverlayHost
     // queries this once per repaint and draws the tooltip last, above everything else.
-    bool QueryHoverTooltip(std::wstring* text_out, D2D1_POINT_2F* pos_out) const;
+    bool QueryHoverTooltip(std::wstring* text_out, Point* pos_out) const;
 
     // Headless testing accessors
     size_t TotalWiredControls() const;
@@ -837,8 +836,8 @@ public:
         return {};
     }
     // Arranged bounds of every Monitors tile, in flow order (empty if the tab isn't showing them).
-    std::vector<D2D1_RECT_F> MonitorCardBoundsForTest() const {
-        std::vector<D2D1_RECT_F> out;
+    std::vector<Rect> MonitorCardBoundsForTest() const {
+        std::vector<Rect> out;
         for (const auto& child : scroll_area_.children) CollectMonitorCards(child, out);
         return out;
     }
@@ -857,7 +856,7 @@ public:
     // comment above rebuilding_group_rows_) exists specifically to keep this at 1.
     size_t MaxRebuildBodyDepthForTest() const { return max_rebuild_body_depth_for_test_; }
     // Layout()'s real geometry: the rail's measured box inside the panel.
-    const D2D1_RECT_F& RailBoundsForTest() const { return rail_.bounds; }
+    const Rect& RailBoundsForTest() const { return rail_.bounds; }
     // Draw-then-click tests: the widgets a real click lands on.
     const NavRail& RailForTest() const { return rail_; }
     const TabBar*  SubTabBarForTest() const { return tabs_.tabs.empty() ? nullptr : &tabs_; }
@@ -870,11 +869,11 @@ public:
     const std::wstring& LinkTextForTest() const { return link_text_; }
     const std::wstring& LinkErrorForTest() const { return link_error_; }
     void RebuildForTest() { RebuildGroupRows(current_dpi_scale_); }
-    D2D1_RECT_F PageViewForTest() const { return scroll_area_.bounds; }
+    Rect PageViewForTest() const { return scroll_area_.bounds; }
     float PageScrollForTest() const { return scroll_area_.scroll_y; }
     int ActiveSubTabForTest() const { return subtab_[static_cast<size_t>(rail_.selected)]; }
     // The page's view: below the sub-tabs, above the Save bar.
-    const D2D1_RECT_F& ViewBoundsForTest() const { return scroll_area_.bounds; }
+    const Rect& ViewBoundsForTest() const { return scroll_area_.bounds; }
     float                    ScrollYForTest() const { return scroll_area_.scroll_y; }
     const ScrollAreaWidget&  ScrollAreaForTest() const { return scroll_area_; }
     // The control last built for a setting key, wherever the page put it (a row, a section card,
@@ -883,7 +882,7 @@ public:
         const auto it = controls_by_key_.find(key);
         return it == controls_by_key_.end() ? nullptr : it->second.lock();
     }
-    const D2D1_RECT_F& CardBoundsForTest() const { return card_bounds_; }
+    const Rect& CardBoundsForTest() const { return card_bounds_; }
     // The active page's top-level widgets in draw order -- lets a test assert what a page is made
     // OF (a card vs a bare row), not just how many controls it wired.
     const std::vector<std::shared_ptr<Widget>>& PageChildrenForTest() const { return scroll_area_.children; }
@@ -902,7 +901,7 @@ public:
     // process" buttons -- those widgets live inside GroupSection's private row list, not exposed to
     // tests, same reasoning as ApplySettingChangeForTest above.
     void OpenFreshProcessPickerForTest(std::function<void(const std::vector<ProcessEntry>&)> open_picker) {
-        OpenFreshProcessPicker(D2D1::RectF(0, 0, 0, 0), std::move(open_picker));
+        OpenFreshProcessPicker(Rect{0, 0, 0, 0}, std::move(open_picker));
     }
     // Drives the real ApplySettingChange commit path (RequestSetConfigAsync -> current_config_.Set
     // on ok, FetchPreviewAsync, RebuildGroupRows) by key instead of by simulating a widget click --
@@ -953,7 +952,7 @@ public:
 
 private:
     // MonitorCardBoundsForTest's walk: the Displays card's screens.
-    static void CollectMonitorCards(const std::shared_ptr<Widget>& w, std::vector<D2D1_RECT_F>& out) {
+    static void CollectMonitorCards(const std::shared_ptr<Widget>& w, std::vector<Rect>& out) {
         auto c = std::dynamic_pointer_cast<CardContainer>(w);
         if (!c) return;
         for (const auto& r : c->rows) {
@@ -979,7 +978,7 @@ private:
     void BuildAppearanceNotificationsPage();
     std::shared_ptr<ToastPositionControl> MakeToastPosition(const FieldSpec& spec);
     std::shared_ptr<ColorPickerControl> BuildAccentPicker();
-    void OpenAccentEditor(const D2D1_RECT_F& anchor, uint32_t custom);
+    void OpenAccentEditor(const Rect& anchor, uint32_t custom);
     // ui.theme's tiles (BuildThemePicker in screens.cpp says which); a user theme's six colours
     // open the same editor as the accent. Themes edits stage ui.themes and ui.theme together.
     enum class ThemeTiles { Compact, Presets, Mine };
@@ -993,8 +992,8 @@ private:
     void NewUserTheme();
     void DeleteUserTheme(const std::string& id);
     void RenameUserTheme(const std::string& id, const std::string& name);  // a name UserThemeNameOk takes
-    void OpenThemeNamePrompt(const std::string& id, const D2D1_RECT_F& anchor);
-    void OpenThemeFieldEditor(int field, const D2D1_RECT_F& anchor);
+    void OpenThemeNamePrompt(const std::string& id, const Rect& anchor);
+    void OpenThemeFieldEditor(int field, const Rect& anchor);
     bool theme_gallery_open_ = false;  // Look shows every theme; a rail or tab change closes it
     const FieldSpec* FindSpec(const std::string& key) const;  // implemented specs only
     // Replay & Quality (Replay + Video cards), Output (Saving + File names), and
@@ -1226,7 +1225,7 @@ private:
     void StageGameRemoval(const std::wstring& path);
     void StageGameDecisions(const std::vector<ombra::GameEntry>& decisions);
     // "+ Add a game": running programs (by full exe path) and "Browse for a folder…".
-    void OpenAddGamePicker(const D2D1_RECT_F& anchor);
+    void OpenAddGamePicker(const Rect& anchor);
     // list_games: launcher-detected entries only (each at the scan's own default, a game) -- the
     // user's decisions come from the staged/committed games.list, so a staged edit shows at once
     // and Discard reverts it without a refetch. Once per overlay open; Rescan fetches again.
@@ -1258,7 +1257,7 @@ private:
     std::vector<GameRow> game_rows_;  // what games_list_ shows, as data
     bool games_edit_list_ = false;    // ⋯ "Edit list": a × on the entries the user added
     // Last pointer position (OnMouseMove): the wheel scrolls the games list when it's over it.
-    D2D1_POINT_2F last_mouse_pt_{};
+    Point last_mouse_pt_{};
     void OnShortcutRecordingChanged(const std::shared_ptr<KeyCaptureControl>& capture, const std::string& key,
                                     bool recording);
     // The row's help line follows its capture: the action's detail, "Press the new shortcut", or why
@@ -1423,13 +1422,13 @@ private:
     bool memory_card_inside_ = false; // slice carved from the row (attached panel) vs. hung outside it
 
     ScreenHost* host_ = nullptr;
-    D2D1_RECT_F bounds_{};
+    Rect bounds_{};
 
     // The shell: one panel holding the rail, the active page's
     // sub-tabs, the page and the Save bar.
     NavRail          rail_;
     ScrollAreaWidget scroll_area_;
-    D2D1_RECT_F      card_bounds_{};  // the panel: rail and content column inside it
+    Rect             card_bounds_{};  // the panel: rail and content column inside it
     // One TabBar, its tabs swapped with the page; each page keeps its own sub-tab across switches.
     TabBar tabs_;
     std::array<int, kRailCount> subtab_{};
@@ -1453,7 +1452,7 @@ private:
     // let it skip re-running RebuildGroupRows (which throws away and recreates every row/control
     // widget, wiping transient state like a text field's edit state or a dropdown's open flyout)
     // unless the panel bounds/DPI actually changed since the last rebuild.
-    D2D1_RECT_F last_rebuild_bounds_{ -1.0f, -1.0f, -1.0f, -1.0f };
+    Rect        last_rebuild_bounds_{ -1.0f, -1.0f, -1.0f, -1.0f };
     float       last_rebuild_dpi_scale_ = -1.0f;
     bool        rows_dirty_ = true;
     // The page the last rebuild drew: focus carries over only to the same one. None after a reopen.
@@ -1582,7 +1581,7 @@ private:
     // meanwhile; falls back to process_list_cache_ only if the fresh reply itself comes back empty
     // (a real transient failure -- there's always at least one process running, same reasoning as
     // the audio-device list's "empty IS a failure" case below).
-    void OpenFreshProcessPicker(const D2D1_RECT_F& anchor,
+    void OpenFreshProcessPicker(const Rect& anchor,
                                  std::function<void(const std::vector<ProcessEntry>&)> open_picker);
     // Capture > Audio: a Sources card (App tracks,
     // ⋯ to add an app or the mic), a card per track of the clip with its sources as rows, Playing
@@ -1838,7 +1837,7 @@ private:
     bool          dragging_audio_ = false;
     std::string   drag_audio_id_;
     std::string   drag_audio_hover_id_;
-    D2D1_POINT_2F drag_audio_pt_{};             // screen space, for the ghost
+    Point         drag_audio_pt_{};             // screen space, for the ghost
     std::shared_ptr<SettingRow> drag_audio_ghost_;
     SoftShadow drag_audio_shadow_;
 };

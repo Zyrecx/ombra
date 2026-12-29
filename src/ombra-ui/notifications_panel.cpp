@@ -407,7 +407,7 @@ void NotificationsPanel::DrawBody(Canvas& canvas, const Theme& t, float s) {
         const NowItem& item = now[i];
         const Measured& m = now_m_[i];
         const float h = NowItemHeight(t, s, i);
-        const Rect card = Rect{l, y, r, y + h};
+        const Rect card{l, y, r, y + h};
         p.Fill(card, z.radius_card() * s, c.card);
         p.Stroke(card, z.radius_card() * s, c.line);
         const float in = z.space_md() * s, bar = 3 * s;

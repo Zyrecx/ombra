@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ombra-ui/ui/canvas.h"
+#include "ombra-ui/ui/color.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/fonts.h"
 #include "ombra/ui_palette.h"
@@ -64,25 +65,27 @@ struct TextOpts {
     bool vcenter = true;   // centred in its box; false = top-aligned (wrapping paragraphs)
 };
 
+inline Color ToColor(Rgb c, float a = 1.0f) { return {c.r, c.g, c.b, a}; }
+
 // Colours named by job. Hover and pressed are layers of `text` at hover_a / pressed_a over
 // whatever surface is underneath. The accent roles all derive from the one picked colour
 // (ui/color.h DeriveAccent); status hues are never the accent.
 struct ColorRoles {
-    D2D1_COLOR_F scrim;                        // over the whole screen while the overlay is open
-    D2D1_COLOR_F on_scrim;                     // text straight on the scrim (the wordmark): light in both modes
-    D2D1_COLOR_F panel, card, raised;          // surface steps: panel < card < raised (menus, tooltips, dialogs)
-    D2D1_COLOR_F line, line_strong, focus;     // card edge, control edge, keyboard focus ring
-    D2D1_COLOR_F text, text2, text3, text_off; // primary, secondary, muted (help), disabled
-    D2D1_COLOR_F success, warning, danger, info, recording;
+    Color scrim;                        // over the whole screen while the overlay is open
+    Color on_scrim;                     // text straight on the scrim (the wordmark): light in both modes
+    Color panel, card, raised;          // surface steps: panel < card < raised (menus, tooltips, dialogs)
+    Color line, line_strong, focus;     // card edge, control edge, keyboard focus ring
+    Color text, text2, text3, text_off; // primary, secondary, muted (help), disabled
+    Color success, warning, danger, info, recording;
     float hover_a = 0.06f, pressed_a = 0.10f;  // text-colour layers
     float soft_a = 0.14f, line_a = 0.45f;      // picked-accent tint and outline (soft selection)
-    D2D1_COLOR_F accent, accent_hover, accent_pressed;  // fill (3:1 on card) and its states
-    D2D1_COLOR_F on_accent;                    // text/icons on the fill: white or near-black (PrefersWhiteText)
-    D2D1_COLOR_F accent_text;                  // accent as text/icon: 4.5:1 on card, raised, hover
-    D2D1_COLOR_F accent_soft, accent_line;     // picked colour at soft_a / line_a
+    Color accent, accent_hover, accent_pressed;  // fill (3:1 on card) and its states
+    Color on_accent;                           // text/icons on the fill: white or near-black (PrefersWhiteText)
+    Color accent_text;                         // accent as text/icon: 4.5:1 on card, raised, hover
+    Color accent_soft, accent_line;            // picked colour at soft_a / line_a
     bool accent_near_danger = false;           // the picker shows a note
-    D2D1_COLOR_F HoverLayer(float k = 1.0f) const { return D2D1::ColorF(text.r, text.g, text.b, hover_a * k); }  // k: how much of it
-    D2D1_COLOR_F PressedLayer() const { return D2D1::ColorF(text.r, text.g, text.b, pressed_a); }
+    Color HoverLayer(float k = 1.0f) const { return Color{text.r, text.g, text.b, hover_a * k}; }  // k: how much of it
+    Color PressedLayer() const { return Color{text.r, text.g, text.b, pressed_a}; }
 };
 
 // Sizes in DIPs (multiply by dpi_scale at the draw site, like every other token). Spacing is a
@@ -203,7 +206,7 @@ struct Theme {
     // DPI-scaled, so never multiply the result by dpi_scale). Unwrapped unless `max_w` is given.
     // Builds a throwaway layout, so cache the result if you call it per frame. Returns {0,0} if
     // fonts aren't initialised.
-    D2D1_SIZE_F MeasureText(const TextFont* font, const std::wstring& text, float max_w = 1.0e6f) const;
+    Size MeasureText(const TextFont* font, const std::wstring& text, float max_w = 1.0e6f) const;
 
     // Where the top of `text`'s box goes so the middle of its capitals sits on `center_y`. For text that is all
     // capitals: centring its line puts it visibly too high, since the line has room for descenders.

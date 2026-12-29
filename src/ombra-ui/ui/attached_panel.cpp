@@ -15,7 +15,7 @@ CornerShapes AttachedCornerShapes(PanelEdge edge) {
     return {S::Convex, S::Convex, S::Convex, S::Convex};
 }
 
-AttachedPanelGeometry MakeAttachedGeometry(PanelEdge edge, const D2D1_RECT_F& content,
+AttachedPanelGeometry MakeAttachedGeometry(PanelEdge edge, const Rect& content,
                                            float corner_radius, float bulge_radius) {
     AttachedPanelGeometry g;
     g.edge = edge;
@@ -40,21 +40,21 @@ AttachedPanelGeometry MakeAttachedGeometry(PanelEdge edge, const D2D1_RECT_F& co
 Path AttachedPanelPath(const AttachedPanelGeometry& g) {
     // Built once in a local frame -- u runs along the docked edge, v runs away from it -- then
     // mapped to the real edge. Written for Top; the other three are reflections/rotations of it.
-    const D2D1_RECT_F& c = g.content;
+    const Rect& c = g.content;
     const bool horiz = (g.edge == PanelEdge::Top || g.edge == PanelEdge::Bottom);
     const float a = horiz ? (c.right - c.left) : (c.bottom - c.top);  // extent along the edge
     const float d = horiz ? (c.bottom - c.top) : (c.right - c.left);  // depth away from it
     const float r = g.corner_radius;
     const float b = g.bulge_radius;
 
-    auto map = [&](float u, float v) -> D2D1_POINT_2F {
+    auto map = [&](float u, float v) -> Point {
         switch (g.edge) {
-            case PanelEdge::Top:    return D2D1::Point2F(c.left + u, c.top + v);
-            case PanelEdge::Bottom: return D2D1::Point2F(c.left + u, c.bottom - v);
-            case PanelEdge::Left:   return D2D1::Point2F(c.left + v, c.top + u);
-            case PanelEdge::Right:  return D2D1::Point2F(c.right - v, c.top + u);
+            case PanelEdge::Top:    return Point{c.left + u, c.top + v};
+            case PanelEdge::Bottom: return Point{c.left + u, c.bottom - v};
+            case PanelEdge::Left:   return Point{c.left + v, c.top + u};
+            case PanelEdge::Right:  return Point{c.right - v, c.top + u};
         }
-        return D2D1::Point2F(0, 0);
+        return Point{0, 0};
     };
     // Bottom and Left are mirror images of the local frame (determinant -1), which flips what
     // "clockwise" means for every arc. Top and Right are pure rotations.
@@ -81,7 +81,7 @@ Path CornerPanelPath(const Rect& c, bool right, bool bottom, float corner_radius
     const float cap = (std::max)(0.0f, (std::min)(w, h) * 0.5f);
     const float r = std::clamp(corner_radius, 0.0f, cap), b = std::clamp(bulge_radius, 0.0f, cap);
     const auto at = [&](float u, float v) {
-        return D2D1::Point2F(right ? c.right - u : c.left + u, bottom ? c.bottom - v : c.top + v);
+        return Point{right ? c.right - u : c.left + u, bottom ? c.bottom - v : c.top + v};
     };
     const bool mirrored = right != bottom;
     Path path;

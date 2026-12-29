@@ -46,7 +46,7 @@ int RunToast(const std::wstring& event, std::vector<HANDLE> save_waits = {}, HAN
 // card ever draws at rest: a floating one's gap to the edge it slides from, an attached one's fillets.
 struct ToastPlacement {
     int x = 0, y = 0, w = 0, h = 0;
-    D2D1_RECT_F card{};
+    Rect card{};
 };
 // `area`: the part of the monitor the toast docks to. `radius`: ToastCard::EdgeRadius at scale `s`.
 ToastPlacement PlaceToast(ToastSpot spot, bool attached, const RECT& area, int card_w, int card_h, float radius, float s);

@@ -65,22 +65,22 @@ public:
     FlexItem& Add(std::shared_ptr<Widget> w);
     const FlexItem* FindItem(const Widget* w) const;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
 
     void Draw(Canvas& canvas, const Theme& theme, float dpi_scale) override;
     // Same contract ScrollAreaWidget always had: events are broadcast to the children in order and
     // each child does its own hit test. Deliberately NOT gated on this container's bounds -- a
     // widget may draw (a dropdown arrow, a drag ghost) outside its own rect.
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override {
         for (const auto& it : items) if (it.widget) out.push_back(it.widget.get());
     }
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override {
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
+    CursorKind CursorAt(Point pt) const override {
         for (const auto& it : items) {
             if (it.widget && it.widget->visible && it.widget->CursorAt(pt) != CursorKind::Arrow) return it.widget->CursorAt(pt);
         }

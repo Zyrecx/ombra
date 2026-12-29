@@ -110,7 +110,7 @@ uint32_t AccentPickedRgb(AccentId id, ThemeMode mode) {
 
 void Theme::RefreshRoles() {
     auto c = [](uint32_t h, float a = 1.0f) {
-        return D2D1::ColorF(((h >> 16) & 255) / 255.0f, ((h >> 8) & 255) / 255.0f, (h & 255) / 255.0f, a);
+        return ToColor(RgbFromHex(h), a);
     };
     const bool light = mode == ThemeMode::Light;
     ColorRoles& r = color;
@@ -126,10 +126,9 @@ void Theme::RefreshRoles() {
         r.success = c(0x10b981); r.warning = c(0xf59e0b); r.danger = c(0xef4444); r.info = c(0x7fb0ff);
     }
     r.recording = c(0xef4444);
-    r.scrim = D2D1::ColorF(0, 0, 0, light ? 0.30f : 0.35f);
+    r.scrim = Color{0, 0, 0, light ? 0.30f : 0.35f};
 
-    auto rgb = [](const D2D1_COLOR_F& d) { return Rgb{d.r, d.g, d.b}; };
-    auto d2d = [](Rgb v, float a = 1.0f) { return D2D1::ColorF(v.r, v.g, v.b, a); };
+    auto rgb = [](const Color& d) { return Rgb{d.r, d.g, d.b}; };
 
     // Any palette but Ombra's own two sets six colours; the rest derive the way Dark's tuned
     // values relate to its six (control edge 12% toward text, secondary text 30% from muted
@@ -141,10 +140,10 @@ void Theme::RefreshRoles() {
         r.panel = c(pc.background); r.card = c(pc.cards); r.raised = c(pc.menus);
         r.line = c(pc.lines); r.text = c(pc.text); r.text3 = c(pc.muted);
         const Rgb text = RgbFromHex(pc.text), muted = RgbFromHex(pc.muted);
-        r.line_strong = d2d(Mix(RgbFromHex(pc.lines), text, 0.12f));
-        r.text2 = d2d(Mix(muted, text, 0.30f));
-        r.text_off = d2d(Mix(muted, RgbFromHex(pc.cards), 0.28f));
-        r.focus = d2d(Mix(text, RgbFromHex(pc.cards), 0.08f));
+        r.line_strong = ToColor(Mix(RgbFromHex(pc.lines), text, 0.12f));
+        r.text2 = ToColor(Mix(muted, text, 0.30f));
+        r.text_off = ToColor(Mix(muted, RgbFromHex(pc.cards), 0.28f));
+        r.focus = ToColor(Mix(text, RgbFromHex(pc.cards), 0.08f));
     }
     // The scrim is black in both modes, so a light theme's dark text would vanish on it.
     r.on_scrim = light ? r.raised : r.text;
@@ -153,13 +152,13 @@ void Theme::RefreshRoles() {
                                   : accent_id == AccentId::Theme ? ThemeAccentRgb()
                                                                  : AccentPickedRgb(accent_id, mode));
     const AccentRoles a = DeriveAccent(picked, card, rgb(r.raised), Mix(card, rgb(r.text), r.hover_a), light);
-    r.accent = d2d(a.fill);
-    r.accent_hover = d2d(a.fill_hover);
-    r.accent_pressed = d2d(a.fill_pressed);
-    r.on_accent = d2d(a.on_fill);
-    r.accent_text = d2d(a.text);
-    r.accent_soft = d2d(picked, r.soft_a);
-    r.accent_line = d2d(picked, r.line_a);
+    r.accent = ToColor(a.fill);
+    r.accent_hover = ToColor(a.fill_hover);
+    r.accent_pressed = ToColor(a.fill_pressed);
+    r.on_accent = ToColor(a.on_fill);
+    r.accent_text = ToColor(a.text);
+    r.accent_soft = ToColor(picked, r.soft_a);
+    r.accent_line = ToColor(picked, r.line_a);
     r.accent_near_danger = NearStatusHue(picked, rgb(r.danger));
 }
 

@@ -20,20 +20,20 @@ namespace {
 
 // Children get every move/press/release (a press elsewhere clears their focus), keys until one
 // takes it, and the cursor of the first that wants one.
-template <class V> bool RouteMove(const V& kids, D2D1_POINT_2F pt) {
+template <class V> bool RouteMove(const V& kids, Point pt) {
     bool changed = false;
     for (const auto& k : kids) if (k) changed |= k->OnMouseMove(pt);
     return changed;
 }
 // The ones the press missed first, then the one it hit: what a hit starts (reset beginning a
 // shortcut recording) must not be undone by a sibling reacting to the same press as a click elsewhere.
-template <class V> bool RouteDown(const V& kids, D2D1_POINT_2F pt) {
+template <class V> bool RouteDown(const V& kids, Point pt) {
     bool took = false;
     for (const auto& k : kids) if (k && !k->HitTest(pt)) took |= k->OnMouseDown(pt);
     for (const auto& k : kids) if (k && k->HitTest(pt)) took |= k->OnMouseDown(pt);
     return took;
 }
-template <class V> bool RouteUp(const V& kids, D2D1_POINT_2F pt) {
+template <class V> bool RouteUp(const V& kids, Point pt) {
     bool changed = false;
     for (const auto& k : kids) if (k) changed |= k->OnMouseUp(pt);
     return changed;
@@ -45,12 +45,12 @@ template <class V> bool RouteKey(const V& kids, UINT vk) {
 template <class V> void AppendAll(const V& kids, std::vector<Widget*>& out) {
     for (const auto& k : kids) if (k) out.push_back(&*k);
 }
-template <class V> bool RouteTooltip(const V& kids, std::wstring* text, D2D1_POINT_2F* anchor) {
+template <class V> bool RouteTooltip(const V& kids, std::wstring* text, Point* anchor) {
     for (const auto& k : kids)
         if (k && k->visible && k->QueryTooltip(text, anchor)) return true;
     return false;
 }
-template <class V> CursorKind RouteCursor(const V& kids, D2D1_POINT_2F pt) {
+template <class V> CursorKind RouteCursor(const V& kids, Point pt) {
     for (const auto& k : kids)
         if (k && k->CursorAt(pt) != CursorKind::Arrow) return k->CursorAt(pt);
     return CursorKind::Arrow;
@@ -74,7 +74,7 @@ float ChevronColumn(const Sizes& z, float s) { return (z.space_lg() + z.glyph() 
 // A note's text starts after its status dot.
 float NoteIndent(const Sizes& z, float s) { return (z.space_sm() + z.space_xs()) * s; }
 
-D2D1_COLOR_F ToneColor(const ColorRoles& c, SettingRow::Tone tone, const D2D1_COLOR_F& neutral) {
+Color ToneColor(const ColorRoles& c, SettingRow::Tone tone, const Color& neutral) {
     switch (tone) {
         case SettingRow::Tone::Good:    return c.success;
         case SettingRow::Tone::Warning: return c.warning;
@@ -98,14 +98,14 @@ SettingRow::Geometry SettingRow::Layout(float w, const LayoutContext& ctx) const
     Geometry g;
     int n = 0;
     const Widget* last = nullptr;
-    D2D1_SIZE_F last_size{};
+    Size last_size{};
     g.text_x = pad_x + (grip ? GripWidth(z, s) : 0.0f) + (HasPicture() ? (z.app_icon() + z.space_md()) * s : 0.0f) +
                (mark != IconType::None ? MarkWidth(z, s) : 0.0f);
     LayoutConstraints room;  // controls_below: the text column's width; otherwise their own
     if (controls_below) room.max_w = (std::max)(0.0f, w - g.text_x - pad_x);
     for (const auto& k : controls) {
         if (!k || !k->visible) continue;
-        const D2D1_SIZE_F m = k->Measure(room, ctx);
+        const Size m = k->Measure(room, ctx);
         g.controls_w += m.width + (n++ ? z.space_sm() * s : 0.0f);
         g.controls_h = (std::max)(g.controls_h, m.height);
         last = k.get();
@@ -131,7 +131,7 @@ SettingRow::Geometry SettingRow::Layout(float w, const LayoutContext& ctx) const
         size_t line_start = 0;
         auto end_line = [&] {  // centre the line's controls on its tallest
             for (size_t i = line_start; i < g.stacked_at.size(); ++i) {
-                D2D1_RECT_F& r = g.stacked_at[i];
+                Rect& r = g.stacked_at[i];
                 const float dy = (line_h - (r.bottom - r.top)) * 0.5f;
                 r.top += dy;
                 r.bottom += dy;
@@ -139,7 +139,7 @@ SettingRow::Geometry SettingRow::Layout(float w, const LayoutContext& ctx) const
         };
         for (const auto& k : controls) {
             if (!k || !k->visible || k.get() == g.pinned) continue;
-            const D2D1_SIZE_F m = k->Measure(room, ctx);
+            const Size m = k->Measure(room, ctx);
             if (x > x0 && x + m.width > right) {
                 end_line();
                 line_start = g.stacked_at.size();
@@ -147,7 +147,7 @@ SettingRow::Geometry SettingRow::Layout(float w, const LayoutContext& ctx) const
                 x = x0;
                 line_h = 0;
             }
-            g.stacked_at.push_back(D2D1::RectF(x, y, x + m.width, y + m.height));
+            g.stacked_at.push_back(Rect{x, y, x + m.width, y + m.height});
             line_h = (std::max)(line_h, m.height);
             x += m.width + gap;
         }
@@ -165,12 +165,12 @@ SettingRow::Geometry SettingRow::Layout(float w, const LayoutContext& ctx) const
     return g;
 }
 
-D2D1_SIZE_F SettingRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size SettingRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    return D2D1::SizeF(w, Layout(w, ctx).height);
+    return Size{w, Layout(w, ctx).height};
 }
 
-void SettingRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void SettingRow::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     g_ = Layout(rect.right - rect.left, ctx);
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
@@ -180,7 +180,7 @@ void SettingRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
         const float top = g_.stacked || align_top ? rect.top + pad_y : (rect.top + rect.bottom - text_h) * 0.5f;
         const float x = rect.left + g_.text_x, y = top + text_h - g_.below_h;
         const float bw = (std::min)(below->Measure(LayoutConstraints{}, ctx).width, g_.text_w);
-        below->Arrange(D2D1::RectF(x, y, x + bw, y + g_.below_h), ctx);
+        below->Arrange(Rect{x, y, x + bw, y + g_.below_h}, ctx);
     }
     if (g_.stacked) {
         const float band_top = rect.bottom - pad_y - g_.controls_h;
@@ -190,29 +190,29 @@ void SettingRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
             if (k.get() == g_.pinned) {
                 const float band_h = (std::max)(g_.TextHeight(z, s), g_.pinned_size.height);
                 const float top = rect.top + pad_y + (band_h - g_.pinned_size.height) * 0.5f;
-                k->Arrange(D2D1::RectF(rect.right - pad_x - g_.pinned_size.width, top, rect.right - pad_x, top + g_.pinned_size.height), ctx);
+                k->Arrange(Rect{rect.right - pad_x - g_.pinned_size.width, top, rect.right - pad_x, top + g_.pinned_size.height}, ctx);
                 continue;
             }
-            const D2D1_RECT_F& at = g_.stacked_at[i++];
-            k->Arrange(D2D1::RectF(rect.left + at.left, band_top + at.top, rect.left + at.right, band_top + at.bottom), ctx);
+            const Rect& at = g_.stacked_at[i++];
+            k->Arrange(Rect{rect.left + at.left, band_top + at.top, rect.left + at.right, band_top + at.bottom}, ctx);
         }
         return;
     }
     float x = rect.right - pad_x - g_.controls_w;
     for (const auto& k : controls) {
         if (!k || !k->visible) continue;
-        const D2D1_SIZE_F m = k->Measure(LayoutConstraints{}, ctx);
+        const Size m = k->Measure(LayoutConstraints{}, ctx);
         // Top-aligned controls share the field line: a shorter one centres on a control-tall line.
         const float y = align_top ? rect.top + pad_y + (std::max)(0.0f, (z.control() * s - m.height) * 0.5f)
                                   : (rect.top + rect.bottom - m.height) * 0.5f;
-        k->Arrange(D2D1::RectF(x, y, x + m.width, y + m.height), ctx);
+        k->Arrange(Rect{x, y, x + m.width, y + m.height}, ctx);
         x += m.width + z.space_sm() * s;
     }
 }
 
-D2D1_RECT_F SettingRow::GripRect() const {
+Rect SettingRow::GripRect() const {
     if (!grip) return {};
-    return D2D1::RectF(bounds.left, bounds.top, bounds.left + g_.text_x, bounds.bottom);
+    return Rect{bounds.left, bounds.top, bounds.left + g_.text_x, bounds.bottom};
 }
 
 void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -220,12 +220,12 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s, !enabled ? 0.4f : lifted ? 0.3f : 1.0f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     if (divider_above) p.Line(r.left, r.top + 0.5f * s, r.right, r.top + 0.5f * s, c.line, 1.0f);
     if (attention) {
         const float in = z.space_xs() * s;
-        p.Fill(D2D1::RectF(r.left + in, r.top + in, r.right - in, r.bottom - in), z.radius_control() * s,
-               D2D1::ColorF(c.warning.r, c.warning.g, c.warning.b, c.soft_a));
+        p.Fill(Rect{r.left + in, r.top + in, r.right - in, r.bottom - in}, z.radius_control() * s,
+               Color{c.warning.r, c.warning.g, c.warning.b, c.soft_a});
     }
     if (HasPicture()) {
         const float box = z.app_icon() * s;
@@ -236,7 +236,7 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
             // that soft rather than blocky.
             const Size bs = icon->image->size();
             const float k = (std::min)(box / bs.width, box / bs.height), hw = bs.width * k * 0.5f, hh = bs.height * k * 0.5f;
-            canvas.Draw(*icon->image, D2D1::RectF(cx - hw, cy - hh, cx + hw, cy + hh), 0,
+            canvas.Draw(*icon->image, Rect{cx - hw, cy - hh, cx + hw, cy + hh}, 0,
                         p.op * (faded ? 0.35f : 1.0f), Scaling::Smooth);
         } else {
             DrawIcon(canvas, t, glyph, cx, cy, box * 0.6f, p.A(faded ? c.text_off : c.text2));
@@ -266,17 +266,17 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
         if (title_w > 0) {
             title_right = x + title_w;
             const float px = title_right + z.space_sm() * s, cy = top + g_.title_h * 0.5f;
-            tag_rect_ = D2D1::RectF(px, cy - ph * 0.5f, px + pill_w, cy + ph * 0.5f);
+            tag_rect_ = Rect{px, cy - ph * 0.5f, px + pill_w, cy + ph * 0.5f};
             p.Fill(tag_rect_, z.radius_full(ph, s), c.HoverLayer(tag_hovered_ ? 2.0f : 1.5f));
             p.Text(tag, TypeRole::Caption, tag_rect_, c.text2, {TextAlign::Center});
         }
     }
-    p.Text(title, TypeRole::Body, D2D1::RectF(x, top, title_right, top + g_.title_h), c.text,
+    p.Text(title, TypeRole::Body, Rect{x, top, title_right, top + g_.title_h}, c.text,
            {TextAlign::Leading, false, true});
     float y = top + g_.title_h;
     if (g_.help_h > 0) {
         y += z.space_xxs() * s;
-        p.Text(help, TypeRole::Caption, D2D1::RectF(x, y, x + g_.text_w, y + g_.help_h), ToneColor(c, help_tone, c.text3),
+        p.Text(help, TypeRole::Caption, Rect{x, y, x + g_.text_w, y + g_.help_h}, ToneColor(c, help_tone, c.text3),
                help_one_line ? TextOpts{TextAlign::Leading, false, true} : TextOpts{TextAlign::Leading, true, false, false});
         y += g_.help_h;
     }
@@ -285,25 +285,25 @@ void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
         const float dot = z.space_xs() * 0.75f * s;
         p.Circle(x + dot, y + LineHeight(TypeRole::Caption) * s * 0.5f, dot, ToneColor(c, note_tone, c.text3));
         const bool loud = note_tone == Tone::Error || note_tone == Tone::Warning;
-        p.Text(note, TypeRole::Caption, D2D1::RectF(x + NoteIndent(z, s), y, x + g_.text_w, y + g_.note_h),
+        p.Text(note, TypeRole::Caption, Rect{x + NoteIndent(z, s), y, x + g_.text_w, y + g_.note_h},
                loud ? ToneColor(c, note_tone, c.text2) : c.text2, {TextAlign::Leading, true, false, false});
     }
     if (below) below->Draw(canvas, t, s);
     for (const auto& k : controls) if (k) k->Draw(canvas, t, s);
 }
 
-CursorKind SettingRow::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind SettingRow::CursorAt(Point pt) const {
     if (grip && on_grip && PointIn(GripRect(), pt)) return CursorKind::Move;
     return RouteCursor(controls, pt);
 }
-bool SettingRow::OnMouseMove(D2D1_POINT_2F pt) {
+bool SettingRow::OnMouseMove(Point pt) {
     const bool self = Widget::OnMouseMove(pt);
     const bool th = !tag_tooltip.empty() && tag_rect_.right > tag_rect_.left && PointIn(tag_rect_, pt);
     const bool tag_changed = th != tag_hovered_;
     tag_hovered_ = th;
     return RouteMove(controls, pt) || self || tag_changed;
 }
-bool SettingRow::OnMouseDown(D2D1_POINT_2F pt) {
+bool SettingRow::OnMouseDown(Point pt) {
     if (grip && on_grip && PointIn(GripRect(), pt)) {
         auto f = on_grip;  // the drag rebuilds the page, this row included
         f();
@@ -311,13 +311,13 @@ bool SettingRow::OnMouseDown(D2D1_POINT_2F pt) {
     }
     return RouteDown(controls, pt);
 }
-bool SettingRow::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(controls, pt); }
+bool SettingRow::OnMouseUp(Point pt) { return RouteUp(controls, pt); }
 bool SettingRow::OnKeyDown(UINT vk) { return RouteKey(controls, vk); }
 void SettingRow::AppendChildren(std::vector<Widget*>& out) const { AppendAll(controls, out); }
-bool SettingRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+bool SettingRow::QueryTooltip(std::wstring* text, Point* anchor) const {
     if (tag_hovered_) {
         if (text) *text = tag_tooltip;
-        if (anchor) *anchor = D2D1::Point2F((tag_rect_.left + tag_rect_.right) * 0.5f, tag_rect_.top);
+        if (anchor) *anchor = Point{(tag_rect_.left + tag_rect_.right) * 0.5f, tag_rect_.top};
         return true;
     }
     return RouteTooltip(controls, text, anchor);
@@ -326,7 +326,7 @@ bool SettingRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
 // --- Add-on row ---------------------------------------------------------------------------------
 
 namespace {
-D2D1_COLOR_F AddonToneColor(const ColorRoles& c, AddonRow::Tone tone) {
+Color AddonToneColor(const ColorRoles& c, AddonRow::Tone tone) {
     switch (tone) {
         case AddonRow::Tone::Good:    return c.success;
         case AddonRow::Tone::Warning: return c.warning;
@@ -364,14 +364,14 @@ float AddonRow::TextHeight(float text_w, const LayoutContext& ctx) const {
     return h;
 }
 
-D2D1_SIZE_F AddonRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size AddonRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes& z = ctx.theme->size;
     const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s;
     const float body = (std::max)(AddonIconBox(z, s), TextHeight((std::max)(1.0f, TextWidth(w, ctx)), ctx));
-    return D2D1::SizeF(w, body + 2 * z.space_md() * s);
+    return Size{w, body + 2 * z.space_md() * s};
 }
 
-void AddonRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void AddonRow::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     const float s = ctx.dpi_scale, gap = ctx.theme->size.space_sm() * s;
     controls_w_ = ControlsWidth(ctx);
@@ -379,8 +379,8 @@ void AddonRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
     const float cy = Cy(rect);
     for (const auto& k : controls) {
         if (!k || !k->visible) continue;
-        const D2D1_SIZE_F m = k->Measure(LayoutConstraints{}, ctx);
-        k->Arrange(D2D1::RectF(x, cy - m.height * 0.5f, x + m.width, cy + m.height * 0.5f), ctx);
+        const Size m = k->Measure(LayoutConstraints{}, ctx);
+        k->Arrange(Rect{x, cy - m.height * 0.5f, x + m.width, cy + m.height * 0.5f}, ctx);
         x += m.width + gap;
     }
 }
@@ -389,14 +389,14 @@ void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
     if (!visible) return;
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     const Paint full{&canvas, t, s};
     const Paint p{&canvas, t, s, on ? 1.0f : 0.5f};
     if (divider_above) full.Line(r.left, r.top + 0.5f * s, r.right, r.top + 0.5f * s, c.line, 1.0f);
 
     const float pad = z.card_padding() * s, ib = AddonIconBox(z, s);
     const float bx = r.left + pad, by_ = Cy(r) - ib * 0.5f;
-    const auto box = D2D1::RectF(bx, by_, bx + ib, by_ + ib);
+    const auto box = Rect{bx, by_, bx + ib, by_ + ib};
     icon.Draw(canvas, t, s, box, c.card, p.op);
 
     const LayoutContext ctx{s, &t};
@@ -426,12 +426,12 @@ void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
         by_w = (std::min)(width(by_shown), most);
     }
     const float name_w = (std::max)(0.0f, (std::min)(name_full, room - (by_w > 0 ? z.space_sm() * s + by_w : 0.0f)));
-    p.Text(name, TypeRole::Body, D2D1::RectF(x, y, x + name_w, y + lh), c.text, {TextAlign::Leading, false, true});
+    p.Text(name, TypeRole::Body, Rect{x, y, x + name_w, y + lh}, c.text, {TextAlign::Leading, false, true});
     float nx = x + name_w;
     by_box_ = {};
     if (by_w > 0) {
         nx += z.space_sm() * s;
-        const auto box_by = D2D1::RectF(nx, y, nx + by_w, y + lh);
+        const auto box_by = Rect{nx, y, nx + by_w, y + lh};
         p.Text(by_shown, TypeRole::Caption, box_by, c.text3, {TextAlign::Leading, false, true});
         // Not all of it shows: the tooltip has the rest.
         if (by_shown != by || by_w < p.TextW(by_shown, TypeRole::Caption)) by_box_ = box_by;
@@ -440,16 +440,16 @@ void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
     if (official_w > 0) {
         // Accent, squared like the controls around it, a check before the word.
         nx += z.space_sm() * s;
-        const auto pill = D2D1::RectF(nx, y + (lh - tag_h) * 0.5f, nx + official_w, y + (lh + tag_h) * 0.5f);
+        const auto pill = Rect{nx, y + (lh - tag_h) * 0.5f, nx + official_w, y + (lh + tag_h) * 0.5f};
         p.Fill(pill, z.radius_inner() * s, c.accent_soft);
         DrawIcon(canvas, t, IconType::Check, nx + tag_pad + check * 0.5f, Cy(pill), check, p.A(c.accent_text));
-        p.Text(official_text, TypeRole::Caption, D2D1::RectF(nx + tag_pad + check + check_gap, pill.top, pill.right, pill.bottom),
+        p.Text(official_text, TypeRole::Caption, Rect{nx + tag_pad + check + check_gap, pill.top, pill.right, pill.bottom},
                c.accent_text, {TextAlign::Leading, false, true});
         nx += official_w;
     }
     if (tag_w > 0) {
         nx += z.space_sm() * s;
-        const auto pill = D2D1::RectF(nx, y + (lh - tag_h) * 0.5f, nx + tag_w, y + (lh + tag_h) * 0.5f);
+        const auto pill = Rect{nx, y + (lh - tag_h) * 0.5f, nx + tag_w, y + (lh + tag_h) * 0.5f};
         p.Fill(pill, z.radius_inner() * s, Faded(c.warning, 0.16f));
         p.Text(tag, TypeRole::Caption, pill, c.warning, {TextAlign::Center});
     }
@@ -458,7 +458,7 @@ void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
         y += z.space_xxs() * s;
         const TextOpts wrap{TextAlign::Leading, true, false, false};
         const float dh = t.MeasureText(t.Font(TypeRole::Caption, wrap), description, text_w).height;
-        p.Text(description, TypeRole::Caption, D2D1::RectF(x, y, x + text_w, y + dh), c.text2, wrap);
+        p.Text(description, TypeRole::Caption, Rect{x, y, x + text_w, y + dh}, c.text2, wrap);
         y += dh;
     }
     if (!status.empty()) {
@@ -469,26 +469,26 @@ void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
         const float dot = z.space_xs() * 0.75f * s;
         sp.Circle(x + dot, y + lh_cap * 0.5f, dot, AddonToneColor(c, tone));
         const float tx = x + 2 * dot + z.space_sm() * s;
-        sp.Text(status, TypeRole::Caption, D2D1::RectF(tx, y, x + text_w, y + lh_cap), loud ? AddonToneColor(c, tone) : c.text3,
+        sp.Text(status, TypeRole::Caption, Rect{tx, y, x + text_w, y + lh_cap}, loud ? AddonToneColor(c, tone) : c.text3,
                 {TextAlign::Leading, false, true});
     }
     for (const auto& k : controls) if (k) k->Draw(canvas, t, s);
 }
 
-CursorKind AddonRow::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(controls, pt); }
-bool AddonRow::OnMouseMove(D2D1_POINT_2F pt) {
+CursorKind AddonRow::CursorAt(Point pt) const { return RouteCursor(controls, pt); }
+bool AddonRow::OnMouseMove(Point pt) {
     const bool self = Widget::OnMouseMove(pt);
     mouse_ = pt;
     return RouteMove(controls, pt) || self;
 }
-bool AddonRow::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(controls, pt); }
-bool AddonRow::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(controls, pt); }
+bool AddonRow::OnMouseDown(Point pt) { return RouteDown(controls, pt); }
+bool AddonRow::OnMouseUp(Point pt) { return RouteUp(controls, pt); }
 bool AddonRow::OnKeyDown(UINT vk) { return RouteKey(controls, vk); }
 void AddonRow::AppendChildren(std::vector<Widget*>& out) const { AppendAll(controls, out); }
-bool AddonRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+bool AddonRow::QueryTooltip(std::wstring* text, Point* anchor) const {
     if (visible && mouse_.x >= by_box_.left && mouse_.x < by_box_.right && mouse_.y >= by_box_.top && mouse_.y < by_box_.bottom) {
         if (text) *text = by;
-        if (anchor) *anchor = D2D1::Point2F((by_box_.left + by_box_.right) * 0.5f, by_box_.top);
+        if (anchor) *anchor = Point{(by_box_.left + by_box_.right) * 0.5f, by_box_.top};
         return true;
     }
     return RouteTooltip(controls, text, anchor);
@@ -496,12 +496,12 @@ bool AddonRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
 
 // --- Info line ----------------------------------------------------------------------------------
 
-D2D1_SIZE_F InfoLine::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size InfoLine::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Theme& t = *ctx.theme;
     const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s;
     const float tw = w - (t.size.icon() + t.size.space_sm()) * s;
     const float h = t.MeasureText(t.Font(TypeRole::Caption, {TextAlign::Leading, true, false, false}), text, tw).height;
-    return D2D1::SizeF(w, (std::max)(h, t.size.icon() * s));
+    return Size{w, (std::max)(h, t.size.icon() * s)};
 }
 
 void InfoLine::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -510,9 +510,9 @@ void InfoLine::Draw(Canvas& canvas, const Theme& t, float s) {
     const float ic = t.size.icon() * s, x = bounds.left, lh = LineHeight(TypeRole::Caption) * s;
     const float cy = bounds.top + (std::max)(lh, ic) * 0.5f, rr = ic * 0.5f;
     p.Ring(x + rr, cy, rr - 0.6f * s, t.color.text3, 1.2f);
-    p.Text(L"i", TypeRole::Caption, D2D1::RectF(x, cy - rr, x + ic, cy + rr), t.color.text3, {TextAlign::Center});
+    p.Text(L"i", TypeRole::Caption, Rect{x, cy - rr, x + ic, cy + rr}, t.color.text3, {TextAlign::Center});
     const float tx = x + ic + t.size.space_sm() * s;
-    p.Text(text, TypeRole::Caption, D2D1::RectF(tx, bounds.top, bounds.right, bounds.bottom), t.color.text3,
+    p.Text(text, TypeRole::Caption, Rect{tx, bounds.top, bounds.right, bounds.bottom}, t.color.text3,
            {TextAlign::Leading, true, false, false});
 }
 
@@ -524,7 +524,7 @@ float RowList::LeadHeight(size_t n) const {
     return heights_.empty() ? empty_h_ : h;
 }
 
-D2D1_SIZE_F RowList::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size RowList::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s;
     heights_.clear();
@@ -536,10 +536,10 @@ D2D1_SIZE_F RowList::Measure(const LayoutConstraints& c, const LayoutContext& ct
     empty_h_ = (z.control_sm() + 2 * z.space_md()) * s;
     if (rows.empty()) content_h_ = empty_h_;
     const float h = viewport_h_dip < 0 ? content_h_ : (std::min)(content_h_, viewport_h_dip * s);
-    return D2D1::SizeF(w, h);
+    return Size{w, h};
 }
 
-void RowList::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void RowList::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     ctx_ = ctx;
     scroll_y = std::clamp(scroll_y, 0.0f, MaxScroll());
@@ -548,7 +548,7 @@ void RowList::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
         if (!rows[i]) continue;
         const float h = i < heights_.size() ? heights_[i] : 0.0f;
         rows[i]->divider_above = i > 0;
-        rows[i]->Arrange(D2D1::RectF(rect.left, y, rect.right, y + h), ctx);
+        rows[i]->Arrange(Rect{rect.left, y, rect.right, y + h}, ctx);
         y += h;
     }
     const float s = ctx.dpi_scale;
@@ -572,7 +572,7 @@ void RowList::Draw(Canvas& canvas, const Theme& t, float s) {
         const auto clip = canvas.Clip(bounds, Edge::Hard);
         if (rows.empty()) {
             const float pad = t.size.card_padding() * s;
-            p.Text(empty_text, TypeRole::Caption, D2D1::RectF(bounds.left + pad, bounds.top, bounds.right - pad, bounds.bottom),
+            p.Text(empty_text, TypeRole::Caption, Rect{bounds.left + pad, bounds.top, bounds.right - pad, bounds.bottom},
                    t.color.text3, {TextAlign::Leading, true, false, true});
         }
         for (const auto& r : rows)
@@ -584,12 +584,12 @@ void RowList::Draw(Canvas& canvas, const Theme& t, float s) {
     p.ScrollThumb(bounds.right - 6 * s, bounds.top, bounds.bottom - bounds.top, content_h_, scroll_y);
 }
 
-bool RowList::OnWheel(D2D1_POINT_2F pt, float delta) {
+bool RowList::OnWheel(Point pt, float delta) {
     if (!visible || !PointIn(bounds, pt) || MaxScroll() <= 0) return false;
     return SetScroll(scroll_y - delta * 40.0f * ctx_.dpi_scale);  // false at the end: the page takes it
 }
 
-void RowList::Reveal(const D2D1_RECT_F& r, float margin) {
+void RowList::Reveal(const Rect& r, float margin) {
     float y = scroll_y;
     if (r.bottom + margin > bounds.bottom) y += r.bottom + margin - bounds.bottom;
     const float top = r.top - margin - (y - scroll_y);  // its top first when it is taller than the box
@@ -597,19 +597,19 @@ void RowList::Reveal(const D2D1_RECT_F& r, float margin) {
     SetScroll(y);
 }
 
-D2D1_POINT_2F RowList::Inside(D2D1_POINT_2F pt) const {
-    return PointIn(bounds, pt) ? pt : D2D1::Point2F(-1e6f, -1e6f);
+Point RowList::Inside(Point pt) const {
+    return PointIn(bounds, pt) ? pt : Point{-1e6f, -1e6f};
 }
-CursorKind RowList::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(rows, Inside(pt)); }
+CursorKind RowList::CursorAt(Point pt) const { return RouteCursor(rows, Inside(pt)); }
 // A drag goes on outside the box (the window has the mouse), so the bar sees `pt` unfiltered.
-bool RowList::OnMouseMove(D2D1_POINT_2F pt) {
+bool RowList::OnMouseMove(Point pt) {
     if (float y = scroll_y; bar_.Drag(pt, y)) {
         SetScroll(y);
         return true;  // the button is held on the bar: no row hovers
     }
     return RouteMove(rows, Inside(pt));
 }
-bool RowList::OnMouseDown(D2D1_POINT_2F pt) {
+bool RowList::OnMouseDown(Point pt) {
     float y = scroll_y;
     if (visible && bar_.Press(pt, y)) {
         SetScroll(y);
@@ -617,14 +617,14 @@ bool RowList::OnMouseDown(D2D1_POINT_2F pt) {
     }
     return RouteDown(rows, Inside(pt));
 }
-bool RowList::OnMouseUp(D2D1_POINT_2F pt) {
+bool RowList::OnMouseUp(Point pt) {
     if (!bar_.Release()) return RouteUp(rows, Inside(pt));
     RouteMove(rows, Inside(pt));  // no row saw the press; hover picks up where the pointer is
     return true;
 }
 bool RowList::OnKeyDown(UINT vk) { return RouteKey(rows, vk); }
 void RowList::AppendChildren(std::vector<Widget*>& out) const { AppendAll(rows, out); }
-bool RowList::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const { return RouteTooltip(rows, text, anchor); }
+bool RowList::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(rows, text, anchor); }
 
 // --- Sent list ----------------------------------------------------------------------------------
 
@@ -658,12 +658,12 @@ SentList::Geometry SentList::Layout(float w, const LayoutContext& ctx) const {
     return g;
 }
 
-D2D1_SIZE_F SentList::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size SentList::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    return D2D1::SizeF(w, Layout(w, ctx).height);
+    return Size{w, Layout(w, ctx).height};
 }
 
-void SentList::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void SentList::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     s_ = ctx.dpi_scale;
     g_ = Layout(rect.right - rect.left, ctx);
@@ -673,9 +673,9 @@ void SentList::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
     folder->visible = !items.empty();
     copy->visible = notepad->visible = open >= 0 && open < static_cast<int>(items.size());
     if (folder->visible) {
-        const D2D1_SIZE_F m = folder->Measure(LayoutConstraints{}, ctx);
+        const Size m = folder->Measure(LayoutConstraints{}, ctx);
         const float line = (std::max)(LineHeight(TypeRole::Label) * s, m.height), y = rect.top + z.space_md() * s + (line - m.height) * 0.5f;
-        folder->Arrange(D2D1::RectF(rect.right - pad_x - m.width, y, rect.right - pad_x, y + m.height), ctx);
+        folder->Arrange(Rect{rect.right - pad_x - m.width, y, rect.right - pad_x, y + m.height}, ctx);
     }
     rows_.resize(items.size());
     box_ = note_ = {};
@@ -689,17 +689,17 @@ void SentList::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
             auto f = on_toggle;  // the page rebuilds, this list included
             if (f) f(static_cast<int>(i));
         };
-        row->Arrange(D2D1::RectF(rect.left + in, y, rect.right - in, y + g_.row_h), ctx);
+        row->Arrange(Rect{rect.left + in, y, rect.right - in, y + g_.row_h}, ctx);
         y += g_.row_h;
         if (static_cast<int>(i) != open) continue;
-        box_ = D2D1::RectF(text_x, y, rect.right - pad_x, y + g_.box_h);
+        box_ = Rect{text_x, y, rect.right - pad_x, y + g_.box_h};
         y += g_.box_h + z.space_sm() * s;
-        const D2D1_SIZE_F np = notepad->Measure(LayoutConstraints{}, ctx), cp = copy->Measure(LayoutConstraints{}, ctx);
+        const Size np = notepad->Measure(LayoutConstraints{}, ctx), cp = copy->Measure(LayoutConstraints{}, ctx);
         float x = rect.right - pad_x - np.width;
-        notepad->Arrange(D2D1::RectF(x, y + (g_.foot_h - np.height) * 0.5f, x + np.width, y + (g_.foot_h + np.height) * 0.5f), ctx);
+        notepad->Arrange(Rect{x, y + (g_.foot_h - np.height) * 0.5f, x + np.width, y + (g_.foot_h + np.height) * 0.5f}, ctx);
         x -= z.space_sm() * s + cp.width;
-        copy->Arrange(D2D1::RectF(x, y + (g_.foot_h - cp.height) * 0.5f, x + cp.width, y + (g_.foot_h + cp.height) * 0.5f), ctx);
-        note_ = D2D1::RectF(text_x, y, x - z.space_md() * s, y + g_.foot_h);
+        copy->Arrange(Rect{x, y + (g_.foot_h - cp.height) * 0.5f, x + cp.width, y + (g_.foot_h + cp.height) * 0.5f}, ctx);
+        note_ = Rect{text_x, y, x - z.space_md() * s, y + g_.foot_h};
         y += g_.foot_h + z.space_md() * s;
     }
     text_scroll = std::clamp(text_scroll, 0.0f, MaxScroll());
@@ -731,24 +731,24 @@ void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
     float line = LineHeight(TypeRole::Label) * s;
     if (folder->visible) line = (std::max)(line, folder->bounds.bottom - folder->bounds.top);
     const float hy = bounds.top + z.space_md() * s;
-    p.Text(heading, TypeRole::Label, D2D1::RectF(x0, hy, (folder->visible ? folder->bounds.left - z.space_md() * s : right), hy + line),
+    p.Text(heading, TypeRole::Label, Rect{x0, hy, (folder->visible ? folder->bounds.left - z.space_md() * s : right), hy + line},
            c.text, {TextAlign::Leading, false, true});
     if (g_.help_h > 0) {
         const float y = hy + line + z.space_xxs() * s;
-        p.Text(help, TypeRole::Caption, D2D1::RectF(x0, y, right, y + g_.help_h), c.text3, {TextAlign::Leading, true, false, false});
+        p.Text(help, TypeRole::Caption, Rect{x0, y, right, y + g_.help_h}, c.text3, {TextAlign::Leading, true, false, false});
     }
     folder->Draw(canvas, t, s);
 
     if (items.empty()) {
         const float y = bounds.top + g_.head_h;
-        p.Text(empty_text, TypeRole::Caption, D2D1::RectF(x0, y, right, y + (z.control_sm() + 2 * z.space_md()) * s), c.text3,
+        p.Text(empty_text, TypeRole::Caption, Rect{x0, y, right, y + (z.control_sm() + 2 * z.space_md()) * s}, c.text3,
                {TextAlign::Leading, true, false, true});
         return;
     }
     const float body = LineHeight(TypeRole::Body) * s, cap = LineHeight(TypeRole::Caption) * s;
     for (size_t i = 0; i < items.size() && i < rows_.size(); ++i) {
         const Item& it = items[i];
-        const D2D1_RECT_F r = rows_[i]->bounds;
+        const Rect r = rows_[i]->bounds;
         const bool is_open = static_cast<int>(i) == open;
         if (is_open || rows_[i]->hovered)
             p.Fill(r, z.radius_control() * s, c.HoverLayer(is_open ? 1.5f : 1.0f));
@@ -761,12 +761,12 @@ void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
         const float when_w = p.TextW(it.when, TypeRole::Caption) + 1, status_w = p.TextW(it.status, TypeRole::Caption) + 1;
         const float dot = z.space_xs() * 0.75f * s, dot_room = NoteIndent(z, s);
         const float right_w = (std::max)(when_w, status_w + dot_room), text_r = right - right_w - z.space_lg() * s;
-        p.Text(it.title, TypeRole::Body, D2D1::RectF(text_x, y1, text_r, y1 + body), c.text, {TextAlign::Leading, false, true});
-        p.Text(it.summary, TypeRole::Caption, D2D1::RectF(text_x, y2, text_r, y2 + cap), c.text3, {TextAlign::Leading, false, true});
-        p.Text(it.when, TypeRole::Caption, D2D1::RectF(right - when_w, y1, right, y1 + body), c.text3, {TextAlign::Trailing});
+        p.Text(it.title, TypeRole::Body, Rect{text_x, y1, text_r, y1 + body}, c.text, {TextAlign::Leading, false, true});
+        p.Text(it.summary, TypeRole::Caption, Rect{text_x, y2, text_r, y2 + cap}, c.text3, {TextAlign::Leading, false, true});
+        p.Text(it.when, TypeRole::Caption, Rect{right - when_w, y1, right, y1 + body}, c.text3, {TextAlign::Trailing});
         const bool loud = it.tone == SettingRow::Tone::Warning || it.tone == SettingRow::Tone::Error;
         p.Circle(right - status_w - dot_room + dot, y2 + cap * 0.5f, dot, ToneColor(c, it.tone, c.text3));
-        p.Text(it.status, TypeRole::Caption, D2D1::RectF(right - status_w, y2, right, y2 + cap), loud ? ToneColor(c, it.tone, c.text2) : c.text2,
+        p.Text(it.status, TypeRole::Caption, Rect{right - status_w, y2, right, y2 + cap}, loud ? ToneColor(c, it.tone, c.text2) : c.text2,
                {TextAlign::Trailing});
         if (!is_open || box_.bottom <= box_.top) continue;
 
@@ -774,10 +774,10 @@ void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
         p.Stroke(box_, z.radius_control() * s, c.line);
         const float inner_top = box_.top + box_pad_, inner_bottom = box_.bottom - box_pad_;
         {
-            const auto clip = canvas.Clip(D2D1::RectF(box_.left + 1, inner_top, box_.right - 1, inner_bottom), Edge::Hard);
+            const auto clip = canvas.Clip(Rect{box_.left + 1, inner_top, box_.right - 1, inner_bottom}, Edge::Hard);
             const float ty = inner_top - text_scroll;
             p.Text(open_text, TypeRole::Caption,
-                   D2D1::RectF(box_.left + box_pad_, ty, box_.right - box_pad_ - z.space_sm() * s, ty + g_.text_h + 1), c.text2,
+                   Rect{box_.left + box_pad_, ty, box_.right - box_pad_ - z.space_sm() * s, ty + g_.text_h + 1}, c.text2,
                    {TextAlign::Leading, true, false, false});
         }
         p.ScrollThumb(box_.right - box_pad_, inner_top, inner_bottom - inner_top, g_.text_h, text_scroll);
@@ -805,16 +805,16 @@ std::vector<Widget*> SentList::Stops() const {
     return v;
 }
 
-bool SentList::OnWheel(D2D1_POINT_2F pt, float delta) {
+bool SentList::OnWheel(Point pt, float delta) {
     if (!visible || !PointIn(box_, pt) || MaxScroll() <= 0) return false;
     return SetScroll(text_scroll - delta * 40.0f * s_);  // false at the end: the page takes it
 }
 
-CursorKind SentList::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind SentList::CursorAt(Point pt) const {
     return RouteCursor(Stops(), pt);
 }
 
-bool SentList::OnMouseMove(D2D1_POINT_2F pt) {
+bool SentList::OnMouseMove(Point pt) {
     float y = text_scroll;
     if (bar_.Drag(pt, y)) {
         SetScroll(y);
@@ -823,7 +823,7 @@ bool SentList::OnMouseMove(D2D1_POINT_2F pt) {
     return RouteMove(Stops(), pt);
 }
 
-bool SentList::OnMouseDown(D2D1_POINT_2F pt) {
+bool SentList::OnMouseDown(Point pt) {
     if (float y = text_scroll; visible && bar_.Press(pt, y)) {
         SetScroll(y);
         return true;
@@ -835,21 +835,21 @@ bool SentList::OnMouseDown(D2D1_POINT_2F pt) {
     return RouteDown(rows, pt) || button;
 }
 
-bool SentList::OnMouseUp(D2D1_POINT_2F pt) {
+bool SentList::OnMouseUp(Point pt) {
     if (!bar_.Release()) return RouteUp(Stops(), pt);
     OnMouseMove(pt);  // no button saw the press; hover picks up where the pointer is
     return true;
 }
 bool SentList::OnKeyDown(UINT vk) { return RouteKey(Stops(), vk); }
 void SentList::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Stops(), out); }
-bool SentList::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const { return RouteTooltip(Buttons(), text, anchor); }
+bool SentList::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(Buttons(), text, anchor); }
 
 // --- Drop slot ----------------------------------------------------------------------------------
 
-D2D1_SIZE_F DropSlot::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size DropSlot::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    return D2D1::SizeF(w, (z.control_sm() + 2 * z.space_md()) * ctx.dpi_scale);
+    return Size{w, (z.control_sm() + 2 * z.space_md()) * ctx.dpi_scale};
 }
 
 void DropSlot::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -858,7 +858,7 @@ void DropSlot::Draw(Canvas& canvas, const Theme& t, float s) {
     const ColorRoles& c = t.color;
     const float rad = t.size.radius_card() * s, w = (active ? 1.5f : 1.0f) * s, i = w * 0.5f;
     if (active) p.Fill(bounds, rad, c.accent_soft);
-    const auto in = D2D1::RectF(bounds.left + i, bounds.top + i, bounds.right - i, bounds.bottom - i);
+    const auto in = Rect{bounds.left + i, bounds.top + i, bounds.right - i, bounds.bottom - i};
     canvas.Stroke(in, rad - i, p.A(active ? c.accent : c.line_strong), w, true);
     p.Text(label, TypeRole::Body, bounds, active ? c.accent_text : c.text2, {TextAlign::Center});
 }
@@ -892,12 +892,12 @@ SwitchTable::Geometry SwitchTable::Layout(float w, const LayoutContext& ctx) con
     return g;
 }
 
-D2D1_SIZE_F SwitchTable::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size SwitchTable::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    return D2D1::SizeF(w, Layout(w, ctx).height);
+    return Size{w, Layout(w, ctx).height};
 }
 
-void SwitchTable::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void SwitchTable::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     g_ = Layout(rect.right - rect.left, ctx);
     cells_.clear();
@@ -913,9 +913,9 @@ void SwitchTable::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
         for (size_t j = 0; j < rows[i].cells.size() && j < columns.size(); ++j) {
             const auto& cell = rows[i].cells[j];
             if (!cell) continue;
-            const D2D1_SIZE_F m = cell->Measure(LayoutConstraints{}, ctx);
+            const Size m = cell->Measure(LayoutConstraints{}, ctx);
             const float cx = first_col + j * (g_.col_w + gap) + g_.col_w * 0.5f;
-            cell->Arrange(D2D1::RectF(cx - m.width * 0.5f, cy - m.height * 0.5f, cx + m.width * 0.5f, cy + m.height * 0.5f), ctx);
+            cell->Arrange(Rect{cx - m.width * 0.5f, cy - m.height * 0.5f, cx + m.width * 0.5f, cy + m.height * 0.5f}, ctx);
         }
         y += g_.row_h[i];
     }
@@ -926,18 +926,18 @@ void SwitchTable::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     const float gap = z.space_lg() * s;
     p.Line(r.left, r.top + 0.5f * s, r.right, r.top + 0.5f * s, c.line, 1.0f);
     // The header: captions on one line, each switch column's name centred over it.
     const float hy = r.top + z.space_sm() * s, hh = LineHeight(TypeRole::Caption) * s;
     const float first_col = r.right - z.card_padding() * s - columns.size() * g_.col_w - (columns.empty() ? 0 : columns.size() - 1) * gap;
     if (!first_column.empty())
-        p.Text(first_column, TypeRole::Caption, D2D1::RectF(r.left + z.card_padding() * s, hy, first_col - gap, hy + hh), c.text3,
+        p.Text(first_column, TypeRole::Caption, Rect{r.left + z.card_padding() * s, hy, first_col - gap, hy + hh}, c.text3,
                {TextAlign::Leading, false, true});
     for (size_t j = 0; j < columns.size(); ++j) {
         const float x = first_col + j * (g_.col_w + gap);
-        p.Text(columns[j], TypeRole::Caption, D2D1::RectF(x, hy, x + g_.col_w, hy + hh), c.text3, {TextAlign::Center});
+        p.Text(columns[j], TypeRole::Caption, Rect{x, hy, x + g_.col_w, hy + hh}, c.text3, {TextAlign::Center});
     }
     float y = r.top + g_.header_h;
     for (size_t i = 0; i < rows.size() && i < g_.row_h.size(); ++i) {
@@ -949,10 +949,10 @@ void SwitchTable::Draw(Canvas& canvas, const Theme& t, float s) {
         if (row.glyph != IconType::None)
             DrawIcon(canvas, t, row.glyph, r.left + z.card_padding() * s + z.icon() * s * 0.5f, top + title_h * 0.5f, z.icon() * s,
                      p.A(c.text2));
-        p.Text(row.title, TypeRole::Body, D2D1::RectF(x, top, x + g_.text_w, top + title_h), c.text, {TextAlign::Leading, false, true});
+        p.Text(row.title, TypeRole::Body, Rect{x, top, x + g_.text_w, top + title_h}, c.text, {TextAlign::Leading, false, true});
         if (help_h > 0) {
             const float ty = top + title_h + z.space_xxs() * s;
-            p.Text(row.help, TypeRole::Caption, D2D1::RectF(x, ty, x + g_.text_w, ty + help_h), c.text3,
+            p.Text(row.help, TypeRole::Caption, Rect{x, ty, x + g_.text_w, ty + help_h}, c.text3,
                    {TextAlign::Leading, true, false, false});
         }
         for (const auto& cell : row.cells) if (cell) cell->Draw(canvas, t, s);
@@ -960,16 +960,16 @@ void SwitchTable::Draw(Canvas& canvas, const Theme& t, float s) {
     }
 }
 
-CursorKind SwitchTable::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(cells_, pt); }
-bool SwitchTable::OnMouseMove(D2D1_POINT_2F pt) {
+CursorKind SwitchTable::CursorAt(Point pt) const { return RouteCursor(cells_, pt); }
+bool SwitchTable::OnMouseMove(Point pt) {
     const bool self = Widget::OnMouseMove(pt);
     return RouteMove(cells_, pt) || self;
 }
-bool SwitchTable::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(cells_, pt); }
-bool SwitchTable::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(cells_, pt); }
+bool SwitchTable::OnMouseDown(Point pt) { return RouteDown(cells_, pt); }
+bool SwitchTable::OnMouseUp(Point pt) { return RouteUp(cells_, pt); }
 bool SwitchTable::OnKeyDown(UINT vk) { return RouteKey(cells_, vk); }
 void SwitchTable::AppendChildren(std::vector<Widget*>& out) const { AppendAll(cells_, out); }
-bool SwitchTable::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const { return RouteTooltip(cells_, text, anchor); }
+bool SwitchTable::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(cells_, text, anchor); }
 
 // --- Card ---------------------------------------------------------------------------------------
 
@@ -1000,8 +1000,8 @@ float StackRows(const std::vector<std::shared_ptr<Widget>>& rows, float left, fl
             if (auto* row = dynamic_cast<SettingRow*>(r.get())) row->divider_above = !first;
             else if (auto* addon = dynamic_cast<AddonRow*>(r.get())) addon->divider_above = !first;
             else if (auto* fold = dynamic_cast<FoldRow*>(r.get())) fold->divider_above = !first;
-            const auto box = D2D1::RectF(left, y, left + w, y + h);
-            r->Arrange(FullBleed(*r) ? box : D2D1::RectF(box.left + px, box.top + py, box.right - px, box.bottom - py), ctx);
+            const auto box = Rect{left, y, left + w, y + h};
+            r->Arrange(FullBleed(*r) ? box : Rect{box.left + px, box.top + py, box.right - px, box.bottom - py}, ctx);
         }
         y += h;
         first = false;
@@ -1036,12 +1036,12 @@ float CardContainer::HeaderHeight(float w, const LayoutContext& ctx) const {
     return pad + TitleLine(ctx) + (help_h > 0 ? z.space_xxs() * s + help_h : 0.0f) + z.space_xs() * s;
 }
 
-D2D1_SIZE_F CardContainer::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size CardContainer::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    return D2D1::SizeF(w, HeaderHeight(w, ctx) + StackRows(rows, 0, 0, w, ctx, false, true));
+    return Size{w, HeaderHeight(w, ctx) + StackRows(rows, 0, 0, w, ctx, false, true)};
 }
 
-void CardContainer::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void CardContainer::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float s = ctx.dpi_scale, w = rect.right - rect.left, pad = z.card_padding() * s;
@@ -1050,9 +1050,9 @@ void CardContainer::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
         float x = rect.right - pad - ActionsWidth(ctx);
         for (const auto& a : actions) {
             if (!a || !a->visible) continue;
-            const D2D1_SIZE_F m = a->Measure(LayoutConstraints{}, ctx);
+            const Size m = a->Measure(LayoutConstraints{}, ctx);
             const float y = rect.top + pad + (line - m.height) * 0.5f;
-            a->Arrange(D2D1::RectF(x, y, x + m.width, y + m.height), ctx);
+            a->Arrange(Rect{x, y, x + m.width, y + m.height}, ctx);
             x += m.width + z.space_sm() * s;
         }
     }
@@ -1076,12 +1076,12 @@ void CardContainer::Draw(Canvas& canvas, const Theme& t, float s) {
         const float x = bounds.left + pad, w = bounds.right - bounds.left - 2 * pad, th = LineHeight(TypeRole::Title) * s;
         const float ty = bounds.top + pad + (line - th) * 0.5f;
         const float aw = ActionsWidth(ctx);
-        p.Text(title, TypeRole::Title, D2D1::RectF(x, ty, x + w - (aw > 0 ? aw + t.size.space_md() * s : 0.0f), ty + th), c.text,
+        p.Text(title, TypeRole::Title, Rect{x, ty, x + w - (aw > 0 ? aw + t.size.space_md() * s : 0.0f), ty + th}, c.text,
                {TextAlign::Leading, false, true});
         if (!help.empty()) {
             const float hy = bounds.top + pad + line + t.size.space_xxs() * s;
             // Its own height, not to the card's foot: the box is what --drive sees and checks.
-            p.Text(help, TypeRole::Caption, D2D1::RectF(x, hy, x + w, hy + HelpHeight(help, w, ctx)), c.text3,
+            p.Text(help, TypeRole::Caption, Rect{x, hy, x + w, hy + HelpHeight(help, w, ctx)}, c.text3,
                    {TextAlign::Leading, true, false, false});
         }
         for (const auto& a : actions) if (a) a->Draw(canvas, t, s);
@@ -1089,19 +1089,19 @@ void CardContainer::Draw(Canvas& canvas, const Theme& t, float s) {
     for (const auto& r : rows) if (r) r->Draw(canvas, t, s);
 }
 
-CursorKind CardContainer::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind CardContainer::CursorAt(Point pt) const {
     const CursorKind k = RouteCursor(actions, pt);
     return k != CursorKind::Arrow ? k : RouteCursor(rows, pt);
 }
-bool CardContainer::OnMouseMove(D2D1_POINT_2F pt) {
+bool CardContainer::OnMouseMove(Point pt) {
     const bool a = RouteMove(actions, pt);
     return RouteMove(rows, pt) || a;
 }
-bool CardContainer::OnMouseDown(D2D1_POINT_2F pt) {
+bool CardContainer::OnMouseDown(Point pt) {
     const bool a = RouteDown(actions, pt);
     return RouteDown(rows, pt) || a;
 }
-bool CardContainer::OnMouseUp(D2D1_POINT_2F pt) {
+bool CardContainer::OnMouseUp(Point pt) {
     const bool a = RouteUp(actions, pt);
     return RouteUp(rows, pt) || a;
 }
@@ -1110,24 +1110,24 @@ void CardContainer::AppendChildren(std::vector<Widget*>& out) const {
     AppendAll(actions, out);
     AppendAll(rows, out);
 }
-bool CardContainer::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+bool CardContainer::QueryTooltip(std::wstring* text, Point* anchor) const {
     return RouteTooltip(actions, text, anchor) || RouteTooltip(rows, text, anchor);
 }
 
 // --- Fold row -----------------------------------------------------------------------------------
 
-D2D1_SIZE_F FoldRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
-    return D2D1::SizeF(c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale, ctx.theme->size.control_lg() * ctx.dpi_scale);
+Size FoldRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+    return Size{c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale, ctx.theme->size.control_lg() * ctx.dpi_scale};
 }
 
 void FoldRow::Draw(Canvas& canvas, const Theme& t, float s) {
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     const float pad = z.card_padding() * s, lh = LineHeight(TypeRole::Body) * s;
     if (divider_above) p.Line(r.left, r.top + 0.5f * s, r.right, r.top + 0.5f * s, t.color.line, 1.0f);
-    p.Text(title, TypeRole::Body, D2D1::RectF(r.left + pad, Cy(r) - lh * 0.5f, r.right - pad - ChevronColumn(z, s), Cy(r) + lh * 0.5f),
+    p.Text(title, TypeRole::Body, Rect{r.left + pad, Cy(r) - lh * 0.5f, r.right - pad - ChevronColumn(z, s), Cy(r) + lh * 0.5f},
            t.color.text, {TextAlign::Leading, false, true});
     p.Chevron(r.right - pad - z.glyph() * 0.4f * s, Cy(r), open, Mix(t.color.text2, t.color.text, Hover()));
     if (focus_visible) p.FocusInside(r, z.radius_control() * s);
@@ -1139,7 +1139,7 @@ bool FoldRow::OnKeyDown(UINT vk) {
     return true;
 }
 
-void FoldRow::Press(D2D1_POINT_2F) {
+void FoldRow::Press(Point) {
     auto f = on_toggle;  // it rebuilds the page, this row included
     if (f) f();
 }
@@ -1150,7 +1150,7 @@ void RowButton::Draw(Canvas& canvas, const Theme& t, float s) {
     if (visible && focus_visible) Paint{&canvas, t, s}.FocusInside(bounds, t.size.radius_control() * s);
 }
 
-void RowButton::Press(D2D1_POINT_2F) {
+void RowButton::Press(Point) {
     auto f = on_click;  // it rebuilds the page, this row included
     if (f) f();
 }
@@ -1170,24 +1170,24 @@ float GameHeadHeight(const Sizes& z, float s) { return (z.control_lg() + 2 * z.s
 float GameSettingsRow::Lay(float left, float top, float w, const LayoutContext& ctx, bool place) {
     const Sizes& z = ctx.theme->size;
     const float s = ctx.dpi_scale, pad = z.card_padding() * s, head_h = GameHeadHeight(z, s);
-    if (place) head->Arrange(D2D1::RectF(left, top, left + w, top + head_h), ctx);
+    if (place) head->Arrange(Rect{left, top, left + w, top + head_h}, ctx);
     if (on && place) {
-        const D2D1_SIZE_F m = on->Measure(LayoutConstraints{}, ctx);
+        const Size m = on->Measure(LayoutConstraints{}, ctx);
         const float r = left + w - pad - ChevronColumn(z, s), cy = top + head_h * 0.5f;
-        on->Arrange(D2D1::RectF(r - m.width, cy - m.height * 0.5f, r, cy + m.height * 0.5f), ctx);
+        on->Arrange(Rect{r - m.width, cy - m.height * 0.5f, r, cy + m.height * 0.5f}, ctx);
     }
     if (!open) return head_h;
     // The panel sits a card's padding in from the card's sides and bottom.
     const float px = left + pad, pw = w - 2 * pad;
     float y = top + head_h;
-    const D2D1_SIZE_F b = reset ? reset->Measure(LayoutConstraints{}, ctx) : D2D1_SIZE_F{};
+    const Size b = reset ? reset->Measure(LayoutConstraints{}, ctx) : Size{};
     const float help_w = pw - 2 * pad - (reset ? b.width + z.space_lg() * s : 0.0f), help_h = HelpHeight(help, help_w, ctx);
     const float lead = (std::max)(b.height, help_h);
     if (lead > 0) {
         const float cy = y + z.space_md() * s + lead * 0.5f;
         if (place) {
-            help_ = D2D1::RectF(px + pad, cy - help_h * 0.5f, px + pad + help_w, cy + help_h * 0.5f);
-            if (reset) reset->Arrange(D2D1::RectF(px + pw - pad - b.width, cy - b.height * 0.5f, px + pw - pad, cy + b.height * 0.5f), ctx);
+            help_ = Rect{px + pad, cy - help_h * 0.5f, px + pad + help_w, cy + help_h * 0.5f};
+            if (reset) reset->Arrange(Rect{px + pw - pad - b.width, cy - b.height * 0.5f, px + pw - pad, cy + b.height * 0.5f}, ctx);
         }
         y += lead + 2 * z.space_md() * s;
     }
@@ -1195,12 +1195,12 @@ float GameSettingsRow::Lay(float left, float top, float w, const LayoutContext& 
     return y + pad - top;
 }
 
-D2D1_SIZE_F GameSettingsRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size GameSettingsRow::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    return D2D1::SizeF(w, Lay(0, 0, w, ctx, false));
+    return Size{w, Lay(0, 0, w, ctx, false)};
 }
 
-void GameSettingsRow::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void GameSettingsRow::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     Lay(rect.left, rect.top, rect.right - rect.left, ctx, true);
 }
@@ -1213,14 +1213,14 @@ void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
     const ColorRoles& c = t.color;
     const float pad = z.card_padding() * s, head_h = GameHeadHeight(z, s), cy = bounds.top + head_h * 0.5f;
     const float ib = z.control_lg() * s, rad = z.radius_control() * s;
-    const auto box = D2D1::RectF(bounds.left + pad, cy - ib * 0.5f, bounds.left + pad + ib, cy + ib * 0.5f);
+    const auto box = Rect{bounds.left + pad, cy - ib * 0.5f, bounds.left + pad + ib, cy + ib * 0.5f};
     bool drawn = false;
     if (icon && icon->image) {
         // Aspect-fit, with the corners of the add-on's own picture above it.
         const Size bs = icon->image->size();
         const float k = (std::min)(ib / bs.width, ib / bs.height), w = bs.width * k, h = bs.height * k;
         const float x = box.left + (ib - w) * 0.5f, y = box.top + (ib - h) * 0.5f;
-        drawn = canvas.Draw(*icon->image, D2D1::RectF(x, y, x + w, y + h), rad, running ? 1.0f : 0.4f, Scaling::Smooth);
+        drawn = canvas.Draw(*icon->image, Rect{x, y, x + w, y + h}, rad, running ? 1.0f : 0.4f, Scaling::Smooth);
     }
     if (!drawn) {
         p.Fill(box, rad, c.HoverLayer());
@@ -1235,11 +1235,11 @@ void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
     const float right = (on ? on->bounds.left : bounds.right - pad - ChevronColumn(z, s)) - z.space_lg() * s;
     const float lh = LineHeight(TypeRole::Body) * s, cap = summary.empty() ? 0.0f : LineHeight(TypeRole::Caption) * s;
     const float y = cy - (lh + cap) * 0.5f;
-    p.Text(name, TypeRole::Body, D2D1::RectF(x, y, right, y + lh), c.text, {TextAlign::Leading, false, true});
-    if (cap > 0) p.Text(summary, TypeRole::Caption, D2D1::RectF(x, y + lh, right, y + lh + cap), c.text2, {TextAlign::Leading, false, true});
+    p.Text(name, TypeRole::Body, Rect{x, y, right, y + lh}, c.text, {TextAlign::Leading, false, true});
+    if (cap > 0) p.Text(summary, TypeRole::Caption, Rect{x, y + lh, right, y + lh + cap}, c.text2, {TextAlign::Leading, false, true});
 
     if (!open) return;
-    const auto panel = D2D1::RectF(bounds.left + pad, bounds.top + head_h, bounds.right - pad, bounds.bottom - pad);
+    const auto panel = Rect{bounds.left + pad, bounds.top + head_h, bounds.right - pad, bounds.bottom - pad};
     full.Fill(panel, rad, c.panel);
     full.Stroke(panel, rad, c.line);
     if (!help.empty())
@@ -1263,38 +1263,38 @@ std::vector<std::shared_ptr<Widget>> GameSettingsRow::Stops() const {
     return stops;
 }
 
-bool GameSettingsRow::OnHead(D2D1_POINT_2F pt) const {
+bool GameSettingsRow::OnHead(Point pt) const {
     return visible && head->HitTest(pt) && !(on && on->HitTest(pt));
 }
 
-CursorKind GameSettingsRow::CursorAt(D2D1_POINT_2F pt) const { return OnHead(pt) ? CursorKind::Hand : RouteCursor(Kids(), pt); }
-bool GameSettingsRow::OnMouseMove(D2D1_POINT_2F pt) {
+CursorKind GameSettingsRow::CursorAt(Point pt) const { return OnHead(pt) ? CursorKind::Hand : RouteCursor(Kids(), pt); }
+bool GameSettingsRow::OnMouseMove(Point pt) {
     const bool self = Widget::OnMouseMove(pt), was = head_hovered_;
     head_hovered_ = OnHead(pt);
     return RouteMove(Kids(), pt) || self || was != head_hovered_;
 }
-bool GameSettingsRow::OnMouseDown(D2D1_POINT_2F pt) {
+bool GameSettingsRow::OnMouseDown(Point pt) {
     const auto line = head;  // a click may rebuild the page, this row included
     const bool on_line = OnHead(pt);
     if (!on_line) line->focused = line->focus_visible = false;
     const bool took = RouteDown(Kids(), pt);
     return on_line ? line->OnMouseDown(pt) : took;
 }
-bool GameSettingsRow::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(Stops(), pt); }
+bool GameSettingsRow::OnMouseUp(Point pt) { return RouteUp(Stops(), pt); }
 bool GameSettingsRow::OnKeyDown(UINT vk) { return RouteKey(Stops(), vk); }
 void GameSettingsRow::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Stops(), out); }
-bool GameSettingsRow::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const { return RouteTooltip(Kids(), text, anchor); }
+bool GameSettingsRow::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(Kids(), text, anchor); }
 
 // --- Tile ---------------------------------------------------------------------------------------
 
-D2D1_SIZE_F TileControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size TileControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 200 * s;
     const bool pic = HasPicture();
     const float pad = (pic ? z.space_sm() : z.space_md()) * s;
     const float thumb = pic ? (w - 2 * pad) * 9 / 16 + z.space_sm() * s : 0.0f;
     const float text = LineHeight(TypeRole::Label) * s + (detail.empty() ? 0.0f : LineHeight(TypeRole::Caption) * s);
-    return D2D1::SizeF(w, 2 * pad + thumb + text + ExtrasHeight(z, s));
+    return Size{w, 2 * pad + thumb + text + ExtrasHeight(z, s)};
 }
 
 float TileControl::ChipHeight(const Sizes& z, float s) {
@@ -1312,7 +1312,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     const float rad = z.radius_card() * s;
     const bool pic = HasPicture();
     const float pad = (pic ? z.space_sm() : z.space_md()) * s;
@@ -1327,9 +1327,9 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     // A dimmed tile fades its picture and words, not its frame: still chosen, just not there now.
     const Paint q{&canvas, t, s, p.op * (dimmed ? 0.45f : 1.0f)};
     float y = r.top + pad;
-    D2D1_RECT_F mark_box = r;
+    Rect mark_box = r;
     if (pic) {
-        const auto box = D2D1::RectF(r.left + pad, y, r.right - pad, y + (r.right - r.left - 2 * pad) * 9 / 16);
+        const auto box = Rect{r.left + pad, y, r.right - pad, y + (r.right - r.left - 2 * pad) * 9 / 16};
         const float ir = z.radius_control() * s;
         if (!thumb_bgra.empty() && !thumb_) thumb_ = Image::FromPixels(thumb_w, thumb_h, std::move(thumb_bgra), true, false);
         q.Fill(box, ir, c.panel);
@@ -1339,8 +1339,8 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
             // Aspect-fit: a 16:10 display or a portrait window keeps its shape, letterboxed.
             const Size bs = thumb_->size();
             const float k = (std::min)(bw / bs.width, bh / bs.height), dw = bs.width * k, dh = bs.height * k;
-            const auto dst = D2D1::RectF(box.left + (bw - dw) / 2, box.top + (bh - dh) / 2,
-                                         box.left + (bw + dw) / 2, box.top + (bh + dh) / 2);
+            const auto dst = Rect{box.left + (bw - dw) / 2, box.top + (bh - dh) / 2,
+                                  box.left + (bw + dw) / 2, box.top + (bh + dh) / 2};
             const auto clip = canvas.ClipRound(box, ir);
             drawn = canvas.Draw(*thumb_, dst, 0, q.op);
         }
@@ -1348,7 +1348,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
             if (!dimmed) q.Fill(box, ir, c.accent_soft);
             const float side = bh * 0.4f, h = side / 2;
             if (!picture_icon || !picture_icon->image ||
-                !canvas.Draw(*picture_icon->image, D2D1::RectF(cx - h, cy - h, cx + h, cy + h), 0, q.op, Scaling::Smooth))
+                !canvas.Draw(*picture_icon->image, Rect{cx - h, cy - h, cx + h, cy + h}, 0, q.op, Scaling::Smooth))
                 DrawIcon(canvas, t, picture_glyph, cx, cy, side, q.A(dimmed ? c.text3 : c.text));
         } else if (!drawn) {
             DrawIcon(canvas, t, IconType::Camera, cx, cy, bh * 0.16f, q.A(c.text3));
@@ -1359,17 +1359,17 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         // Over the picture, on the hovered tile only (on every tile they were a wall of buttons). A
         // fixed dark disc and white ink, so they read on any capture.
         const float d = z.control_sm() * s * 0.85f, inset = z.space_sm() * s;
-        const auto disc = D2D1::ColorF(0, 0, 0, 0.6f), ink = D2D1::ColorF(1, 1, 1);
+        const auto disc = Color{0, 0, 0, 0.6f}, ink = Color{1, 1, 1, 1};
         float x = box.left + inset;
         if (on_hide && hovered) {
-            hide_rect_ = D2D1::RectF(x, box.top + inset, x + d, box.top + inset + d);
+            hide_rect_ = Rect{x, box.top + inset, x + d, box.top + inset + d};
             p.Fill(hide_rect_, d / 2, disc);
             DrawIcon(canvas, t, IconType::Eye, x + d / 2, Cy(hide_rect_), z.icon() * s, p.A(ink));
             x += d + z.space_xs() * s;
         }
         if (on_action && !action_label.empty() && hovered) {
             const float w = p.TextW(action_label, TypeRole::Caption) + 2 * z.space_sm() * s;
-            action_rect_ = D2D1::RectF(x, box.top + inset, x + w, box.top + inset + d);
+            action_rect_ = Rect{x, box.top + inset, x + w, box.top + inset + d};
             p.Fill(action_rect_, d / 2, disc);
             p.Text(action_label, TypeRole::Caption, action_rect_, ink, {TextAlign::Center});
         }
@@ -1381,9 +1381,9 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         DrawIcon(canvas, t, title_icon, tx + isz / 2, y + lh / 2, isz, q.A(c.text2));
         tx += isz + z.space_xs() * s;
     }
-    q.Text(title, TypeRole::Label, D2D1::RectF(tx, y, r.right - pad, y + lh), c.text, {TextAlign::Leading, false, true});
+    q.Text(title, TypeRole::Label, Rect{tx, y, r.right - pad, y + lh}, c.text, {TextAlign::Leading, false, true});
     if (!detail.empty()) {
-        q.Text(detail, TypeRole::Caption, D2D1::RectF(r.left + pad, y + lh, r.right - pad, y + lh + ch), c.text3,
+        q.Text(detail, TypeRole::Caption, Rect{r.left + pad, y + lh, r.right - pad, y + lh + ch}, c.text3,
                {TextAlign::Leading, false, true});
         y += ch;
     }
@@ -1395,7 +1395,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         for (const auto& chip : chips) {
             const float cw = q.TextW(chip, TypeRole::Caption) + 2 * cp;
             if (x + cw > r.right - pad) break;
-            const auto pill = D2D1::RectF(x, y, x + cw, y + ph);
+            const auto pill = Rect{x, y, x + cw, y + ph};
             q.Fill(pill, t.size.radius_full(ph, s), c.HoverLayer(1.5f));
             q.Text(chip, TypeRole::Caption, pill, c.text2, {TextAlign::Center});
             x += cw + z.space_xs() * s;
@@ -1411,7 +1411,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         // A warning says why the tile is dimmed: it keeps full strength.
         const Paint qn{&canvas, t, s, loud ? p.op : q.op};
         qn.Circle(r.left + pad + dot, y + ch * 0.5f, dot, ToneColor(c, note_tone, c.text3));
-        qn.Text(note, TypeRole::Caption, D2D1::RectF(r.left + pad + NoteIndent(z, s), y, r.right - pad, y + ch),
+        qn.Text(note, TypeRole::Caption, Rect{r.left + pad + NoteIndent(z, s), y, r.right - pad, y + ch},
                loud ? ToneColor(c, note_tone, c.text2) : c.text2, {TextAlign::Leading, false, true});
     }
 
@@ -1423,14 +1423,14 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
             p.Circle(cx, cy, cr, c.accent);
             p.Check(cx, cy, c.on_accent);
         } else {
-            p.Circle(cx, cy, cr, D2D1::ColorF(c.panel.r, c.panel.g, c.panel.b, 0.6f));
+            p.Circle(cx, cy, cr, Color{c.panel.r, c.panel.g, c.panel.b, 0.6f});
             p.Ring(cx, cy, cr - 0.75f * s, c.text2, 1.5f);
         }
     }
     if (focus_visible) p.Focus(r, rad);
 }
 
-void TileControl::Press(D2D1_POINT_2F pt) {
+void TileControl::Press(Point pt) {
     // Copies: each stages an edit, which rebuilds the page and this tile with it.
     if (on_hide && PointIn(hide_rect_, pt)) { auto f = on_hide; f(); return; }
     if (on_action && PointIn(action_rect_, pt)) { auto f = on_action; f(); return; }
@@ -1452,9 +1452,9 @@ bool TileControl::OnKeyDown(UINT vk) {
 
 // --- Action tile --------------------------------------------------------------------------------
 
-D2D1_SIZE_F ActionTileControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size ActionTileControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 220 * ctx.dpi_scale;
-    return D2D1::SizeF(w, w);
+    return Size{w, w};
 }
 
 void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -1464,7 +1464,7 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     const float rad = z.radius_card() * s, pad = z.card_padding() * s;
     const float hv = Hover();
 
@@ -1478,7 +1478,7 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const float foot_h = foot || (reserve_foot && !wide) ? z.control_sm() * s + 2 * z.space_sm() * s : 0.0f;
     toggle.visible = foot;
     if (foot) {
-        const auto row = D2D1::RectF(r.left + pad, r.bottom - foot_h, r.right - pad, r.bottom);
+        const auto row = Rect{r.left + pad, r.bottom - foot_h, r.right - pad, r.bottom};
         p.Line(row.left, row.top, row.right, row.top, c.line, 1.0f);
         const float sw = z.switch_w() * s;
         toggle.enabled = enabled;
@@ -1493,15 +1493,15 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
             p.Keys(keys, kx, Cy(row), kh, true, true);
             label_r = kx - sp;
         }
-        p.Text(foot_label, TypeRole::Caption, D2D1::RectF(row.left, row.top, label_r, row.bottom), c.text2,
+        p.Text(foot_label, TypeRole::Caption, Rect{row.left, row.top, label_r, row.bottom}, c.text2,
                {TextAlign::Leading, false, true});
         toggle.Draw(canvas, t, s);
     }
 
     const float lt = LineHeight(TypeRole::Title) * s, lb = LineHeight(TypeRole::Body) * s, gap = z.space_md() * s;
     const float lc = LineHeight(TypeRole::Caption) * s;
-    const D2D1_COLOR_F live_dot = alert == Alert::All ? c.danger : alert == Alert::Some ? c.warning : c.success;
-    const D2D1_COLOR_F detail_color = alert == Alert::All ? c.danger : c.text2;
+    const Color live_dot = alert == Alert::All ? c.danger : alert == Alert::Some ? c.warning : c.success;
+    const Color detail_color = alert == Alert::All ? c.danger : c.text2;
     if (wide) {
         // The disc at the leading edge, the words beside it, both centred on the space above the foot.
         const float cy = (r.top + r.bottom - foot_h) * 0.5f;
@@ -1509,7 +1509,7 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         const float cx = r.left + pad + d / 2;
         if (primary) p.Circle(cx, cy, d / 2, pressed ? c.accent_pressed : Mix(c.accent, c.accent_hover, hv));
         else p.Circle(cx, cy, d / 2, c.HoverLayer(2.0f));
-        const D2D1_COLOR_F dot = p.A(c.recording);
+        const Color dot = p.A(c.recording);
         DrawIcon(canvas, t, icon, cx, cy, (std::min)(z.app_icon() * s, d / 2), p.A(primary ? c.on_accent : c.text),
                  dot_active ? &dot : nullptr);
         const float tx = cx + d / 2 + gap, tr = r.right - pad;
@@ -1517,18 +1517,18 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
                             (live_line.empty() ? 0.0f : z.space_xxs() * s + lc);
         float y = cy - block / 2;
         const TextOpts lead{TextAlign::Leading, false, true};
-        p.Text(title, TypeRole::Title, D2D1::RectF(tx, y, tr, y + lt), c.text, lead);
+        p.Text(title, TypeRole::Title, Rect{tx, y, tr, y + lt}, c.text, lead);
         y += lt;
         if (!detail.empty()) {
             y += z.space_xxs() * s;
-            p.Text(detail, TypeRole::Body, D2D1::RectF(tx, y, tr, y + lb), detail_color, lead);
+            p.Text(detail, TypeRole::Body, Rect{tx, y, tr, y + lb}, detail_color, lead);
             y += lb;
         }
         if (!live_line.empty()) {
             y += z.space_xxs() * s;
             const float dr = z.space_xs() * 0.75f * s, lead_w = 2 * dr + z.space_xs() * s;
             p.Circle(tx + dr, y + lc / 2, dr, live_dot);
-            p.Text(live_line, TypeRole::Caption, D2D1::RectF(tx + lead_w, y, tr, y + lc), c.text2, lead);
+            p.Text(live_line, TypeRole::Caption, Rect{tx + lead_w, y, tr, y + lc}, c.text2, lead);
         }
         if (focus_visible) p.Focus(r, rad);
         return;
@@ -1546,15 +1546,15 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const float cx = (r.left + r.right) * 0.5f;
     if (primary) p.Circle(cx, y + d / 2, d / 2, pressed ? c.accent_pressed : Mix(c.accent, c.accent_hover, hv));
     else p.Circle(cx, y + d / 2, d / 2, c.HoverLayer(2.0f));
-    const D2D1_COLOR_F dot = p.A(c.recording);
+    const Color dot = p.A(c.recording);
     DrawIcon(canvas, t, icon, cx, y + d / 2, (std::min)(z.app_icon() * s, d / 2), p.A(primary ? c.on_accent : c.text),
              dot_active ? &dot : nullptr);
     y += d + gap;
     const TextOpts centre{TextAlign::Center, false, true};
-    p.Text(title, TypeRole::Title, D2D1::RectF(r.left + pad, y, r.right - pad, y + lt), c.text, centre);
+    p.Text(title, TypeRole::Title, Rect{r.left + pad, y, r.right - pad, y + lt}, c.text, centre);
     if (!detail.empty()) {
         y += lt + z.space_xxs() * s;
-        p.Text(detail, TypeRole::Body, D2D1::RectF(r.left + pad, y, r.right - pad, y + lb), detail_color, centre);
+        p.Text(detail, TypeRole::Body, Rect{r.left + pad, y, r.right - pad, y + lb}, detail_color, centre);
         y += lb;
     } else {
         y += lt;
@@ -1567,30 +1567,30 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         const float tw = (std::min)(p.TextW(live_line, TypeRole::Caption), r.right - r.left - 2 * pad - lead);
         const float x = cx - (lead + tw) / 2;
         p.Circle(x + dot, y + lc / 2, dot, live_dot);
-        p.Text(live_line, TypeRole::Caption, D2D1::RectF(x + lead, y, x + lead + tw + 1, y + lc), c.text2,
+        p.Text(live_line, TypeRole::Caption, Rect{x + lead, y, x + lead + tw + 1, y + lc}, c.text2,
                {TextAlign::Leading, false, true});
     }
     if (focus_visible) p.Focus(r, rad);
 }
 
-bool ActionTileControl::OnMouseMove(D2D1_POINT_2F pt) {
+bool ActionTileControl::OnMouseMove(Point pt) {
     bool changed = Control::OnMouseMove(pt);
     if (toggle.visible) changed |= toggle.OnMouseMove(pt);
     return changed;
 }
 
-bool ActionTileControl::OnMouseDown(D2D1_POINT_2F pt) {
+bool ActionTileControl::OnMouseDown(Point pt) {
     // The switch sits inside the tile: a press on it flips it and doesn't also act.
     if (toggle.visible && toggle.OnMouseDown(pt)) return true;
     return Control::OnMouseDown(pt);
 }
 
-bool ActionTileControl::OnMouseUp(D2D1_POINT_2F pt) {
+bool ActionTileControl::OnMouseUp(Point pt) {
     const bool sw = toggle.OnMouseUp(pt);
     return Control::OnMouseUp(pt) || sw;
 }
 
-void ActionTileControl::Press(D2D1_POINT_2F) {
+void ActionTileControl::Press(Point) {
     if (on_click) on_click();
 }
 
@@ -1603,9 +1603,9 @@ bool ActionTileControl::OnKeyDown(UINT vk) {
 
 // --- Record tile --------------------------------------------------------------------------------
 
-D2D1_SIZE_F RecordTileControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size RecordTileControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 220 * ctx.dpi_scale;
-    return D2D1::SizeF(w, w);
+    return Size{w, w};
 }
 
 void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -1613,7 +1613,7 @@ void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     const float rad = z.radius_card() * s, pad = z.card_padding() * s;
     from.visible = !recording;
     // Over the segment the tile isn't what a click acts on, so it doesn't light.
@@ -1625,13 +1625,13 @@ void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
 
     // The foot: "Start from" and its segment, or "Click to stop" and the record hotkey's keys.
     const float foot_h = z.control_sm() * s + 2 * z.space_sm() * s, sp = z.space_sm() * s;
-    const auto row = D2D1::RectF(r.left + pad, r.bottom - foot_h, r.right - pad, r.bottom);
+    const auto row = Rect{r.left + pad, r.bottom - foot_h, r.right - pad, r.bottom};
     p.Line(row.left, row.top, row.right, row.top, c.line, 1.0f);
     const std::wstring foot_label = recording ? ombra::Tr(L"Click to stop") : ombra::Tr(L"Start from");
     float label_r = row.right;
     if (from.visible) {
         const LayoutContext ctx{s, &t};
-        D2D1_SIZE_F m = from.Measure(LayoutConstraints{}, ctx);
+        Size m = from.Measure(LayoutConstraints{}, ctx);
         std::vector<std::wstring> full;
         if (m.width > row.right - row.left && from_compact.size() == from.options.size()) {
             full = std::exchange(from.options, from_compact);
@@ -1657,7 +1657,7 @@ void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
             label_r = row.right - kw - sp;
         }
     }
-    if (label_r > row.left) p.Text(foot_label, TypeRole::Caption, D2D1::RectF(row.left, row.top, label_r, row.bottom), c.text2,
+    if (label_r > row.left) p.Text(foot_label, TypeRole::Caption, Rect{row.left, row.top, label_r, row.bottom}, c.text2,
            {TextAlign::Leading, false, true});
 
     // Disc, title and detail as one group, centred above the foot like ActionTileControl's, so
@@ -1677,7 +1677,7 @@ void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         // A stop button: the red disc with a white square.
         p.Circle(cx, dcy, d / 2, c.recording);
         const float q = d * 0.125f;
-        p.Fill(D2D1::RectF(cx - q, dcy - q, cx + q, dcy + q), z.radius_inner() * 0.5f * s, D2D1::ColorF(D2D1::ColorF::White));
+        p.Fill(Rect{cx - q, dcy - q, cx + q, dcy + q}, z.radius_inner() * 0.5f * s, Color{1, 1, 1, 1});
     } else {
         p.Circle(cx, dcy, d / 2, c.HoverLayer(2.0f));
         DrawIcon(canvas, t, IconType::Record, cx, dcy, (std::min)(z.app_icon() * s, d / 2), p.A(c.text), nullptr);
@@ -1685,22 +1685,22 @@ void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     if (!wide) y += d + gap;
     const float tx = wide ?cx + d / 2 + gap : r.left + pad;
     const TextOpts opts{wide ?TextAlign::Leading : TextAlign::Center, false, true};
-    p.Text(title, title_role, D2D1::RectF(tx, y, r.right - pad, y + lt), c.text, opts);
+    p.Text(title, title_role, Rect{tx, y, r.right - pad, y + lt}, c.text, opts);
     y += lt;
     if (!detail.empty()) {
         y += z.space_xxs() * s;
-        p.Text(detail, TypeRole::Body, D2D1::RectF(tx, y, r.right - pad, y + lb),
+        p.Text(detail, TypeRole::Body, Rect{tx, y, r.right - pad, y + lb},
                detail_warn ? c.warning : c.text2, opts);
     }
     if (focus_visible) p.Focus(r, rad);
 }
 
-CursorKind RecordTileControl::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind RecordTileControl::CursorAt(Point pt) const {
     if (from.visible && from.HitTest(pt)) return from.CursorAt(pt);
     return Control::CursorAt(pt);
 }
 
-bool RecordTileControl::OnMouseMove(D2D1_POINT_2F pt) {
+bool RecordTileControl::OnMouseMove(Point pt) {
     bool changed = Control::OnMouseMove(pt);
     const bool over = from.visible && hovered && PointIn(from.bounds, pt);
     changed |= over != over_from_;
@@ -1709,23 +1709,23 @@ bool RecordTileControl::OnMouseMove(D2D1_POINT_2F pt) {
     return changed;
 }
 
-bool RecordTileControl::OnMouseDown(D2D1_POINT_2F pt) {
+bool RecordTileControl::OnMouseDown(Point pt) {
     // The segment sits inside the tile: picking "30 s ago" doesn't also start a recording, and a
     // disabled segment swallows its press too.
     if (from.visible && PointIn(from.bounds, pt)) return from.OnMouseDown(pt) || HitTest(pt);
     return Control::OnMouseDown(pt);
 }
 
-bool RecordTileControl::OnMouseUp(D2D1_POINT_2F pt) {
+bool RecordTileControl::OnMouseUp(Point pt) {
     const bool seg = from.OnMouseUp(pt);
     return Control::OnMouseUp(pt) || seg;
 }
 
-bool RecordTileControl::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+bool RecordTileControl::QueryTooltip(std::wstring* text, Point* anchor) const {
     // Widget::HitTest leaves a disabled segment unhovered; its tooltip says why it is off.
     if (from.visible && !from.enabled && over_from_ && !from.tooltip.empty()) {
         if (text) *text = from.tooltip;
-        if (anchor) *anchor = D2D1::Point2F((from.bounds.left + from.bounds.right) * 0.5f, from.bounds.top);
+        if (anchor) *anchor = Point{(from.bounds.left + from.bounds.right) * 0.5f, from.bounds.top};
         return true;
     }
     return from.visible && from.QueryTooltip(text, anchor);
@@ -1737,7 +1737,7 @@ bool RecordTileControl::OnKeyDown(UINT vk) {
     return true;
 }
 
-void RecordTileControl::Press(D2D1_POINT_2F) {
+void RecordTileControl::Press(Point) {
     if (on_click) on_click();
 }
 
@@ -1745,7 +1745,7 @@ void RecordTileControl::Press(D2D1_POINT_2F) {
 
 namespace {
 constexpr float kPillNameMaxDip = 200.0f;  // a longer app name trims
-bool Inside(const D2D1_RECT_F& r, D2D1_POINT_2F pt) {
+bool Inside(const Rect& r, Point pt) {
     return pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom;
 }
 }  // namespace
@@ -1819,30 +1819,30 @@ void RecordingPillsControl::Place(float left, float right, float cy, const Theme
         const float w = pad + dot + gap + pill.name_w + gap + p.TextW(e.time, TypeRole::Mono) + gap + buttons + inset;
         const float reserve = i + 1 < entries_.size() ? gap + more_w : 0.0f;
         if (x + w + reserve > right) break;
-        pill.box = D2D1::RectF(x, cy - h / 2, x + w, cy + h / 2);
+        pill.box = Rect{x, cy - h / 2, x + w, cy + h / 2};
         float bx = pill.box.right - inset - b;
-        pill.stop.bounds = D2D1::RectF(bx, cy - b / 2, bx + b, cy + b / 2);
+        pill.stop.bounds = Rect{bx, cy - b / 2, bx + b, cy + b / 2};
         if (pill.find.visible) {
             bx -= b;
-            pill.find.bounds = D2D1::RectF(bx, cy - b / 2, bx + b, cy + b / 2);
+            pill.find.bounds = Rect{bx, cy - b / 2, bx + b, cy + b / 2};
         }
         x += w + gap;
         ++shown_;
     }
     for (size_t i = shown_; i < pills_.size(); ++i) {
-        pills_[i]->box = pills_[i]->find.bounds = pills_[i]->stop.bounds = D2D1::RectF();
+        pills_[i]->box = pills_[i]->find.bounds = pills_[i]->stop.bounds = Rect{};
         for (IconButtonControl* b : {&pills_[i]->find, &pills_[i]->stop}) b->hovered = b->focused = b->focus_visible = false;
     }
-    more_ = shown_ < entries_.size() && x + more_w <= right ? D2D1::RectF(x, cy - h / 2, x + more_w, cy + h / 2)
-                                                            : D2D1::RectF();
+    more_ = shown_ < entries_.size() && x + more_w <= right ? Rect{x, cy - h / 2, x + more_w, cy + h / 2}
+                                                            : Rect{};
     if (more_.right <= more_.left) more_hovered_ = false;
-    bounds = D2D1::RectF(left, cy - h / 2, (std::max)(left, x), cy + h / 2);
+    bounds = Rect{left, cy - h / 2, (std::max)(left, x), cy + h / 2};
 }
 
-D2D1_RECT_F RecordingPillsControl::Placed() const {
+Rect RecordingPillsControl::Placed() const {
     if (shown_ == 0) return more_;
-    const D2D1_RECT_F &first = pills_.front()->box, &last = pills_[shown_ - 1]->box;
-    return D2D1::RectF(first.left, first.top, (std::max)(last.right, more_.right), first.bottom);
+    const Rect &first = pills_.front()->box, &last = pills_[shown_ - 1]->box;
+    return Rect{first.left, first.top, (std::max)(last.right, more_.right), first.bottom};
 }
 
 void RecordingPillsControl::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -1851,7 +1851,7 @@ void RecordingPillsControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float pad = z.space_md() * s, gap = z.space_sm() * s, dot = z.space_sm() * s;
-    const auto tint = [&](const D2D1_RECT_F& box) {
+    const auto tint = [&](const Rect& box) {
         const float rad = z.radius_full(box.bottom - box.top, s);
         p.Fill(box, rad, p.A(c.recording, 0.14f));
         p.Stroke(box, rad, p.A(c.recording, 0.45f));
@@ -1859,16 +1859,16 @@ void RecordingPillsControl::Draw(Canvas& canvas, const Theme& t, float s) {
     for (size_t i = 0; i < shown_; ++i) {
         const Entry& e = entries_[i];
         Pill& pill = *pills_[i];
-        const D2D1_RECT_F& box = pill.box;
+        const Rect& box = pill.box;
         tint(box);
         float x = box.left + pad;
         p.Circle(x + dot / 2, Cy(box), dot / 2, c.recording);
         x += dot + gap;
-        p.Text(e.name, TypeRole::Label, D2D1::RectF(x, box.top, x + pill.name_w + 1, box.bottom), c.text,
+        p.Text(e.name, TypeRole::Label, Rect{x, box.top, x + pill.name_w + 1, box.bottom}, c.text,
                {TextAlign::Leading, false, true});
         x += pill.name_w + gap;
         const float tw = p.TextW(e.time, TypeRole::Mono);
-        p.Text(e.time, TypeRole::Mono, D2D1::RectF(x, box.top, x + tw + 1, box.bottom), c.text2);
+        p.Text(e.time, TypeRole::Mono, Rect{x, box.top, x + tw + 1, box.bottom}, c.text2);
         if (pill.find.visible) pill.find.Draw(canvas, t, s);
         pill.stop.Draw(canvas, t, s);
     }
@@ -1878,21 +1878,21 @@ void RecordingPillsControl::Draw(Canvas& canvas, const Theme& t, float s) {
     }
 }
 
-bool RecordingPillsControl::HitTest(D2D1_POINT_2F pt) const {
+bool RecordingPillsControl::HitTest(Point pt) const {
     if (!visible) return false;
     for (size_t i = 0; i < shown_; ++i)
         if (Inside(pills_[i]->box, pt)) return true;
     return more_.right > more_.left && Inside(more_, pt);
 }
 
-CursorKind RecordingPillsControl::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind RecordingPillsControl::CursorAt(Point pt) const {
     for (size_t i = 0; i < shown_; ++i)
         for (const IconButtonControl* b : {&pills_[i]->find, &pills_[i]->stop})
             if (b->CursorAt(pt) != CursorKind::Arrow) return CursorKind::Hand;
     return CursorKind::Arrow;
 }
 
-bool RecordingPillsControl::OnMouseMove(D2D1_POINT_2F pt) {
+bool RecordingPillsControl::OnMouseMove(Point pt) {
     bool changed = false;
     for (size_t i = 0; i < shown_; ++i)
         for (IconButtonControl* b : {&pills_[i]->find, &pills_[i]->stop}) changed |= b->OnMouseMove(pt);
@@ -1902,34 +1902,34 @@ bool RecordingPillsControl::OnMouseMove(D2D1_POINT_2F pt) {
     return changed;
 }
 
-bool RecordingPillsControl::OnMouseDown(D2D1_POINT_2F pt) {
+bool RecordingPillsControl::OnMouseDown(Point pt) {
     for (size_t i = 0; i < shown_; ++i)
         for (IconButtonControl* b : {&pills_[i]->find, &pills_[i]->stop})
             if (b->OnMouseDown(pt)) return true;
     return HitTest(pt);  // the pill itself takes the press, so nothing under it does
 }
 
-bool RecordingPillsControl::OnMouseUp(D2D1_POINT_2F pt) {
+bool RecordingPillsControl::OnMouseUp(Point pt) {
     bool changed = false;
     for (auto& pill : pills_)
         for (IconButtonControl* b : {&pill->find, &pill->stop}) changed |= b->OnMouseUp(pt);
     return changed;
 }
 
-bool RecordingPillsControl::QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const {
+bool RecordingPillsControl::QueryTooltip(std::wstring* text, Point* anchor) const {
     // Under its button: the header has no room above.
     for (size_t i = 0; i < shown_; ++i)
         for (const IconButtonControl* b : {&pills_[i]->find, &pills_[i]->stop}) {
             if (!b->visible || !b->hovered) continue;
             if (text) *text = b->tooltip;
-            if (anchor) *anchor = D2D1::Point2F((b->bounds.left + b->bounds.right) * 0.5f, pills_[i]->box.bottom);
+            if (anchor) *anchor = Point{(b->bounds.left + b->bounds.right) * 0.5f, pills_[i]->box.bottom};
             return true;
         }
     if (!more_hovered_) return false;
     std::wstring names;
     for (size_t i = shown_; i < entries_.size(); ++i) names += (names.empty() ? L"" : L"\n") + entries_[i].name + L"  " + entries_[i].time;
     if (text) *text = names;
-    if (anchor) *anchor = D2D1::Point2F((more_.left + more_.right) * 0.5f, more_.bottom);
+    if (anchor) *anchor = Point{(more_.left + more_.right) * 0.5f, more_.bottom};
     return true;
 }
 
@@ -1946,7 +1946,7 @@ float LevelTextHeight(const Theme& t, const LevelDetail::Stop& stop, float w, fl
 }
 }  // namespace
 
-D2D1_SIZE_F LevelDetail::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size LevelDetail::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : width_dip * ctx.dpi_scale;
     tiles->lines.clear();
     for (const Stop& st : stops) tiles->lines.push_back(st.tile);
@@ -1954,13 +1954,13 @@ D2D1_SIZE_F LevelDetail::Measure(const LayoutConstraints& c, const LayoutContext
     float text = 0;
     if (ctx.theme)
         for (const Stop& st : stops) text = (std::max)(text, LevelTextHeight(*ctx.theme, st, w, ctx.dpi_scale));
-    return D2D1::SizeF(w, h + text);
+    return Size{w, h + text};
 }
 
-void LevelDetail::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void LevelDetail::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     const float th = tiles->Measure(LayoutConstraints::Exact(rect.right - rect.left), ctx).height;
-    tiles->Arrange(D2D1::RectF(rect.left, rect.top, rect.right, rect.top + th), ctx);
+    tiles->Arrange(Rect{rect.left, rect.top, rect.right, rect.top + th}, ctx);
 }
 
 void LevelDetail::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -1970,15 +1970,15 @@ void LevelDetail::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const Stop& st = stops[tiles->selected];
     const float y = tiles->bounds.bottom + LevelTextTop(&t, s), lh = LineHeight(TypeRole::Label) * s;
-    p.Text(st.lead, TypeRole::Label, D2D1::RectF(bounds.left, y, bounds.right, y + lh), t.color.text);
+    p.Text(st.lead, TypeRole::Label, Rect{bounds.left, y, bounds.right, y + lh}, t.color.text);
     const float by = y + lh + t.size.space_xs() * s;
     // Its own height, not the box's: text is centred in its rect, and the box fits the tallest stop.
     const TextOpts wrap{TextAlign::Leading, true};
     const float bh = t.MeasureText(t.Font(TypeRole::Body, wrap), st.body, bounds.right - bounds.left).height;
-    p.Text(st.body, TypeRole::Body, D2D1::RectF(bounds.left, by, bounds.right, by + bh + 1), t.color.text2, wrap);
+    p.Text(st.body, TypeRole::Body, Rect{bounds.left, by, bounds.right, by + bh + 1}, t.color.text2, wrap);
 }
 
-D2D1_SIZE_F TileGrid::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size TileGrid::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale, gap = z.space_md() * ctx.dpi_scale;
     const int cols = (std::max)(1, columns);
@@ -1991,10 +1991,10 @@ D2D1_SIZE_F TileGrid::Measure(const LayoutConstraints& c, const LayoutContext& c
             line = 0;
         }
     }
-    return D2D1::SizeF(w, h);
+    return Size{w, h};
 }
 
-void TileGrid::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void TileGrid::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float w = rect.right - rect.left, gap = z.space_md() * ctx.dpi_scale;
@@ -2007,7 +2007,7 @@ void TileGrid::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
             line = (std::max)(line, tiles[j]->Measure(LayoutConstraints::Exact(cw), ctx).height);
         for (size_t j = i; j < tiles.size() && j < i + cols; ++j) {
             const float x = rect.left + (cw + gap) * static_cast<float>(j - i);
-            tiles[j]->Arrange(D2D1::RectF(x, y, x + cw, y + line), ctx);
+            tiles[j]->Arrange(Rect{x, y, x + cw, y + line}, ctx);
         }
         y += line + gap;
     }
@@ -2018,12 +2018,12 @@ void TileGrid::Draw(Canvas& canvas, const Theme& t, float s) {
     for (const auto& k : tiles) k->Draw(canvas, t, s);
 }
 
-CursorKind TileGrid::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(tiles, pt); }
-bool TileGrid::OnMouseMove(D2D1_POINT_2F pt) { return RouteMove(tiles, pt); }
-bool TileGrid::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(tiles, pt); }
+CursorKind TileGrid::CursorAt(Point pt) const { return RouteCursor(tiles, pt); }
+bool TileGrid::OnMouseMove(Point pt) { return RouteMove(tiles, pt); }
+bool TileGrid::OnMouseUp(Point pt) { return RouteUp(tiles, pt); }
 
 // A single-choice grid keeps one tile chosen: pressing one clears the rest.
-bool TileGrid::OnMouseDown(D2D1_POINT_2F pt) {
+bool TileGrid::OnMouseDown(Point pt) {
     const bool took = RouteDown(tiles, pt);
     for (const auto& k : tiles) {
         if (k->multi || !k->pressed) continue;
@@ -2056,7 +2056,7 @@ float RecordingSources::CaptionHeight(const Sizes& z, float s) const {
     return displays ? (LineHeight(TypeRole::Caption) + z.space_xs()) * s : 0.0f;
 }
 
-D2D1_SIZE_F RecordingSources::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size RecordingSources::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s, tw = TileWidth(w, z, s);
     float h = game ? game->Measure(LayoutConstraints::Exact(tw), ctx).height : 0.0f;
@@ -2064,22 +2064,22 @@ D2D1_SIZE_F RecordingSources::Measure(const LayoutConstraints& c, const LayoutCo
         const float dw = tw * (columns - 1) + z.space_md() * s * (columns - 2);
         h = (std::max)(h, displays->Measure(LayoutConstraints::Exact(dw), ctx).height);
     }
-    return D2D1::SizeF(w, h + CaptionHeight(z, s));
+    return Size{w, h + CaptionHeight(z, s)};
 }
 
-void RecordingSources::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void RecordingSources::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float s = ctx.dpi_scale, gap = z.space_md() * s, tw = TileWidth(rect.right - rect.left, z, s);
     const float top = rect.top + CaptionHeight(z, s);
     if (game) {
         const float gh = game->Measure(LayoutConstraints::Exact(tw), ctx).height;
-        game->Arrange(D2D1::RectF(rect.left, top, rect.left + tw, top + gh), ctx);
+        game->Arrange(Rect{rect.left, top, rect.left + tw, top + gh}, ctx);
     }
     rule_x_ = rect.left + tw + gap;
     if (displays) {
         const float x = rule_x_ + 1 * s + gap;
-        displays->Arrange(D2D1::RectF(x, top, rect.right, rect.bottom), ctx);
+        displays->Arrange(Rect{x, top, rect.right, rect.bottom}, ctx);
     }
 }
 
@@ -2089,9 +2089,9 @@ void RecordingSources::Draw(Canvas& canvas, const Theme& t, float s) {
     if (displays) {
         const float ch = LineHeight(TypeRole::Caption) * s;
         const float gx = bounds.left, dx = rule_x_ + 1 * s + t.size.space_md() * s;
-        p.Text(game_caption, TypeRole::Caption, D2D1::RectF(gx, bounds.top, rule_x_ - t.size.space_xs() * s, bounds.top + ch),
+        p.Text(game_caption, TypeRole::Caption, Rect{gx, bounds.top, rule_x_ - t.size.space_xs() * s, bounds.top + ch},
                t.color.text2, {TextAlign::Leading, false, true});
-        p.Text(displays_caption, TypeRole::Caption, D2D1::RectF(dx, bounds.top, bounds.right, bounds.top + ch), t.color.text2,
+        p.Text(displays_caption, TypeRole::Caption, Rect{dx, bounds.top, bounds.right, bounds.top + ch}, t.color.text2,
                {TextAlign::Leading, false, true});
         p.Line(rule_x_, bounds.top, rule_x_, bounds.bottom, t.color.line, 1.0f);
         displays->Draw(canvas, t, s);
@@ -2099,12 +2099,12 @@ void RecordingSources::Draw(Canvas& canvas, const Theme& t, float s) {
     if (game) game->Draw(canvas, t, s);
 }
 
-CursorKind RecordingSources::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind RecordingSources::CursorAt(Point pt) const {
     return displays ? displays->CursorAt(pt) : Widget::CursorAt(pt);
 }
-bool RecordingSources::OnMouseMove(D2D1_POINT_2F pt) { return displays && displays->OnMouseMove(pt); }
-bool RecordingSources::OnMouseDown(D2D1_POINT_2F pt) { return displays && displays->OnMouseDown(pt); }
-bool RecordingSources::OnMouseUp(D2D1_POINT_2F pt) { return displays && displays->OnMouseUp(pt); }
+bool RecordingSources::OnMouseMove(Point pt) { return displays && displays->OnMouseMove(pt); }
+bool RecordingSources::OnMouseDown(Point pt) { return displays && displays->OnMouseDown(pt); }
+bool RecordingSources::OnMouseUp(Point pt) { return displays && displays->OnMouseUp(pt); }
 bool RecordingSources::OnKeyDown(UINT vk) {
     const auto d = displays;  // a key may rebuild the page
     return d && d->OnKeyDown(vk);
@@ -2121,7 +2121,7 @@ void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    const D2D1_RECT_F& r = bounds;
+    const Rect& r = bounds;
     const float rad = z.radius_control() * s;
 
     if (!thumb_bgra.empty() && !thumb_) thumb_ = Image::FromPixels(thumb_w, thumb_h, std::move(thumb_bgra), true, false);
@@ -2147,17 +2147,17 @@ void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const float text_w = (std::max)(p.TextW(title, TypeRole::Label), two ? p.TextW(detail, TypeRole::Caption) : 0.0f);
     const float label_w = (std::min)(text_w + 2 * pad, bw - 2 * z.space_xs() * s);
     const float cx = (r.left + r.right) / 2;
-    const auto label = D2D1::RectF(cx - label_w / 2, r.bottom - z.space_xs() * s - label_h, cx + label_w / 2,
-                                   r.bottom - z.space_xs() * s);
-    const auto ink = D2D1::ColorF(1, 1, 1);
-    if (on_picture) p.Fill(label, z.radius_control() * s, D2D1::ColorF(0, 0, 0, 0.6f));
+    const auto label = Rect{cx - label_w / 2, r.bottom - z.space_xs() * s - label_h, cx + label_w / 2,
+                            r.bottom - z.space_xs() * s};
+    const auto ink = Color{1, 1, 1, 1};
+    if (on_picture) p.Fill(label, z.radius_control() * s, Color{0, 0, 0, 0.6f});
     const float ty = label.top + z.space_xxs() * s;
     const TextOpts trim{TextAlign::Center, false, true};
-    p.Text(title, TypeRole::Label, D2D1::RectF(label.left + pad / 2, ty, label.right - pad / 2, ty + lh),
+    p.Text(title, TypeRole::Label, Rect{label.left + pad / 2, ty, label.right - pad / 2, ty + lh},
            on_picture ? ink : c.text, trim);
     if (two)
-        p.Text(detail, TypeRole::Caption, D2D1::RectF(label.left + pad / 2, ty + lh, label.right - pad / 2, ty + lh + ch),
-               on_picture ? D2D1::ColorF(1, 1, 1, 0.75f) : c.text3, trim);
+        p.Text(detail, TypeRole::Caption, Rect{label.left + pad / 2, ty + lh, label.right - pad / 2, ty + lh + ch},
+               on_picture ? Color{1, 1, 1, 0.75f} : c.text3, trim);
 
     // The check circle, chosen or not, as a multi-choice tile's.
     const float cr = z.glyph() * 0.9f * s, inset = z.space_sm() * s;
@@ -2166,19 +2166,19 @@ void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
         p.Circle(kx, ky, cr, c.accent);
         p.Check(kx, ky, c.on_accent);
     } else {
-        p.Circle(kx, ky, cr, D2D1::ColorF(c.panel.r, c.panel.g, c.panel.b, 0.6f));
+        p.Circle(kx, ky, cr, Color{c.panel.r, c.panel.g, c.panel.b, 0.6f});
         p.Ring(kx, ky, cr - 0.75f * s, c.text2, 1.5f);
     }
     if (on_hide && hovered) {
         const float d = z.control_sm() * s * 0.85f;
-        hide_rect_ = D2D1::RectF(r.left + inset, r.top + inset, r.left + inset + d, r.top + inset + d);
-        p.Fill(hide_rect_, d / 2, D2D1::ColorF(0, 0, 0, 0.6f));
+        hide_rect_ = Rect{r.left + inset, r.top + inset, r.left + inset + d, r.top + inset + d};
+        p.Fill(hide_rect_, d / 2, Color{0, 0, 0, 0.6f});
         DrawIcon(canvas, t, IconType::Eye, (hide_rect_.left + hide_rect_.right) / 2, Cy(hide_rect_), z.icon() * s, p.A(ink));
     }
     if (focus_visible) p.Focus(r, rad);
 }
 
-void ScreenControl::Press(D2D1_POINT_2F pt) {
+void ScreenControl::Press(Point pt) {
     if (on_hide && PointIn(hide_rect_, pt)) { auto f = on_hide; f(); return; }
     Toggle();
 }
@@ -2225,14 +2225,14 @@ float MonitorDiagram::Scale(float w, float cap_h, float* out_w, float* out_h) co
     return k;
 }
 
-D2D1_SIZE_F MonitorDiagram::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size MonitorDiagram::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
     float dw = 0, dh = 0;
     Scale(w, max_h_dip * ctx.dpi_scale, &dw, &dh);
-    return D2D1::SizeF(w, dh);
+    return Size{w, dh};
 }
 
-void MonitorDiagram::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void MonitorDiagram::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     float dw = 0, dh = 0;
     const float k = Scale(rect.right - rect.left, max_h_dip * ctx.dpi_scale, &dw, &dh);
@@ -2249,8 +2249,8 @@ void MonitorDiagram::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) 
     const float gap = (ctx.theme ? ctx.theme->size.space_xxs() : 2.0f) * ctx.dpi_scale;
     for (size_t i = 0; i < boxes.size(); ++i) {
         const Box& x = boxes[i];
-        screens[i]->Arrange(D2D1::RectF(rect.left + (x.l - l) * k + gap, rect.top + (x.t - t) * k + gap,
-                                        rect.left + (x.r - l) * k - gap, rect.top + (x.b - t) * k - gap),
+        screens[i]->Arrange(Rect{rect.left + (x.l - l) * k + gap, rect.top + (x.t - t) * k + gap,
+                                 rect.left + (x.r - l) * k - gap, rect.top + (x.b - t) * k - gap},
                             ctx);
     }
 }
@@ -2260,17 +2260,17 @@ void MonitorDiagram::Draw(Canvas& canvas, const Theme& t, float s) {
     for (const auto& sc : screens) sc->Draw(canvas, t, s);
 }
 
-CursorKind MonitorDiagram::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(screens, pt); }
-bool MonitorDiagram::OnMouseMove(D2D1_POINT_2F pt) { return RouteMove(screens, pt); }
-bool MonitorDiagram::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(screens, pt); }
-bool MonitorDiagram::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(screens, pt); }
+CursorKind MonitorDiagram::CursorAt(Point pt) const { return RouteCursor(screens, pt); }
+bool MonitorDiagram::OnMouseMove(Point pt) { return RouteMove(screens, pt); }
+bool MonitorDiagram::OnMouseDown(Point pt) { return RouteDown(screens, pt); }
+bool MonitorDiagram::OnMouseUp(Point pt) { return RouteUp(screens, pt); }
 bool MonitorDiagram::OnKeyDown(UINT vk) { return RouteKey(screens, vk); }
 void MonitorDiagram::AppendChildren(std::vector<Widget*>& out) const { AppendAll(screens, out); }
 
-D2D1_SIZE_F StatusStrip::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size StatusStrip::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float s = ctx.dpi_scale;
-    return D2D1::SizeF(c.BoundedWidth() ? c.max_w : 600 * s, (LineHeight(TypeRole::Label) + 2 * z.space_md()) * s);
+    return Size{c.BoundedWidth() ? c.max_w : 600 * s, (LineHeight(TypeRole::Label) + 2 * z.space_md()) * s};
 }
 
 void StatusStrip::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -2280,7 +2280,7 @@ void StatusStrip::Draw(Canvas& canvas, const Theme& t, float s) {
     p.Fill(bounds, rad, t.color.card);
     p.CardEdge(bounds, rad);
     p.Circle(bounds.left + pad + dot, Cy(bounds), dot, live ? t.color.success : t.color.text3);
-    p.Text(text, TypeRole::Label, D2D1::RectF(bounds.left + pad + 2 * dot + t.size.space_sm() * s, bounds.top, bounds.right - pad, bounds.bottom),
+    p.Text(text, TypeRole::Label, Rect{bounds.left + pad + 2 * dot + t.size.space_sm() * s, bounds.top, bounds.right - pad, bounds.bottom},
            live ? t.color.text : t.color.text2, {TextAlign::Leading, false, true});
 }
 
@@ -2346,7 +2346,7 @@ float ToastCard::NoteHeight(const Theme& t, float s) const {
     return n * one;
 }
 
-D2D1_COLOR_F ToastCard::Hue(const Theme& t) const {
+Color ToastCard::Hue(const Theme& t) const {
     const ColorRoles& c = t.color;
     if (brand) return c.accent_text;  // the picked colour, readable on the card in both modes
     switch (tone) {
@@ -2359,11 +2359,11 @@ D2D1_COLOR_F ToastCard::Hue(const Theme& t) const {
     return c.accent_text;
 }
 
-D2D1_RECT_F ToastCard::BarTrack(const Theme& t, float s) const {
+Rect ToastCard::BarTrack(const Theme& t, float s) const {
     // Along the foot, inside the corners' curve.
     const float rad = t.size.pill && !attached ? (bounds.bottom - bounds.top) / 2 : EdgeRadius(t, s);
     const float foot = bounds.bottom - kToastBarInsetDip * s;
-    return D2D1::RectF(bounds.left + rad, foot - kToastBarDip * s, bounds.right - rad, foot);
+    return Rect{bounds.left + rad, foot - kToastBarDip * s, bounds.right - rad, foot};
 }
 
 std::wstring ToastCard::ShownDetail() const { return ombra::AppToastDetail(app, detail, details); }
@@ -2380,10 +2380,10 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float pad = z.space_md() * s, d = z.control() * s;
-    const D2D1_COLOR_F hue = Hue(t);
+    const Color hue = Hue(t);
     // Attached, it is a piece of the screen's edge, as the overlay's panel is: its colour, no outline.
-    const D2D1_COLOR_F surface = attached ? c.panel : c.raised;
-    const auto fill_surface = [&](const D2D1_RECT_F& at, float rad) {
+    const Color surface = attached ? c.panel : c.raised;
+    const auto fill_surface = [&](const Rect& at, float rad) {
         if (attached) {
             canvas.FillPath(AttachedToastPath(spot, at, EdgeRadius(t, s)), p.A(surface));
             return;
@@ -2403,11 +2403,11 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
                 brand_rgb_ = rgb;
             }
             if (brand_image_)
-                canvas.Draw(*brand_image_, D2D1::RectF(cx - g / 2, cy - g / 2, cx + g / 2, cy + g / 2), 0, p.op, Scaling::Smooth);
+                canvas.Draw(*brand_image_, Rect{cx - g / 2, cy - g / 2, cx + g / 2, cy + g / 2}, 0, p.op, Scaling::Smooth);
         } else if (HasPicture()) {
             // A pill's is inset, so the square's corners clear the round end.
             const float half = pill ? g * 0.39f : g / 2;
-            const auto  box = D2D1::RectF(cx - half, cy - half, cx + half, cy + half);
+            const auto  box = Rect{cx - half, cy - half, cx + half, cy + half};
             picture.Draw(canvas, t, s, box, surface);
             // Mostly on the corner, cut out of the picture by a ring of the card.
             const float rad = (pill ? kToastPillBadgeDip : kToastBadgeDip) / 2 * s;
@@ -2433,7 +2433,7 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
         const float name_w = app.empty() ? 0.0f : (std::min)(p.TextW(app, TypeRole::Caption), room - fixed);
         const float w = fixed + (std::max)(title_w, name_w);
         if (w <= room) {
-            D2D1_RECT_F r = bounds;
+            Rect r = bounds;
             if (ToastSpotCenter(spot)) r.left = std::round((bounds.left + bounds.right - w) / 2);
             else if (ToastSpotRight(spot)) r.left = r.right - w;
             r.right = r.left + w;
@@ -2452,15 +2452,15 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
             if (!app.empty()) {  // the asking app above: where it came from, then what happened
                 const float ah = LineHeight(TypeRole::Caption) * s, th = LineHeight(TypeRole::Label) * s;
                 const float top = cy - (ah + th) / 2;
-                p.Text(app, TypeRole::Caption, D2D1::RectF(tx, top, tx + name_w + 1, top + ah), c.text2, trim);
+                p.Text(app, TypeRole::Caption, Rect{tx, top, tx + name_w + 1, top + ah}, c.text2, trim);
                 title_top = top + ah;
                 title_bottom = title_top + th;
             }
-            p.Text(title, TypeRole::Label, D2D1::RectF(tx, title_top, tx + title_w + 1, title_bottom), c.text);
+            p.Text(title, TypeRole::Label, Rect{tx, title_top, tx + title_w + 1, title_bottom}, c.text);
             if (!chip.empty()) {
                 const float ch = LineHeight(TypeRole::Caption) * s + 2 * z.space_xxs() * s;
                 const float cl = tx + (std::max)(title_w, name_w) + gap;
-                const auto cr = D2D1::RectF(cl, cy - ch / 2, cl + chip_w, cy + ch / 2);
+                const auto cr = Rect{cl, cy - ch / 2, cl + chip_w, cy + ch / 2};
                 p.Fill(cr, ch / 2, Faded(hue, c.soft_a));
                 p.Text(chip, TypeRole::Caption, cr, c.text, {TextAlign::Center});
             }
@@ -2469,7 +2469,7 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
         // Too long for a pill: the card below.
     }
 
-    const D2D1_RECT_F r = bounds;
+    const Rect r = bounds;
     shape_ = r;
     pill_  = false;
     // ui.corners round: a stadium, its ends half circles, as the pill buttons are.
@@ -2489,18 +2489,18 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
         const float block = th + (line2.empty() ? 0.0f : gap2 + dh) + gap2 + nh;
         float y = cy - block / 2;
         const TypeRole head = p.TextW(title, TypeRole::Title) <= right - tx ? TypeRole::Title : TypeRole::Label;
-        p.Text(title, head, D2D1::RectF(tx, y, right, y + th), c.text, trim);
+        p.Text(title, head, Rect{tx, y, right, y + th}, c.text, trim);
         y += th + gap2;
         if (!line2.empty()) {
-            p.Text(line2, TypeRole::Caption, D2D1::RectF(tx, y, right, y + dh), c.text2, trim);
+            p.Text(line2, TypeRole::Caption, Rect{tx, y, right, y + dh}, c.text2, trim);
             y += dh + gap2;
         }
-        p.Text(note, TypeRole::Caption, D2D1::RectF(tx, y, tx + NoteTextW(t, s), y + nh), line2.empty() ? c.text2 : c.text,
+        p.Text(note, TypeRole::Caption, Rect{tx, y, tx + NoteTextW(t, s), y + nh}, line2.empty() ? c.text2 : c.text,
                {TextAlign::Leading, true, true, false});
     } else if (line2.empty()) {
         // The headline alone, centred; one too long for the line (the CPU-encoder fallback) drops
         // to Label and wraps to two.
-        const auto tr = D2D1::RectF(tx, r.top, right, body_bottom);
+        const auto tr = Rect{tx, r.top, right, body_bottom};
         if (p.TextW(title, TypeRole::Title) <= right - tx) p.Text(title, TypeRole::Title, tr, c.text);
         else p.Text(title, TypeRole::Label, tr, c.text, {TextAlign::Leading, true, true});
     } else {
@@ -2508,16 +2508,16 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
         const float top = cy - (th + gap2 + dh) / 2;
         // A headline too long for Title ("Screenshot saved to Videos\…") steps down to Label.
         const TypeRole head = p.TextW(title, TypeRole::Title) <= right - tx ? TypeRole::Title : TypeRole::Label;
-        p.Text(title, head, D2D1::RectF(tx, top, right, top + th), c.text, trim);
-        p.Text(line2, TypeRole::Caption, D2D1::RectF(tx, top + th + gap2, right, top + th + gap2 + dh), c.text2, trim);
+        p.Text(title, head, Rect{tx, top, right, top + th}, c.text, trim);
+        p.Text(line2, TypeRole::Caption, Rect{tx, top + th + gap2, right, top + th + gap2 + dh}, c.text2, trim);
     }
     if (bar && bar_track) {
-        const D2D1_RECT_F track = BarTrack(t, s);
+        const Rect track = BarTrack(t, s);
         const float h = track.bottom - track.top;
         p.Fill(track, h / 2, c.line);
         const float fill = (std::clamp)(bar_fill, 0.0f, 1.0f);
         if (fill > 0)
-            p.Fill(D2D1::RectF(track.left, track.top, track.left + (track.right - track.left) * fill, track.bottom), h / 2, hue);
+            p.Fill(Rect{track.left, track.top, track.left + (track.right - track.left) * fill, track.bottom}, h / 2, hue);
     }
 }
 
@@ -2526,23 +2526,23 @@ constexpr float kStageEdgeDip = 4.0f;  // the live toast's gap from the screen e
 }  // namespace
 
 // Two cards' height and the stage's margins, inside the card's row padding.
-D2D1_SIZE_F ToastPositionControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size ToastPositionControl::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float s = ctx.dpi_scale;
     const float w = c.BoundedWidth() ? c.max_w : 600 * s;
-    if (!ctx.theme) return D2D1::SizeF(w, 200 * s);
+    if (!ctx.theme) return Size{w, 200 * s};
     const Sizes& z = ctx.theme->size;
     const float ch = card.FitHeight(*ctx.theme, s, false);
-    return D2D1::SizeF(w, 2 * ch + (2 * z.space_md() + 2 * z.space_md() + z.space_xl()) * s);
+    return Size{w, 2 * ch + (2 * z.space_md() + 2 * z.space_md() + z.space_xl()) * s};
 }
 
 // The slots are as wide as the live toast, or a third of the stage when that is narrower. Attached
 // ones sit on the stage's edges, with room between them for both neighbours' fillets.
-void ToastPositionControl::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
+void ToastPositionControl::Arrange(const Rect& rect, const LayoutContext& ctx) {
     bounds = rect;
     const float s = ctx.dpi_scale;
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float pad_x = z.card_padding() * s, pad_y = z.space_md() * s;
-    stage_ = D2D1::RectF(rect.left + pad_x, rect.top + pad_y, rect.right - pad_x, rect.bottom - pad_y);
+    stage_ = Rect{rect.left + pad_x, rect.top + pad_y, rect.right - pad_x, rect.bottom - pad_y};
     const float edge = card.attached ? 0.0f : kStageEdgeDip * s, m = card.attached ? 0.0f : z.space_md() * s;
     const float fillet = card.attached && ctx.theme ? ToastCard::EdgeRadius(*ctx.theme, s) : 0.0f;
     const float gap = (std::max)(z.space_md() * s, 2 * fillet);
@@ -2555,16 +2555,16 @@ void ToastPositionControl::Arrange(const D2D1_RECT_F& rect, const LayoutContext&
                            : ToastSpotRight(at) ? stage_.right - edge - w
                                                 : stage_.left + edge;
         const float top = ToastSpotTop(at) ? stage_.top + m : stage_.bottom - m - h;
-        slots_[i] = D2D1::RectF(left, top, left + w, top + h);
+        slots_[i] = Rect{left, top, left + w, top + h};
     }
     card.spot = static_cast<ToastSpot>(selected);
     card.bounds = slots_[selected];
 }
 
-int ToastPositionControl::IndexAt(D2D1_POINT_2F pt) const {
+int ToastPositionControl::IndexAt(Point pt) const {
     if (!visible || !enabled) return -1;
     for (int i = 0; i < kToastSpots; ++i) {
-        const D2D1_RECT_F& r = slots_[i];
+        const Rect& r = slots_[i];
         if (i != selected && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom) return i;
     }
     return -1;
@@ -2581,8 +2581,8 @@ void ToastPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const auto places = [&] {
         for (int i = 0; i < kToastSpots; ++i) {
             if (i == selected) continue;
-            const D2D1_RECT_F& r = slots_[i];
-            const D2D1_COLOR_F fill = pressed && i == hovered_index ? c.PressedLayer() : c.HoverLayer(ItemHover(i, hovered_index));
+            const Rect& r = slots_[i];
+            const Color fill = pressed && i == hovered_index ? c.PressedLayer() : c.HoverLayer(ItemHover(i, hovered_index));
             if (card.attached) {
                 // A faint one of the card: outlines would run into the neighbours' where fillets meet.
                 const float a = pressed && i == hovered_index ? 0.9f : 0.5f + 0.25f * ItemHover(i, hovered_index);
@@ -2607,7 +2607,7 @@ void ToastPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
     if (focus_visible) p.Focus(stage_, rad);
 }
 
-bool ToastPositionControl::OnMouseMove(D2D1_POINT_2F pt) {
+bool ToastPositionControl::OnMouseMove(Point pt) {
     const int was = hovered_index;
     Widget::OnMouseMove(pt);
     hovered_index = IndexAt(pt);
@@ -2623,7 +2623,7 @@ void ToastPositionControl::Select(int i) {
     if (on_change) on_change(i);
 }
 
-void ToastPositionControl::Press(D2D1_POINT_2F pt) {
+void ToastPositionControl::Press(Point pt) {
     if (const int i = IndexAt(pt); i >= 0) Select(i);
 }
 
@@ -2653,7 +2653,7 @@ void ModalDialog::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
-    p.Fill(bounds, 0, D2D1::ColorF(0, 0, 0, 0.6f));  // the overlay behind recedes; the same in both themes
+    p.Fill(bounds, 0, Color{0, 0, 0, 0.6f});  // the overlay behind recedes; the same in both themes
     if (g_draw_probe) g_draw_probe->Occlude(canvas.Origin(), bounds);  // nothing behind it can be read or clicked
 
     const float pad = z.space_xl() * s, card_w = 400 * s, text_w = card_w - 2 * pad;
@@ -2670,12 +2670,12 @@ void ModalDialog::Draw(Canvas& canvas, const Theme& t, float s) {
     }
     const LayoutContext ctx{s, &t};
     PrepareButtons();
-    const D2D1_SIZE_F cm = confirm_.Measure({}, ctx), xm = cancel_.Measure({}, ctx);
+    const Size cm = confirm_.Measure({}, ctx), xm = cancel_.Measure({}, ctx);
     const float card_h = pad + title_h_ + (message_h_ > 0 ? z.space_sm() * s + message_h_ : 0.0f) +
                          (note_h_ > 0 ? z.space_sm() * s + note_h_ : 0.0f) + z.space_xl() * s + cm.height + pad;
     const float cx = (bounds.left + bounds.right) / 2, cy = Cy(bounds);
-    const auto card = D2D1::RectF(std::round(cx - card_w / 2), std::round(cy - card_h / 2),
-                                  std::round(cx + card_w / 2), std::round(cy + card_h / 2));
+    const auto card = Rect{std::round(cx - card_w / 2), std::round(cy - card_h / 2),
+                           std::round(cx + card_w / 2), std::round(cy + card_h / 2)};
     const float rad = z.radius_panel() * s;
     shadow_.Draw(canvas, t, s, card, rad);
     p.Fill(card, rad, c.raised);
@@ -2683,18 +2683,18 @@ void ModalDialog::Draw(Canvas& canvas, const Theme& t, float s) {
 
     const float left = card.left + pad, right = card.right - pad;
     float y = card.top + pad;
-    p.Text(title, TypeRole::Title, D2D1::RectF(left, y, right, y + title_h_), c.text, wrap);
+    p.Text(title, TypeRole::Title, Rect{left, y, right, y + title_h_}, c.text, wrap);
     y += title_h_ + z.space_sm() * s;
     if (message_h_ > 0) {
-        p.Text(message, TypeRole::Body, D2D1::RectF(left, y, right, y + message_h_), c.text2, wrap);
+        p.Text(message, TypeRole::Body, Rect{left, y, right, y + message_h_}, c.text2, wrap);
         y += message_h_ + z.space_sm() * s;
     }
-    if (note_h_ > 0) p.Text(note, TypeRole::Label, D2D1::RectF(left, y, right, y + note_h_), c.text, wrap);
+    if (note_h_ > 0) p.Text(note, TypeRole::Label, Rect{left, y, right, y + note_h_}, c.text, wrap);
 
     const float by = card.bottom - pad - cm.height;
-    confirm_.Arrange(D2D1::RectF(right - cm.width, by, right, by + cm.height), ctx);
+    confirm_.Arrange(Rect{right - cm.width, by, right, by + cm.height}, ctx);
     const float xr = confirm_.bounds.left - z.space_sm() * s;
-    cancel_.Arrange(cancel_.visible ? D2D1::RectF(xr - xm.width, by, xr, by + xm.height) : D2D1::RectF(0, 0, 0, 0), ctx);
+    cancel_.Arrange(cancel_.visible ? Rect{xr - xm.width, by, xr, by + xm.height} : Rect{0, 0, 0, 0}, ctx);
     cancel_.Draw(canvas, t, s);
     confirm_.Draw(canvas, t, s);
 }
@@ -2708,18 +2708,18 @@ void ModalDialog::PrepareButtons() {
     cancel_.visible = !cancel_text.empty();
 }
 
-CursorKind ModalDialog::CursorAt(D2D1_POINT_2F pt) const {
+CursorKind ModalDialog::CursorAt(Point pt) const {
     return visible && (confirm_.HitTest(pt) || (!cancel_text.empty() && cancel_.HitTest(pt))) ? CursorKind::Hand : CursorKind::Arrow;
 }
 
-bool ModalDialog::OnMouseMove(D2D1_POINT_2F pt) {
+bool ModalDialog::OnMouseMove(Point pt) {
     if (!visible) return false;
     confirm_.OnMouseMove(pt);
     if (!cancel_text.empty()) cancel_.OnMouseMove(pt);
     return true;
 }
 
-bool ModalDialog::OnMouseDown(D2D1_POINT_2F pt) {
+bool ModalDialog::OnMouseDown(Point pt) {
     if (!visible) return false;
     if (confirm_.HitTest(pt)) last_result = Result::Confirm;
     else if (!cancel_text.empty() && cancel_.HitTest(pt)) last_result = Result::Cancel;
@@ -2751,33 +2751,33 @@ float MemoryCard::Flow(Canvas& canvas, const Theme& t, float s, bool draw) const
     const TextOpts trim{TextAlign::Leading, false, true};
     float y = bounds.top + pad;
 
-    auto text = [&](const std::wstring& str, TypeRole role, float x, float h, const D2D1_COLOR_F& col,
+    auto text = [&](const std::wstring& str, TypeRole role, float x, float h, const Color& col,
                     const TextOpts& o) {
         if (!draw || str.empty()) return;
         // A trailing value gets a box of its own width, so it never shares one with its name.
         if (o.align == TextAlign::Trailing) x = (std::max)(x, x1 - p.TextW(str, role) - 1 * s);
-        p.Text(str, role, D2D1::RectF(x, y, x1, y + h), col, o);
+        p.Text(str, role, Rect{x, y, x1, y + h}, col, o);
     };
-    auto fill = [&](const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& col) {
+    auto fill = [&](const Rect& r, float radius, const Color& col) {
         if (draw) p.Fill(r, radius, col);
     };
     // A hairline between sections, space_md either side.
     auto divider = [&] {
         y += z.space_md() * s;
-        fill(D2D1::RectF(x0, y, x1, y + 1 * s), 0, c.line);
+        fill(Rect{x0, y, x1, y + 1 * s}, 0, c.line);
         y += 1 * s + z.space_md() * s;
     };
     // A name sharing its line with a trailing value ends before it, so a long translation trims
     // instead of running under the value.
-    auto name_value = [&](const std::wstring& name, TypeRole name_role, float x, const D2D1_COLOR_F& name_col,
-                          const std::wstring& value, TypeRole value_role, const D2D1_COLOR_F& value_col, float h) {
+    auto name_value = [&](const std::wstring& name, TypeRole name_role, float x, const Color& name_col,
+                          const std::wstring& value, TypeRole value_role, const Color& value_col, float h) {
         if (draw) {
             const float name_r = x1 - p.TextW(value, value_role) - z.space_sm() * s;
-            p.Text(name, name_role, D2D1::RectF(x, y, name_r, y + h), name_col, trim);
+            p.Text(name, name_role, Rect{x, y, name_r, y + h}, name_col, trim);
         }
         text(value, value_role, x0, h, value_col, trail);
     };
-    const D2D1_COLOR_F track = c.HoverLayer(2.0f);  // VolumeControl's track
+    const Color track = c.HoverLayer(2.0f);  // VolumeControl's track
 
     text(ombra::Tr(L"Memory"), TypeRole::Label, x0, label, c.text, trim);
     y += label;
@@ -2811,11 +2811,11 @@ float MemoryCard::Flow(Canvas& canvas, const Theme& t, float s, bool draw) const
 
     // Composition bar: pills with gaps, sized by share of Ombra's own footprint (a bar against the
     // whole machine would be a 5% sliver). A tiny segment keeps a round pill's width.
-    const D2D1_COLOR_F c_video = c.info, c_audio = c.success, c_engine = c.text3;
+    const Color c_video = c.info, c_audio = c.success, c_engine = c.text3;
     const float bar_h = 8 * s;
-    fill(D2D1::RectF(x0, y, x1, y + bar_h), bar_h * 0.5f, track);
+    fill(Rect{x0, y, x1, y + bar_h}, bar_h * 0.5f, track);
     if (total > 0.0) {
-        struct Seg { double bytes; D2D1_COLOR_F color; };
+        struct Seg { double bytes; Color color; };
         const Seg segs[] = {{data.file_backed ? 0.0 : data.video_bytes, c_video}, {data.audio_bytes, c_audio},
                             {data.engine_bytes, c_engine}};
         const float gap = 2 * s;
@@ -2826,7 +2826,7 @@ float MemoryCard::Flow(Canvas& canvas, const Theme& t, float s, bool draw) const
         for (const Seg& sg : segs) {
             if (sg.bytes <= 0.0) continue;
             const float sw = (std::max)(bar_h, static_cast<float>(sg.bytes / total) * usable);
-            fill(D2D1::RectF(x, y, (std::min)(x + sw, x1), y + bar_h), bar_h * 0.5f, sg.color);
+            fill(Rect{x, y, (std::min)(x + sw, x1), y + bar_h}, bar_h * 0.5f, sg.color);
             x += sw + gap;
         }
     }
@@ -2834,7 +2834,7 @@ float MemoryCard::Flow(Canvas& canvas, const Theme& t, float s, bool draw) const
 
     // Legend: colour dot, name, size, and the setting that buys it (a bar alone isn't actionable).
     const float dot = 4 * s, indent = z.space_lg() * s;
-    auto legend = [&](const wchar_t* name, const D2D1_COLOR_F& col, const std::wstring& value,
+    auto legend = [&](const wchar_t* name, const Color& col, const std::wstring& value,
                       const std::wstring& cause, bool last) {
         if (draw) p.Circle(x0 + dot, y + body * 0.5f, dot, col);
         name_value(ombra::Tr(name), TypeRole::Body, x0 + indent, c.text, value, TypeRole::Label, c.text, body);
@@ -2884,11 +2884,11 @@ float MemoryCard::Flow(Canvas& canvas, const Theme& t, float s, bool draw) const
                    TypeRole::Caption, c.text3, cap);
         y += cap + z.space_xs() * s;
         const float th = 6 * s;
-        fill(D2D1::RectF(x0, y, x1, y + th), th * 0.5f, track);
+        fill(Rect{x0, y, x1, y + th}, th * 0.5f, track);
         const float used_w = (std::max)(th, static_cast<float>(std::clamp(data.sys_load_pct, 0.0, 100.0) / 100.0) * w);
-        fill(D2D1::RectF(x0, y, x0 + used_w, y + th), th * 0.5f, c.line_strong);
+        fill(Rect{x0, y, x0 + used_w, y + th}, th * 0.5f, c.line_strong);
         const float ombra_w = (std::max)(th, static_cast<float>(total / data.sys_total_bytes) * w);
-        fill(D2D1::RectF(x0, y, x0 + ombra_w, y + th), th * 0.5f, c.accent);
+        fill(Rect{x0, y, x0 + ombra_w, y + th}, th * 0.5f, c.accent);
         y += th;
     }
 
@@ -2923,11 +2923,11 @@ namespace {
 constexpr float kTickBoxDip = 16.0f;
 }
 
-D2D1_SIZE_F TickControl::Measure(const LayoutConstraints&, const LayoutContext& ctx) {
+Size TickControl::Measure(const LayoutConstraints&, const LayoutContext& ctx) {
     const Theme& t = *ctx.theme;
     const float s = ctx.dpi_scale;
-    return D2D1::SizeF(std::ceil((kTickBoxDip + t.size.space_sm()) * s + t.MeasureText(t.Font(TypeRole::Body), label).width + 2),
-                       t.size.control_sm() * s);
+    return Size{std::ceil((kTickBoxDip + t.size.space_sm()) * s + t.MeasureText(t.Font(TypeRole::Body), label).width + 2),
+                t.size.control_sm() * s};
 }
 
 void TickControl::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -2935,7 +2935,7 @@ void TickControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const float b = kTickBoxDip * s, cy = Cy(bounds), h = Hover(), rad = 4 * s;
-    const auto box = D2D1::RectF(bounds.left, cy - b * 0.5f, bounds.left + b, cy + b * 0.5f);
+    const auto box = Rect{bounds.left, cy - b * 0.5f, bounds.left + b, cy + b * 0.5f};
     if (on) {
         p.Fill(box, rad, c.warning);
         const float u = b * 0.18f;
@@ -2947,11 +2947,11 @@ void TickControl::Draw(Canvas& canvas, const Theme& t, float s) {
     }
     if (focus_visible) p.Focus(box, rad);
     const float x = box.right + t.size.space_sm() * s;
-    p.Text(label, TypeRole::Body, D2D1::RectF(x, bounds.top, bounds.right, bounds.bottom), on ? c.text : c.text2,
+    p.Text(label, TypeRole::Body, Rect{x, bounds.top, bounds.right, bounds.bottom}, on ? c.text : c.text2,
            {TextAlign::Leading, false, true});
 }
 
-void TickControl::Press(D2D1_POINT_2F) {
+void TickControl::Press(Point) {
     on = !on;
     if (on_change) on_change(on);
 }
@@ -2971,12 +2971,12 @@ std::vector<Control*> AccessCard::Kids() const {
     return k;
 }
 
-D2D1_SIZE_F AccessCard::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size AccessCard::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float w = c.BoundedWidth() ? c.max_w : 600 * ctx.dpi_scale;
-    return D2D1::SizeF(w, Lay(0, 0, w, ctx, false));
+    return Size{w, Lay(0, 0, w, ctx, false)};
 }
 
-void AccessCard::Arrange(const D2D1_RECT_F& r, const LayoutContext& ctx) {
+void AccessCard::Arrange(const Rect& r, const LayoutContext& ctx) {
     bounds = r;
     Lay(r.left, r.top, r.right - r.left, ctx, true);
 }
@@ -2991,8 +2991,8 @@ float AccessCard::Lay(float left, float top, float w, const LayoutContext& ctx, 
         return std::ceil(t.MeasureText(t.Font(role, {TextAlign::Leading, true, false, false}), text, tw).height);
     };
     auto put = [&](Control* k, float x_right, float cy) {
-        const D2D1_SIZE_F m = k->Measure(LayoutConstraints{}, ctx);
-        if (place) k->Arrange(D2D1::RectF(x_right - m.width, cy - m.height * 0.5f, x_right, cy + m.height * 0.5f), ctx);
+        const Size m = k->Measure(LayoutConstraints{}, ctx);
+        if (place) k->Arrange(Rect{x_right - m.width, cy - m.height * 0.5f, x_right, cy + m.height * 0.5f}, ctx);
         return m.width;
     };
     items_.clear();
@@ -3001,34 +3001,34 @@ float AccessCard::Lay(float left, float top, float w, const LayoutContext& ctx, 
 
     // Header: picture, then title, who made it and where it came from.
     const float head_h = (std::max)(ib, lh_label + z.space_xxs() * s + 2 * lh_cap);
-    header_ = D2D1::RectF(x0, y, x1, y + head_h);
+    header_ = Rect{x0, y, x1, y + head_h};
     y += head_h + z.space_lg() * s;
 
     if (!warn_title.empty()) {
         const float ip = z.space_md() * s, tw = bw - 2 * ip - ic - gap;
         const float h = 2 * ip + lh_label + z.space_xxs() * s + wrapped(TypeRole::Body, warn_body, tw);
-        items_.push_back({K::Warn, IconType::Alert, warn_title, warn_body, false, D2D1::RectF(x0, y, x1, y + h)});
+        items_.push_back({K::Warn, IconType::Alert, warn_title, warn_body, false, Rect{x0, y, x1, y + h}});
         y += h + z.space_lg() * s;
     }
     for (const Section& sec : sections) {
         if (sec.lines.empty()) continue;
-        items_.push_back({K::Head, IconType::None, sec.head, L"", false, D2D1::RectF(x0, y, x1, y + lh_cap)});
+        items_.push_back({K::Head, IconType::None, sec.head, L"", false, Rect{x0, y, x1, y + lh_cap}});
         y += lh_cap + z.space_xs() * s;
         for (const Line& l : sec.lines) {
             const float h = (std::max)(ic, wrapped(TypeRole::Body, l.text, bw - ic - gap));
-            items_.push_back({K::Line, l.icon, l.text, L"", sec.quiet, D2D1::RectF(x0, y, x1, y + h)});
+            items_.push_back({K::Line, l.icon, l.text, L"", sec.quiet, Rect{x0, y, x1, y + h}});
             y += h + z.space_xs() * s;
         }
         y += z.space_sm() * s;
     }
     if (!kept.empty()) {
         const float h = (std::max)(ic, wrapped(TypeRole::Body, kept, bw - ic - gap));
-        items_.push_back({K::Kept, IconType::Check, kept, L"", false, D2D1::RectF(x0, y, x1, y + h)});
+        items_.push_back({K::Kept, IconType::Check, kept, L"", false, Rect{x0, y, x1, y + h}});
         y += h + z.space_md() * s;
     }
     if (!error.empty()) {
         const float h = (std::max)(ic, wrapped(TypeRole::Body, error, bw - ic - gap));
-        items_.push_back({K::Error, IconType::Alert, error, L"", false, D2D1::RectF(x0, y, x1, y + h)});
+        items_.push_back({K::Error, IconType::Alert, error, L"", false, Rect{x0, y, x1, y + h}});
         y += h + z.space_md() * s;
     }
 
@@ -3043,14 +3043,14 @@ float AccessCard::Lay(float left, float top, float w, const LayoutContext& ctx, 
         if (k && k->visible) buttons += k->Measure(LayoutConstraints{}, ctx).width + gap;
     const bool stack = trust && x0 + tw + 2 * gap > x1 - buttons;
     if (stack) {
-        if (place) trust->Arrange(D2D1::RectF(x0, y, x0 + tw, y + h), ctx);
+        if (place) trust->Arrange(Rect{x0, y, x0 + tw, y + h}, ctx);
         y += h + gap;
     }
     const float cy = y + h * 0.5f;
     float xr = x1;
     if (install && install->visible) xr -= put(install.get(), xr, cy) + gap;
     if (cancel && cancel->visible) put(cancel.get(), xr, cy);
-    if (trust && !stack && place) trust->Arrange(D2D1::RectF(x0, cy - h * 0.5f, x0 + tw, cy + h * 0.5f), ctx);
+    if (trust && !stack && place) trust->Arrange(Rect{x0, cy - h * 0.5f, x0 + tw, cy + h * 0.5f}, ctx);
     y += h + pad;
     return y - top;
 }
@@ -3066,16 +3066,16 @@ void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
 
     // Header.
     const float ib = z.control_lg() * s;
-    const auto box = D2D1::RectF(header_.left, Cy(header_) - ib * 0.5f, header_.left + ib, Cy(header_) + ib * 0.5f);
+    const auto box = Rect{header_.left, Cy(header_) - ib * 0.5f, header_.left + ib, Cy(header_) + ib * 0.5f};
     icon.Draw(canvas, t, s, box, c.card);
     const float lh_label = LineHeight(TypeRole::Label) * s, lh_cap = LineHeight(TypeRole::Caption) * s;
     const float x = box.right + z.space_md() * s;
     float y = Cy(header_) - (lh_label + z.space_xxs() * s + 2 * lh_cap) * 0.5f;
-    p.Text(title, TypeRole::Label, D2D1::RectF(x, y, header_.right, y + lh_label), c.text, {TextAlign::Leading, false, true});
+    p.Text(title, TypeRole::Label, Rect{x, y, header_.right, y + lh_label}, c.text, {TextAlign::Leading, false, true});
     y += lh_label + z.space_xxs() * s;
-    p.Text(by, TypeRole::Caption, D2D1::RectF(x, y, header_.right, y + lh_cap), c.text2, {TextAlign::Leading, false, true});
+    p.Text(by, TypeRole::Caption, Rect{x, y, header_.right, y + lh_cap}, c.text2, {TextAlign::Leading, false, true});
     y += lh_cap;
-    p.Text(source, TypeRole::Caption, D2D1::RectF(x, y, header_.right, y + lh_cap), c.text3, {TextAlign::Leading, false, true});
+    p.Text(source, TypeRole::Caption, Rect{x, y, header_.right, y + lh_cap}, c.text3, {TextAlign::Leading, false, true});
 
     const auto wrap = TextOpts{TextAlign::Leading, true, false, false};
     for (const Item& it : items_) {
@@ -3087,9 +3087,9 @@ void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
                 const float top = it.r.top + ip;
                 DrawIcon(canvas, t, it.icon, it.r.left + ip + ic * 0.5f, top + lh_label * 0.5f, ic, p.A(c.warning));
                 const float tx = it.r.left + ip + ic + gap;
-                p.Text(it.a, TypeRole::Label, D2D1::RectF(tx, top, it.r.right - ip, top + lh_label), c.warning);
+                p.Text(it.a, TypeRole::Label, Rect{tx, top, it.r.right - ip, top + lh_label}, c.warning);
                 const float by_ = top + lh_label + z.space_xxs() * s;
-                p.Text(it.b, TypeRole::Body, D2D1::RectF(tx, by_, it.r.right - ip, it.r.bottom), c.text2, wrap);
+                p.Text(it.b, TypeRole::Body, Rect{tx, by_, it.r.right - ip, it.r.bottom}, c.text2, wrap);
                 break;
             }
             case K::Head:
@@ -3099,10 +3099,10 @@ void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
             case K::Kept:
             case K::Error: {
                 const float lh = LineHeight(TypeRole::Body) * s;
-                const D2D1_COLOR_F ink = it.k == K::Kept ? c.success : it.k == K::Error ? c.danger : it.quiet ? c.text3 : c.text2;
+                const Color ink = it.k == K::Kept ? c.success : it.k == K::Error ? c.danger : it.quiet ? c.text3 : c.text2;
                 DrawIcon(canvas, t, it.icon, it.r.left + ic * 0.5f, it.r.top + lh * 0.5f, ic, p.A(ink));
-                const D2D1_COLOR_F text = it.k == K::Error ? c.danger : it.k == K::Kept || it.quiet ? c.text2 : c.text;
-                p.Text(it.a, TypeRole::Body, D2D1::RectF(it.r.left + ic + gap, it.r.top, it.r.right, it.r.bottom), text, wrap);
+                const Color text = it.k == K::Error ? c.danger : it.k == K::Kept || it.quiet ? c.text2 : c.text;
+                p.Text(it.a, TypeRole::Body, Rect{it.r.left + ic + gap, it.r.top, it.r.right, it.r.bottom}, text, wrap);
                 break;
             }
         }
@@ -3112,13 +3112,13 @@ void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
     for (Control* k : Kids()) k->Draw(canvas, t, s);
 }
 
-CursorKind AccessCard::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(Kids(), pt); }
-bool AccessCard::OnMouseMove(D2D1_POINT_2F pt) {
+CursorKind AccessCard::CursorAt(Point pt) const { return RouteCursor(Kids(), pt); }
+bool AccessCard::OnMouseMove(Point pt) {
     const bool self = Widget::OnMouseMove(pt);
     return RouteMove(Kids(), pt) || self;
 }
-bool AccessCard::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(Kids(), pt); }
-bool AccessCard::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(Kids(), pt); }
+bool AccessCard::OnMouseDown(Point pt) { return RouteDown(Kids(), pt); }
+bool AccessCard::OnMouseUp(Point pt) { return RouteUp(Kids(), pt); }
 bool AccessCard::OnKeyDown(UINT vk) { return RouteKey(Kids(), vk); }
 void AccessCard::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Kids(), out); }
 
@@ -3129,12 +3129,12 @@ float AccessLines::TextHeight(const std::wstring& text, float w, const Theme& t,
     return (std::max)(ic, std::ceil(t.MeasureText(t.Font(TypeRole::Body, {TextAlign::Leading, true, false, false}), text, tw).height));
 }
 
-D2D1_SIZE_F AccessLines::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size AccessLines::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const float s = ctx.dpi_scale, w = c.BoundedWidth() ? c.max_w : 600 * s, gap = ctx.theme->size.space_sm() * s;
     float h = 0;
     for (const AccessCard::Line& l : lines) h += (h > 0 ? gap : 0) + TextHeight(l.text, w, *ctx.theme, s);
     if (!kept.empty()) h += (h > 0 ? gap : 0) + TextHeight(kept, w, *ctx.theme, s);
-    return D2D1::SizeF(w, h);
+    return Size{w, h};
 }
 
 void AccessLines::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -3142,10 +3142,10 @@ void AccessLines::Draw(Canvas& canvas, const Theme& t, float s) {
     const Paint p{&canvas, t, s};
     const float ic = t.size.icon() * s, gap = t.size.space_sm() * s, lh = LineHeight(TypeRole::Body) * s;
     float y = bounds.top;
-    auto line = [&](IconType icon, const std::wstring& text, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& color) {
+    auto line = [&](IconType icon, const std::wstring& text, const Color& ink, const Color& color) {
         const float h = TextHeight(text, bounds.right - bounds.left, t, s);
         DrawIcon(canvas, t, icon, bounds.left + ic * 0.5f, y + lh * 0.5f, ic, p.A(ink));
-        p.Text(text, TypeRole::Body, D2D1::RectF(bounds.left + ic + gap, y, bounds.right, y + h), color,
+        p.Text(text, TypeRole::Body, Rect{bounds.left + ic + gap, y, bounds.right, y + h}, color,
                {TextAlign::Leading, true, false, false});
         y += h + gap;
     };
@@ -3171,7 +3171,7 @@ float LinkPanel::LineH(const LayoutContext& ctx, float w) const {
     return (std::max)(ic, h);
 }
 
-D2D1_SIZE_F LinkPanel::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
+Size LinkPanel::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
     const Sizes& z = ctx.theme->size;
     const float s = ctx.dpi_scale, pad = z.card_padding() * s;
     const float w = c.BoundedWidth() ? c.max_w : 600 * s;
@@ -3179,10 +3179,10 @@ D2D1_SIZE_F LinkPanel::Measure(const LayoutConstraints& c, const LayoutContext& 
     float h = pad + LineHeight(TypeRole::Label) * s + z.space_xxs() * s + HelpHeight(help, bw, ctx) + z.space_md() * s +
               z.control_sm() * s;
     if (const float lh = LineH(ctx, bw); lh > 0) h += z.space_md() * s + lh;
-    return D2D1::SizeF(w, h + pad);
+    return Size{w, h + pad};
 }
 
-void LinkPanel::Arrange(const D2D1_RECT_F& r, const LayoutContext& ctx) {
+void LinkPanel::Arrange(const Rect& r, const LayoutContext& ctx) {
     bounds = r;
     const Sizes& z = ctx.theme->size;
     const float s = ctx.dpi_scale, pad = z.card_padding() * s, gap = z.space_sm() * s;
@@ -3192,11 +3192,11 @@ void LinkPanel::Arrange(const D2D1_RECT_F& r, const LayoutContext& ctx) {
     float x = r.right - pad;
     for (Control* b : {static_cast<Control*>(add.get()), static_cast<Control*>(cancel.get())}) {
         if (!b || !b->visible) continue;
-        const D2D1_SIZE_F m = b->Measure(LayoutConstraints{}, ctx);
-        b->Arrange(D2D1::RectF(x - m.width, cy - m.height * 0.5f, x, cy + m.height * 0.5f), ctx);
+        const Size m = b->Measure(LayoutConstraints{}, ctx);
+        b->Arrange(Rect{x - m.width, cy - m.height * 0.5f, x, cy + m.height * 0.5f}, ctx);
         x -= m.width + gap;
     }
-    if (field) field->Arrange(D2D1::RectF(r.left + pad, top, x, top + h), ctx);
+    if (field) field->Arrange(Rect{r.left + pad, top, x, top + h}, ctx);
 }
 
 void LinkPanel::Draw(Canvas& canvas, const Theme& t, float s) {
@@ -3210,26 +3210,26 @@ void LinkPanel::Draw(Canvas& canvas, const Theme& t, float s) {
     const float x = bounds.left + pad, x1 = bounds.right - pad;
     float y = bounds.top + pad;
     const float lh = LineHeight(TypeRole::Label) * s;
-    p.Text(title, TypeRole::Label, D2D1::RectF(x, y, x1, y + lh), c.text);
+    p.Text(title, TypeRole::Label, Rect{x, y, x1, y + lh}, c.text);
     y += lh + z.space_xxs() * s;
-    p.Text(help, TypeRole::Caption, D2D1::RectF(x, y, x1, bounds.bottom), c.text2, {TextAlign::Leading, true, false, false});
+    p.Text(help, TypeRole::Caption, Rect{x, y, x1, bounds.bottom}, c.text2, {TextAlign::Leading, true, false, false});
     for (Control* k : Kids()) k->Draw(canvas, t, s);
 
     const std::wstring& text = !error.empty() ? error : !busy.empty() ? busy : note;
     if (text.empty() || !field) return;
     const float ic = z.icon() * s, gap = z.space_sm() * s;
     const float ly = field->bounds.bottom + z.space_md() * s, blh = LineHeight(TypeRole::Body) * s;
-    const D2D1_COLOR_F ink = !error.empty() ? c.danger : !busy.empty() ? c.text2 : c.warning;
+    const Color ink = !error.empty() ? c.danger : !busy.empty() ? c.text2 : c.warning;
     const IconType icon = !error.empty() || busy.empty() ? IconType::Alert : IconType::Replay;
     DrawIcon(canvas, t, icon, x + ic * 0.5f, ly + blh * 0.5f, ic, p.A(ink));
-    p.Text(text, TypeRole::Body, D2D1::RectF(x + ic + gap, ly, x1, bounds.bottom - pad), busy.empty() || !error.empty() ? ink : c.text2,
+    p.Text(text, TypeRole::Body, Rect{x + ic + gap, ly, x1, bounds.bottom - pad}, busy.empty() || !error.empty() ? ink : c.text2,
            {TextAlign::Leading, true, false, false});
 }
 
-CursorKind LinkPanel::CursorAt(D2D1_POINT_2F pt) const { return RouteCursor(Kids(), pt); }
-bool LinkPanel::OnMouseMove(D2D1_POINT_2F pt) { return RouteMove(Kids(), pt); }
-bool LinkPanel::OnMouseDown(D2D1_POINT_2F pt) { return RouteDown(Kids(), pt); }
-bool LinkPanel::OnMouseUp(D2D1_POINT_2F pt) { return RouteUp(Kids(), pt); }
+CursorKind LinkPanel::CursorAt(Point pt) const { return RouteCursor(Kids(), pt); }
+bool LinkPanel::OnMouseMove(Point pt) { return RouteMove(Kids(), pt); }
+bool LinkPanel::OnMouseDown(Point pt) { return RouteDown(Kids(), pt); }
+bool LinkPanel::OnMouseUp(Point pt) { return RouteUp(Kids(), pt); }
 bool LinkPanel::OnKeyDown(UINT vk) { return RouteKey(Kids(), vk); }
 void LinkPanel::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Kids(), out); }
 

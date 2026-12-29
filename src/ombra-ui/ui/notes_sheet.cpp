@@ -102,13 +102,13 @@ float NotesSheet::Flow(Canvas* canvas, const Theme& t, float s, float x, float t
     for (size_t i = 0; i < sections.size(); ++i) {
         const Section& sec = sections[i];
         if (i > 0) y += z.space_lg() * s;
-        if (canvas) p.Text(sec.heading, TypeRole::Label, D2D1::RectF(x, y, x + w, y + label), c.text, {TextAlign::Leading, false, true});
+        if (canvas) p.Text(sec.heading, TypeRole::Label, Rect{x, y, x + w, y + label}, c.text, {TextAlign::Leading, false, true});
         y += label + z.space_xs() * s;
         for (size_t b = 0; b < sec.blocks.size(); ++b) {
             const NoteBlock& blk = sec.blocks[b];
             if (blk.kind == NoteBlock::Kind::Heading) {
                 if (b > 0) y += z.space_xs() * s;
-                if (canvas) p.Text(blk.text, TypeRole::Caption, D2D1::RectF(x, y, x + w, y + cap), c.text3, {TextAlign::Leading, false, true});
+                if (canvas) p.Text(blk.text, TypeRole::Caption, Rect{x, y, x + w, y + cap}, c.text3, {TextAlign::Leading, false, true});
                 y += cap + z.space_xxs() * s;
                 continue;
             }
@@ -116,7 +116,7 @@ float NotesSheet::Flow(Canvas* canvas, const Theme& t, float s, float x, float t
             const float h = std::ceil(t.MeasureText(t.Font(TypeRole::Body, wrap), blk.text, w - in).height);
             if (canvas) {
                 if (in > 0) p.Circle(x + 4 * s, y + body_line * 0.5f, 2 * s, c.text2);
-                p.Text(blk.text, TypeRole::Body, D2D1::RectF(x + in, y, x + w, y + h + 1), c.text2, wrap);
+                p.Text(blk.text, TypeRole::Body, Rect{x + in, y, x + w, y + h + 1}, c.text2, wrap);
             }
             y += h + z.space_xs() * s;
         }
@@ -124,7 +124,7 @@ float NotesSheet::Flow(Canvas* canvas, const Theme& t, float s, float x, float t
     if (!after.empty()) {
         y += z.space_sm() * s;
         const float h = std::ceil(t.MeasureText(t.Font(TypeRole::Caption, wrap), after, w).height);
-        if (canvas) p.Text(after, TypeRole::Caption, D2D1::RectF(x, y, x + w, y + h + 1), c.text3, wrap);
+        if (canvas) p.Text(after, TypeRole::Caption, Rect{x, y, x + w, y + h + 1}, c.text3, wrap);
         y += h;
     }
     return y - top;
@@ -138,7 +138,7 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     s_ = s;
-    p.Fill(bounds, 0, D2D1::ColorF(0, 0, 0, 0.6f));
+    p.Fill(bounds, 0, Color{0, 0, 0, 0.6f});
     if (g_draw_probe) g_draw_probe->Occlude(canvas.Origin(), bounds);
 
     const float margin = z.space_xl() * s, pad = z.card_padding() * 1.25f * s;
@@ -149,7 +149,7 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     const LayoutContext ctx{s, &t};
     PrepareButtons();
     if (confirm_secondary) confirm_.kind = ButtonControl::Kind::Secondary;
-    const D2D1_SIZE_F cm = confirm_.Measure({}, ctx), xm = cancel_.Measure({}, ctx);
+    const Size cm = confirm_.Measure({}, ctx), xm = cancel_.Measure({}, ctx);
     const float head_h = title_h + (subtitle.empty() ? 0.0f : cap) + z.space_md() * s;
     const float foot_h = z.space_md() * s + 1 * s + z.space_md() * s + cm.height;
     content_h_ = Flow(nullptr, t, s, 0, 0, text_w - bar_room);
@@ -157,8 +157,8 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     const float body_h = (std::max)(0.0f, (std::min)(content_h_, room));
     const float card_h = 2 * pad + head_h + body_h + foot_h;
     const float cx = (bounds.left + bounds.right) / 2, cy = Cy(bounds);
-    const auto card = D2D1::RectF(std::round(cx - card_w / 2), std::round(cy - card_h / 2), std::round(cx + card_w / 2),
-                                  std::round(cy + card_h / 2));
+    const auto card = Rect{std::round(cx - card_w / 2), std::round(cy - card_h / 2), std::round(cx + card_w / 2),
+                           std::round(cy + card_h / 2)};
     const float rad = z.radius_card() * s;
     shadow_.Draw(canvas, t, s, card, rad);
     p.Fill(card, rad, c.card);
@@ -166,15 +166,15 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
 
     const float left = card.left + pad, right = card.right - pad;
     float y = card.top + pad;
-    p.Text(title, TypeRole::Title, D2D1::RectF(left, y, right, y + title_h), c.text, {TextAlign::Leading, false, true});
+    p.Text(title, TypeRole::Title, Rect{left, y, right, y + title_h}, c.text, {TextAlign::Leading, false, true});
     y += title_h;
     if (!subtitle.empty()) {
-        p.Text(subtitle, TypeRole::Caption, D2D1::RectF(left, y, right, y + cap), c.text2, {TextAlign::Leading, false, true});
+        p.Text(subtitle, TypeRole::Caption, Rect{left, y, right, y + cap}, c.text2, {TextAlign::Leading, false, true});
         y += cap;
     }
     y += z.space_md() * s;
 
-    view_ = D2D1::RectF(left, y, right, y + body_h);
+    view_ = Rect{left, y, right, y + body_h};
     scroll_ = std::clamp(scroll_, 0.0f, MaxScroll());
     {
         const auto clip = canvas.Clip(view_, Edge::Hard);
@@ -184,16 +184,16 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     bar_.Place(bar_cx, view_.top, body_h, content_h_, z.control_xs() * s, bar_room * 0.5f);
     p.ScrollThumb(bar_cx, view_.top, body_h, content_h_, scroll_);
     y = view_.bottom + z.space_md() * s;
-    p.Fill(D2D1::RectF(card.left, y, card.right, y + 1 * s), 0, c.line);
+    p.Fill(Rect{card.left, y, card.right, y + 1 * s}, 0, c.line);
     y += 1 * s + z.space_md() * s;
 
-    confirm_.Arrange(D2D1::RectF(right - cm.width, y, right, y + cm.height), ctx);
+    confirm_.Arrange(Rect{right - cm.width, y, right, y + cm.height}, ctx);
     const float xr = confirm_.bounds.left - z.space_sm() * s;
-    cancel_.Arrange(cancel_.visible ? D2D1::RectF(xr - xm.width, y, xr, y + xm.height) : D2D1::RectF(0, 0, 0, 0), ctx);
+    cancel_.Arrange(cancel_.visible ? Rect{xr - xm.width, y, xr, y + xm.height} : Rect{0, 0, 0, 0}, ctx);
     const float foot_r = (cancel_.visible ? cancel_.bounds.left : confirm_.bounds.left) - z.space_md() * s;
     if (!foot.empty() && foot_r > left) {
         const TextOpts wrap{TextAlign::Leading, true, false, true};
-        p.Text(foot, TypeRole::Caption, D2D1::RectF(left, y - cap, foot_r, y + cm.height + cap), c.text2, wrap);
+        p.Text(foot, TypeRole::Caption, Rect{left, y - cap, foot_r, y + cm.height + cap}, c.text2, wrap);
     }
     cancel_.Draw(canvas, t, s);
     confirm_.Draw(canvas, t, s);
@@ -206,9 +206,9 @@ bool NotesSheet::SetScroll(float y) {
     return true;
 }
 
-CursorKind NotesSheet::CursorAt(D2D1_POINT_2F pt) const { return ModalDialog::CursorAt(pt); }
+CursorKind NotesSheet::CursorAt(Point pt) const { return ModalDialog::CursorAt(pt); }
 
-bool NotesSheet::OnMouseMove(D2D1_POINT_2F pt) {
+bool NotesSheet::OnMouseMove(Point pt) {
     if (!visible) return false;
     float y = scroll_;
     if (bar_.Drag(pt, y)) {
@@ -218,7 +218,7 @@ bool NotesSheet::OnMouseMove(D2D1_POINT_2F pt) {
     return ModalDialog::OnMouseMove(pt);
 }
 
-bool NotesSheet::OnMouseDown(D2D1_POINT_2F pt) {
+bool NotesSheet::OnMouseDown(Point pt) {
     if (!visible) return false;
     float y = scroll_;
     if (bar_.Press(pt, y)) {
@@ -228,7 +228,7 @@ bool NotesSheet::OnMouseDown(D2D1_POINT_2F pt) {
     return ModalDialog::OnMouseDown(pt);
 }
 
-bool NotesSheet::OnMouseUp(D2D1_POINT_2F pt) {
+bool NotesSheet::OnMouseUp(Point pt) {
     bar_.Release();
     return ModalDialog::OnMouseUp(pt);
 }
@@ -247,7 +247,7 @@ bool NotesSheet::OnKeyDown(UINT vk) {
     }
 }
 
-bool NotesSheet::OnWheel(D2D1_POINT_2F, float delta) {
+bool NotesSheet::OnWheel(Point, float delta) {
     return visible && SetScroll(scroll_ - delta * 40.0f * s_);
 }
 

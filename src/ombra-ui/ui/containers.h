@@ -48,7 +48,7 @@ public:
     bool grip = false;
     bool lifted = false;
     std::function<void()> on_grip;  // a press on the grip starts the drag
-    D2D1_RECT_F GripRect() const;  // pixels, last Arrange; empty without a grip
+    Rect GripRect() const;  // pixels, last Arrange; empty without a grip
     // A list item's picture before the text (a game): the program's own icon, else `glyph`; none
     // when both are empty. `faded`: the item is switched off (not a game), so the picture pales.
     std::shared_ptr<const FileIcon> icon;
@@ -61,16 +61,16 @@ public:
     // A row waiting for an answer (an app that only looked like a game): a warning tint behind it.
     bool attention = false;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     // Everything Measure and Arrange share, in pixels, for a row `w` wide.
@@ -79,15 +79,15 @@ private:
         bool stacked = false;   // controls under the text
         // Stacked: each visible control's box, x from the row's left and y from the band's top;
         // lines wrap when the controls don't fit the row's width.
-        std::vector<D2D1_RECT_F> stacked_at;
+        std::vector<Rect> stacked_at;
         const Widget* pinned = nullptr;  // stacked: a trailing switch kept on the title's line
-        D2D1_SIZE_F pinned_size{};
+        Size pinned_size{};
         float TextHeight(const Sizes& z, float s) const;
     };
     Geometry Layout(float w, const LayoutContext& ctx) const;
     bool HasPicture() const { return (icon && icon->image) || glyph != IconType::None; }
     Geometry g_;
-    D2D1_RECT_F tag_rect_{};  // last Draw's
+    Rect tag_rect_{};  // last Draw's
     bool tag_hovered_ = false;
 };
 
@@ -106,16 +106,16 @@ public:
     std::vector<std::wstring> columns;  // over the switches, left to right
     std::vector<Row> rows;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     // Pixels for a table `w` wide: the column width, the text column, the header and each row.
@@ -138,16 +138,16 @@ public:
     std::vector<std::shared_ptr<Widget>> rows;
     bool drop_target = false;  // a dragged row is over it: accent tint and outline, as a chosen tile
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     float HeaderHeight(float w, const LayoutContext& ctx) const;  // pixels, 0 without a title
@@ -173,31 +173,31 @@ public:
     bool chevron_gap = false;    // the cards below it fold: its switch stays in their switches' column
     std::vector<std::shared_ptr<Widget>> controls;  // left to right, at the trailing edge
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     float ControlsWidth(const LayoutContext& ctx) const;
     float TextWidth(float w, const LayoutContext& ctx) const;
     float TextHeight(float text_w, const LayoutContext& ctx) const;
     float controls_w_ = 0;  // last Arrange's, for Draw
-    D2D1_RECT_F by_box_ = {};  // last Draw's, empty when all of `by` shows: hovered, a tooltip has it whole
-    D2D1_POINT_2F mouse_ = {-1, -1};  // kept, not tested on the move: a rebuilt row hears it before its first Draw
+    Rect by_box_ = {};  // last Draw's, empty when all of `by` shows: hovered, a tooltip has it whole
+    Point mouse_ = {-1, -1};  // kept, not tested on the move: a rebuilt row hears it before its first Draw
 };
 
 // A muted line in a card with an (i) before it: what a page's settings come to, said once.
 class InfoLine : public Widget {
 public:
     std::wstring text;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
 };
 
@@ -209,11 +209,11 @@ public:
     bool open = false;
     bool divider_above = false;  // set by CardContainer between rows
     std::function<void()> on_toggle;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // A line its owner draws, as something to click and focus: this part draws only the focus ring.
@@ -223,7 +223,7 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // A game's part of an add-on's settings, the one row of its own card: the game's icon, its name, one
@@ -240,23 +240,23 @@ public:
     std::shared_ptr<ButtonControl> reset;
     std::vector<std::shared_ptr<Widget>> rows;  // needed only while open
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     float Lay(float left, float top, float w, const LayoutContext& ctx, bool place);  // the height
     std::vector<std::shared_ptr<Widget>> Kids() const;  // what is shown and takes input, but the head
     std::vector<std::shared_ptr<Widget>> Stops() const;  // the head, then those
-    bool OnHead(D2D1_POINT_2F pt) const;                // the first line, but its switch
-    D2D1_RECT_F help_{};   // last Arrange's
+    bool OnHead(Point pt) const;                // the first line, but its switch
+    Rect help_{};   // last Arrange's
     bool head_hovered_ = false;
 };
 
@@ -268,11 +268,11 @@ public:
     std::wstring label;
     bool on = false;
     std::function<void(bool)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // What an add-on can reach, shown before it installs: its picture and name, who made it and where
@@ -293,21 +293,21 @@ public:
     std::shared_ptr<TickControl> trust;  // null: nothing to agree to
     std::shared_ptr<ButtonControl> install, cancel;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 
 private:
     enum class K { Warn, Head, Line, Kept, Error };
-    struct Item { K k; IconType icon; std::wstring a, b; bool quiet; D2D1_RECT_F r; };
+    struct Item { K k; IconType icon; std::wstring a, b; bool quiet; Rect r; };
     std::vector<Item> items_;
-    D2D1_RECT_F header_{};
+    Rect header_{};
     float footer_y_ = 0;
     std::vector<Control*> Kids() const;
     // Lays everything out from (left, top) in `w`; returns the height. `place` arranges the kids.
@@ -319,7 +319,7 @@ class AccessLines : public Widget {
 public:
     std::vector<AccessCard::Line> lines;
     std::wstring kept;  // the confined add-on's closing line, ticked in green
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
 private:
     static float TextHeight(const std::wstring& text, float w, const Theme& t, float s);  // in a list `w` wide
@@ -334,13 +334,13 @@ public:
     std::shared_ptr<TextFieldControl> field;
     std::shared_ptr<ButtonControl> cancel, add;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 
@@ -367,25 +367,25 @@ public:
     float ContentHeight() const { return content_h_; }
     float LeadHeight(size_t n) const;
     // A wheel over the box with somewhere to go; false leaves it to the page.
-    bool OnWheel(D2D1_POINT_2F pt, float delta);
+    bool OnWheel(Point pt, float delta);
     // Scrolls just enough to bring `r`, a part of a row, into the box with `margin` around it.
-    void Reveal(const D2D1_RECT_F& r, float margin);
+    void Reveal(const Rect& r, float margin);
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     float MaxScroll() const { return (std::max)(0.0f, content_h_ - (bounds.bottom - bounds.top)); }
     bool SetScroll(float y);  // moves the rows and reports it; false when `y` changes nothing
-    D2D1_POINT_2F Inside(D2D1_POINT_2F pt) const;  // `pt`, or far away when it's outside the box
+    Point Inside(Point pt) const;  // `pt`, or far away when it's outside the box
     std::vector<float> heights_;  // per row, last Measure
     float content_h_ = 0.0f;
     float empty_h_ = 0.0f;
@@ -419,19 +419,19 @@ public:
     std::shared_ptr<ButtonControl> notepad = std::make_shared<ButtonControl>();
 
     // A wheel over the open box with somewhere to go; false leaves it to the page.
-    bool OnWheel(D2D1_POINT_2F pt, float delta);
-    D2D1_RECT_F RowRect(int i) const { return i >= 0 && i < static_cast<int>(rows_.size()) ? rows_[i]->bounds : D2D1_RECT_F{}; }
+    bool OnWheel(Point pt, float delta);
+    Rect RowRect(int i) const { return i >= 0 && i < static_cast<int>(rows_.size()) ? rows_[i]->bounds : Rect{}; }
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     struct Geometry {  // pixels from the widget's top, for a width
@@ -445,7 +445,7 @@ private:
     ScrollBar bar_;  // the open box's, placed by Arrange
     Geometry g_;
     std::vector<std::shared_ptr<RowButton>> rows_;  // each row's clickable band, last Arrange
-    D2D1_RECT_F box_{}, note_{};     // the open row's text box and the note beside its buttons
+    Rect box_{}, note_{};     // the open row's text box and the note beside its buttons
     float box_pad_ = 0.0f, s_ = 1.0f;
 };
 
@@ -455,7 +455,7 @@ class DropSlot : public Widget {
 public:
     std::wstring label;
     bool active = false;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
 };
 
@@ -492,18 +492,18 @@ public:
     std::function<void()> on_hide;
     std::function<void(bool)> on_change;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     void Choose();
     bool HasPicture() const { return picture || !thumb_bgra.empty() || thumb_; }
     static float ChipHeight(const Sizes& z, float s);
     float ExtrasHeight(const Sizes& z, float s) const;  // pixels: chips and note, 0 without them
     std::shared_ptr<Image> thumb_;  // `thumb_bgra`, from the first Draw
-    D2D1_RECT_F action_rect_{}, hide_rect_{};  // last Draw's; empty when not drawn
+    Rect action_rect_{}, hide_rect_{};  // last Draw's; empty when not drawn
 };
 
 // An action as a big square (Home: save a replay, open Clips): its icon on a disc, a title and a
@@ -528,14 +528,14 @@ public:
     enum class Alert { None, Some, All } alert = Alert::None;
     bool wide = false;          // wide and short: the disc at the leading edge, the words beside it
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // Home's Record tile: the user's own recording. Idle, a click starts it and the foot's segment
@@ -552,16 +552,16 @@ public:
     std::function<void()> on_click;
     bool wide = false;           // as ActionTileControl::wide
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     bool over_from_ = false;  // the pointer is on the segment, enabled or not
 };
@@ -585,25 +585,25 @@ public:
     // Places the pills left to right from `left`, centred on `cy`, ending before `right`.
     void Place(float left, float right, float cy, const Theme& theme, float s);
     // Around all that is placed; empty when nothing is.
-    D2D1_RECT_F Placed() const;
+    Rect Placed() const;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool HitTest(D2D1_POINT_2F pt) const override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
-    bool QueryTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const override;
+    bool HitTest(Point pt) const override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
+    bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
 private:
     struct Pill {
-        D2D1_RECT_F box{};
+        Rect box{};
         float name_w = 0;  // pixels, trimmed to the cap
         IconButtonControl find, stop;
     };
     std::vector<Entry> entries_;
     std::vector<std::unique_ptr<Pill>> pills_;  // one per entry; only the first `shown_` are placed
     size_t shown_ = 0;
-    D2D1_RECT_F more_{};  // "+N", when some didn't fit
+    Rect more_{};  // "+N", when some didn't fit
     bool more_hovered_ = false;
 };
 
@@ -657,7 +657,7 @@ public:
     float bar_fill = 0.0f;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     // What was last drawn: all of `bounds`, or the part of it a pill takes.
-    const D2D1_RECT_F& Shape() const { return shape_; }
+    const Rect& Shape() const { return shape_; }
     bool               Pill() const { return pill_; }
     // Takes the brand mark another card has rasterised, for one made anew each frame.
     void ShareBrand(const ToastCard& other) {
@@ -678,8 +678,8 @@ public:
     float NoteHeight(const Theme& theme, float s) const;
     float NoteTextW(const Theme& theme, float s) const;
     // Where the time bar runs, and its colour (the tone's): set `bounds` first.
-    D2D1_RECT_F BarTrack(const Theme& theme, float s) const;
-    D2D1_COLOR_F Hue(const Theme& theme) const;
+    Rect BarTrack(const Theme& theme, float s) const;
+    Color Hue(const Theme& theme) const;
     // An attached card's corners and fillets.
     static float EdgeRadius(const Theme& theme, float s) { return theme.size.radius_panel() * s; }
     // The line under the headline as shown: the app first, then the detail if the line is on.
@@ -689,7 +689,7 @@ public:
     float GlyphDip(const Theme& theme) const;
 
 private:
-    D2D1_RECT_F shape_{};
+    Rect        shape_{};
     bool        pill_ = false;
     // The brand mark rasterised at one size and colour: Settings' sample redraws on
     // every hover and scroll, a toast only a few times.
@@ -709,19 +709,19 @@ public:
     int selected = static_cast<int>(ToastSpot::TopRight);
     int hovered_index = -1;
     std::function<void(int)> on_change;
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override { return IndexAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow; }
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override { return IndexAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow; }
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
-    int IndexAt(D2D1_POINT_2F pt) const;  // an outline under `pt`; -1 for none or the chosen place
+    int IndexAt(Point pt) const;  // an outline under `pt`; -1 for none or the chosen place
     void Select(int i);
-    D2D1_RECT_F stage_{};
-    D2D1_RECT_F slots_[kToastSpots]{};  // each place's card, in pixels
+    Rect stage_{};
+    Rect slots_[kToastSpots]{};  // each place's card, in pixels
 };
 
 // A confirm dialog over the whole overlay (ScreenHost::ShowModal): a dimmed backdrop, a card sized
@@ -744,14 +744,14 @@ public:
     Result last_result = Result::None;
 
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool HitTest(D2D1_POINT_2F) const override { return visible; }  // modal: takes every click
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F) override { return visible; }
+    bool HitTest(Point) const override { return visible; }  // modal: takes every click
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point) override { return visible; }
     bool OnKeyDown(UINT vk) override;
     // The wheel, for a dialog with something to scroll (NotesSheet).
-    virtual bool OnWheel(D2D1_POINT_2F, float) { return false; }
+    virtual bool OnWheel(Point, float) { return false; }
 
 protected:
     // The buttons' labels and kinds from confirm_text, cancel_text and is_danger.
@@ -775,13 +775,13 @@ public:
     std::vector<Stop> stops;  // one per option
     float width_dip = 440.0f; // when measured without a width (setup places it by hand)
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override { return tiles->CursorAt(pt); }
-    bool OnMouseMove(D2D1_POINT_2F pt) override { return tiles->OnMouseMove(pt); }
-    bool OnMouseDown(D2D1_POINT_2F pt) override { return tiles->OnMouseDown(pt); }
-    bool OnMouseUp(D2D1_POINT_2F pt) override { return tiles->OnMouseUp(pt); }
+    CursorKind CursorAt(Point pt) const override { return tiles->CursorAt(pt); }
+    bool OnMouseMove(Point pt) override { return tiles->OnMouseMove(pt); }
+    bool OnMouseDown(Point pt) override { return tiles->OnMouseDown(pt); }
+    bool OnMouseUp(Point pt) override { return tiles->OnMouseUp(pt); }
     bool OnKeyDown(UINT vk) override { return tiles->OnKeyDown(vk); }
     void AppendChildren(std::vector<Widget*>& out) const override { out.push_back(tiles.get()); }
 };
@@ -791,13 +791,13 @@ public:
     std::vector<std::shared_ptr<TileControl>> tiles;
     int columns = 3;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 };
@@ -820,11 +820,11 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 private:
     void Toggle();
     std::shared_ptr<Image> thumb_;
-    D2D1_RECT_F hide_rect_{};
+    Rect hide_rect_{};
 };
 
 // The displays where they really are: each screen's box at its desktop position, scaled to the
@@ -834,13 +834,13 @@ public:
     std::vector<std::shared_ptr<ScreenControl>> screens;
     float max_h_dip = 150.0f;  // the card fits the panel at 1080p
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 private:
@@ -859,13 +859,13 @@ public:
     std::wstring game_caption, displays_caption;
     int columns = 4;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 private:
@@ -880,7 +880,7 @@ public:
     std::wstring text;
     bool live = false;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
 };
 

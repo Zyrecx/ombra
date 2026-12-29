@@ -35,22 +35,22 @@ public:
     bool confirm_secondary = false;  // the confirm button only closes it (a Close, nothing to do)
 
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
-    bool OnWheel(D2D1_POINT_2F pt, float delta) override;
+    bool OnWheel(Point pt, float delta) override;
 
     float MaxScroll() const { return (std::max)(0.0f, content_h_ - (view_.bottom - view_.top)); }
     float Scroll() const { return scroll_; }
-    const D2D1_RECT_F& ViewForTest() const { return view_; }
+    const Rect& ViewForTest() const { return view_; }
 
 private:
     // Lays the sections out from `top` across `w`, drawing them when `canvas` is set; returns the height.
     float Flow(Canvas* canvas, const Theme& t, float s, float x, float top, float w) const;
     bool  SetScroll(float y);
-    D2D1_RECT_F view_{};  // the scrolling part, in pixels
+    Rect        view_{};  // the scrolling part, in pixels
     float       content_h_ = 0, scroll_ = 0, s_ = 1;
     ScrollBar   bar_;
 };

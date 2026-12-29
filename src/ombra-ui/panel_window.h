@@ -30,7 +30,7 @@ public:
     std::vector<PanelButtonAt> Buttons(const Theme& t, float s, const StackWindow& w);
     // The button the pointer is over, if it is in one of these, and whether it is held down there.
     // False: it looked so already.
-    bool Point(const PanelButtonId& pointed, bool down);
+    bool SetPointed(const PanelButtonId& pointed, bool down);
     // Differs from another window's, or the same one's before, if it would be drawn differently.
     // Of one scale and theme.
     std::vector<int64_t> Look(const StackWindow& w) const;

@@ -235,7 +235,7 @@ void ClipsScreen::SyncAddonRows() {
 
 // ---- layout --------------------------------------------------------------------------------
 
-void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ctx) {
+void ClipsScreen::LayoutSidebar(const Rect& card, const LayoutContext& ctx) {
     SyncAudioRows();
     SyncAddonRows();
     const Theme& t = *ctx.theme;
@@ -252,28 +252,28 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
 
     // The foot: always in view, and as tall during a save as before it.
     const float foot_h = md + z.control_sm() * s + sm + bb + sm + ch + md;
-    side_foot_ = D2D1::RectF(l, card.bottom - foot_h, r, card.bottom);
+    side_foot_ = Rect{l, card.bottom - foot_h, r, card.bottom};
     {
         float y = side_foot_.top + md;
-        save_as_.bounds = D2D1::RectF(l, y, r, y + z.control_sm() * s);
+        save_as_.bounds = Rect{l, y, r, y + z.control_sm() * s};
         y += z.control_sm() * s + sm;
-        side_summary_ = D2D1::RectF(l, y, r, y + bb);
+        side_summary_ = Rect{l, y, r, y + bb};
         y += bb + sm;
         const float half = (w - sm) * 0.5f;
-        copy_btn_.bounds = D2D1::RectF(l, y, l + half, y + ch);
-        save_btn_.bounds = D2D1::RectF(r - half, y, r, y + ch);
+        copy_btn_.bounds = Rect{l, y, l + half, y + ch};
+        save_btn_.bounds = Rect{r - half, y, r, y + ch};
         const float cw = (std::min)(half, cancel_export_btn_.Measure(LayoutConstraints{}, ctx).width);
-        cancel_export_btn_.bounds = D2D1::RectF(r - cw, y, r, y + ch);
+        cancel_export_btn_.bounds = Rect{r - cw, y, r, y + ch};
     }
 
-    addon_view_ = D2D1::RectF(card.left, card.top, card.right, side_foot_.top);
+    addon_view_ = Rect{card.left, card.top, card.right, side_foot_.top};
     const float view_h = addon_view_.bottom - addon_view_.top;
     const auto place = [&](float top) {
         float y = top + md;
         side_texts_.clear();
         side_lines_.clear();
         const auto text = [&](const std::wstring& str, TypeRole role, float h, SideText::Tone tone = SideText::Tone::Quiet) {
-            side_texts_.push_back({str, D2D1::RectF(l, y, r, y + h), role, tone});
+            side_texts_.push_back({str, Rect{l, y, r, y + h}, role, tone});
             y += h;
         };
         const auto divider = [&] {
@@ -294,10 +294,10 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
                 a.mute.ring_inside = true;
                 // The icon and the track's ends stand on the column's edges, their boxes past them.
                 const float past = 7.0f * s;
-                a.mute.bounds = D2D1::RectF(l - past, y, l - past + ih, y + ih);
-                a.name = D2D1::RectF(l - past + ih + xs, y, r, y + ih);
+                a.mute.bounds = Rect{l - past, y, l - past + ih, y + ih};
+                a.name = Rect{l - past + ih + xs, y, r, y + ih};
                 if (!a.level.pressed) a.level.value = std::round(edit_.Gain(i) * 100.0);
-                a.level.bounds = D2D1::RectF(l - past, y + ih, r + past, y + 2 * ih);
+                a.level.bounds = Rect{l - past, y + ih, r + past, y + 2 * ih};
                 y += 2 * ih + (i + 1 < audio_rows_.size() ? xs : 0.0f);
             }
             divider();
@@ -307,7 +307,7 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
         shape_tiles_.selected = static_cast<int>(edit_.crop.shape);
         {
             const float h = measure(shape_tiles_).height;
-            shape_tiles_.bounds = D2D1::RectF(l, y, r, y + h);
+            shape_tiles_.bounds = Rect{l, y, r, y + h};
             y += h;
         }
         divider();
@@ -317,7 +317,7 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
         size_tiles_.lines = {SizeText(SizeGoal::Full), SizeText(SizeGoal::Discord), SizeText(SizeGoal::Custom)};
         {
             const float h = measure(size_tiles_).height;
-            size_tiles_.bounds = D2D1::RectF(l, y, r, y + h);
+            size_tiles_.bounds = Rect{l, y, r, y + h};
             y += h + sm;
         }
         size_mb_.visible = size_goal_ == SizeGoal::Custom;
@@ -327,10 +327,10 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
             // The format keeps its place at the right, whichever size is chosen.
             const float mw = measure(size_mb_).width, fw = measure(format_).width;
             const bool stacked = size_mb_.visible && format_.visible && mw + sm + fw > w;
-            if (size_mb_.visible) size_mb_.bounds = D2D1::RectF(l, y, l + (std::min)(w, mw), y + ch);
-            else side_texts_.push_back({Tr(L"Format"), D2D1::RectF(l, y, r - fw - sm, y + ch), TypeRole::Body, SideText::Tone::Quiet});
+            if (size_mb_.visible) size_mb_.bounds = Rect{l, y, l + (std::min)(w, mw), y + ch};
+            else side_texts_.push_back({Tr(L"Format"), Rect{l, y, r - fw - sm, y + ch}, TypeRole::Body, SideText::Tone::Quiet});
             if (stacked) y += ch + sm;
-            if (format_.visible) format_.bounds = D2D1::RectF(r - (std::min)(w, fw), y, r, y + ch);
+            if (format_.visible) format_.bounds = Rect{r - (std::min)(w, fw), y, r, y + ch};
             y += ch + sm;
         }
         if (SizeRefused()) text(Tr(L"The clip is too long for that size"), TypeRole::Caption, cb, SideText::Tone::Warning);
@@ -342,18 +342,18 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
                  Edited() ? SideText::Tone::Warning : SideText::Tone::Quiet);
             y += md;
             for (const auto& row : addon_rows_) {
-                row->head = D2D1::RectF(l, y, r, y + z.space_xl() * s);
+                row->head = Rect{l, y, r, y + z.space_xl() * s};
                 if (row->setting.visible) {  // its chevron on the column's edge, the box past it
-                    const D2D1_SIZE_F link = measure(row->setting);
+                    const Size link = measure(row->setting);
                     const float mid = (row->head.top + row->head.bottom) * 0.5f, end = r + sm;
-                    row->setting.bounds = D2D1::RectF(end - link.width, std::round(mid - link.height * 0.5f), end, std::round(mid + link.height * 0.5f));
+                    row->setting.bounds = Rect{end - link.width, std::round(mid - link.height * 0.5f), end, std::round(mid + link.height * 0.5f)};
                 }
                 y = row->head.bottom;
                 // Under the button that was pressed, where its progress was; under the name without one.
                 const auto failure = [&] {
                     const float h = std::ceil(t.MeasureText(t.Font(TypeRole::Caption, kSideWrapped), row->failure, w).height);
                     y += xs;
-                    side_texts_.push_back({row->failure, D2D1::RectF(l, y, r, y + h), TypeRole::Caption, SideText::Tone::Danger, true});
+                    side_texts_.push_back({row->failure, Rect{l, y, r, y + h}, TypeRole::Caption, SideText::Tone::Danger, true});
                     y += h;
                 };
                 const bool placed = row->failed >= 0 && row->buttons[static_cast<size_t>(row->failed)]->visible;
@@ -362,10 +362,10 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
                     ButtonControl& b = *row->buttons[k];
                     if (!b.visible && static_cast<int>(k) != row->running) continue;  // one that can't run has none
                     y += xs;
-                    b.bounds = D2D1::RectF(l, y, r, y + ch);
+                    b.bounds = Rect{l, y, r, y + ch};
                     const bool fits = t.MeasureText(t.Font(TypeRole::Label), b.label).width <= w - 2.0f * sm;
                     b.tooltip = fits ? std::wstring() : b.label;
-                    if (static_cast<int>(k) == row->running) row->cancel.bounds = D2D1::RectF(r - ch, y, r, y + ch);
+                    if (static_cast<int>(k) == row->running) row->cancel.bounds = Rect{r - ch, y, r, y + ch};
                     y += ch;
                     if (!row->failure.empty() && placed && static_cast<int>(k) == row->failed) {
                         failure();
@@ -441,18 +441,18 @@ std::wstring ClipsScreen::SizeDetail() const {
 
 // A bar that fills, its label in on_accent over the fill and in text over the rest, so it reads
 // across the edge. `fraction` < 0: not known.
-static void DrawProgressBar(Canvas& canvas, const paint::Paint& p, const Theme& theme, const D2D1_RECT_F& bar, float radius,
+static void DrawProgressBar(Canvas& canvas, const paint::Paint& p, const Theme& theme, const Rect& bar, float radius,
                             double fraction, const std::wstring& label, float inset) {
     const ColorRoles& c = theme.color;
     const float x = bar.left + (bar.right - bar.left) * static_cast<float>(std::clamp(fraction, 0.0, 1.0));
-    const D2D1_RECT_F text = D2D1::RectF(bar.left + inset, bar.top, bar.right - inset, bar.bottom);
+    const Rect text{bar.left + inset, bar.top, bar.right - inset, bar.bottom};
     p.Fill(bar, radius, c.accent_soft);
     {
-        const auto filled = canvas.Clip(D2D1::RectF(bar.left, bar.top, x, bar.bottom), Edge::Hard);
+        const auto filled = canvas.Clip(Rect{bar.left, bar.top, x, bar.bottom}, Edge::Hard);
         p.Fill(bar, radius, c.accent);
         p.Text(label, TypeRole::Label, text, c.on_accent, {TextAlign::Center, false, inset > 0.0f});
     }
-    const auto rest = canvas.Clip(D2D1::RectF(x, bar.top, bar.right, bar.bottom), Edge::Hard);
+    const auto rest = canvas.Clip(Rect{x, bar.top, bar.right, bar.bottom}, Edge::Hard);
     p.Text(label, TypeRole::Label, text, c.text, {TextAlign::Center, false, inset > 0.0f});
 }
 
@@ -483,8 +483,8 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
             a.mute.Draw(canvas, theme, s);
             const std::wstring value = on ? std::to_wstring(std::lround(a.level.value)) + L"%" : std::wstring(Tr(L"Off"));
             const float vw = p.TextW(value, TypeRole::Body);
-            p.Text(Tr(track_names_[i]), TypeRole::Body, D2D1::RectF(a.name.left, a.name.top, a.name.right - vw - sm, a.name.bottom), on ? c.text : c.text3, line);
-            p.Text(value, TypeRole::Body, D2D1::RectF(a.name.right - vw - 1.0f, a.name.top, a.name.right, a.name.bottom), on ? c.text2 : c.text3, {TextAlign::Trailing});
+            p.Text(Tr(track_names_[i]), TypeRole::Body, Rect{a.name.left, a.name.top, a.name.right - vw - sm, a.name.bottom}, on ? c.text : c.text3, line);
+            p.Text(value, TypeRole::Body, Rect{a.name.right - vw - 1.0f, a.name.top, a.name.right, a.name.bottom}, on ? c.text2 : c.text3, {TextAlign::Trailing});
             a.level.Draw(canvas, theme, s);
         }
         shape_tiles_.enabled = ready && clip_w_ > 0;
@@ -492,16 +492,16 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
         for (Control* b : std::initializer_list<Control*>{&shape_tiles_, &size_tiles_, &size_mb_, &format_}) b->Draw(canvas, theme, s);
         for (const auto& r : addon_rows_) {
             const float box = std::round(z.app_icon_sm() * s), top = std::round(paint::Cy(r->head) - box * 0.5f);
-            r->picture.Draw(canvas, theme, s, D2D1::RectF(r->head.left, top, r->head.left + box, top + box), c.card, r->usable ? 1.0f : 0.4f);
+            r->picture.Draw(canvas, theme, s, Rect{r->head.left, top, r->head.left + box, top + box}, c.card, r->usable ? 1.0f : 0.4f);
             const float x = r->head.left + box + sm;
-            const D2D1_COLOR_F ink = r->usable ? c.text : c.text3;
+            const Color ink = r->usable ? c.text : c.text3;
             // The note keeps its width up to 60% of the line; the name trims.
             const float room = r->head.right - x;
             const float name_end = r->setting.visible ? r->setting.bounds.left : r->head.right;
             const float nw = r->note.empty() ? 0.0f : (std::min)(p.TextW(r->note, TypeRole::Caption) + 1.0f, room * 0.6f);
-            p.Text(r->name, TypeRole::Label, D2D1::RectF(x, r->head.top, name_end - (nw > 0.0f ? nw + sm : 0.0f), r->head.bottom), ink, line);
+            p.Text(r->name, TypeRole::Label, Rect{x, r->head.top, name_end - (nw > 0.0f ? nw + sm : 0.0f), r->head.bottom}, ink, line);
             if (nw > 0.0f)
-                p.Text(r->note, TypeRole::Caption, D2D1::RectF(r->head.right - nw, r->head.top, r->head.right, r->head.bottom), c.text3, {TextAlign::Trailing, false, true});
+                p.Text(r->note, TypeRole::Caption, Rect{r->head.right - nw, r->head.top, r->head.right, r->head.bottom}, c.text3, {TextAlign::Trailing, false, true});
             r->setting.Draw(canvas, theme, s);
             for (size_t k = 0; k < r->buttons.size(); ++k) {
                 ButtonControl& b = *r->buttons[k];
@@ -509,7 +509,7 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
                     b.Draw(canvas, theme, s);
                     continue;
                 }
-                const D2D1_RECT_F bar = D2D1::RectF(b.bounds.left, b.bounds.top, r->cancel.bounds.left - z.space_xs() * s, b.bounds.bottom);
+                const Rect bar{b.bounds.left, b.bounds.top, r->cancel.bounds.left - z.space_xs() * s, b.bounds.bottom};
                 std::wstring label = b.label;
                 if (r->fraction >= 0) {
                     const std::wstring pct = std::to_wstring(static_cast<int>(r->fraction * 100.0 + 0.5)) + L"%";
@@ -540,8 +540,8 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
     const std::wstring size = at_limit ? TrF(L"under {0}", {SizeText(size_goal_)})
                               : changed ? TrF(L"about {0}", {FormatClipBytes(bytes)}) : FormatClipBytes(bytes);
     const float split = side_summary_.right - p.TextW(size, TypeRole::Body) - 1.0f;
-    p.Text(length, TypeRole::Body, D2D1::RectF(side_summary_.left, side_summary_.top, split - sm, side_summary_.bottom), c.text, line);
-    p.Text(size, TypeRole::Body, D2D1::RectF(split, side_summary_.top, side_summary_.right, side_summary_.bottom), c.text2, {TextAlign::Trailing});
+    p.Text(length, TypeRole::Body, Rect{side_summary_.left, side_summary_.top, split - sm, side_summary_.bottom}, c.text, line);
+    p.Text(size, TypeRole::Body, Rect{split, side_summary_.top, side_summary_.right, side_summary_.bottom}, c.text2, {TextAlign::Trailing});
     save_btn_.visible = copy_btn_.visible = !exporting;
     save_btn_.enabled = idle && changed && !SizeRefused();
     copy_btn_.enabled = idle && !SizeRefused();
@@ -549,8 +549,8 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
     cancel_export_btn_.enabled = exporting && !export_.finishing;
     if (exporting) {
         // Save becomes a bar that fills as the frames are encoded.
-        const D2D1_RECT_F& cancel = cancel_export_btn_.bounds;
-        const D2D1_RECT_F bar = D2D1::RectF(side_foot_.left, cancel.top, cancel.left - sm, cancel.bottom);
+        const Rect& cancel = cancel_export_btn_.bounds;
+        const Rect bar{side_foot_.left, cancel.top, cancel.left - sm, cancel.bottom};
         const uint32_t pct = export_.total ? export_.done * 100 / export_.total : 0;
         const bool another = selected_ < 0 || export_.src != clips_[selected_].path;
         const std::wstring what = another ? std::wstring(Tr(L"Working on another clip"))

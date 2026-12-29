@@ -104,7 +104,7 @@ LRESULT CALLBACK PanelButtons::Proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
         const bool inside = PtInRect(&at, POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}) != FALSE;
         switch (wparam) {
             case kSentLeave:
-                if (self.pointed_ == hit->id || self.held_ == hit->id) self.Point({}, {});
+                if (self.pointed_ == hit->id || self.held_ == hit->id) self.SetPointed({}, {});
                 break;
             case kSentMove: self.Move(*hit, inside, /*down=*/true); break;
             case kSentDown: self.Hold(*hit); break;
@@ -121,7 +121,7 @@ LRESULT CALLBACK PanelButtons::Proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (self.pointed_ == hit->id) self.Point({}, self.held_);
+            if (self.pointed_ == hit->id) self.SetPointed({}, self.held_);
             return 0;
         case WM_LBUTTONDOWN:
             SetCapture(hwnd);
@@ -133,25 +133,25 @@ LRESULT CALLBACK PanelButtons::Proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             return 0;
         }
         case WM_CAPTURECHANGED:
-            if (self.held_ == hit->id) self.Point(self.pointed_, {});
+            if (self.held_ == hit->id) self.SetPointed(self.pointed_, {});
             return 0;
     }
     return DefWindowProcW(hwnd, msg, wparam, lparam);
 }
 
 void PanelButtons::Move(const Hit& hit, bool inside, bool down) {
-    Point(inside ? hit.id : PanelButtonId{}, down ? held_ : PanelButtonId{});
+    SetPointed(inside ? hit.id : PanelButtonId{}, down ? held_ : PanelButtonId{});
 }
 
-void PanelButtons::Hold(const Hit& hit) { Point(hit.id, hit.id); }
+void PanelButtons::Hold(const Hit& hit) { SetPointed(hit.id, hit.id); }
 
 void PanelButtons::Release(const Hit& hit, bool inside) {
     const bool pressed = inside && held_ == hit.id;
-    Point(inside ? hit.id : PanelButtonId{}, {});
+    SetPointed(inside ? hit.id : PanelButtonId{}, {});
     if (pressed) press_(hit.id);
 }
 
-void PanelButtons::Point(PanelButtonId pointed, PanelButtonId held) {
+void PanelButtons::SetPointed(PanelButtonId pointed, PanelButtonId held) {
     pointed_ = std::move(pointed);
     held_    = std::move(held);
 }
@@ -176,8 +176,8 @@ void PanelButtons::Set(const std::vector<PanelButtonAt>& buttons) {
     bool changed = false;
     std::erase_if(hits_, [&](const auto& hit) {
         if (std::any_of(buttons.begin(), buttons.end(), [&](const PanelButtonAt& b) { return b.id == hit->id; })) return false;
-        if (pointed_ == hit->id) Point({}, held_);
-        if (held_ == hit->id) Point(pointed_, {});
+        if (pointed_ == hit->id) SetPointed({}, held_);
+        if (held_ == hit->id) SetPointed(pointed_, {});
         SetWindowLongPtrW(hit->hwnd, GWLP_USERDATA, 0);  // the messages of its end aren't the user's
         DestroyWindow(hit->hwnd);
         changed = true;

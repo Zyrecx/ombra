@@ -23,19 +23,19 @@ public:
     bool horizontal = false;
     std::function<void(int)> on_change;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
-    D2D1_RECT_F ItemRect(const Theme& theme, float s, int i) const;
-    D2D1_RECT_F ItemRect(int i) const { return theme_ ? ItemRect(*theme_, s_, i) : D2D1::RectF(); }  // after Measure
+    Rect ItemRect(const Theme& theme, float s, int i) const;
+    Rect ItemRect(int i) const { return theme_ ? ItemRect(*theme_, s_, i) : Rect{}; }  // after Measure
 
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 
 private:
-    D2D1_SIZE_F ItemSize(const Theme& theme, float s) const;  // pixels
-    int ItemAt(D2D1_POINT_2F pt) const;
+    Size ItemSize(const Theme& theme, float s) const;  // pixels
+    int ItemAt(Point pt) const;
     const Theme* theme_ = nullptr;  // from the last Measure, for hit tests
     float s_ = 1.0f;
     float label_w_ = 0.0f;  // the widest name in Label, pixels, from the last Measure
@@ -50,14 +50,14 @@ public:
     int hover_index = -1;
     std::function<void(int)> on_change;
 
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
+    bool OnMouseMove(Point pt) override;
     bool OnKeyDown(UINT vk) override;
-    D2D1_RECT_F TabRect(int i) const;
+    Rect TabRect(int i) const;
 
 protected:
-    void Press(D2D1_POINT_2F pt) override;
+    void Press(Point pt) override;
 };
 
 // Staged edits waiting: what Save will do, then Discard and Save at the bottom-right.
@@ -70,13 +70,13 @@ public:
     ButtonControl discard, save;
 
     SaveBar();
-    D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
+    Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
+    void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    CursorKind CursorAt(D2D1_POINT_2F pt) const override;
-    bool OnMouseMove(D2D1_POINT_2F pt) override;
-    bool OnMouseDown(D2D1_POINT_2F pt) override;
-    bool OnMouseUp(D2D1_POINT_2F pt) override;
+    CursorKind CursorAt(Point pt) const override;
+    bool OnMouseMove(Point pt) override;
+    bool OnMouseDown(Point pt) override;
+    bool OnMouseUp(Point pt) override;
     bool OnKeyDown(UINT vk) override;
 };
 

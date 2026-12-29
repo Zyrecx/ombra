@@ -929,22 +929,22 @@ void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
         const bool moving = c.Moving(now);
         if (moving) motion::KeepRunning();
         const RECT r  = moving ? c.Now(now + ScrimLeadMs()) : c.at;
-        const Rect at = D2D1::RectF(static_cast<float>(r.left - bounds_.left), static_cast<float>(r.top - bounds_.top),
-                                    static_cast<float>(r.right - bounds_.left), static_cast<float>(r.bottom - bounds_.top));
+        const Rect at{static_cast<float>(r.left - bounds_.left), static_cast<float>(r.top - bounds_.top),
+                      static_cast<float>(r.right - bounds_.left), static_cast<float>(r.bottom - bounds_.top)};
         holes.push_back({at, c.radius, c.spot >= 0 ? AttachedToastPath(static_cast<ToastSpot>(c.spot), at, c.radius) : Path{}});
     }
-    canvas.FillExcept(D2D1::RectF(0, 0, view_w, view_h), holes, theme_.color.scrim);
+    canvas.FillExcept(Rect{0, 0, view_w, view_h}, holes, theme_.color.scrim);
 }
 
 // After the header is drawn, while `boxes_` holds nothing else.
 void OverlayHost::TellHeader() {
     if (headless_tex_ || !hwnd_) return;
     std::vector<RECT> parts;
-    const auto        add = [&](const D2D1_RECT_F& r) {
+    const auto        add = [&](const Rect& r) {
         parts.push_back({static_cast<LONG>(std::floor(r.left)), static_cast<LONG>(std::floor(r.top)), static_cast<LONG>(std::ceil(r.right)),
                          static_cast<LONG>(std::ceil(r.bottom))});
     };
-    for (const D2D1_RECT_F& box : boxes_) add(box);
+    for (const Rect& box : boxes_) add(box);
     if (!rec_pills_.Entries().empty()) add(rec_pills_.Placed());
     if (std::equal(parts.begin(), parts.end(), header_told_.begin(), header_told_.end(),
                    [](const RECT& a, const RECT& b) { return EqualRect(&a, &b) != FALSE; }))
@@ -954,7 +954,7 @@ void OverlayHost::TellHeader() {
     WakePanels();
 }
 
-bool OverlayHost::OverPanels(D2D1_POINT_2F pt) const {
+bool OverlayHost::OverPanels(Point pt) const {
     if (headless_tex_ || ClipFullScreen() || active_screen_ == ActiveScreen::Hud || (active_modal_ && active_modal_->visible) ||
         (active_popup_ && active_popup_->visible) || rec_pills_.HitTest(pt))
         return false;
@@ -964,15 +964,15 @@ bool OverlayHost::OverPanels(D2D1_POINT_2F pt) const {
             pt.y >= static_cast<float>(bounds_.bottom - bounds_.top) - edge)
             return false;
     }
-    return std::none_of(boxes_.begin(), boxes_.end(), [&](const D2D1_RECT_F& box) { return PointIn(box, pt); });
+    return std::none_of(boxes_.begin(), boxes_.end(), [&](const Rect& box) { return PointIn(box, pt); });
 }
 
-POINT OverlayHost::OnDesktop(D2D1_POINT_2F pt) const {
+POINT OverlayHost::OnDesktop(Point pt) const {
     return {bounds_.left + static_cast<LONG>(pt.x), bounds_.top + static_cast<LONG>(pt.y)};
 }
 
 // A press takes the keys from wherever Tab left them; the screen clears its own when it gets it.
-bool OverlayHost::HeaderMouseDown(D2D1_POINT_2F pt) {
+bool OverlayHost::HeaderMouseDown(Point pt) {
     ClearHeaderFocus();
     if (active_screen_ == ActiveScreen::Hud || ClipFullScreen()) return false;  // no header
     if (!close_btn_.OnMouseDown(pt) && !hud_btn_.OnMouseDown(pt) && !hud_edit_btn_.OnMouseDown(pt) && !bell_btn_.OnMouseDown(pt) && !NavButton().OnMouseDown(pt) &&
@@ -1421,8 +1421,8 @@ HRESULT OverlayHost::DrawSideWindows() {
         d2d_context_->BeginDraw();
         Canvas canvas(d2d_context_.Get());
         d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));
-        const D2D1_RECT_F all = D2D1::RectF(0, 0, static_cast<float>(side.bounds.right - side.bounds.left),
-                                            static_cast<float>(side.bounds.bottom - side.bounds.top));
+        const Rect all{0, 0, static_cast<float>(side.bounds.right - side.bounds.left),
+                       static_cast<float>(side.bounds.bottom - side.bounds.top)};
         const paint::Paint p{&canvas, theme_, side.scale};
         p.Fill(all, 0, theme_.color.scrim);
         const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
@@ -1440,8 +1440,8 @@ HRESULT OverlayHost::DrawSideWindows() {
 // The panels' part is the whole display under a game that covers it, as the live ones have it; else without the taskbar.
 HudDisplays OverlayHost::ArrangedDisplays() const {
     const auto here = [&](const RECT& r) {
-        return D2D1::RectF(static_cast<float>(r.left - bounds_.left), static_cast<float>(r.top - bounds_.top),
-                           static_cast<float>(r.right - bounds_.left), static_cast<float>(r.bottom - bounds_.top));
+        return Rect{static_cast<float>(r.left - bounds_.left), static_cast<float>(r.top - bounds_.top),
+                    static_cast<float>(r.right - bounds_.left), static_cast<float>(r.bottom - bounds_.top)};
     };
     HudDisplays out;
     out.on = displays_;
@@ -1506,7 +1506,7 @@ void OverlayHost::ProcessModalResult() {
     RequestRepaint();
 }
 
-void OverlayHost::ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std::wstring>& options,
+void OverlayHost::ShowDropdown(const Rect& anchor, const std::vector<std::wstring>& options,
                                int selected, std::function<void(int)> on_select, std::function<void()> on_close) {
     auto menu = std::make_unique<MenuPopup>();
     menu->options = options;
@@ -1514,7 +1514,7 @@ void OverlayHost::ShowDropdown(const D2D1_RECT_F& anchor, const std::vector<std:
     OpenMenu(std::move(menu), anchor, [on_select](int row, int) { if (on_select) on_select(row); }, std::move(on_close));
 }
 
-void OverlayHost::ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> items,
+void OverlayHost::ShowMenu(const Rect& anchor, std::vector<MenuItem> items,
                            std::function<void(int, int)> on_select, std::function<void()> on_close,
                            bool end_aligned) {
     auto menu = std::make_unique<MenuPopup>();
@@ -1523,10 +1523,10 @@ void OverlayHost::ShowMenu(const D2D1_RECT_F& anchor, std::vector<MenuItem> item
     OpenMenu(std::move(menu), anchor, std::move(on_select), std::move(on_close));
 }
 
-void OverlayHost::OpenMenu(std::unique_ptr<MenuPopup> menu, const D2D1_RECT_F& anchor,
+void OverlayHost::OpenMenu(std::unique_ptr<MenuPopup> menu, const Rect& anchor,
                            std::function<void(int, int)> on_pick, std::function<void()> on_close) {
-    menu->Place(anchor, D2D1::RectF(0.0f, 0.0f, static_cast<float>(bounds_.right - bounds_.left),
-                                    static_cast<float>(bounds_.bottom - bounds_.top)),
+    menu->Place(anchor, Rect{0.0f, 0.0f, static_cast<float>(bounds_.right - bounds_.left),
+                             static_cast<float>(bounds_.bottom - bounds_.top)},
                 theme_, dpi_scale_);
     // Both callbacks are `active_popup_`'s own members and still executing when they fire --
     // `active_popup_.reset()` alone would destroy the MenuPopup (and, with it, this very closure's
@@ -1551,16 +1551,16 @@ void OverlayHost::OpenMenu(std::unique_ptr<MenuPopup> menu, const D2D1_RECT_F& a
     RequestRepaint();
 }
 
-void OverlayHost::ShowPopup(std::unique_ptr<Popup> popup, const D2D1_RECT_F& anchor) {
+void OverlayHost::ShowPopup(std::unique_ptr<Popup> popup, const Rect& anchor) {
     if (!popup) return;
-    popup->Place(anchor, D2D1::RectF(0.0f, 0.0f, static_cast<float>(bounds_.right - bounds_.left),
-                                     static_cast<float>(bounds_.bottom - bounds_.top)),
+    popup->Place(anchor, Rect{0.0f, 0.0f, static_cast<float>(bounds_.right - bounds_.left),
+                              static_cast<float>(bounds_.bottom - bounds_.top)},
                  theme_, dpi_scale_);
     active_popup_ = std::move(popup);
     RequestRepaint();
 }
 
-bool OverlayHost::OnContextMenu(std::optional<D2D1_POINT_2F> pt) {
+bool OverlayHost::OnContextMenu(std::optional<Point> pt) {
     if ((active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible)) return false;
     return active_screen_ == ActiveScreen::Clips && clips_screen_ && clips_screen_->OnContextMenu(pt);
 }
@@ -1589,12 +1589,12 @@ void OverlayHost::DrawBellBadge(Canvas& canvas) {
     const std::wstring count = items.size() > 9 ? L"9+" : std::to_wstring(items.size());
     const float h = theme_.size.S(16) * dpi_scale_;
     const float w = (std::max)(h, p.TextW(count, TypeRole::Caption) + theme_.size.space_sm() * dpi_scale_);
-    const D2D1_RECT_F& b = bell_btn_.bounds;
-    const D2D1_RECT_F r = D2D1::RectF(b.right - w * 0.6f, b.top - h * 0.25f, b.right - w * 0.6f + w, b.top + h * 0.75f);
+    const Rect& b = bell_btn_.bounds;
+    const Rect r{b.right - w * 0.6f, b.top - h * 0.25f, b.right - w * 0.6f + w, b.top + h * 0.75f};
     p.Fill(r, h * 0.5f, danger ? theme_.color.danger : theme_.color.warning);
     p.Stroke(r, h * 0.5f, theme_.color.card, 1.5f);
     // Dark on the warning's amber, white on the danger's red: either way the count reads.
-    p.Text(count, TypeRole::Caption, r, danger ? D2D1::ColorF(1, 1, 1) : D2D1::ColorF(0.07f, 0.07f, 0.08f),
+    p.Text(count, TypeRole::Caption, r, danger ? Color{1, 1, 1, 1} : Color{0.07f, 0.07f, 0.08f, 1},
            {TextAlign::Center});
 }
 
@@ -2235,7 +2235,7 @@ void OverlayHost::RefreshHiddenCursor() {
         return;
     POINT at{};
     if (GetCursorPos(&at) && WindowFromPoint(at) == hwnd_ && ScreenToClient(hwnd_, &at))
-        UpdateCursor(D2D1::Point2F(static_cast<float>(at.x), static_cast<float>(at.y)));
+        UpdateCursor(Point{static_cast<float>(at.x), static_cast<float>(at.y)});
 }
 
 void OverlayHost::UpdateFrameClock() {
@@ -2247,7 +2247,7 @@ IconButtonControl& OverlayHost::NavButton() {
     return active_screen_ == ActiveScreen::Home ? gear_btn_ : back_btn_;
 }
 
-void OverlayHost::UpdateCursor(D2D1_POINT_2F pt) {
+void OverlayHost::UpdateCursor(Point pt) {
     // Same priority as WM_LBUTTONDOWN's routing: a modal or open flyout owns every click.
     CursorKind c = CursorKind::Arrow;
     if (active_modal_ && active_modal_->visible) {
@@ -2356,7 +2356,7 @@ OverlayHost::Placement OverlayHost::ComputePlacement(float w, float h, float vie
         case PanelPosition::Left:   ox = p.attached ? inset : margin + inset; break;
         case PanelPosition::Right:  ox = view_w - ow - (p.attached ? inset : margin + inset); break;
     }
-    p.content = D2D1::RectF(ox + pad, oy + pad, ox + pad + w, oy + pad + h);
+    p.content = Rect{ox + pad, oy + pad, ox + pad + w, oy + pad + h};
 
     if (p.attached) {
         PanelEdge edge = PanelEdge::Top;
@@ -2368,12 +2368,12 @@ OverlayHost::Placement OverlayHost::ComputePlacement(float w, float h, float vie
         }
         // Same value for both radii until something animates the reveal (see AttachedPanelGeometry).
         const float r = theme_.size.radius_panel() * s;
-        p.panel = MakeAttachedGeometry(edge, D2D1::RectF(ox, oy, ox + ow, oy + oh), r, r);
+        p.panel = MakeAttachedGeometry(edge, Rect{ox, oy, ox + ow, oy + oh}, r, r);
     }
     return p;
 }
 
-D2D1_COLOR_F OverlayHost::SurfaceFill() const {
+Color OverlayHost::SurfaceFill() const {
     // Frame and attached panel must read as ONE surface, so they are opaque: two translucent fills
     // overlapping at the fillets would show a seam at double alpha. The Settings and Clips panels
     // are this colour too, so an attached panel and its content card fuse.
@@ -2394,7 +2394,7 @@ void OverlayHost::DrawScreenFrame(Canvas& canvas, float view_w, float view_h) {
     Color color = SurfaceFill();
     if (theme_.screen_frame_color == ScreenFrameColor::Contrast) color = theme_.color.text;
     else if (theme_.screen_frame_color == ScreenFrameColor::Accent) color = theme_.color.accent;
-    const Rect screen = D2D1::RectF(0.0f, 0.0f, view_w, view_h);
+    const Rect screen{0.0f, 0.0f, view_w, view_h};
     const Hole inside = ScreenFrameHole(screen, theme_.screen_frame_thickness * dpi_scale_, theme_.screen_frame_radius * dpi_scale_);
     canvas.FillExcept(screen, {&inside, 1}, color);
 }
@@ -2416,7 +2416,7 @@ void OverlayHost::DrawBrandLogo(Canvas& canvas, float cx, float cy, float size) 
         logo_rgb_ = rgb;
     }
     if (logo_)
-        canvas.Draw(*logo_, D2D1::RectF(cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f), 0, 1, Scaling::Smooth);
+        canvas.Draw(*logo_, Rect{cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f}, 0, 1, Scaling::Smooth);
 }
 
 // Floating header shared by both screens: Settings has no wrapping panel, matching Home. Brand
@@ -2439,8 +2439,8 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
     if (const TextFont* wordmark = theme_.WordmarkFont()) {
         const float top = theme_.CapCenteredTop(wordmark, kWordmark, logo_cy);
         const float left = logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_;
-        canvas.Text(kWordmark, wordmark, D2D1::RectF(left, top, view_w * 0.5f, top + logo_sz), theme_.color.on_scrim);
-        boxes_.push_back(D2D1::RectF(margin, margin, left + theme_.MeasureText(wordmark, kWordmark).width, margin + logo_sz));
+        canvas.Text(kWordmark, wordmark, Rect{left, top, view_w * 0.5f, top + logo_sz}, theme_.color.on_scrim);
+        boxes_.push_back(Rect{margin, margin, left + theme_.MeasureText(wordmark, kWordmark).width, margin + logo_sz});
     }
 
     // Gear/back+close pill: a small standalone rounded rect in the top-right corner, its corners
@@ -2452,7 +2452,7 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
     const float buttons = 1.0f + (nav ? 1.0f : 0.0f) + (bell ? 1.0f : 0.0f);
     const float pill_w = btn_sz * buttons + pill_pad * (buttons + 1.0f);
     const float pill_h = btn_sz + pill_pad * 2.0f;
-    const D2D1_RECT_F pill_rect = D2D1::RectF(view_w - margin - pill_w, margin, view_w - margin, margin + pill_h);
+    const Rect pill_rect{view_w - margin - pill_w, margin, view_w - margin, margin + pill_h};
     const float pill_r = z.control_radius(btn_sz, dpi_scale_) + pill_pad;
     p.Fill(pill_rect, pill_r, theme_.color.card);
     p.Stroke(pill_rect, pill_r, theme_.color.line);
@@ -2461,41 +2461,41 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
     float bx = pill_rect.left + pill_pad;
     const float by = pill_rect.top + pill_pad;
     float header_left = pill_rect.left;
-    hud_btn_.bounds = hud_edit_btn_.bounds = D2D1::RectF(0, 0, 0, 0);
+    hud_btn_.bounds = hud_edit_btn_.bounds = Rect{0, 0, 0, 0};
     if (HudEditShown()) {
         const float right = pill_rect.left - z.space_sm() * dpi_scale_, n = HudShown() ? 2.0f : 1.0f;
-        const D2D1_RECT_F box = D2D1::RectF(right - btn_sz * n - pill_pad * (n + 1.0f), pill_rect.top, right, pill_rect.bottom);
+        const Rect box{right - btn_sz * n - pill_pad * (n + 1.0f), pill_rect.top, right, pill_rect.bottom};
         p.Fill(box, pill_r, theme_.color.card);
         p.Stroke(box, pill_r, theme_.color.line);
         boxes_.push_back(box);
         const float ex = box.left + pill_pad, lx = box.right - pill_pad - btn_sz;
         if (HudShown()) {
-            hud_btn_.bounds = D2D1::RectF(ex, by, ex + btn_sz, by + btn_sz);
+            hud_btn_.bounds = Rect{ex, by, ex + btn_sz, by + btn_sz};
             hud_btn_.Draw(canvas, theme_, dpi_scale_);
         }
-        hud_edit_btn_.bounds = D2D1::RectF(lx, by, lx + btn_sz, by + btn_sz);
+        hud_edit_btn_.bounds = Rect{lx, by, lx + btn_sz, by + btn_sz};
         hud_edit_btn_.Draw(canvas, theme_, dpi_scale_);
         header_left = box.left;
     }
     if (bell) {
-        bell_btn_.bounds = D2D1::RectF(bx, by, bx + btn_sz, by + btn_sz);
+        bell_btn_.bounds = Rect{bx, by, bx + btn_sz, by + btn_sz};
         if (OpenNotificationsPanel())  // open: the button stays lit under its panel
             p.Fill(bell_btn_.bounds, z.control_radius(btn_sz, dpi_scale_), theme_.color.PressedLayer());
         bell_btn_.Draw(canvas, theme_, dpi_scale_);
         DrawBellBadge(canvas);
         bx += btn_sz + pill_pad;
     } else {
-        bell_btn_.bounds = D2D1::RectF(0, 0, 0, 0);
+        bell_btn_.bounds = Rect{0, 0, 0, 0};
     }
     IconButtonControl& toggle_btn = NavButton();
     if (nav) {
-        toggle_btn.bounds = D2D1::RectF(bx, by, bx + btn_sz, by + btn_sz);
+        toggle_btn.bounds = Rect{bx, by, bx + btn_sz, by + btn_sz};
         toggle_btn.Draw(canvas, theme_, dpi_scale_);
         bx += btn_sz + pill_pad;
     } else {
-        toggle_btn.bounds = D2D1::RectF(0, 0, 0, 0);
+        toggle_btn.bounds = Rect{0, 0, 0, 0};
     }
-    close_btn_.bounds = D2D1::RectF(bx, by, bx + btn_sz, by + btn_sz);
+    close_btn_.bounds = Rect{bx, by, bx + btn_sz, by + btn_sz};
     close_btn_.Draw(canvas, theme_, dpi_scale_);
 
     // Apps' recordings, between the wordmark and the nav pill.
@@ -2534,7 +2534,7 @@ HRESULT OverlayHost::DrawFrame() {
     // only exists when ui.panel_attach is on (drawn per screen below).
     if (arranging) hud_btn_.bounds = hud_edit_btn_.bounds = {};
     else if (full) {
-        boxes_.push_back(D2D1::RectF(0.0f, 0.0f, view_w, view_h));  // panels go behind the video
+        boxes_.push_back(Rect{0.0f, 0.0f, view_w, view_h});  // panels go behind the video
         TellHeader();
     } else {
         DrawFloatingHeader(canvas, view_w, view_h);
@@ -2550,7 +2550,7 @@ HRESULT OverlayHost::DrawFrame() {
         // A column too tall for the screen (a short display at a big scale) falls back to the row.
         home_screen_->SetColumn(theme_.home_layout == HomeLayout::Column &&
                                 home_screen_->ColumnHeight(dpi_scale_) <= MaxContentHeight(view_h));
-        const D2D1_SIZE_F box = home_screen_->Measure(row_w, row_h, dpi_scale_, MaxContentHeight(view_h));
+        const Size box = home_screen_->Measure(row_w, row_h, dpi_scale_, MaxContentHeight(view_h));
         const Placement place = ComputePlacement(box.width, box.height, view_w, view_h);
         if (place.attached) canvas.FillPath(AttachedPanelPath(place.panel), SurfaceFill());
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
@@ -2558,7 +2558,7 @@ HRESULT OverlayHost::DrawFrame() {
         home_screen_->Layout(place.content, dpi_scale_);
         home_screen_->Draw(canvas, theme_, dpi_scale_);
         std::wstring tooltip_text;
-        D2D1_POINT_2F tooltip_pos{};
+        Point tooltip_pos{};
         if (home_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
             DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
     } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
@@ -2597,23 +2597,23 @@ HRESULT OverlayHost::DrawFrame() {
         settings_screen_->SetMemoryCardSlot(show_card, card_left, card_inside);
         settings_screen_->Layout(place.content, dpi_scale_);
         if (show_card && !card_inside)
-            boxes_.push_back(D2D1::RectF(place.content.left - (card_left ? card_extra : 0), place.content.top,
-                                         place.content.right + (card_left ? 0 : card_extra), place.content.bottom));
+            boxes_.push_back(Rect{place.content.left - (card_left ? card_extra : 0), place.content.top,
+                                  place.content.right + (card_left ? 0 : card_extra), place.content.bottom});
 
         if (place.attached) canvas.FillPath(AttachedPanelPath(place.panel), SurfaceFill());
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
         settings_screen_->Draw(canvas, theme_, dpi_scale_);
 
         std::wstring tooltip_text;
-        D2D1_POINT_2F tooltip_pos{};
+        Point tooltip_pos{};
         if (settings_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos)) {
             DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
         }
     } else if (full) {
-        clips_screen_->Layout(D2D1::RectF(0.0f, 0.0f, view_w, view_h), dpi_scale_);
+        clips_screen_->Layout(Rect{0.0f, 0.0f, view_w, view_h}, dpi_scale_);
         clips_screen_->Draw(canvas, theme_, dpi_scale_);
         std::wstring tooltip_text;
-        D2D1_POINT_2F tooltip_pos{};
+        Point tooltip_pos{};
         if (!clips_screen_->PointerHidden() && clips_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
             DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
     } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
@@ -2636,7 +2636,7 @@ HRESULT OverlayHost::DrawFrame() {
         clips_screen_->Layout(place.content, dpi_scale_);
         clips_screen_->Draw(canvas, theme_, dpi_scale_);
         std::wstring tooltip_text;
-        D2D1_POINT_2F tooltip_pos{};
+        Point tooltip_pos{};
         if (clips_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
             DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
     } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
@@ -2657,7 +2657,7 @@ HRESULT OverlayHost::DrawFrame() {
         theme_.SetFontScale(dpi_scale_);
 
         std::wstring tooltip_text;
-        D2D1_POINT_2F tooltip_pos{};
+        Point tooltip_pos{};
         if (setup_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos)) {
             DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
         }
@@ -2670,12 +2670,12 @@ HRESULT OverlayHost::DrawFrame() {
     // The header's tooltips, over the screen under it.
     {
         std::wstring tip;
-        D2D1_POINT_2F at{};
+        Point at{};
         const bool covered = (active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible) || full;
         const IconButtonControl* hud = hud_btn_.hovered ? &hud_btn_ : hud_edit_btn_.hovered ? &hud_edit_btn_ : nullptr;
         if (!covered && HudEditShown() && hud) {
-            const D2D1_RECT_F& b = hud->bounds;
-            at = D2D1::Point2F((b.left + b.right) * 0.5f, b.bottom + theme_.size.space_xs() * dpi_scale_);  // the box's edge
+            const Rect& b = hud->bounds;
+            at = Point{(b.left + b.right) * 0.5f, b.bottom + theme_.size.space_xs() * dpi_scale_};  // the box's edge
             DrawTooltip(canvas, theme_, dpi_scale_, hud->tooltip, at, true);
         } else if (!covered && !arranging && rec_pills_.QueryTooltip(&tip, &at)) {
             DrawTooltip(canvas, theme_, dpi_scale_, tip, at, true);
@@ -2683,7 +2683,7 @@ HRESULT OverlayHost::DrawFrame() {
     }
 
     if (active_modal_ && active_modal_->visible) {
-        active_modal_->bounds = D2D1::RectF(0.0f, 0.0f, view_w, view_h);
+        active_modal_->bounds = Rect{0.0f, 0.0f, view_w, view_h};
         active_modal_->Draw(canvas, theme_, dpi_scale_);
     }
     if (active_popup_ && active_popup_->visible) {
@@ -2692,7 +2692,7 @@ HRESULT OverlayHost::DrawFrame() {
 
     // A dialog or another screen came under a pointer that stands still.
     if (POINT at{}; panel_pointer_.Over() && !panel_pointer_.Pressing() && GetCursorPos(&at))
-        panel_pointer_.Move(at, OverPanels(D2D1::Point2F(static_cast<float>(at.x - bounds_.left), static_cast<float>(at.y - bounds_.top))));
+        panel_pointer_.Move(at, OverPanels(Point{static_cast<float>(at.x - bounds_.left), static_cast<float>(at.y - bounds_.top)}));
 
     return d2d_context_->EndDraw();
 }
@@ -3589,16 +3589,16 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_MOUSEMOVE: {
             // Signed: with the mouse captured a drag can pass the window's left or top edge.
-            const D2D1_POINT_2F pt = D2D1::Point2F(static_cast<float>(static_cast<short>(LOWORD(lp))),
-                                                   static_cast<float>(static_cast<short>(HIWORD(lp))));
+            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
+                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
             const bool full = ClipFullScreen();
-            const D2D1_POINT_2F header_pt = full ? D2D1::Point2F(-1e6f, -1e6f) : pt;  // not drawn: nothing to light
+            const Point header_pt = full ? Point{-1e6f, -1e6f} : pt;  // not drawn: nothing to light
             bool rep = false;
             for (IconButtonControl* b : {&hud_btn_, &hud_edit_btn_, &bell_btn_, &gear_btn_, &back_btn_, &close_btn_}) rep |= b->OnMouseMove(header_pt);
             // Under a modal or an open flyout the pills don't light.
             const bool covered = (active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible) ||
                                  active_screen_ == ActiveScreen::Hud || full;
-            rep |= rec_pills_.OnMouseMove(covered ? D2D1::Point2F(-1e6f, -1e6f) : pt);
+            rep |= rec_pills_.OnMouseMove(covered ? Point{-1e6f, -1e6f} : pt);
             if (full && Covered()) clips_screen_->PointerAt(pt);
             if (active_modal_ && active_modal_->visible) {
                 rep |= active_modal_->OnMouseMove(pt);
@@ -3636,8 +3636,8 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             mouse_pressed_ = true;
             SetCapture(hwnd_);
             // Signed: another display's, passed on by SideWndProc, may be left of this one or above it.
-            const D2D1_POINT_2F pt = D2D1::Point2F(static_cast<float>(static_cast<short>(LOWORD(lp))),
-                                                   static_cast<float>(static_cast<short>(HIWORD(lp))));
+            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
+                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
             if (panel_pointer_.Down(OnDesktop(pt), OverPanels(pt))) return 0;
             if (active_modal_ && active_modal_->visible) {
                 if (active_modal_->OnMouseDown(pt)) {
@@ -3685,8 +3685,8 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_RBUTTONDOWN: {
             // Outside an open popup the right button dismisses it, as the left does; its release
             // (DefWindowProc's WM_CONTEXTMENU) may then open a menu where it was pressed.
-            const D2D1_POINT_2F pt = D2D1::Point2F(static_cast<float>(static_cast<short>(LOWORD(lp))),
-                                                   static_cast<float>(static_cast<short>(HIWORD(lp))));
+            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
+                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
             if (!(active_modal_ && active_modal_->visible) && active_popup_ && active_popup_->visible) {
                 const auto* menu = dynamic_cast<const MenuPopup*>(active_popup_.get());
                 const bool inside = PointIn(active_popup_->bounds, pt) ||
@@ -3704,10 +3704,10 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CONTEXTMENU: {
             // Screen coordinates, or -1, -1 from the keyboard.
             POINT p{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
-            std::optional<D2D1_POINT_2F> at;
+            std::optional<Point> at;
             if (p.x != -1 || p.y != -1) {
                 ScreenToClient(hwnd_, &p);
-                at = D2D1::Point2F(static_cast<float>(p.x), static_cast<float>(p.y));
+                at = Point{static_cast<float>(p.x), static_cast<float>(p.y)};
             }
             if (OnContextMenu(at)) RenderFrame();
             return 0;
@@ -3718,8 +3718,8 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 mouse_pressed_ = false;  // first: ReleaseCapture sends WM_CAPTURECHANGED
                 ReleaseCapture();
             }
-            const D2D1_POINT_2F pt = D2D1::Point2F(static_cast<float>(static_cast<short>(LOWORD(lp))),
-                                                   static_cast<float>(static_cast<short>(HIWORD(lp))));
+            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
+                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
             if (panel_pointer_.Up(OnDesktop(pt))) return 0;
             for (IconButtonControl* b : {&hud_btn_, &hud_edit_btn_, &bell_btn_, &gear_btn_, &back_btn_, &close_btn_}) b->OnMouseUp(pt);
             // A pill's Stop opens its confirm here: that release isn't the modal's.
@@ -4027,7 +4027,7 @@ bool OverlayHost::ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height,
     return true;
 }
 
-D2D1_RECT_F OverlayHost::HeaderButtonBounds(bool close) const {
+Rect OverlayHost::HeaderButtonBounds(bool close) const {
     if (close) return close_btn_.bounds;
     return active_screen_ == ActiveScreen::Home ? gear_btn_.bounds : back_btn_.bounds;
 }

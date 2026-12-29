@@ -10,8 +10,8 @@ namespace {
 
 Rect ToView(Point origin, const Rect& r) {
     // Text squeezed into less than no room has its corners swapped.
-    return D2D1::RectF((std::min)(r.left, r.right) + origin.x, (std::min)(r.top, r.bottom) + origin.y,
-                       (std::max)(r.left, r.right) + origin.x, (std::max)(r.top, r.bottom) + origin.y);
+    return Rect{(std::min)(r.left, r.right) + origin.x, (std::min)(r.top, r.bottom) + origin.y,
+                (std::max)(r.left, r.right) + origin.x, (std::max)(r.top, r.bottom) + origin.y};
 }
 
 }  // namespace
@@ -46,7 +46,7 @@ void DrawProbe::Occlude(Point origin, const Rect& r) {
 void DrawProbe::MoveSince(size_t first, float x, float y) {
     for (size_t i = first; i < texts.size(); ++i) {
         Rect& r = texts[i].rect;
-        r = D2D1::RectF(r.left + x, r.top + y, r.right + x, r.bottom + y);
+        r = Rect{r.left + x, r.top + y, r.right + x, r.bottom + y};
     }
 }
 

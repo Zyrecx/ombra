@@ -20,7 +20,7 @@ public:
 
     // A press on the bar takes it: on the thumb it starts a drag, above or below pages one view
     // toward it. Writes the new offset to `scroll_y`.
-    bool Press(D2D1_POINT_2F pt, float& scroll_y) {
+    bool Press(Point pt, float& scroll_y) {
         const paint::ThumbSpan k = Span(scroll_y);
         if (k.h <= 0 || pt.x < cx_ - half_w_ || pt.x > cx_ + half_w_ || pt.y < top_ || pt.y > top_ + view_h_) return false;
         if (pt.y < k.y) scroll_y = Clamp(scroll_y - view_h_);
@@ -29,7 +29,7 @@ public:
         return true;
     }
     // While dragging: the offset that keeps the thumb under the pointer. False when not dragging.
-    bool Drag(D2D1_POINT_2F pt, float& scroll_y) const {
+    bool Drag(Point pt, float& scroll_y) const {
         if (!dragging_) return false;
         const float travel = view_h_ - Span(scroll_y).h;
         if (travel > 0) scroll_y = Clamp(grab_scroll_ + (pt.y - grab_y_) * (content_h_ - view_h_) / travel);
