@@ -52,6 +52,23 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
 };
 
+// An outline of straight lines and arcs, filled on its inside.
+class Path {
+public:
+    enum class Op : uint8_t { Move, Line, Arc, Close };
+    struct Step {
+        Op    op;
+        Point to{};
+        float r = 0;
+        bool  clockwise = true;
+    };
+    void Move(Point p) { steps.push_back({Op::Move, p}); }
+    void Line(Point p) { steps.push_back({Op::Line, p}); }
+    void Arc(Point p, float r, bool clockwise) { steps.push_back({Op::Arc, p, r, clockwise}); }  // the short way round
+    void Close() { steps.push_back({Op::Close}); }
+    std::vector<Step> steps;
+};
+
 class Canvas {
 public:
     // For a frame begun on `dc`: the origin at the target's corner, and `text` as the frame's text
@@ -93,6 +110,7 @@ public:
     // Dashes are 4 widths long, 3 apart.
     void Fill(const Rect& r, float radius, const Color& c);
     void FillEllipse(Point centre, float r, const Color& c);
+    void FillPath(const Path& path, const Color& c);
     void Stroke(const Rect& r, float radius, const Color& c, float w, bool dashed = false);
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);

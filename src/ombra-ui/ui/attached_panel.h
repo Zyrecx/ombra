@@ -9,8 +9,9 @@
 // from -- without it there is nothing to scoop, and panel + edge read as two overlapping rects
 // instead of one silhouette.
 //
-// Pure geometry, no device: everything here builds against a bare ID2D1Factory, so it is
-// headless-testable (tests/ui_tests.cpp). Nothing here draws.
+// Pure geometry, no device, so it is headless-testable (tests/ui_tests.cpp). Nothing here draws.
+
+#include "ombra-ui/ui/canvas.h"
 
 #include <d2d1_1.h>
 #include <wrl/client.h>
@@ -44,16 +45,13 @@ struct AttachedPanelGeometry {
 AttachedPanelGeometry MakeAttachedGeometry(PanelEdge edge, const D2D1_RECT_F& content,
                                            float corner_radius, float bulge_radius);
 
-// Closed silhouette of the panel including the two concave fillets. Null on failure.
-Microsoft::WRL::ComPtr<ID2D1PathGeometry> BuildAttachedPanelPath(ID2D1Factory* factory,
-                                                                 const AttachedPanelGeometry& g);
+// Closed silhouette of the panel including the two concave fillets.
+Path AttachedPanelPath(const AttachedPanelGeometry& g);
 
 // A panel filling one of the screen's corners (Ombra's own, not Noctalia's): a concave fillet where
 // it leaves each of the two edges it touches, its one free corner convex. `content` must touch both
-// edges; the silhouette overhangs it by the bulge along each. Radii are clamped as above. Null on failure.
-Microsoft::WRL::ComPtr<ID2D1PathGeometry> BuildCornerPanelPath(ID2D1Factory* factory, const D2D1_RECT_F& content,
-                                                               bool right, bool bottom, float corner_radius,
-                                                               float bulge_radius);
+// edges; the silhouette overhangs it by the bulge along each. Radii are clamped as above.
+Path CornerPanelPath(const Rect& content, bool right, bool bottom, float corner_radius, float bulge_radius);
 
 // The screen frame (Noctalia's screen_corner_node, plus an optional border): everything inside
 // `screen` but outside a rounded rect inset by `thickness` with corner radius `radius`. With

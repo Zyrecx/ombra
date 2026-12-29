@@ -2309,13 +2309,10 @@ ToastSpot ParseToastSpot(std::string_view key) {
     return ToastSpot::TopRight;
 }
 
-ComPtr<ID2D1PathGeometry> AttachedToastPath(ID2D1DeviceContext* dc, ToastSpot spot, const D2D1_RECT_F& r, float radius) {
-    ComPtr<ID2D1Factory> factory;
-    dc->GetFactory(&factory);
-    if (!ToastSpotCenter(spot))
-        return BuildCornerPanelPath(factory.Get(), r, ToastSpotRight(spot), !ToastSpotTop(spot), radius, radius);
+Path AttachedToastPath(ToastSpot spot, const Rect& r, float radius) {
+    if (!ToastSpotCenter(spot)) return CornerPanelPath(r, ToastSpotRight(spot), !ToastSpotTop(spot), radius, radius);
     const PanelEdge edge = ToastSpotTop(spot) ? PanelEdge::Top : PanelEdge::Bottom;
-    return BuildAttachedPanelPath(factory.Get(), MakeAttachedGeometry(edge, r, radius, radius));
+    return AttachedPanelPath(MakeAttachedGeometry(edge, r, radius, radius));
 }
 
 float ToastCard::Width(const Theme&, float s) { return kToastWidthDip * s; }
@@ -2385,7 +2382,6 @@ std::wstring ToastCard::ShownDetail() const { return ombra::AppToastDetail(app, 
 // soft chip of the tone; an app's name on a caption line above (it fits the pill's height). A
 // headline too long for a pill makes it the full card.
 void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     using namespace paint;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
@@ -2396,7 +2392,7 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
     const D2D1_COLOR_F surface = attached ? c.panel : c.raised;
     const auto fill_surface = [&](const D2D1_RECT_F& at, float rad) {
         if (attached) {
-            if (const auto path = AttachedToastPath(dc, spot, at, EdgeRadius(t, s))) dc->FillGeometry(path.Get(), p.B(surface).Get());
+            canvas.FillPath(AttachedToastPath(spot, at, EdgeRadius(t, s)), p.A(surface));
             return;
         }
         p.Fill(at, rad, surface);
@@ -2406,22 +2402,15 @@ void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
         if (brand) {
             const uint32_t rgb = t.PickedRgb();
             const int px = (std::max)(16, static_cast<int>(std::ceil(g)) * 2);
-            ComPtr<ID2D1Device> device;
-            dc->GetDevice(&device);
-            if (!brand_bmp_ || brand_px_ != px || brand_rgb_ != rgb || brand_device_ != device) {
-                brand_bmp_.Reset();
-                const auto pixels = ombra::RenderBrandMark(px, ((rgb >> 16) & 255) / 255.0f,
-                                                           ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f);
-                const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-                if (SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(px, px), pixels.data(), px * 4, props, &brand_bmp_))) {
-                    brand_px_ = px;
-                    brand_rgb_ = rgb;
-                    brand_device_ = device;
-                }
+            if (!brand_image_ || brand_px_ != px || brand_rgb_ != rgb) {
+                brand_image_ = Image::FromPixels(px, px, ombra::RenderBrandMark(px, ((rgb >> 16) & 255) / 255.0f,
+                                                                                ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f),
+                                                 false, true);
+                brand_px_ = px;
+                brand_rgb_ = rgb;
             }
-            if (brand_bmp_)
-                dc->DrawBitmap(brand_bmp_.Get(), D2D1::RectF(cx - g / 2, cy - g / 2, cx + g / 2, cy + g / 2), p.op,
-                               D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            if (brand_image_)
+                canvas.Draw(*brand_image_, D2D1::RectF(cx - g / 2, cy - g / 2, cx + g / 2, cy + g / 2), 0, p.op, Scaling::Smooth);
         } else if (HasPicture()) {
             // A pill's is inset, so the square's corners clear the round end.
             const float half = pill ? g * 0.39f : g / 2;
@@ -2589,7 +2578,6 @@ int ToastPositionControl::IndexAt(D2D1_POINT_2F pt) const {
 }
 
 void ToastPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const paint::Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -2597,31 +2585,31 @@ void ToastPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
     // An attached card is the panel's colour, so the screen behind it is another one; the stage's
     // round corners cut what sits in them.
     p.Fill(stage_, rad, card.attached ? c.raised : c.panel);
-    ComPtr<ID2D1RoundedRectangleGeometry> screen;
-    if (card.attached) {
-        ComPtr<ID2D1Factory> factory;
-        dc->GetFactory(&factory);
-        factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(stage_, rad, rad), &screen);
-    }
-    if (screen) dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), screen.Get()), nullptr);
-    for (int i = 0; i < kToastSpots; ++i) {
-        if (i == selected) continue;
-        const D2D1_RECT_F& r = slots_[i];
-        const D2D1_COLOR_F fill = pressed && i == hovered_index ? c.PressedLayer() : c.HoverLayer(ItemHover(i, hovered_index));
-        if (card.attached) {
-            // A faint one of the card: outlines would run into the neighbours' where fillets meet.
-            const float a = pressed && i == hovered_index ? 0.9f : 0.5f + 0.25f * ItemHover(i, hovered_index);
-            if (const auto path = AttachedToastPath(dc, static_cast<ToastSpot>(i), r, ToastCard::EdgeRadius(t, s)))
-                dc->FillGeometry(path.Get(), p.B(paint::Faded(c.panel, a)).Get());
-        } else {
-            const float sr = t.size.pill ? (r.bottom - r.top) / 2 : rad;
-            p.Fill(r, sr, fill);
-            p.Stroke(r, sr, c.line_strong);
+    const auto places = [&] {
+        for (int i = 0; i < kToastSpots; ++i) {
+            if (i == selected) continue;
+            const D2D1_RECT_F& r = slots_[i];
+            const D2D1_COLOR_F fill = pressed && i == hovered_index ? c.PressedLayer() : c.HoverLayer(ItemHover(i, hovered_index));
+            if (card.attached) {
+                // A faint one of the card: outlines would run into the neighbours' where fillets meet.
+                const float a = pressed && i == hovered_index ? 0.9f : 0.5f + 0.25f * ItemHover(i, hovered_index);
+                canvas.FillPath(AttachedToastPath(static_cast<ToastSpot>(i), r, ToastCard::EdgeRadius(t, s)),
+                                p.A(paint::Faded(c.panel, a)));
+            } else {
+                const float sr = t.size.pill ? (r.bottom - r.top) / 2 : rad;
+                p.Fill(r, sr, fill);
+                p.Stroke(r, sr, c.line_strong);
+            }
+            p.Text(names[i], TypeRole::Caption, r, c.text3, {TextAlign::Center});
         }
-        p.Text(names[i], TypeRole::Caption, r, c.text3, {TextAlign::Center});
+        card.Draw(canvas, t, s);
+    };
+    if (card.attached) {
+        const auto clip = canvas.ClipRound(stage_, rad);
+        places();
+    } else {
+        places();
     }
-    card.Draw(canvas, t, s);
-    if (screen) dc->PopLayer();
     p.Stroke(stage_, rad, card.attached ? c.line_strong : c.line);
     if (focus_visible) p.Focus(stage_, rad);
 }

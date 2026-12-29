@@ -39,13 +39,7 @@ AttachedPanelGeometry MakeAttachedGeometry(PanelEdge edge, const D2D1_RECT_F& co
     return g;
 }
 
-ComPtr<ID2D1PathGeometry> BuildAttachedPanelPath(ID2D1Factory* factory, const AttachedPanelGeometry& g) {
-    if (!factory) return nullptr;
-    ComPtr<ID2D1PathGeometry> geo;
-    if (FAILED(factory->CreatePathGeometry(&geo)) || !geo) return nullptr;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(geo->Open(&sink)) || !sink) return nullptr;
-
+Path AttachedPanelPath(const AttachedPanelGeometry& g) {
     // Built once in a local frame -- u runs along the docked edge, v runs away from it -- then
     // mapped to the real edge. Written for Top; the other three are reflections/rotations of it.
     const D2D1_RECT_F& c = g.content;
@@ -67,34 +61,23 @@ ComPtr<ID2D1PathGeometry> BuildAttachedPanelPath(ID2D1Factory* factory, const At
     // Bottom and Left are mirror images of the local frame (determinant -1), which flips what
     // "clockwise" means for every arc. Top and Right are pure rotations.
     const bool mirrored = (g.edge == PanelEdge::Bottom || g.edge == PanelEdge::Left);
-    const D2D1_SWEEP_DIRECTION cw  = mirrored ? D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE : D2D1_SWEEP_DIRECTION_CLOCKWISE;
-    const D2D1_SWEEP_DIRECTION ccw = mirrored ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE;
-    auto arc = [&](float u, float v, float radius, D2D1_SWEEP_DIRECTION dir) {
-        sink->AddArc(D2D1::ArcSegment(map(u, v), D2D1::SizeF(radius, radius), 0.0f, dir, D2D1_ARC_SIZE_SMALL));
-    };
+    Path path;
+    const auto arc = [&](float u, float v, float radius, bool clockwise) { path.Arc(map(u, v), radius, clockwise != mirrored); };
 
-    sink->BeginFigure(map(-b, 0.0f), D2D1_FIGURE_BEGIN_FILLED);
-    sink->AddLine(map(a + b, 0.0f));         // along the screen edge, out to both fillets' feet
-    arc(a, b, b, ccw);                        // concave fillet down into the panel's side
-    sink->AddLine(map(a, d - r));
-    arc(a - r, d, r, cw);                     // convex, away side
-    sink->AddLine(map(r, d));
-    arc(0.0f, d - r, r, cw);                  // convex, away side
-    sink->AddLine(map(0.0f, b));
-    arc(-b, 0.0f, b, ccw);                    // concave fillet back out to the screen edge
-    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    if (FAILED(sink->Close())) return nullptr;
-    return geo;
+    path.Move(map(-b, 0.0f));
+    path.Line(map(a + b, 0.0f));         // along the screen edge, out to both fillets' feet
+    arc(a, b, b, false);                 // concave fillet down into the panel's side
+    path.Line(map(a, d - r));
+    arc(a - r, d, r, true);              // convex, away side
+    path.Line(map(r, d));
+    arc(0.0f, d - r, r, true);           // convex, away side
+    path.Line(map(0.0f, b));
+    arc(-b, 0.0f, b, false);             // concave fillet back out to the screen edge
+    path.Close();
+    return path;
 }
 
-ComPtr<ID2D1PathGeometry> BuildCornerPanelPath(ID2D1Factory* factory, const D2D1_RECT_F& c, bool right, bool bottom,
-                                               float corner_radius, float bulge_radius) {
-    if (!factory) return nullptr;
-    ComPtr<ID2D1PathGeometry> geo;
-    if (FAILED(factory->CreatePathGeometry(&geo)) || !geo) return nullptr;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(geo->Open(&sink)) || !sink) return nullptr;
-
+Path CornerPanelPath(const Rect& c, bool right, bool bottom, float corner_radius, float bulge_radius) {
     // Written for the top left corner, u and v running away from it; the others mirror it.
     const float w = c.right - c.left, h = c.bottom - c.top;
     const float cap = (std::max)(0.0f, (std::min)(w, h) * 0.5f);
@@ -103,22 +86,17 @@ ComPtr<ID2D1PathGeometry> BuildCornerPanelPath(ID2D1Factory* factory, const D2D1
         return D2D1::Point2F(right ? c.right - u : c.left + u, bottom ? c.bottom - v : c.top + v);
     };
     const bool mirrored = right != bottom;
-    const auto arc = [&](float u, float v, float radius, bool clockwise) {
-        sink->AddArc(D2D1::ArcSegment(at(u, v), D2D1::SizeF(radius, radius), 0.0f,
-                                      clockwise != mirrored ? D2D1_SWEEP_DIRECTION_CLOCKWISE
-                                                            : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-                                      D2D1_ARC_SIZE_SMALL));
-    };
-    sink->BeginFigure(at(0.0f, 0.0f), D2D1_FIGURE_BEGIN_FILLED);
-    sink->AddLine(at(w + b, 0.0f));  // along the horizontal edge to the fillet's foot
+    Path path;
+    const auto arc = [&](float u, float v, float radius, bool clockwise) { path.Arc(at(u, v), radius, clockwise != mirrored); };
+    path.Move(at(0.0f, 0.0f));
+    path.Line(at(w + b, 0.0f));          // along the horizontal edge to the fillet's foot
     arc(w, b, b, false);
-    sink->AddLine(at(w, h - r));
-    arc(w - r, h, r, true);          // the free corner
-    sink->AddLine(at(b, h));
-    arc(0.0f, h + b, b, false);      // onto the vertical edge
-    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    if (FAILED(sink->Close())) return nullptr;
-    return geo;
+    path.Line(at(w, h - r));
+    arc(w - r, h, r, true);              // the free corner
+    path.Line(at(b, h));
+    arc(0.0f, h + b, b, false);          // onto the vertical edge
+    path.Close();
+    return path;
 }
 
 ComPtr<ID2D1Geometry> BuildScreenFramePath(ID2D1Factory* factory, const D2D1_RECT_F& screen,

@@ -102,6 +102,40 @@ void Canvas::Stroke(const Rect& r, float radius, const Color& c, float w, bool d
     dc_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(dc_, c).Get(), w, dash.Get());
 }
 
+ComPtr<ID2D1PathGeometry> GeometryOf(ID2D1Factory* factory, const Path& path) {
+    ComPtr<ID2D1PathGeometry> geometry;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (!factory || FAILED(factory->CreatePathGeometry(&geometry)) || FAILED(geometry->Open(&sink))) return nullptr;
+    bool open = false;
+    for (const Path::Step& s : path.steps) {
+        switch (s.op) {
+            case Path::Op::Move:
+                if (open) sink->EndFigure(D2D1_FIGURE_END_OPEN);
+                sink->BeginFigure(s.to, D2D1_FIGURE_BEGIN_FILLED);
+                open = true;
+                break;
+            case Path::Op::Line: sink->AddLine(s.to); break;
+            case Path::Op::Arc:
+                sink->AddArc(D2D1::ArcSegment(s.to, D2D1::SizeF(s.r, s.r), 0.0f,
+                                              s.clockwise ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                                              D2D1_ARC_SIZE_SMALL));
+                break;
+            case Path::Op::Close:
+                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                open = false;
+                break;
+        }
+    }
+    if (open) sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    return SUCCEEDED(sink->Close()) ? geometry : nullptr;
+}
+
+void Canvas::FillPath(const Path& path, const Color& c) {
+    ComPtr<ID2D1Factory> factory;
+    dc_->GetFactory(&factory);
+    if (const auto geometry = GeometryOf(factory.Get(), path)) dc_->FillGeometry(geometry.Get(), Brush(dc_, c).Get());
+}
+
 void Canvas::StrokeEllipse(Point centre, float r, const Color& c, float w) {
     dc_->DrawEllipse(D2D1::Ellipse(centre, r, r), Brush(dc_, c).Get(), w);
 }

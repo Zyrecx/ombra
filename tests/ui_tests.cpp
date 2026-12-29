@@ -2519,7 +2519,7 @@ TEST_CASE("ui: attached-panel path is concave on the edge side and convex away f
     for (const auto& k : cases) {
         CAPTURE(static_cast<int>(k.edge));
         auto g = MakeAttachedGeometry(k.edge, k.c, b, b);
-        auto path = BuildAttachedPanelPath(factory.Get(), g);
+        auto path = GeometryOf(factory.Get(), AttachedPanelPath(g));
         REQUIRE(path);
         const float cx = (k.c.left + k.c.right) * 0.5f;
         const float cy = (k.c.top + k.c.bottom) * 0.5f;
@@ -2566,7 +2566,7 @@ TEST_CASE("ui: a corner panel fills its screen corner, with a fillet on both edg
         CAPTURE(i);
         const bool right = (i & 1) != 0, bottom = (i & 2) != 0;
         const D2D1_RECT_F c = D2D1::RectF(right ? 1000 - w : 0, bottom ? 600 - h : 0, right ? 1000 : w, bottom ? 600 : h);
-        auto path = BuildCornerPanelPath(factory.Get(), c, right, bottom, b, b);
+        auto path = GeometryOf(factory.Get(), CornerPanelPath(c, right, bottom, b, b));
         REQUIRE(path);
         const auto filled = [&](float u, float v) {  // from the screen's corner inwards
             return Filled(path.Get(), right ? 1000 - u : u, bottom ? 600 - v : v);
@@ -3462,6 +3462,33 @@ TEST_CASE("canvas: a dashed outline has gaps, a plain one none") {
     CHECK(drawn() == 70);
     outline.dashed = true;
     CHECK(drawn() == 40);
+}
+
+TEST_CASE("canvas: a path fills its inside, an arc curving the way it was told") {
+    HeadlessDraw h(100, 100);
+    REQUIRE(h.ok);
+    struct Shape {
+        bool clockwise = true;
+        void Draw(Canvas& canvas, const Theme&, float) {
+            Path path;  // a square whose top right corner bulges out or is scooped out
+            path.Move({10, 10});
+            path.Line({50, 10});
+            path.Arc({90, 50}, 40, clockwise);
+            path.Line({90, 90});
+            path.Line({10, 90});
+            path.Close();
+            canvas.FillPath(path, D2D1::ColorF(1, 0, 0));
+        }
+    } shape;
+    h.Draw(shape);
+    Near(h.Pixel(20, 80), 1, 0, 0);
+    Near(h.Pixel(70, 30), 1, 0, 0);
+    CHECK(h.Pixel(88, 12).a == 0);
+    CHECK(h.Pixel(5, 50).a == 0);
+    shape.clockwise = false;
+    h.Draw(shape);
+    Near(h.Pixel(20, 80), 1, 0, 0);
+    CHECK(h.Pixel(70, 30).a == 0);
 }
 
 TEST_CASE("canvas: a part of a picture fills the box") {

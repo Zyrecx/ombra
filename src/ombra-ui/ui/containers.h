@@ -618,8 +618,8 @@ inline bool ToastSpotTop(ToastSpot p) {
     return p == ToastSpot::TopLeft || p == ToastSpot::TopRight || p == ToastSpot::TopCenter;
 }
 ToastSpot ParseToastSpot(std::string_view key);  // an unknown one: the default, top right
-// An attached toast's silhouette for a card at `r`, on the edges `spot` touches. Null on failure.
-ComPtr<ID2D1PathGeometry> AttachedToastPath(ID2D1DeviceContext* dc, ToastSpot spot, const D2D1_RECT_F& r, float radius);
+// An attached toast's silhouette for a card at `r`, on the edges `spot` touches.
+Path AttachedToastPath(ToastSpot spot, const Rect& r, float radius);
 
 // A toast (ombra-ui --toast): a headline over
 // a detail line, opaque so the game doesn't bleed through. The icon's disc carries the tone; the
@@ -663,10 +663,9 @@ public:
     bool               Pill() const { return pill_; }
     // Takes the brand mark another card has rasterised, for one made anew each frame.
     void ShareBrand(const ToastCard& other) {
-        brand_bmp_    = other.brand_bmp_;
-        brand_device_ = other.brand_device_;
-        brand_px_     = other.brand_px_;
-        brand_rgb_    = other.brand_rgb_;
+        brand_image_ = other.brand_image_;
+        brand_px_    = other.brand_px_;
+        brand_rgb_   = other.brand_rgb_;
     }
 
     // The card's size at scale `s`: a fixed width (text never scales with density) and the height
@@ -694,10 +693,9 @@ public:
 private:
     D2D1_RECT_F shape_{};
     bool        pill_ = false;
-    // The brand mark rasterised at one size and colour on one device: Settings' sample redraws on
+    // The brand mark rasterised at one size and colour: Settings' sample redraws on
     // every hover and scroll, a toast only a few times.
-    Microsoft::WRL::ComPtr<ID2D1Bitmap>   brand_bmp_;
-    Microsoft::WRL::ComPtr<ID2D1Device>   brand_device_;
+    std::shared_ptr<Image> brand_image_;
     int      brand_px_  = 0;
     uint32_t brand_rgb_ = 0;
 };

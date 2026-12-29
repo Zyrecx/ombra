@@ -960,8 +960,7 @@ void SetupScreen::DrawNotifyPicture(float x, float y, float w, float h) {
         const float a = plan_.toasts ? 1.0f : 0.4f;
         const float fill = chosen ? a : a * (Hovering(cell) ? 0.75f : 0.45f);
         if (attached) {
-            if (const auto path = AttachedToastPath(dc_, ParseToastSpot(kPlaces[i]), box, edge_r))
-                dc_->FillGeometry(path.Get(), p.B(paint::Faded(c.panel, fill)).Get());
+            p.canvas->FillPath(AttachedToastPath(ParseToastSpot(kPlaces[i]), box, edge_r), p.A(paint::Faded(c.panel, fill)));
         } else if (chosen) {
             p.Fill(box, r, paint::Faded(c.raised, a));
             p.Stroke(box, r, paint::Faded(c.line_strong, a));

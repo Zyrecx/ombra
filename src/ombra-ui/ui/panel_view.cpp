@@ -450,10 +450,10 @@ void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
 
 ComPtr<ID2D1PathGeometry> DrawAttachedShape(ID2D1DeviceContext* dc, ToastSpot spot, const D2D1_RECT_F& card, float radius,
                                             const std::vector<AttachedBand>& bands) {
-    ComPtr<ID2D1PathGeometry> path = AttachedToastPath(dc, spot, card, radius);
-    if (!path) return nullptr;
     ComPtr<ID2D1Factory> factory;
     dc->GetFactory(&factory);
+    ComPtr<ID2D1PathGeometry> path = GeometryOf(factory.Get(), AttachedToastPath(spot, card, radius));
+    if (!path) return nullptr;
     for (const AttachedBand& band : bands) {
         // The fillets, beside the card and past its end, belong to the panel they touch.
         const auto rect = D2D1::RectF(card.left - radius, band.top <= card.top ? card.top - radius : band.top, card.right + radius,

@@ -951,7 +951,7 @@ void OverlayHost::DrawScrim(float view_w, float view_h) {
                                            static_cast<float>(r.right - bounds_.left), static_cast<float>(r.bottom - bounds_.top));
         ComPtr<ID2D1Geometry> card;
         if (c.spot >= 0) {
-            card = AttachedToastPath(d2d_context_.Get(), static_cast<ToastSpot>(c.spot), at, c.radius);
+            card = GeometryOf(factory.Get(), AttachedToastPath(static_cast<ToastSpot>(c.spot), at, c.radius));
         } else {
             ComPtr<ID2D1RoundedRectangleGeometry> round;
             factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(at, c.radius, c.radius), &round);
@@ -2435,7 +2435,7 @@ void OverlayHost::DrawScreenFrame(float view_w, float view_h) {
 
 void OverlayHost::DrawAttachedPanel(const AttachedPanelGeometry& g) {
     if (!d2d_context_ || !d2d_factory_) return;
-    auto geo = BuildAttachedPanelPath(d2d_factory_.Get(), g);
+    auto geo = GeometryOf(d2d_factory_.Get(), AttachedPanelPath(g));
     if (!geo) return;
     ComPtr<ID2D1SolidColorBrush> fill, border;
     d2d_context_->CreateSolidColorBrush(SurfaceFill(), &fill);
