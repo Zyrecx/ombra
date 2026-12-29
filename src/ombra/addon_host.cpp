@@ -980,6 +980,7 @@ bool AddonHost::SetEnabled(const std::string& id, bool enabled, std::string& err
         std::lock_guard<std::mutex> lock(mutex_);
         if (enabled) {
             strikes_.erase(id);  // a fresh count of crashes
+            failures_.erase(id);
             ForgetTriesLocked(id);
         }
         QueueSyncLocked();
@@ -1251,6 +1252,7 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
                                       std::move(addon));
                 }
                 strikes_.erase(m.id);
+                failures_.erase(m.id);
                 ForgetTriesLocked(m.id);
                 QueueSyncLocked();
                 id = m.id;
@@ -1304,6 +1306,7 @@ bool AddonHost::Uninstall(const std::string& id, std::string& error) {
         }
         installed_.erase(it);
         strikes_.erase(id);
+        failures_.erase(id);
         // Under the lock: an install of the same id meanwhile would lose its new permission.
         if (!RemoveApproval(id, AddonKind::kInstalled)) Log::Warn("addons: uninstall: couldn't remove %s's permission", id.c_str());
         // Its sandbox, and the data it kept in it; under the lock too, or a reinstall's first run
@@ -1339,6 +1342,22 @@ std::vector<AddonRunInfo> AddonHost::Runs() const {
         if (s->ended) continue;
         out.push_back({s->id, s->name, s->action, s->asked, s->fraction, s->text, waiting});
     }
+    return out;
+}
+
+static uint64_t SizeOnDisk(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return 0;
+    return (uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow;
+}
+
+std::vector<AddonFailure> AddonHost::Failures() const {
+    std::vector<AddonFailure> out;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& [id, failure] : failures_) out.push_back(failure);
+    }
+    std::erase_if(out, [](const AddonFailure& f) { return SizeOnDisk(f.clip) != f.bytes; });
     return out;
 }
 
@@ -2418,6 +2437,10 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
         std::lock_guard<std::mutex> lock(mutex_);
         run->run_id = caller.addon_run_id = next_run_id_++;
         states_[run->run_id] = state;
+        if (!state->asked.empty()) {
+            failures_.erase(id);
+            last_asked_[id] = run->run_id;
+        }
     }
     if (!serve_(run->process.TakePipe(), std::move(caller))) {
         error = "Ombra couldn't talk to the add-on";
@@ -2523,7 +2546,14 @@ void AddonHost::Exited(Run* run) {
         dev->record.reason    = end.reason;
         dev->record.written   = end.written;
     }
-    if (!end.game) ended_runs_.fetch_add(1);  // after EndState: a list taken on seeing it has the clip in place
+    if (!owned->state->asked.empty() && !end.cancelled && end.exit_code != 0 && end.written.empty()) {
+        const uint64_t bytes = SizeOnDisk(owned->state->asked);
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (const auto it = last_asked_.find(owned->id); it != last_asked_.end() && it->second == owned->run_id)
+            failures_[owned->id] = {owned->id, owned->state->action, owned->state->asked, end.reason, bytes};
+    }
+    // After EndState and failures_: a list taken on seeing it has the clip in place, or why there is none.
+    if (!end.game) ended_runs_.fetch_add(1);
     // A developer's add-on has no strikes to stop it, so its crash ends it for this game.
     const bool again = end.game && end.crashed && !end.disabled && !dev;
     {

@@ -1822,7 +1822,18 @@ JsonValue PipeRequest::OnAddonRun() {
 JsonValue PipeRequest::OnAddonRuns() {
     JsonValue resp = JsonValue::MakeObject();
     JsonValue runs = JsonValue::MakeArray();
+    JsonValue failures = JsonValue::MakeArray();
+    // Read before the failures: one that comes in between is then told again by the next answer.
+    const double ended = static_cast<double>(api && api->addons ? api->addons->EndedRuns() : 0);
     if (api && api->addons) {
+        for (const AddonFailure& f : api->addons->Failures()) {
+            JsonValue failure = JsonValue::MakeObject();
+            failure.Set("addon", JsonValue::MakeStr(f.id));
+            failure.Set("action", JsonValue::MakeStr(f.action));
+            failure.Set("path", JsonValue::MakeStr(NarrowUtf8(f.clip)));
+            failure.Set("reason", JsonValue::MakeStr(f.reason));
+            failures.arr.push_back(std::move(failure));
+        }
         for (const AddonRunInfo& r : api->addons->Runs()) {
             JsonValue run = JsonValue::MakeObject();
             run.Set("addon", JsonValue::MakeStr(r.id));
@@ -1837,7 +1848,8 @@ JsonValue PipeRequest::OnAddonRuns() {
     }
     resp.Set("ok", JsonValue::MakeBool(true));
     resp.Set("runs", std::move(runs));
-    resp.Set("ended", JsonValue::MakeNum(static_cast<double>(api && api->addons ? api->addons->EndedRuns() : 0)));
+    resp.Set("failures", std::move(failures));
+    resp.Set("ended", JsonValue::MakeNum(ended));
     return resp;
 }
 

@@ -2221,6 +2221,8 @@ TEST_CASE("addons host: an add-on that crashes on saved clips is turned off, and
     REQUIRE(third);
     CHECK(third->crashed);
     CHECK(third->disabled);
+    REQUIRE(rig.host.Failures().size() == 1);
+    CHECK(rig.host.Failures()[0].reason.empty());
     CHECK(SavedWaitingSoon(rig.host, 0));
     Sleep(200);
     CHECK(rig.host.Running() == 0);
@@ -2870,6 +2872,20 @@ TEST_CASE("addons host: a failure's sentence goes with a non-zero exit only") {
     REQUIRE(end);
     CHECK(end->exit_code == 3);  // 20-23: a sentence was refused or taken wrongly
     CHECK(end->reason == "Este clipe tem 60 fps; o desfoque precisa de 120.");
+    const std::vector<AddonFailure> failures = rig.host.Failures();  // kept for the overlay
+    REQUIRE(failures.size() == 1);
+    CHECK(failures[0].id == "stub-fail");
+    CHECK(failures[0].action == "blur");
+    CHECK(failures[0].clip == clip);
+    CHECK(failures[0].reason == end->reason);
+    {  // Another file in its place didn't fail.
+        std::error_code ec;
+        const auto size = fs::file_size(clip, ec);
+        fs::resize_file(clip, size + 1);
+        CHECK(rig.host.Failures().empty());
+        fs::resize_file(clip, size);
+        CHECK(rig.host.Failures().size() == 1);
+    }
     CHECK(end->icon.empty());  // it has no picture
 
     // The end names the picture the manifest declares, for the toast.
@@ -2883,6 +2899,7 @@ TEST_CASE("addons host: a failure's sentence goes with a non-zero exit only") {
     REQUIRE(end);
     CHECK(end->exit_code == 0);
     CHECK(end->reason.empty());
+    CHECK(rig.host.Failures().empty());  // its next run started
     CHECK(end->icon == addon.dir + L"\\icon.png");
 }
 
@@ -2966,6 +2983,7 @@ TEST_CASE("addons host: a run shows its progress, holds its clip, and cancelling
     CHECK(end->exit_code == kAddonCancelledExit);
     CHECK_FALSE(rig.host.Cancel("stub-progress"));
     CHECK(rig.host.Runs().empty());
+    CHECK(rig.host.Failures().empty());  // cancelled, not failed
 
     CHECK_MESSAGE(rig.host.RunClipAction("stub-other", "blur", clip, error), error);  // let go of
     REQUIRE(rig.End(1));

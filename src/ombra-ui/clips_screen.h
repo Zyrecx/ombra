@@ -98,6 +98,12 @@ struct ClipAddonRun {
     bool         more_wait = false;  // other saved clips wait for it; a cancel drops them
 };
 
+// An add-on's last run on a clip, when it failed (addon_runs' `failures`).
+struct ClipAddonFailure {
+    std::string  addon, action;
+    std::wstring path, reason;  // reason: the add-on's own sentence, or empty
+};
+
 // An add-on's clip actions (the engine's addon_clip_actions), as the tile menu's Add-ons submenu
 // lists them.
 struct ClipAddonActions {
@@ -272,6 +278,14 @@ public:
     }
     // As if addon_runs had answered `runs`.
     void SetAddonRunsForTest(std::vector<ClipAddonRun> runs) { ApplyRuns(std::move(runs), runs_ended_); }
+    void SetAddonFailuresForTest(std::vector<ClipAddonFailure> failures) { addon_failures_ = std::move(failures); }
+    // What the open clip's column says of `addon`'s failed run on it; empty: nothing.
+    std::wstring AddonFailureForTest(const std::string& addon) {
+        SyncAddonRows();
+        for (const auto& r : addon_rows_)
+            if (r->addon == addon) return r->failure;
+        return {};
+    }
     // As if addon_clip_actions had answered `actions`, their pictures loaded as `pictures`.
     void SetAddonActionsForTest(std::vector<ClipAddonActions> actions, std::vector<FileIcon> pictures = {}) {
         addon_actions_ = std::move(actions);
@@ -455,9 +469,12 @@ private:
         bool                     usable = true;
         int                      running = -1; // the button whose place the progress takes
         double                   fraction = -1;
+        std::wstring             failure;      // why its last run on this clip failed
+        int                      failed = -1;  // the button that run was from: `failure` stands under it
         D2D1_RECT_F              head{};
     };
     std::vector<std::unique_ptr<AddonRow>> addon_rows_;
+    std::vector<ClipAddonFailure> addon_failures_;
     // ---- the sidebar (clips_sidebar.cpp): Audio, Shape, File size, the add-ons; the save at its foot
     struct AudioRow {
         IconButtonControl mute;
@@ -476,7 +493,8 @@ private:
         std::wstring text;
         D2D1_RECT_F  r{};
         TypeRole     role = TypeRole::Label;
-        enum class Tone { Plain, Quiet, Warning } tone = Tone::Plain;
+        enum class Tone { Plain, Quiet, Warning, Danger } tone = Tone::Plain;
+        bool         wrap = false;
     };
     std::vector<SideText> side_texts_;
     std::vector<float>    side_lines_;            // between its sections

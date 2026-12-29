@@ -382,6 +382,7 @@ void ClipsScreen::Open(const std::wstring& root, const std::wstring& clip) {
     edits_.Load();
     size_mb_.value = std::clamp(static_cast<double>(edits_.Size().mb), size_mb_.min, size_mb_.max);
     ApplyRuns({}, std::nullopt);  // nothing from an earlier visit; the answer below fills it
+    addon_failures_.clear();
     runs_ended_.reset();
     runs_missed_ = 0;
     LoadList();
@@ -446,6 +447,15 @@ void ClipsScreen::RequestRuns() {
                 run.more_wait = v->num > 0;
             runs.push_back(std::move(run));
         }
+        addon_failures_.clear();
+        if (const ombra::JsonValue* list = resp->Find("failures"); list && list->type == ombra::JsonValue::Type::Array)
+            for (const ombra::JsonValue& f : list->arr) {
+                const auto str = [&f](const char* key) {
+                    const ombra::JsonValue* v = f.Find(key);
+                    return v && v->type == ombra::JsonValue::Type::String ? v->str : std::string();
+                };
+                addon_failures_.push_back({str("addon"), str("action"), ombra::WideFromUtf8(str("path")), ombra::WideFromUtf8(str("reason"))});
+            }
         std::optional<uint64_t> ended;
         if (const ombra::JsonValue* v = resp->Find("ended"); v && v->type == ombra::JsonValue::Type::Number)
             ended = static_cast<uint64_t>(v->num);

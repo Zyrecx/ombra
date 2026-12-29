@@ -89,6 +89,7 @@
 //     with a game running (none: no panels at all; away: one is on a display that is off; target: capture.target)
 //   fixture run GAME|"GAME"|- TARGET MODE [off]: the status Capture > Video reads (- = no game running)
 //   fixture export PCT: the open clip shows a frame-exact save at PCT%
+//   fixture addonfail N ACTION ["REASON"]: add-on N of `fixture addonactions` failed on the first clip
 //   fixture addonrun N PCT|- ["TEXT"]: the grid's first N clips show add-on runs (the first at
 //                    PCT% with TEXT, the rest without progress)
 //   fixture addonactions [plain|long|few]: the tile menu's Add-ons submenu lists sample add-ons (one ready, one
@@ -609,6 +610,12 @@ private:
                     runs.push_back(std::move(r));
                 }
                 cs->SetAddonRunsForTest(std::move(runs));
+                return Settle();
+            }
+            if (arg(1) == "addonfail") {  // fixture addonfail N ACTION ["REASON"]: add-on N's last run on the first clip failed
+                ClipsScreen* cs = host_.GetClipsScreen();
+                if (!cs || !cs->ClipCount()) return Fail("fixture addonfail: clips first");
+                cs->SetAddonFailuresForTest({{"test.addon" + arg(2), arg(3), cs->ClipPathForTest(0), ombra::WideFromUtf8(Unquote(arg(4)))}});
                 return Settle();
             }
             if (arg(1) == "addonactions") {  // the run fixture's add-ons (addon ids test.addon0/1) and three that can't run

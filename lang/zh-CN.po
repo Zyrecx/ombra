@@ -346,6 +346,7 @@ msgid "Save again to retry the rest"
 msgstr "再次保存以重试其余部分"
 
 #: src/ombra/save_toast.h
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/notifications_panel.cpp
 #: src/ombra-ui/toast_window.cpp
 msgid "See the log"
@@ -1643,6 +1644,11 @@ msgstr "正在启动…"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Working on another clip"
 msgstr "正在处理其他剪辑"
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/toast_window.cpp
+msgid "Add-on failed"
+msgstr "插件运行失败"
 
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Leave this track out"
@@ -4772,10 +4778,6 @@ msgid "Add-on finished"
 msgstr "插件运行完成"
 
 #: src/ombra-ui/toast_window.cpp
-msgid "Add-on failed"
-msgstr "插件运行失败"
-
-#: src/ombra-ui/toast_window.cpp
 msgid "Screenshot saved"
 msgstr "截图已保存"
 
@@ -5148,6 +5150,3 @@ msgstr "昨天 {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{0} {1} {2}"
-
-#~ msgid "Ready"
-#~ msgstr "就绪"

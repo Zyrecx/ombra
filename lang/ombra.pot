@@ -357,6 +357,7 @@ msgid "Save again to retry the rest"
 msgstr ""
 
 #: src/ombra/save_toast.h
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/notifications_panel.cpp
 #: src/ombra-ui/toast_window.cpp
 msgid "See the log"
@@ -1658,6 +1659,11 @@ msgstr ""
 
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Working on another clip"
+msgstr ""
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/toast_window.cpp
+msgid "Add-on failed"
 msgstr ""
 
 #: src/ombra-ui/clips_sidebar.cpp
@@ -4784,10 +4790,6 @@ msgstr ""
 
 #: src/ombra-ui/toast_window.cpp
 msgid "Add-on finished"
-msgstr ""
-
-#: src/ombra-ui/toast_window.cpp
-msgid "Add-on failed"
 msgstr ""
 
 #: src/ombra-ui/toast_window.cpp

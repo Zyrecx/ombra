@@ -357,6 +357,7 @@ msgid "Save again to retry the rest"
 msgstr "Salve de novo para tentar o resto"
 
 #: src/ombra/save_toast.h
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/notifications_panel.cpp
 #: src/ombra-ui/toast_window.cpp
 msgid "See the log"
@@ -1659,6 +1660,11 @@ msgstr "Iniciando…"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Working on another clip"
 msgstr "Trabalhando em outro clipe"
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/toast_window.cpp
+msgid "Add-on failed"
+msgstr "Complemento falhou"
 
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Leave this track out"
@@ -4798,10 +4804,6 @@ msgid "Add-on finished"
 msgstr "Complemento concluído"
 
 #: src/ombra-ui/toast_window.cpp
-msgid "Add-on failed"
-msgstr "Complemento falhou"
-
-#: src/ombra-ui/toast_window.cpp
 msgid "Screenshot saved"
 msgstr "Captura de tela salva"
 
@@ -5174,6 +5176,3 @@ msgstr "Ontem {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
-
-#~ msgid "Ready"
-#~ msgstr "Pronto"

@@ -187,6 +187,15 @@ struct AddonRunInfo {
     size_t       waiting = 0;    // saved clips that Cancel would drop with it
 };
 
+// An add-on's last run on a clip, when it failed: neither cancelled nor one that wrote its clip.
+struct AddonFailure {
+    std::string  id;
+    std::string  action;  // empty for a clip_saved run
+    std::wstring clip;    // as AddonRunInfo::clip
+    std::string  reason;  // AddonRunEnd::reason: may be empty
+    uint64_t     bytes = 0;  // the clip's size then: a file put in its place didn't fail
+};
+
 // Why an add-on's clip actions wouldn't start now, judged without starting it (the entry's hash
 // is checked only at launch).
 enum class AddonActionsState {
@@ -402,6 +411,8 @@ public:
     size_t Running() const;
     // The runs on a clip in progress; a game run has nothing to show on one.
     std::vector<AddonRunInfo> Runs() const;
+    // At most one per add-on, until its next run on a clip starts, it is enabled, updated or removed, or the clip's file changes.
+    std::vector<AddonFailure> Failures() const;
     // Runs ended since the engine started: a change means a clip may have been made (the overlay
     // relists), even by a run too short for any Runs() to see.
     uint64_t EndedRuns() const { return ended_runs_.load(); }
@@ -618,6 +629,8 @@ private:
     struct DevLog;
     std::map<std::string, std::shared_ptr<DevLog>> dev_logs_;  // the last run of each linked id
     std::vector<std::unique_ptr<Run>>             runs_;
+    std::map<std::string, AddonFailure>           failures_;  // by add-on id
+    std::map<std::string, uint64_t>               last_asked_;  // the latest clip action's run id: an older one's failure is old news
     std::map<std::string, std::deque<ULONGLONG>> strikes_;  // crash times per id, within the window
     JsonValue                                     stored_settings_ = JsonValue::MakeObject();  // config "addons"
     std::function<std::string()>                  language_;

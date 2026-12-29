@@ -368,6 +368,7 @@ msgid "Save again to retry the rest"
 msgstr "Повторите, чтобы сохранить остальное"
 
 #: src/ombra/save_toast.h
+#: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/notifications_panel.cpp
 #: src/ombra-ui/toast_window.cpp
 msgid "See the log"
@@ -1675,6 +1676,11 @@ msgstr "Запуск…"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Working on another clip"
 msgstr "Занято другим клипом"
+
+#: src/ombra-ui/clips_sidebar.cpp
+#: src/ombra-ui/toast_window.cpp
+msgid "Add-on failed"
+msgstr "Ошибка дополнения"
 
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Leave this track out"
@@ -4824,10 +4830,6 @@ msgid "Add-on finished"
 msgstr "Дополнение завершило работу"
 
 #: src/ombra-ui/toast_window.cpp
-msgid "Add-on failed"
-msgstr "Ошибка дополнения"
-
-#: src/ombra-ui/toast_window.cpp
 msgid "Screenshot saved"
 msgstr "Скриншот сохранён"
 
@@ -5200,6 +5202,3 @@ msgstr "Вчера {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
-
-#~ msgid "Ready"
-#~ msgstr "Готово к запуску"

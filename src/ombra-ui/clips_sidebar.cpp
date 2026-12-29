@@ -15,6 +15,10 @@ namespace ombra_ui {
 using ombra::Tr;
 using ombra::TrF;
 
+namespace {
+constexpr TextOpts kSideWrapped{TextAlign::Leading, /*wrap=*/true, /*trim=*/false, /*vcenter=*/false};
+}  // namespace
+
 float ClipsScreen::SidebarColumn(float width, const Theme& theme, float dpi_scale) const {
     if (selected_ < 0 || full_screen_) return 0.0f;
     const Sizes& z = theme.size;
@@ -213,6 +217,14 @@ void ClipsScreen::SyncAddonRows() {
         } else {
             r.note.clear();
         }
+        r.failure.clear();
+        r.failed = -1;
+        for (const ClipAddonFailure& f : addon_failures_) {
+            if (mine || IsStarting(a.addon) || f.addon != a.addon || _wcsicmp(f.path.c_str(), path.c_str()) != 0) continue;
+            r.failure = !f.reason.empty() ? f.reason : std::wstring(Tr(L"Add-on failed")) + L"  ·  " + Tr(L"See the log");
+            for (size_t k = 0; k < r.ids.size(); ++k)
+                if (r.ids[k] == f.action) r.failed = static_cast<int>(k);
+        }
         const bool can = CanStart(a), blocked = !AddonWhy(a.state).empty();
         for (size_t k = 0; k < r.buttons.size(); ++k) {
             r.buttons[k]->label = a.actions[k].second;
@@ -338,6 +350,15 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
                     row->setting.bounds = D2D1::RectF(end - link.width, std::round(mid - link.height * 0.5f), end, std::round(mid + link.height * 0.5f));
                 }
                 y = row->head.bottom;
+                // Under the button that was pressed, where its progress was; under the name without one.
+                const auto failure = [&] {
+                    const float h = std::ceil(t.MeasureText(t.Font(TypeRole::Caption, kSideWrapped), row->failure, w).height);
+                    y += xs;
+                    side_texts_.push_back({row->failure, D2D1::RectF(l, y, r, y + h), TypeRole::Caption, SideText::Tone::Danger, true});
+                    y += h;
+                };
+                const bool placed = row->failed >= 0 && row->buttons[static_cast<size_t>(row->failed)]->visible;
+                if (!row->failure.empty() && !placed) failure();
                 for (size_t k = 0; k < row->buttons.size(); ++k) {
                     ButtonControl& b = *row->buttons[k];
                     if (!b.visible && static_cast<int>(k) != row->running) continue;  // one that can't run has none
@@ -347,6 +368,10 @@ void ClipsScreen::LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ct
                     b.tooltip = fits ? std::wstring() : b.label;
                     if (static_cast<int>(k) == row->running) row->cancel.bounds = D2D1::RectF(r - ch, y, r, y + ch);
                     y += ch;
+                    if (!row->failure.empty() && placed && static_cast<int>(k) == row->failed) {
+                        failure();
+                        if (k + 1 < row->buttons.size()) y += xs;  // nearer its own button than the next
+                    }
                 }
                 y += md;
             }
@@ -448,7 +473,9 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
     dc->PushAxisAlignedClip(addon_view_, D2D1_ANTIALIAS_MODE_ALIASED);
     const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
     for (const SideText& t : side_texts_)
-        p.Text(t.text, t.role, t.r, t.tone == SideText::Tone::Plain ? c.text : t.tone == SideText::Tone::Warning ? c.warning : c.text3, line);
+        p.Text(t.text, t.role, t.r,
+               t.tone == SideText::Tone::Plain ? c.text : t.tone == SideText::Tone::Warning ? c.warning : t.tone == SideText::Tone::Danger ? c.danger : c.text3,
+               t.wrap ? kSideWrapped : line);
     for (float y : side_lines_) p.Line(side_foot_.left, y, side_foot_.right, y, c.line, 1.0f);
     for (size_t i = 0; i < audio_rows_.size() && i < edit_.tracks.size(); ++i) {
         AudioRow& a = *audio_rows_[i];
