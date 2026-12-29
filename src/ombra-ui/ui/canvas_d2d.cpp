@@ -10,6 +10,7 @@
 #include <shlwapi.h>  // SHCreateMemStream -- wraps an embedded icon SVG's XML bytes as an IStream
 #include <cmath>
 #include <cwchar>
+#include <utility>
 
 namespace ombra_ui {
 
@@ -29,6 +30,15 @@ Canvas::Scope::Scope(Canvas& canvas, const Rect& r, Edge edge)
     canvas.dc_->PushAxisAlignedClip(r, edge == Edge::Hard ? D2D1_ANTIALIAS_MODE_ALIASED : D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 }
 
+Canvas::Scope::Scope(Canvas& canvas, const Rect& r, float radius)
+    : canvas_(canvas), kind_(Kind::RoundClip), clip_(r), probe_first_(g_draw_probe ? g_draw_probe->texts.size() : 0) {
+    ComPtr<ID2D1Factory> factory;
+    canvas.dc_->GetFactory(&factory);
+    ComPtr<ID2D1RoundedRectangleGeometry> shape;
+    factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(r, radius, radius), &shape);
+    canvas.dc_->PushLayer(D2D1::LayerParameters1(r, shape.Get()), nullptr);
+}
+
 Canvas::Scope::Scope(Canvas& canvas, IDWriteRenderingParams* text)
     : canvas_(canvas), kind_(Kind::Text), text_(canvas.text_) {
     canvas.SetText(text);
@@ -38,7 +48,9 @@ Canvas::Scope::~Scope() {
     switch (kind_) {
         case Kind::Offset: canvas_.Move(at_); break;
         case Kind::Clip:
-            canvas_.dc_->PopAxisAlignedClip();
+        case Kind::RoundClip:
+            if (kind_ == Kind::Clip) canvas_.dc_->PopAxisAlignedClip();
+            else canvas_.dc_->PopLayer();
             if (g_draw_probe) g_draw_probe->ClipSince(probe_first_, canvas_.at_, clip_);
             break;
         case Kind::Text:   canvas_.SetText(text_.Get()); break;
@@ -48,6 +60,8 @@ Canvas::Scope::~Scope() {
 Canvas::Scope Canvas::Offset(float dx, float dy) { return Scope(*this, D2D1::Point2F(at_.x + dx, at_.y + dy)); }
 
 Canvas::Scope Canvas::Clip(const Rect& r, Edge edge) { return Scope(*this, r, edge); }
+
+Canvas::Scope Canvas::ClipRound(const Rect& r, float radius) { return Scope(*this, r, radius); }
 
 Canvas::Scope Canvas::TextSettings(IDWriteRenderingParams* text) { return Scope(*this, text); }
 
@@ -84,6 +98,39 @@ void Canvas::StrokeEllipse(Point centre, float r, const Color& c, float w) {
 }
 
 void Canvas::Line(Point a, Point b, const Color& c, float w) { dc_->DrawLine(a, b, Brush(dc_, c).Get(), w); }
+
+std::shared_ptr<Image> Image::FromPixels(uint32_t w, uint32_t h, std::vector<uint8_t> bgra, bool opaque, bool keep) {
+    if (!w || !h || bgra.size() < size_t{w} * h * 4) return nullptr;
+    std::shared_ptr<Image> image(new Image);
+    image->w_ = w;
+    image->h_ = h;
+    image->opaque_ = opaque;
+    image->keep_ = keep;
+    image->bgra_ = std::move(bgra);
+    return image;
+}
+
+ID2D1Bitmap1* Image::On(ID2D1DeviceContext* dc) {
+    ComPtr<ID2D1Device> device;
+    dc->GetDevice(&device);
+    if (bitmap_ && device_ == device) return bitmap_.Get();
+    bitmap_.Reset();
+    if (bgra_.empty()) return nullptr;
+    const auto props = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_NONE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, opaque_ ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED));
+    if (FAILED(dc->CreateBitmap(D2D1::SizeU(w_, h_), bgra_.data(), w_ * 4, &props, &bitmap_))) return nullptr;
+    device_ = device;
+    if (!keep_) std::vector<uint8_t>().swap(bgra_);
+    return bitmap_.Get();
+}
+
+bool Canvas::Draw(Image& image, const Rect& r) {
+    ID2D1Bitmap1* const bitmap = image.On(dc_);
+    if (!bitmap) return false;
+    dc_->DrawBitmap(bitmap, r, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
+    return true;
+}
 
 void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, const Color& c) {
     IDWriteTextFormat* const format = FormatOf(font);

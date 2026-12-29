@@ -10,7 +10,10 @@
 #include <d2d1_1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
+#include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace ombra_ui {
 
@@ -22,8 +25,31 @@ class TextFont;  // a family, size and layout options, from Theme::Font
 using Rect  = D2D1_RECT_F;
 using Point = D2D1_POINT_2F;
 using Color = D2D1_COLOR_F;
+using Size  = D2D1_SIZE_F;
 
 enum class Edge { Hard, Smooth };  // a clip's edge between two pixels: on a whole one, or blended
+
+// A picture: pixels, put on the graphics device at its first draw and again if the device changes.
+class Image {
+public:
+    // Rows from the top, BGRA with premultiplied alpha; `opaque`: the alpha means nothing. Null if
+    // `bgra` is too short. Without `keep` the pixels are freed once they are on the device: only for
+    // a picture its owner can load again, since another device can't draw it.
+    static std::shared_ptr<Image> FromPixels(uint32_t w, uint32_t h, std::vector<uint8_t> bgra, bool opaque, bool keep);
+
+    Size size() const { return {static_cast<float>(w_), static_cast<float>(h_)}; }
+
+private:
+    friend class Canvas;
+    Image() = default;
+    ID2D1Bitmap1* On(ID2D1DeviceContext* dc);  // null: can't be drawn there
+
+    uint32_t                             w_ = 0, h_ = 0;
+    bool                                 opaque_ = false, keep_ = true;
+    std::vector<uint8_t>                 bgra_;
+    Microsoft::WRL::ComPtr<ID2D1Device>  device_;  // the one bitmap_ is on
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
+};
 
 class Canvas {
 public:
@@ -42,9 +68,10 @@ public:
 
     private:
         friend class Canvas;
-        enum class Kind { Offset, Clip, Text };
+        enum class Kind { Offset, Clip, RoundClip, Text };
         Scope(Canvas& canvas, Point to);
         Scope(Canvas& canvas, const Rect& r, Edge edge);
+        Scope(Canvas& canvas, const Rect& r, float radius);
         Scope(Canvas& canvas, IDWriteRenderingParams* text);
         Canvas&                                        canvas_;
         Kind                                           kind_;
@@ -56,6 +83,7 @@ public:
 
     Scope Offset(float dx, float dy);                // moves the origin
     Scope Clip(const Rect& r, Edge edge);            // nothing is drawn outside `r`, and g_draw_probe knows
+    Scope ClipRound(const Rect& r, float radius);    // the same with round corners, its edge blended
     Scope TextSettings(IDWriteRenderingParams* text);
 
     Point Origin() const { return at_; }             // the offsets, added up
@@ -66,6 +94,9 @@ public:
     void Stroke(const Rect& r, float radius, const Color& c, float w);
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);
+
+    // The whole picture stretched over `r`. False if it couldn't be drawn (Image::FromPixels).
+    bool Draw(Image& image, const Rect& r);
 
     // Laid out in `r` by the font's options, not cut at its edges. g_draw_probe (ui/draw_probe.h) sees
     // this text; text drawn another way needs DrawProbe::Note. Nothing for a null font.

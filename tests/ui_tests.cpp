@@ -3380,6 +3380,72 @@ TEST_CASE("canvas: text outside a clip reads as hidden") {
     CHECK(probe.texts[2].occluded);
 }
 
+TEST_CASE("canvas: a round clip cuts the corners and hides the text outside it") {
+    HeadlessDraw h(200, 60);
+    REQUIRE(h.ok);
+    struct Rounded {
+        void Draw(Canvas& canvas, const Theme& t, float) {
+            const auto moved = canvas.Offset(10, 0);
+            {
+                const auto clip = canvas.ClipRound({0, 0, 40, 40}, 12);
+                canvas.Fill({-10, 0, 100, 60}, 0, D2D1::ColorF(1, 0, 0));
+                canvas.Text(L"in", t.Font(TypeRole::Body), {5, 5, 40, 25}, D2D1::ColorF(1, 0, 0));
+                canvas.Text(L"out", t.Font(TypeRole::Body), {60, 5, 100, 25}, D2D1::ColorF(1, 0, 0));
+            }
+            canvas.Fill({80, 0, 100, 40}, 0, D2D1::ColorF(0, 0, 1));
+        }
+    } rounded;
+    DrawProbe probe(h.theme.dwrite.Get());
+    g_draw_probe = &probe;
+    h.Draw(rounded);
+    g_draw_probe = nullptr;
+    CHECK(h.Pixel(10, 0).a == 0);  // the corner
+    CHECK(h.Pixel(9, 20).a == 0);
+    Near(h.Pixel(10, 20), 1, 0, 0);
+    Near(h.Pixel(30, 20), 1, 0, 0);
+    CHECK(h.Pixel(50, 20).a == 0);
+    Near(h.Pixel(100, 20), 0, 0, 1);  // over with its scope
+    REQUIRE(probe.texts.size() == 2);
+    CHECK_FALSE(probe.texts[0].occluded);
+    CHECK(probe.texts[1].occluded);
+}
+
+TEST_CASE("canvas: a picture draws again, and on another device only if it kept its pixels") {
+    HeadlessDraw h(40, 40), other(40, 40);
+    REQUIRE(h.ok);
+    REQUIRE(other.ok);
+    struct Picture {
+        std::shared_ptr<Image> image;
+        bool                   drawn = false;
+        void Draw(Canvas& canvas, const Theme&, float) { drawn = canvas.Draw(*image, {10, 10, 30, 30}); }
+    };
+    const auto red = [](uint8_t alpha) {
+        std::vector<uint8_t> bgra;
+        for (int i = 0; i < 4; ++i) bgra.insert(bgra.end(), {0, 0, 255, alpha});
+        return bgra;
+    };
+    CHECK(Image::FromPixels(0, 0, {}, true, true) == nullptr);
+    CHECK(Image::FromPixels(2, 3, red(255), true, true) == nullptr);
+    Picture freed{Image::FromPixels(2, 2, red(0), true, false)}, kept{Image::FromPixels(2, 2, red(255), false, true)};
+    CHECK(freed.image->size().width == 2);
+    for (int i = 0; i < 2; ++i) {
+        h.Draw(freed);
+        CHECK(freed.drawn);
+        Near(h.Pixel(20, 20), 1, 0, 0);  // opaque: its alpha of 0 means nothing
+        CHECK(h.Pixel(20, 20).a == 1);
+        CHECK(h.Pixel(9, 20).a == 0);
+        CHECK(h.Pixel(30, 20).a == 0);
+    }
+    h.Draw(kept);
+    CHECK(kept.drawn);
+    other.Draw(freed);
+    CHECK_FALSE(freed.drawn);
+    CHECK(other.Pixel(20, 20).a == 0);
+    other.Draw(kept);
+    CHECK(kept.drawn);
+    Near(other.Pixel(20, 20), 1, 0, 0);
+}
+
 TEST_CASE("ui: an icon is as see-through as the colour it is drawn with") {
     HeadlessDraw d(48, 48);
     REQUIRE(d.ok);

@@ -713,7 +713,6 @@ void ClipsScreen::ReleaseDeviceResources() {
     player_failed_init_ = false;
     frame_bitmap_.Reset();
     addon_rows_.clear();  // their pictures
-    for (auto& c : clips_) c.thumb.Reset();  // bound to the D2D device; rebuilt from bytes below
     clips_.clear();
     selected_ = -1;
 }
@@ -877,9 +876,7 @@ void ClipsScreen::LoadDetails(uint64_t gen, std::vector<std::wstring> paths) {
                             c.keyframes_s = std::move(d.info.keyframes_s);
                             c.markers = MarkersOf(d.info);
                         }
-                        c.thumb_bgra = std::move(d.bgra);
-                        c.thumb_w = d.w;
-                        c.thumb_h = d.h;
+                        if (auto thumb = Image::FromPixels(d.w, d.h, std::move(d.bgra), true, false)) c.thumb = std::move(thumb);
                     }
                 }
                 UpdatePlace();  // Longest sorts by the lengths that just came
@@ -891,7 +888,7 @@ void ClipsScreen::LoadDetails(uint64_t gen, std::vector<std::wstring> paths) {
             Detail d;
             d.path = p;
             d.info_ok = ombra::ReadClipInfo(p, d.info);
-            ShellThumbnail(p, thumb_w, thumb_h, d.bgra, d.w, d.h);
+            if (!ShellThumbnail(p, thumb_w, thumb_h, d.bgra, d.w, d.h)) d.bgra.clear();
             batch->push_back(std::move(d));
             if (batch->size() >= 6) flush();
         }
@@ -1528,7 +1525,7 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
                 } else {
                     c.markers.clear();  // the old ones point into footage the file no longer has
                 }
-                c.thumb.Reset();
+                c.thumb.reset();
                 LoadDetails(generation_, {d.src});
                 if (on_src) OpenClip(selected_);
                 else if (selected_ >= 0) UpdatePlace();  // the grid can be sorted by size or length
@@ -2378,7 +2375,6 @@ std::wstring ClipsScreen::Readout() const {
 }
 
 void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (full_screen_ && selected_ >= 0) {
         DrawFullScreen(canvas, theme);
         return;
@@ -2430,70 +2426,58 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
         // Tiles as the Capture page's: raised, a hairline edge, the hover layer; the picture inset.
         const float tpad = z.space_sm() * s;
         for (const auto& b : run_cancel_btns_) b->visible = false;  // DrawRun shows those it places
-        dc->PushAxisAlignedClip(grid_rect_, D2D1_ANTIALIAS_MODE_ALIASED);
-        for (size_t i = 0; i < vis.size() && i < tile_rects_.size(); ++i) {
-            D2D1_RECT_F r = tile_rects_[i];
-            r.top -= scroll_y_;
-            r.bottom -= scroll_y_;
-            if (r.bottom < grid_rect_.top || r.top > grid_rect_.bottom) continue;
-            ClipEntry& clip = clips_[vis[i]];
-            const float rad = z.radius_card() * s;
-            p.Fill(r, rad, c.raised);
-            if (static_cast<int>(i) == hover_tile_) p.Fill(r, rad, c.HoverLayer());
-            p.Stroke(r, rad, c.line_strong);
+        {
+            const auto clipped = canvas.Clip(grid_rect_, Edge::Hard);
+            for (size_t i = 0; i < vis.size() && i < tile_rects_.size(); ++i) {
+                Rect r = tile_rects_[i];
+                r.top -= scroll_y_;
+                r.bottom -= scroll_y_;
+                if (r.bottom < grid_rect_.top || r.top > grid_rect_.bottom) continue;
+                ClipEntry& clip = clips_[vis[i]];
+                const float rad = z.radius_card() * s;
+                p.Fill(r, rad, c.raised);
+                if (static_cast<int>(i) == hover_tile_) p.Fill(r, rad, c.HoverLayer());
+                p.Stroke(r, rad, c.line_strong);
 
-            const D2D1_RECT_F thumb = D2D1::RectF(r.left + tpad, r.top + tpad, r.right - tpad,
-                                                  r.top + tpad + (r.right - r.left - 2.0f * tpad) * 9.0f / 16.0f);
-            const float ir = z.radius_control() * s;
-            p.Fill(thumb, ir, c.panel);
-            if (!clip.thumb && !clip.thumb_bgra.empty()) {
-                const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-                    D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-                dc->CreateBitmap(D2D1::SizeU(clip.thumb_w, clip.thumb_h), clip.thumb_bgra.data(), clip.thumb_w * 4, &props, &clip.thumb);
-                clip.thumb_bgra.clear();
-                clip.thumb_bgra.shrink_to_fit();
+                const Rect thumb = D2D1::RectF(r.left + tpad, r.top + tpad, r.right - tpad,
+                                               r.top + tpad + (r.right - r.left - 2.0f * tpad) * 9.0f / 16.0f);
+                const float ir = z.radius_control() * s;
+                p.Fill(thumb, ir, c.panel);
+                bool drawn = false;
+                if (clip.thumb) {
+                    // Cover the 16:9 box (crop, never letterbox): a thumbnail of another shape still fills it.
+                    const Size bs = clip.thumb->size();
+                    const float bw = thumb.right - thumb.left, bh = thumb.bottom - thumb.top;
+                    const float k = (std::max)(bw / bs.width, bh / bs.height);
+                    const float dw = bs.width * k, dh = bs.height * k;
+                    const auto rounded = canvas.ClipRound(thumb, ir);
+                    drawn = canvas.Draw(*clip.thumb, {thumb.left + (bw - dw) * 0.5f, thumb.top + (bh - dh) * 0.5f,
+                                                      thumb.left + (bw + dw) * 0.5f, thumb.top + (bh + dh) * 0.5f});
+                }
+                if (!drawn && !RunOn(clip.path)) {  // a run's text takes the middle
+                    DrawIcon(canvas, theme, IconType::Film, (thumb.left + thumb.right) * 0.5f, paint::Cy(thumb), z.space_xl() * s, p.A(c.text3));
+                }
+                if (const ClipAddonRun* run = RunOn(clip.path)) {
+                    DrawRun(canvas, theme, thumb, *run, static_cast<size_t>(run - runs_.data()));
+                } else if (clip.duration_s > 0.0) {
+                    // Over the picture in either theme: a dark scrim with white text, not a theme colour.
+                    const std::wstring d = FormatClipLength(clip.duration_s);
+                    const float bw = p.TextW(d, TypeRole::Caption) + 2.0f * z.space_xs() * s;
+                    const float bh = LineHeight(TypeRole::Caption) * s + z.space_xxs() * s;
+                    const float m = z.space_xs() * s;
+                    const Rect badge = D2D1::RectF(thumb.right - m - bw, thumb.bottom - m - bh, thumb.right - m, thumb.bottom - m);
+                    p.Fill(badge, z.radius_inner() * s, D2D1::ColorF(0, 0, 0, 0.72f));
+                    p.Text(d, TypeRole::Caption, badge, D2D1::ColorF(1, 1, 1, 1), {TextAlign::Center});
+                }
+                const float tx = r.left + tpad, my = thumb.bottom + z.space_sm() * s;
+                const float lb = LineHeight(TypeRole::Label) * s;
+                p.Text(TitleOf(clip), TypeRole::Label, D2D1::RectF(tx, my, r.right - tpad, my + lb), c.text, {TextAlign::Leading, false, true});
+                const std::wstring edited = clip.edited ? std::wstring(Tr(L"Unsaved edits")) + L"  ·  " : std::wstring();
+                p.Text(edited + CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
+                       D2D1::RectF(tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s), c.text3,
+                       {TextAlign::Leading, false, true});
             }
-            if (clip.thumb) {
-                // Cover the 16:9 box (crop, never letterbox): a thumbnail of another shape still fills it.
-                const D2D1_SIZE_F bs = clip.thumb->GetSize();
-                const float bw = thumb.right - thumb.left, bh = thumb.bottom - thumb.top;
-                const float k = (std::max)(bw / bs.width, bh / bs.height);
-                const float dw = bs.width * k, dh = bs.height * k;
-                const D2D1_RECT_F dst = D2D1::RectF(thumb.left + (bw - dw) * 0.5f, thumb.top + (bh - dh) * 0.5f,
-                                                    thumb.left + (bw + dw) * 0.5f, thumb.top + (bh + dh) * 0.5f);
-                ComPtr<ID2D1RoundedRectangleGeometry> clip_geo;
-                ComPtr<ID2D1Factory> factory;
-                dc->GetFactory(&factory);
-                factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(thumb, ir, ir), &clip_geo);
-                ComPtr<ID2D1Layer> layer;
-                dc->CreateLayer(&layer);
-                dc->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip_geo.Get()), layer.Get());
-                dc->DrawBitmap(clip.thumb.Get(), dst, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
-                dc->PopLayer();
-            } else if (!RunOn(clip.path)) {  // a run's text takes the middle
-                DrawIcon(canvas, theme, IconType::Film, (thumb.left + thumb.right) * 0.5f, paint::Cy(thumb), z.space_xl() * s, p.A(c.text3));
-            }
-            if (const ClipAddonRun* run = RunOn(clip.path)) {
-                DrawRun(canvas, theme, thumb, *run, static_cast<size_t>(run - runs_.data()));
-            } else if (clip.duration_s > 0.0) {
-                // Over the picture in either theme: a dark scrim with white text, not a theme colour.
-                const std::wstring d = FormatClipLength(clip.duration_s);
-                const float bw = p.TextW(d, TypeRole::Caption) + 2.0f * z.space_xs() * s;
-                const float bh = LineHeight(TypeRole::Caption) * s + z.space_xxs() * s;
-                const float m = z.space_xs() * s;
-                const D2D1_RECT_F badge = D2D1::RectF(thumb.right - m - bw, thumb.bottom - m - bh, thumb.right - m, thumb.bottom - m);
-                p.Fill(badge, z.radius_inner() * s, D2D1::ColorF(0, 0, 0, 0.72f));
-                p.Text(d, TypeRole::Caption, badge, D2D1::ColorF(1, 1, 1, 1), {TextAlign::Center});
-            }
-            const float tx = r.left + tpad, my = thumb.bottom + z.space_sm() * s;
-            const float lb = LineHeight(TypeRole::Label) * s;
-            p.Text(TitleOf(clip), TypeRole::Label, D2D1::RectF(tx, my, r.right - tpad, my + lb), c.text, {TextAlign::Leading, false, true});
-            const std::wstring edited = clip.edited ? std::wstring(Tr(L"Unsaved edits")) + L"  ·  " : std::wstring();
-            p.Text(edited + CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
-                   D2D1::RectF(tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s), c.text3,
-                   {TextAlign::Leading, false, true});
         }
-        dc->PopAxisAlignedClip();
 
         // Scrollbar when the grid overflows, centred in the card padding beside it; that strip
         // takes presses.

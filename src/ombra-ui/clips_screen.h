@@ -86,9 +86,7 @@ struct ClipEntry {
     double       duration_s = 0.0;
     std::vector<double> keyframes_s;
     std::vector<ombra::FileMarker> markers;  // at_s in presentation time, as keyframes_s (MarkersOf)
-    std::vector<uint8_t> thumb_bgra;  // decoded off the UI thread; becomes `thumb` in Draw
-    UINT         thumb_w = 0, thumb_h = 0;
-    ComPtr<ID2D1Bitmap1> thumb;
+    std::shared_ptr<Image> thumb;  // null: none yet, or none to be had
 };
 
 // An add-on running a clip action (the engine's addon_runs), as its clip's tile shows it.
