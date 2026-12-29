@@ -15,7 +15,6 @@
 #include "ombra/json.h"
 #include "ombra/setup_plan.h"
 
-#include <d2d1_1.h>
 #include <array>
 
 #include <functional>
@@ -137,9 +136,8 @@ private:
     ScreenHost* host_ = nullptr;
     D2D1_RECT_F bounds_{};
     float s_ = 1.0f;
-    Canvas* canvas_ = nullptr;          // only during Draw
-    ID2D1DeviceContext* dc_ = nullptr;  // canvas_'s own
-    const Theme* theme_ = nullptr;      // only during Draw
+    Canvas* canvas_ = nullptr;      // only during Draw
+    const Theme* theme_ = nullptr;  // only during Draw
     int step_ = 0;
     int open_row_ = -1;
 

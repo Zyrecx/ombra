@@ -441,9 +441,7 @@ void SetupScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
 }
 
 void SetupScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
-    ID2D1DeviceContext* const dc = canvas.native();
     canvas_ = &canvas;
-    dc_ = dc;
     theme_ = &theme;
     s_ = dpi_scale;
     live_.clear();
@@ -456,7 +454,6 @@ void SetupScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     else if (step_ == 1) DrawClips();
     else if (step_ == 2) DrawAppearance();
     else DrawSharing();
-    dc_ = nullptr;
     canvas_ = nullptr;
 }
 
@@ -940,46 +937,46 @@ void SetupScreen::DrawNotifyPicture(float x, float y, float w, float h) {
     // As in Settings: an attached card is the panel's colour, so the screen behind it is another
     // one, and the screen's round corners cut what sits in them.
     p.Fill(screen, r, attached ? c.raised : c.panel);
-    ComPtr<ID2D1RoundedRectangleGeometry> clip;
-    if (attached) {
-        ComPtr<ID2D1Factory> factory;
-        dc_->GetFactory(&factory);
-        factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(screen, r, r), &clip);
-    }
-    if (clip) dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), clip.Get()), nullptr);
     static const char* const kPlaces[] = {"top_left", "top_center", "top_right", "bottom_left", "bottom_center", "bottom_right"};
     const auto slots = NotifySlots(w, h, attached);
-    for (int i = 0; i < 6; ++i) {
-        const auto& slot = slots[i];
-        const float bx = x + slot.left, by = y + slot.top, bw = slot.right - slot.left, bh = slot.bottom - slot.top;
-        const auto box = R(bx, by, bw, bh);
-        const bool chosen = plan_.toast_position == kPlaces[i];
-        // The whole sixth is the click target, not just the slot.
-        const auto cell = R(x + w * (i % 3) / 3, i < 3 ? y : y + h * 0.5f, w / 3, h * 0.5f);
-        zones_.push_back({cell, [this, key = std::string(kPlaces[i])] { plan_.toast_position = key; }});
-        const float a = plan_.toasts ? 1.0f : 0.4f;
-        const float fill = chosen ? a : a * (Hovering(cell) ? 0.75f : 0.45f);
-        if (attached) {
-            p.canvas->FillPath(AttachedToastPath(ParseToastSpot(kPlaces[i]), box, edge_r), p.A(paint::Faded(c.panel, fill)));
-        } else if (chosen) {
-            p.Fill(box, r, paint::Faded(c.raised, a));
-            p.Stroke(box, r, paint::Faded(c.line_strong, a));
-        } else {
-            if (Hovering(cell)) p.Fill(box, r, c.HoverLayer(1.0f));
-            p.Stroke(box, r, paint::Faded(c.line_strong, a));
+    const auto draw_places = [&] {
+        for (int i = 0; i < 6; ++i) {
+            const auto& slot = slots[i];
+            const float bx = x + slot.left, by = y + slot.top, bw = slot.right - slot.left, bh = slot.bottom - slot.top;
+            const auto box = R(bx, by, bw, bh);
+            const bool chosen = plan_.toast_position == kPlaces[i];
+            // The whole sixth is the click target, not just the slot.
+            const auto cell = R(x + w * (i % 3) / 3, i < 3 ? y : y + h * 0.5f, w / 3, h * 0.5f);
+            zones_.push_back({cell, [this, key = std::string(kPlaces[i])] { plan_.toast_position = key; }});
+            const float a = plan_.toasts ? 1.0f : 0.4f;
+            const float fill = chosen ? a : a * (Hovering(cell) ? 0.75f : 0.45f);
+            if (attached) {
+                p.canvas->FillPath(AttachedToastPath(ParseToastSpot(kPlaces[i]), box, edge_r), p.A(paint::Faded(c.panel, fill)));
+            } else if (chosen) {
+                p.Fill(box, r, paint::Faded(c.raised, a));
+                p.Stroke(box, r, paint::Faded(c.line_strong, a));
+            } else {
+                if (Hovering(cell)) p.Fill(box, r, c.HoverLayer(1.0f));
+                p.Stroke(box, r, paint::Faded(c.line_strong, a));
+            }
+            if (!chosen) continue;
+            const std::wstring saved = Tr(L"Clip saved");
+            if (p.TextW(saved, TypeRole::Caption) > (bw - 42) * s_) {  // no room beside the check mark: the words alone
+                p.Text(saved, TypeRole::Caption, R(bx + 6, by, bw - 12, bh), paint::Faded(c.text, a), TextOpts{TextAlign::Center, false, true});
+                continue;
+            }
+            const auto mid = R(bx + 20, by + bh * 0.5f, 0, 0);
+            p.Circle(mid.left, mid.top, 10 * s_, paint::Faded(c.accent_soft, a));
+            p.Check(mid.left, mid.top, paint::Faded(c.accent_text, a));
+            p.Text(saved, TypeRole::Caption, R(bx + 36, by, bw - 42, bh), paint::Faded(c.text, a), TextOpts{TextAlign::Leading, false, true});
         }
-        if (!chosen) continue;
-        const std::wstring saved = Tr(L"Clip saved");
-        if (p.TextW(saved, TypeRole::Caption) > (bw - 42) * s_) {  // no room beside the check mark: the words alone
-            p.Text(saved, TypeRole::Caption, R(bx + 6, by, bw - 12, bh), paint::Faded(c.text, a), TextOpts{TextAlign::Center, false, true});
-            continue;
-        }
-        const auto mid = R(bx + 20, by + bh * 0.5f, 0, 0);
-        p.Circle(mid.left, mid.top, 10 * s_, paint::Faded(c.accent_soft, a));
-        p.Check(mid.left, mid.top, paint::Faded(c.accent_text, a));
-        p.Text(saved, TypeRole::Caption, R(bx + 36, by, bw - 42, bh), paint::Faded(c.text, a), TextOpts{TextAlign::Leading, false, true});
+    };
+    if (attached) {
+        const auto clip = canvas_->ClipRound(screen, r);
+        draw_places();
+    } else {
+        draw_places();
     }
-    if (clip) dc_->PopLayer();
     p.Stroke(screen, r, c.line_strong);
 }
 
@@ -1164,12 +1161,12 @@ void SetupScreen::DrawThemeTile(float x, float y, float w, float h, ThemeMode mo
     };
     if (split) {
         const float mid = ax + aw * 0.5f;
-        dc_->PushAxisAlignedClip(R(ax, ay, mid - ax, ah), D2D1_ANTIALIAS_MODE_ALIASED);
-        art(ThemeMode::Dark);
-        dc_->PopAxisAlignedClip();
-        dc_->PushAxisAlignedClip(R(mid, ay, ax + aw - mid, ah), D2D1_ANTIALIAS_MODE_ALIASED);
+        {
+            const auto left = canvas_->Clip(R(ax, ay, mid - ax, ah), Edge::Hard);
+            art(ThemeMode::Dark);
+        }
+        const auto right = canvas_->Clip(R(mid, ay, ax + aw - mid, ah), Edge::Hard);
         art(ThemeMode::Light);
-        dc_->PopAxisAlignedClip();
     } else {
         art(mode);
     }
