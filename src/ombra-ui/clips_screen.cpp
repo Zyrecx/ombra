@@ -2198,7 +2198,7 @@ void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
     split_btn_.label.clear();
     // Its name goes first where even a row of their own is too narrow.
     const Theme& th = *ctx.theme;
-    const float named_w = (z.icon() + z.space_xs() + 2.0f * z.space_sm()) * s + th.MeasureText(th.Font(TypeRole::Body), Tr(L"Split")).width * s;
+    const float named_w = (z.icon() + z.space_xs() + 2.0f * z.space_sm()) * s + th.MeasureText(th.Font(TypeRole::Body), Tr(L"Split")).width;
     if (left_w + md + tools_w - tool_w + named_w + sm + reset_w <= W) {
         split_btn_.label = Tr(L"Split");
         split_w = named_w;
