@@ -10,9 +10,6 @@
 #define OMBRA_RC_FONT_GEIST_SEMIBOLD  204
 
 #ifndef RC_INVOKED
-#include <dwrite_3.h>
-#include <wrl/client.h>
-
 #include <string>
 
 namespace ombra_ui {
@@ -20,11 +17,6 @@ namespace ombra_ui {
 enum class UiFont { Inter, System, Geist };
 
 UiFont UiFontFromKey(const std::string& key);
-
-// The collection holding an embedded font (Inter, Geist), built once per factory from this
-// module's resources; null for System, or when the resources are missing (then DirectWrite falls
-// back to a system font, which tests would notice).
-IDWriteFontCollection* EmbeddedFontCollection(IDWriteFactory* factory, UiFont font);
 
 }  // namespace ombra_ui
 #endif

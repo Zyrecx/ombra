@@ -261,7 +261,7 @@ public:
         // WARP: small, mostly still pictures take it a sixth of the memory a graphics driver brings, and
         // less CPU; the game keeps its GPU.
         if (!gfx_.Init(/*warp=*/true, nullptr)) return false;
-        if (!theme_.InitFonts(gfx_.dwrite.Get())) return false;
+        if (!theme_.InitFonts()) return false;
         FollowSettings();
         return true;
     }
@@ -682,7 +682,7 @@ private:
             gfx_.dc->SetTarget(l.surface.bitmap.Get());
             gfx_.dc->BeginDraw();
             gfx_.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-            Canvas canvas(gfx_.dc.Get(), side.theme.TextRendering());
+            Canvas canvas(gfx_.dc.Get());
             side.board.Draw(canvas, side.theme, side.where->scale, w);
             HRESULT hr = gfx_.dc->EndDraw();
             if (SUCCEEDED(hr)) hr = l.surface.swapchain->Present(0, 0);

@@ -17,9 +17,9 @@ namespace ombra_ui {
 
 using Microsoft::WRL::ComPtr;
 
-Canvas::Canvas(ID2D1DeviceContext* dc, IDWriteRenderingParams* text) : dc_(dc) {
+Canvas::Canvas(ID2D1DeviceContext* dc) : dc_(dc) {
     Move({0, 0});
-    SetText(text);
+    dc_->SetTextRenderingParams(nullptr);
 }
 
 Canvas::Scope::Scope(Canvas& canvas, Point to) : canvas_(canvas), kind_(Kind::Offset), at_(canvas.at_) {
@@ -52,11 +52,6 @@ Canvas::Scope::Scope(Canvas& canvas, float opacity) : canvas_(canvas), kind_(Kin
                                                  D2D1::IdentityMatrix(), opacity), nullptr);
 }
 
-Canvas::Scope::Scope(Canvas& canvas, IDWriteRenderingParams* text)
-    : canvas_(canvas), kind_(Kind::Text), text_(canvas.text_) {
-    canvas.SetText(text);
-}
-
 Canvas::Scope::~Scope() {
     switch (kind_) {
         case Kind::Offset: canvas_.Move(at_); break;
@@ -67,7 +62,6 @@ Canvas::Scope::~Scope() {
             if (g_draw_probe) g_draw_probe->ClipSince(probe_first_, canvas_.at_, clip_);
             break;
         case Kind::Fade:   canvas_.dc_->PopLayer(); break;
-        case Kind::Text:   canvas_.SetText(text_.Get()); break;
     }
 }
 
@@ -81,14 +75,13 @@ Canvas::Scope Canvas::ClipPath(const Path& path, const Rect& bounds) { return Sc
 
 Canvas::Scope Canvas::Fade(float opacity) { return Scope(*this, opacity); }
 
-Canvas::Scope Canvas::TextSettings(IDWriteRenderingParams* text) { return Scope(*this, text); }
-
 void Canvas::Move(Point at) {
     at_ = at;
     dc_->SetTransform(D2D1::Matrix3x2F::Translation(at.x, at.y));
 }
 
 void Canvas::SetText(IDWriteRenderingParams* text) {
+    if (text_.Get() == text) return;
     text_ = text;
     dc_->SetTextRenderingParams(text);
 }
@@ -283,27 +276,14 @@ bool Canvas::Draw(Image& image, const Rect& r, float radius, float opacity, Scal
 }
 
 void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, const Color& c) {
-    IDWriteTextFormat* const format = FormatOf(font);
-    if (!format) return;
-    const UINT32 n = static_cast<UINT32>(s.size());
-    if (g_draw_probe) g_draw_probe->Record(at_, s, format, r);
-    dc_->DrawTextW(s.c_str(), n, format, r, Brush(dc_, c).Get());
-}
-
-TextLayout::TextLayout(std::unique_ptr<Native> n) : n_(std::move(n)) {}
-TextLayout::~TextLayout() = default;
-
-void TextLayout::SetWidth(float w) { n_->layout->SetMaxWidth(w); }
-
-void TextLayout::SetHeight(float h) { n_->layout->SetMaxHeight(h); }
-
-TextMetrics TextLayout::Measure() const {
-    DWRITE_TEXT_METRICS m{};
-    n_->layout->GetMetrics(&m);
-    return {m.width, m.widthIncludingTrailingWhitespace, m.height};
+    if (!font) return;
+    if (g_draw_probe) g_draw_probe->Record(at_, s, *font, r);
+    SetText(font->rendering.Get());
+    dc_->DrawTextW(s.c_str(), static_cast<UINT32>(s.size()), font->format.Get(), r, Brush(dc_, c).Get());
 }
 
 void Canvas::Text(const TextLayout& text, Point at, const Color& c, bool cut) {
+    SetText(text.n_->rendering.Get());
     dc_->DrawTextLayout(at, text.n_->layout.Get(), Brush(dc_, c).Get(),
                         cut ? D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP : D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }

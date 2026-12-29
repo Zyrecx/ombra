@@ -85,10 +85,6 @@ bool PopupGraphics::Init(bool warp, HMONITOR mon) {
     hr = d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &dc);
     if (FAILED(hr)) return false;
 
-    hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                             reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()));
-    if (FAILED(hr)) return false;
-
     hr = DCompositionCreateDevice(dxgi.Get(), __uuidof(IDCompositionDevice),
                                   reinterpret_cast<void**>(dcomp.GetAddressOf()));
     if (FAILED(hr)) return false;

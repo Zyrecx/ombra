@@ -2,43 +2,21 @@
 
 #include "ombra/config.h"
 #include "ombra/json.h"
+#include "ombra/log.h"
 #include "ombra/util.h"
-#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/color.h"
 
 #include <windows.h>
 
 namespace ombra_ui {
 
-namespace {
-
-ComPtr<IDWriteTextFormat> MakeFormat(IDWriteFactory* f, const wchar_t* family, IDWriteFontCollection* collection,
-                                     DWRITE_FONT_WEIGHT weight, float size, DWRITE_TEXT_ALIGNMENT h,
-                                     DWRITE_PARAGRAPH_ALIGNMENT v) {
-    ComPtr<IDWriteTextFormat> fmt;
-    HRESULT hr = f->CreateTextFormat(family, collection, weight, DWRITE_FONT_STYLE_NORMAL,
-                                     DWRITE_FONT_STRETCH_NORMAL, size, L"en-US", &fmt);
-    if (FAILED(hr) || !fmt) return nullptr;
-    fmt->SetTextAlignment(h);
-    fmt->SetParagraphAlignment(v);
-    return fmt;
-}
-
-std::shared_ptr<const TextFont> FontOf(ComPtr<IDWriteTextFormat> format) {
-    auto font = std::make_shared<TextFont>();
-    font->format = std::move(format);
-    return font;
-}
-
-}  // namespace
-
-bool Theme::InitFonts(IDWriteFactory* f) {
-    if (!f) return false;
-    dwrite = f;
+bool Theme::InitFonts() {
+    fonts_ = FontSource::Open();
     icons.Reset();  // hosts call this right after making their device, and icons belong to the old one
     DropFonts();
-    no_grid_fit_.Reset();
-    return Font(TypeRole::Body) != nullptr;
+    if (Font(TypeRole::Body)) return true;
+    ombra::Log::Error("fonts: the text font could not be made");
+    return false;
 }
 
 void Theme::DropFonts() {
@@ -58,92 +36,53 @@ void Theme::SetUiFont(UiFont f) {
     DropFonts();
 }
 
-IDWriteRenderingParams* Theme::TextRendering() const {
-    return ui_font == UiFont::System ? nullptr : NoGridFit();
-}
-
 const TextFont* Theme::WordmarkFont() const {
-    if (!dwrite) return nullptr;
+    if (!fonts_) return nullptr;
     if (!wordmark_font_) {
-        IDWriteFontCollection* inter = EmbeddedFontCollection(dwrite.Get(), UiFont::Inter);
         const TypeSpec s = SpecFor(TypeRole::Display);
-        ComPtr<IDWriteTextFormat> format = MakeFormat(dwrite.Get(), inter ? L"Inter" : L"Segoe UI", inter, s.weight, s.size * font_scale,
-                                                      DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-        if (!format) return nullptr;
-        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        wordmark_font_ = FontOf(std::move(format));
+        wordmark_font_ = fonts_->Make({.embedded = UiFont::Inter, .weight = s.weight, .size = s.size * font_scale, .grid_fit = false});
     }
     return wordmark_font_.get();
 }
 
-IDWriteRenderingParams* Theme::NoGridFit() const {
-    if (!dwrite) return nullptr;
-    if (!no_grid_fit_) {
-        ComPtr<IDWriteFactory3> f3;
-        ComPtr<IDWriteRenderingParams> def;
-        if (FAILED(dwrite.As(&f3)) || FAILED(f3->CreateRenderingParams(&def))) return nullptr;
-        ComPtr<IDWriteRenderingParams3> p;
-        if (FAILED(f3->CreateCustomRenderingParams(def->GetGamma(), def->GetEnhancedContrast(),
-                                                   def->GetEnhancedContrast(), def->GetClearTypeLevel(),
-                                                   def->GetPixelGeometry(), DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC,
-                                                   DWRITE_GRID_FIT_MODE_DISABLED, &p)))
-            return nullptr;
-        no_grid_fit_ = p;
-    }
-    return no_grid_fit_.Get();
-}
-
 TypeSpec SpecFor(TypeRole role) {
     switch (role) {
-        case TypeRole::Display: return {20, DWRITE_FONT_WEIGHT_SEMI_BOLD, false};
-        case TypeRole::Title:   return {16, DWRITE_FONT_WEIGHT_SEMI_BOLD, false};
-        case TypeRole::Label:   return {13, DWRITE_FONT_WEIGHT_SEMI_BOLD, false};
-        case TypeRole::Body:    return {13, DWRITE_FONT_WEIGHT_REGULAR, false};
-        case TypeRole::Caption: return {11, DWRITE_FONT_WEIGHT_REGULAR, false};
-        case TypeRole::Mono:    return {13, DWRITE_FONT_WEIGHT_REGULAR, true};
+        case TypeRole::Display: return {20, 600, false};
+        case TypeRole::Title:   return {16, 600, false};
+        case TypeRole::Label:   return {13, 600, false};
+        case TypeRole::Body:    return {13, 400, false};
+        case TypeRole::Caption: return {11, 400, false};
+        case TypeRole::Mono:    return {13, 400, true};
     }
-    return {13, DWRITE_FONT_WEIGHT_REGULAR, false};
+    return {13, 400, false};
+}
+
+// ui.font: System is Segoe UI Variable, whose optical sizes are separate families (Small for captions,
+// Display for the largest role). Text in a script the face lacks (a CJK game name) falls back to a system font.
+FontSpec Theme::Face(TypeRole role) const {
+    const TypeSpec s = SpecFor(role);
+    FontSpec f{.embedded = s.mono ? UiFont::System : ui_font, .weight = s.weight, .size = s.size * font_scale};
+    if (s.mono) f.family = L"Cascadia Code";
+    else if (ui_font == UiFont::System)
+        f.family = role == TypeRole::Caption ? L"Segoe UI Variable Small"
+                 : role == TypeRole::Display ? L"Segoe UI Variable Display"
+                                             : L"Segoe UI Variable Text";
+    f.grid_fit = ui_font == UiFont::System;  // Inter and Geist carry no hinting; mono text follows what stands beside it
+    return f;
 }
 
 const TextFont* Theme::Font(TypeRole role, TextOpts o) const {
-    if (!dwrite) return nullptr;
+    if (!fonts_) return nullptr;
     const int ri = static_cast<int>(role), ai = static_cast<int>(o.align);
     std::shared_ptr<const TextFont>& slot = type_cache_[ri][ai][o.wrap][o.trim][o.vcenter];
-    if (slot) return slot.get();
-    const TypeSpec s = SpecFor(role);
-    const DWRITE_TEXT_ALIGNMENT h = o.align == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
-                                  : o.align == TextAlign::Trailing ? DWRITE_TEXT_ALIGNMENT_TRAILING
-                                                                   : DWRITE_TEXT_ALIGNMENT_LEADING;
-    // ui.font: Inter and Geist from the embedded collection; System is Segoe UI Variable, whose optical
-    // sizes are separate families (Small for captions, Display for the largest role). Text in a
-    // script the face lacks (a CJK game name) falls back to a system font.
-    const wchar_t* family = L"Cascadia Code";
-    IDWriteFontCollection* collection = nullptr;
-    if (!s.mono) {
-        switch (ui_font) {
-            case UiFont::Inter:  family = L"Inter"; break;
-            case UiFont::Geist:  family = L"Geist"; break;
-            case UiFont::System:
-                family = role == TypeRole::Caption ? L"Segoe UI Variable Small"
-                       : role == TypeRole::Display ? L"Segoe UI Variable Display"
-                                                   : L"Segoe UI Variable Text";
-                break;
-        }
-        collection = EmbeddedFontCollection(dwrite.Get(), ui_font);
-        if (ui_font != UiFont::System && !collection) family = L"Segoe UI";  // resources missing
+    if (!slot) {
+        FontSpec f = Face(role);
+        f.align = o.align;
+        f.wrap = o.wrap;
+        f.trim = o.trim;
+        f.vcenter = o.vcenter;
+        slot = fonts_->Make(f);
     }
-    ComPtr<IDWriteTextFormat> format = MakeFormat(dwrite.Get(), family, collection, s.weight, s.size * font_scale, h,
-                                                  o.vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-    if (!format) return nullptr;
-    format->SetWordWrapping(o.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-    if (o.trim) {
-        DWRITE_TRIMMING trimming{};
-        trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
-        // The sign takes this format's font and size, so each trimmed format gets its own.
-        ComPtr<IDWriteInlineObject> ellipsis;
-        if (SUCCEEDED(dwrite->CreateEllipsisTrimmingSign(format.Get(), &ellipsis))) format->SetTrimming(&trimming, ellipsis.Get());
-    }
-    slot = FontOf(std::move(format));
     return slot.get();
 }
 
@@ -224,74 +163,28 @@ void Theme::RefreshRoles() {
     r.accent_near_danger = NearStatusHue(picked, rgb(r.danger));
 }
 
-D2D1_SIZE_F Theme::MeasureText(const TextFont* font, const std::wstring& text, float max_w) const {
-    IDWriteTextFormat* const fmt = FormatOf(font);
-    if (!dwrite || !fmt || text.empty()) return D2D1::SizeF(0.0f, 0.0f);
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, max_w, 1.0e6f, &layout)) ||
-        !layout) {
-        return D2D1::SizeF(0.0f, 0.0f);
-    }
-    DWRITE_TEXT_METRICS m{};
-    if (FAILED(layout->GetMetrics(&m))) return D2D1::SizeF(0.0f, 0.0f);
-    return D2D1::SizeF(m.widthIncludingTrailingWhitespace, m.height);
+Size Theme::MeasureText(const TextFont* font, const std::wstring& text, float max_w) const {
+    if (!font || text.empty()) return {0, 0};
+    const TextMetrics m = ombra_ui::MeasureText(*font, text, max_w, 1.0e6f);
+    return {m.width_trailing, m.height};
 }
 
 float Theme::CapCenteredTop(const TextFont* font, const std::wstring& text, float center_y) const {
-    IDWriteTextFormat* const format = FormatOf(font);
-    if (!format) return center_y;
-    ComPtr<IDWriteTextLayout> layout;
-    DWRITE_LINE_METRICS line{};
-    UINT32 lines = 0;
-    ComPtr<IDWriteFontCollection> fonts;
-    if (!dwrite || FAILED(dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, 4096.0f, 4096.0f, &layout)) ||
-        FAILED(layout->GetLineMetrics(&line, 1, &lines)) || lines == 0 || FAILED(format->GetFontCollection(&fonts)))
-        return center_y - format->GetFontSize() * 0.5f;
-    wchar_t family[64]{};
-    UINT32 index = 0;
-    BOOL exists = FALSE;
-    ComPtr<IDWriteFontFamily> fam;
-    ComPtr<IDWriteFont> face;
-    float cap = format->GetFontSize() * 0.7f;  // Inter's cap height is 0.727 em
-    if (SUCCEEDED(format->GetFontFamilyName(family, 64)) && SUCCEEDED(fonts->FindFamilyName(family, &index, &exists)) && exists &&
-        SUCCEEDED(fonts->GetFontFamily(index, &fam)) &&
-        SUCCEEDED(fam->GetFirstMatchingFont(format->GetFontWeight(), format->GetFontStretch(), format->GetFontStyle(), &face))) {
-        DWRITE_FONT_METRICS m{};
-        face->GetMetrics(&m);
-        if (m.designUnitsPerEm) cap = format->GetFontSize() * m.capHeight / m.designUnitsPerEm;
-    }
-    return center_y + cap * 0.5f - line.baseline;
+    return font ? center_y - CapMiddle(*font, text) : center_y;
 }
 
 std::unique_ptr<TextLayout> Theme::LayOut(const std::wstring& text, std::wstring family, int weight, float height, TextAlign align) const {
-    IDWriteTextFormat* const base = FormatOf(Font(TypeRole::Body));
-    if (!base || !dwrite) return nullptr;
-    ComPtr<IDWriteFontCollection> collection;
-    if (family.empty()) {
-        family.resize(base->GetFontFamilyNameLength());
-        base->GetFontFamilyName(family.data(), static_cast<UINT32>(family.size() + 1));
-        base->GetFontCollection(&collection);
+    if (!fonts_) return nullptr;
+    FontSpec f = Face(TypeRole::Body);
+    if (!family.empty()) {
+        f.family = std::move(family);
+        f.embedded = UiFont::System;
     }
-    ComPtr<IDWriteTextFormat> format;
-    if (FAILED(dwrite->CreateTextFormat(family.c_str(), collection.Get(), static_cast<DWRITE_FONT_WEIGHT>(weight), DWRITE_FONT_STYLE_NORMAL,
-                                        DWRITE_FONT_STRETCH_NORMAL, height, L"", &format)))
-        return nullptr;
-    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    format->SetTextAlignment(align == TextAlign::Center     ? DWRITE_TEXT_ALIGNMENT_CENTER
-                             : align == TextAlign::Trailing ? DWRITE_TEXT_ALIGNMENT_TRAILING
-                                                            : DWRITE_TEXT_ALIGNMENT_LEADING);
-    DWRITE_TRIMMING trimming{};
-    trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
-    ComPtr<IDWriteInlineObject> ellipsis;
-    if (SUCCEEDED(dwrite->CreateEllipsisTrimmingSign(format.Get(), &ellipsis))) format->SetTrimming(&trimming, ellipsis.Get());
-
-    const UINT32 len = static_cast<UINT32>(text.size());
-    auto native = std::make_unique<TextLayout::Native>();
-    if (FAILED(dwrite->CreateTextLayout(text.c_str(), len, format.Get(), 1.0e6f, 1.0e6f, &native->layout))) return nullptr;
-    ComPtr<IDWriteTypography> digits;
-    if (SUCCEEDED(dwrite->CreateTypography(&digits)) && SUCCEEDED(digits->AddFontFeature({DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1})))
-        native->layout->SetTypography(digits.Get(), {0, len});
-    return std::make_unique<TextLayout>(std::move(native));
+    f.weight = weight;
+    f.size = height;
+    f.align = align;
+    f.trim = true;
+    return fonts_->LayOut(text, f);
 }
 
 void Theme::ApplyAccentKey(const std::string& key) {

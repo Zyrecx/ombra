@@ -36,7 +36,6 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d2d1.lib")
-#pragma comment(lib, "dwrite.lib")
 #pragma comment(lib, "dcomp.lib")
 #pragma comment(lib, "windowscodecs.lib")
 
@@ -453,7 +452,6 @@ OverlayHost::~OverlayHost() {
     dcomp_target_.Reset();
     dcomp_visual_.Reset();
     dcomp_device_.Reset();
-    dwrite_factory_.Reset();
     logo_.reset();
     d2d_target_bitmap_.Reset();
     d2d_context_.Reset();
@@ -584,16 +582,9 @@ bool OverlayHost::InitGraphics(HMONITOR mon) {
         return false;
     }
 
-    hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                             reinterpret_cast<IUnknown**>(dwrite_factory_.GetAddressOf()));
-    if (FAILED(hr)) {
-        ombra::Log::Error("OverlayHost: DWriteCreateFactory failed (0x%08X)", hr);
-        return false;
-    }
-
     OpenTiming::Mark("d2d");
 
-    theme_.InitFonts(dwrite_factory_.Get());
+    if (!theme_.InitFonts()) return false;
     OpenTiming::Mark("fonts");
 
     hr = DCompositionCreateDevice(dxgi_device_.Get(), __uuidof(IDCompositionDevice),
@@ -1428,7 +1419,7 @@ HRESULT OverlayHost::DrawSideWindows() {
         SideWindow& side = *side_windows_[i];
         d2d_context_->SetTarget(side.drawn.bitmap.Get());
         d2d_context_->BeginDraw();
-        Canvas canvas(d2d_context_.Get(), theme_.TextRendering());
+        Canvas canvas(d2d_context_.Get());
         d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));
         const D2D1_RECT_F all = D2D1::RectF(0, 0, static_cast<float>(side.bounds.right - side.bounds.left),
                                             static_cast<float>(side.bounds.bottom - side.bounds.top));
@@ -2444,14 +2435,11 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
 
     const Sizes& z = theme_.size;
     const paint::Paint p{&canvas, theme_, dpi_scale_};
-    // Inter whatever ui.font is (Theme::WordmarkFont), without grid-fit even under System's params.
+    // Inter whatever ui.font is (Theme::WordmarkFont).
     if (const TextFont* wordmark = theme_.WordmarkFont()) {
         const float top = theme_.CapCenteredTop(wordmark, kWordmark, logo_cy);
         const float left = logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_;
-        {
-            const auto text = canvas.TextSettings(theme_.NoGridFit());
-            canvas.Text(kWordmark, wordmark, D2D1::RectF(left, top, view_w * 0.5f, top + logo_sz), theme_.color.on_scrim);
-        }
+        canvas.Text(kWordmark, wordmark, D2D1::RectF(left, top, view_w * 0.5f, top + logo_sz), theme_.color.on_scrim);
         boxes_.push_back(D2D1::RectF(margin, margin, left + theme_.MeasureText(wordmark, kWordmark).width, margin + logo_sz));
     }
 
@@ -2524,7 +2512,7 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
 
 HRESULT OverlayHost::DrawFrame() {
     d2d_context_->BeginDraw();
-    Canvas canvas(d2d_context_.Get(), theme_.TextRendering());
+    Canvas canvas(d2d_context_.Get());
     d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));  // fully transparent -- desktop/game stays visible
 
     const float view_w = static_cast<float>(bounds_.right - bounds_.left);

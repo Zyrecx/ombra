@@ -245,7 +245,7 @@ public:
             std::printf("FAIL  could not start the headless host\n");
             return 2;
         }
-        probe_ = std::make_unique<DrawProbe>(host_.GetTheme().dwrite.Get());
+        probe_ = std::make_unique<DrawProbe>();
         g_draw_probe = probe_.get();
         Pump(opt_.engine ? 300 : 0);
         std::printf("drive: %dx%d at %.0f%%, %s\n", opt_.width, opt_.height, opt_.dpi * 100.0f,

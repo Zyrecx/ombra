@@ -103,7 +103,7 @@ std::wstring CaptionOf(const ClipEntry& clip, const std::wstring& tail) {
 // Explorer's own thumbnail (its cache answers in a few ms per clip, measured 2026-10-19), as
 // top-down BGRA.
 bool ShellThumbnail(const std::wstring& path, UINT px_w, UINT px_h, std::vector<uint8_t>& bgra, UINT& w, UINT& h) {
-    ComPtr<IShellItemImageFactory> factory;
+    Microsoft::WRL::ComPtr<IShellItemImageFactory> factory;
     if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory)))) return false;
     HBITMAP bmp = nullptr;
     if (FAILED(factory->GetImage(SIZE{static_cast<LONG>(px_w), static_cast<LONG>(px_h)},

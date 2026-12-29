@@ -50,7 +50,7 @@
 
 #include "ombra/brand_mark.h"
 #include <d3d11.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
 #include <dxgi.h>
 #include <wrl/client.h>
 
@@ -2958,13 +2958,10 @@ struct HeadlessDraw {
                                                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
         if (FAILED(dc->CreateBitmap(D2D1::SizeU(width, height), nullptr, 0, props, &target))) return;
         dc->SetTarget(target.Get());
-        ComPtr<IDWriteFactory> dw;
-        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                       reinterpret_cast<IUnknown**>(dw.GetAddressOf())))) return;
-        ok = theme.InitFonts(dw.Get());
+        ok = theme.InitFonts();
     }
     // Between BeginDraw and EndDraw.
-    Canvas Frame() { return Canvas(dc.Get(), theme.TextRendering()); }
+    Canvas Frame() { return Canvas(dc.Get()); }
     // Anything with Draw(canvas, theme, dpi): a widget, or a whole SettingsScreen.
     template <typename T>
     void Draw(T& w) {
@@ -3415,7 +3412,7 @@ TEST_CASE("canvas: text outside a clip reads as hidden") {
             canvas.Text(L"above", font, {0, -40, 100, -20}, white);
         }
     } texts;
-    DrawProbe probe(h.theme.dwrite.Get());
+    DrawProbe probe;
     g_draw_probe = &probe;
     h.Draw(texts);
     g_draw_probe = nullptr;
@@ -3440,7 +3437,7 @@ TEST_CASE("canvas: a round clip cuts the corners and hides the text outside it")
             canvas.Fill({80, 0, 100, 40}, 0, D2D1::ColorF(0, 0, 1));
         }
     } rounded;
-    DrawProbe probe(h.theme.dwrite.Get());
+    DrawProbe probe;
     g_draw_probe = &probe;
     h.Draw(rounded);
     g_draw_probe = nullptr;
@@ -3606,7 +3603,7 @@ TEST_CASE("canvas: a path is filled only within a box, and cuts what is drawn in
     CHECK(h.Pixel(20, 75).a == 0);
     CHECK(h.Pixel(80, 60).a == 0);
     shape.clip = true;
-    DrawProbe probe(h.theme.dwrite.Get());
+    DrawProbe probe;
     g_draw_probe = &probe;
     h.Draw(shape);
     g_draw_probe = nullptr;
@@ -3907,7 +3904,7 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
             sent.push_back(std::move(req));
         }
     } host;
-    REQUIRE(host.GetTheme().InitFonts(h.theme.dwrite.Get()));
+    REQUIRE(host.GetTheme().InitFonts());
     HomeScreen screen(&host);
     screen.UpdateState(nullptr, nullptr);
     screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
@@ -3925,7 +3922,7 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
     CHECK(screen.Measure(1280, 800, 1.0f, 1000).height > plain);  // the plate's room under the tiles
     screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
 
-    DrawProbe probe(h.theme.dwrite.Get());
+    DrawProbe probe;
     g_draw_probe = &probe;
     h.dc->BeginDraw();
     Canvas canvas = h.Frame();
@@ -3987,7 +3984,7 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
             done(answer);
         }
     } host;
-    REQUIRE(host.GetTheme().InitFonts(h.theme.dwrite.Get()));
+    REQUIRE(host.GetTheme().InitFonts());
     HomeScreen screen(&host);
     const auto status = [&](const char* target, bool enabled, bool armed, const char* flag, bool fixed,
                             const char* name = "Game") {
@@ -4005,7 +4002,7 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
         screen.Layout(D2D1::RectF(0, 0, 1280, 800), 1.0f);
     };
     const auto draw = [&] {
-        DrawProbe probe(h.theme.dwrite.Get());
+        DrawProbe probe;
         g_draw_probe = &probe;
         h.dc->BeginDraw();
         Canvas canvas = h.Frame();
@@ -4170,16 +4167,17 @@ TEST_CASE("ui: the embedded fonts load with real weights, and scripts they lack 
     CHECK(EmbeddedFontCollection(dw.Get(), UiFont::System) == nullptr);
 
     Theme theme;
-    REQUIRE(theme.InitFonts(dw.Get()));
+    REQUIRE(theme.InitFonts());
     CHECK(theme.ui_font == UiFont::Inter);  // the default
     wchar_t name[64] = {};
     theme.Font(TypeRole::Body)->format->GetFontFamilyName(name, 64);
     CHECK(std::wstring(name) == L"Inter");
-    CHECK(theme.TextRendering() != nullptr);  // grid-fit off for an unhinted face
+    CHECK(theme.Font(TypeRole::Body)->rendering);  // grid-fit off for an unhinted face
+    CHECK(theme.Font(TypeRole::Mono)->rendering);  // and what stands beside it
 
     const std::wstring text = L"Valorant 原神 アペックス 한국어";
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-    REQUIRE(SUCCEEDED(dw->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), FormatOf(theme.Font(TypeRole::Body)),
+    REQUIRE(SUCCEEDED(dw->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), theme.Font(TypeRole::Body)->format.Get(),
                                            1000, 100, &layout)));
     GlyphProbe probe;
     REQUIRE(SUCCEEDED(layout->Draw(nullptr, &probe, 0, 0)));
@@ -4190,7 +4188,8 @@ TEST_CASE("ui: the embedded fonts load with real weights, and scripts they lack 
     theme.SetUiFont(UiFont::System);
     theme.Font(TypeRole::Body)->format->GetFontFamilyName(name, 64);
     CHECK(std::wstring(name) == L"Segoe UI Variable Text");
-    CHECK(theme.TextRendering() == nullptr);  // hinted: DirectWrite's default
+    CHECK_FALSE(theme.Font(TypeRole::Body)->rendering);  // hinted: DirectWrite's default
+    CHECK(theme.WordmarkFont()->rendering);
     theme.WordmarkFont()->format->GetFontFamilyName(name, 64);
     CHECK(std::wstring(name) == L"Inter");  // the brand doesn't follow ui.font
 }
@@ -4275,7 +4274,7 @@ TEST_CASE("ui: a scrolled menu's cut row stays inside it, and its text reads as 
         menu.scroll_y = 40.0f + 3 * step;  // some of these cut a row at either end
         for (int row = 0; row < 20; ++row) {
             menu.hovered_index = row;
-            DrawProbe probe(nullptr);
+            DrawProbe probe;
             g_draw_probe = &probe;
             h.Draw(menu);
             g_draw_probe = nullptr;
@@ -6918,7 +6917,7 @@ TEST_CASE("ui: modal confirm and cancel buttons are hit-testable after Draw; one
 TEST_CASE("ui: a long modal message stays inside the card, above the buttons, at 100% and 150%") {
     HeadlessDraw h(1600, 1000);
     REQUIRE(h.ok);
-    DrawProbe probe(h.theme.dwrite.Get());
+    DrawProbe probe;
     g_draw_probe = &probe;
     for (const float s : {1.0f, 1.5f}) {
         CAPTURE(s);
@@ -8871,10 +8870,7 @@ TEST_CASE("clips: an unsaved edit outlives the overlay, and a save, a replace or
 //   ombra-tests -tc="ui inventory*" --no-skip   -> <test output>\ui-inventory.md
 TEST_CASE("ui inventory: every setting's shape and the widget that renders it" * doctest::skip()) {
     FakeScreenHost host;
-    Microsoft::WRL::ComPtr<IDWriteFactory> dw;
-    REQUIRE(SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                          reinterpret_cast<IUnknown**>(dw.GetAddressOf()))));
-    REQUIRE(host.GetTheme().InitFonts(dw.Get()));
+    REQUIRE(host.GetTheme().InitFonts());
     SettingsScreen screen(&host);
     const auto specs = RealSpecs();
     const auto config = DefaultConfigJson();
@@ -9541,7 +9537,7 @@ TEST_CASE("clips: add-ons in the sidebar leave the video its size, and a run mov
         for (ButtonControl* b : buttons) at.push_back(b->bounds);
         // Where each add-on's name is drawn.
         const auto names = [&] {
-            DrawProbe probe(host.GetTheme().dwrite.Get());
+            DrawProbe probe;
             g_draw_probe = &probe;
             host.RenderForDriver();
             g_draw_probe = nullptr;
@@ -10142,7 +10138,7 @@ TEST_CASE("ui: the keys stay on an app recording's button when one before it end
     HeadlessDraw h(900, 200);
     REQUIRE(h.ok);
     FakeScreenHost host;
-    REQUIRE(host.GetTheme().InitFonts(h.theme.dwrite.Get()));
+    REQUIRE(host.GetTheme().InitFonts());
     RecordingPillsControl pills;
     using Entry = RecordingPillsControl::Entry;
     const Entry a{1, L"One", L"", L"0:01"}, b{2, L"Two", L"", L"0:02"};
@@ -10528,14 +10524,14 @@ TEST_CASE("ui: Now leads with a game in exclusive fullscreen, its How to fix clo
     HeadlessDraw h(900, 800);
     REQUIRE(h.ok);
     FakeScreenHost host;
-    REQUIRE(host.GetTheme().InitFonts(h.theme.dwrite.Get()));
+    REQUIRE(host.GetTheme().InitFonts());
     const Theme& theme = host.GetTheme();
     NotificationsPanel panel;
     panel.now = NowItemsFromStatus(status(true, false));
     NowAction got = NowAction::None;
     panel.on_now_action = [&](NowAction a) { got = a; };
     panel.Place(D2D1::RectF(800, 10, 840, 50), D2D1::RectF(0, 0, 900, 800), theme, 1.0f);
-    DrawProbe probe(h.theme.dwrite.Get());
+    DrawProbe probe;
     g_draw_probe = &probe;
     h.dc->BeginDraw();
     Canvas canvas = h.Frame();
@@ -10559,7 +10555,7 @@ TEST_CASE("ui: Tab goes round the Notifications panel, and the keys follow their
     HeadlessDraw h(900, 800);
     REQUIRE(h.ok);
     FakeScreenHost host;
-    REQUIRE(host.GetTheme().InitFonts(h.theme.dwrite.Get()));
+    REQUIRE(host.GetTheme().InitFonts());
     const Theme& theme = host.GetTheme();
     NotificationsPanel panel;
     NowItem card;
@@ -10933,7 +10929,7 @@ TEST_CASE("ui: an add-on's name line fits its row: a linked folder shortens befo
     unlink->label = L"Unlink";
     row.controls.push_back(unlink);
 
-    DrawProbe probe(h.theme.dwrite.Get());
+    DrawProbe probe;
     auto draw = [&](float w) {  // probe.texts: the name, then `by`
         const LayoutContext ctx{1.0f, &h.theme};
         row.Arrange(D2D1::RectF(0, 0, w, row.Measure(LayoutConstraints::Available(w), ctx).height), ctx);

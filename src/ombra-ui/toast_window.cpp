@@ -21,7 +21,6 @@
 #include <dxgi1_3.h>
 #include <d2d1_1.h>
 #include <d2d1_1helper.h>
-#include <dwrite.h>
 #include <dcomp.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -430,9 +429,7 @@ private:
 
 bool ToastWindow::InitGraphics(bool warp, HMONITOR mon) {
     if (gfx_.d3d) return true;
-    if (!gfx_.Init(warp, mon)) return false;
-    theme_.InitFonts(gfx_.dwrite.Get());
-    return true;
+    return gfx_.Init(warp, mon) && theme_.InitFonts();
 }
 
 bool ToastWindow::CreateHostWindow(int x, int y, int width, int height) {
@@ -480,7 +477,7 @@ ToastCard ToastWindow::MakeCard() const {
 }
 
 void ToastWindow::DrawCard() {
-    Canvas canvas(gfx_.dc.Get(), theme_.TextRendering());
+    Canvas canvas(gfx_.dc.Get());
     MakeCard().Draw(canvas, theme_, dpi_scale);
 }
 
@@ -527,7 +524,7 @@ bool ToastWindow::StartBarOnce(double delay_sec) {
     if (SUCCEEDED(hr)) {
         gfx_.dc->SetTarget(target.Get());
         gfx_.dc->BeginDraw();
-        Canvas(gfx_.dc.Get(), theme_.TextRendering())
+        Canvas(gfx_.dc.Get())
             .Fill(D2D1::RectF(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.x + w),
                               static_cast<float>(at.y + h)), 0, card.Hue(theme_));
         hr = gfx_.dc->EndDraw();
@@ -1170,10 +1167,7 @@ int RunToastTest(const std::wstring& out_png_path, const std::wstring& event, bo
     toast.GetTheme().SetFontScale(scale);
     toast.dpi_scale = scale;
     // Fonts before measuring: a note's wrapped height needs them (RunToast has them from InitGraphics).
-    ComPtr<IDWriteFactory> dwrite;
-    if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                      reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()))))
-        toast.GetTheme().InitFonts(dwrite.Get());
+    toast.GetTheme().InitFonts();
     const float card_h = toast.CardHeight(event == L"save" || event == L"save_ok");
     const int w = static_cast<int>(std::ceil(ToastCard::Width(toast.GetTheme(), scale) + 2.0f * kTestMarginPx * scale));
     const int h = static_cast<int>(std::ceil(card_h + 2.0f * kTestMarginPx * scale));

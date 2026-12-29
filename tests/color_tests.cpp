@@ -7,7 +7,6 @@
 #include "ombra/config.h"
 #include "ombra/json.h"
 
-#include <dwrite.h>
 
 #include <cmath>
 #include <cstdio>
@@ -287,12 +286,9 @@ TEST_CASE("theme: ui.card_borders turns cards' outlines off and back on") {
 }
 
 TEST_CASE("theme: Font() builds one format per role and options, at the font scale") {
-    Microsoft::WRL::ComPtr<IDWriteFactory> dw;
-    REQUIRE(SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                          reinterpret_cast<IUnknown**>(dw.GetAddressOf()))));
     Theme t;
     CHECK(t.Font(TypeRole::Body) == nullptr);  // before InitFonts
-    REQUIRE(t.InitFonts(dw.Get()));
+    REQUIRE(t.InitFonts());
     const TextFont* body = t.Font(TypeRole::Body);
     REQUIRE(body);
     CHECK(body == t.Font(TypeRole::Body));

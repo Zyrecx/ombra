@@ -284,6 +284,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/fonts.cpp
     src/ombra-ui/ui/color.cpp
     src/ombra-ui/ui/canvas_d2d.cpp
+    src/ombra-ui/ui/canvas_text_d2d.cpp
     src/ombra-ui/ui/controls.cpp
     src/ombra-ui/ui/containers.cpp
     src/ombra-ui/ui/notes_sheet.cpp

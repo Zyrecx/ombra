@@ -1,7 +1,5 @@
 #pragma once
 
-#include <dwrite.h>
-#include <wrl/client.h>
 #include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/fonts.h"
@@ -16,8 +14,6 @@
 namespace ombra { struct JsonValue; }
 
 namespace ombra_ui {
-
-using Microsoft::WRL::ComPtr;
 
 // Which of the five accent presets is active, Custom (ui.accent "#rrggbb", Theme::accent_rgb) or
 // Theme (the palette's own, ombra::UiThemeAccentRgb, mono where it has none).
@@ -56,12 +52,11 @@ float DensityScale(Density d);
 // Type roles: one size and weight each. Alignment, wrapping and trimming are options of the call
 // (TextOpts), not separate roles.
 enum class TypeRole { Display, Title, Label, Body, Caption, Mono };
-struct TypeSpec { float size; DWRITE_FONT_WEIGHT weight; bool mono; };
+struct TypeSpec { float size; int weight; bool mono; };
 TypeSpec SpecFor(TypeRole role);  // Display 20 / Title 16 semibold, Label 13 semibold, Body 13,
                                   // Caption 11, Mono 13 (Cascadia Code)
 // A single line's box for a role in DIPs (size x 4/3, rounded up): Caption 15, Body 18.
 inline float LineHeight(TypeRole role) { return std::ceil(SpecFor(role).size * 4.0f / 3.0f); }
-enum class TextAlign { Leading, Center, Trailing };
 struct TextOpts {
     TextAlign align = TextAlign::Leading;
     bool wrap = false;     // single line unless asked
@@ -188,8 +183,7 @@ struct Theme {
     float screen_frame_thickness = 8.0f;
     ScreenFrameColor screen_frame_color = ScreenFrameColor::Match;
 
-    ComPtr<IDWriteFactory> dwrite;  // kept for Font/MeasureText; set by InitFonts
-    bool InitFonts(IDWriteFactory* dwrite_factory);
+    bool InitFonts();  // before Font, MeasureText and LayOut give anything
 
     // The D2D contexts draw at 96 DPI, so layout is in physical pixels (every widget multiplies
     // its DIP geometry by dpi_scale). Fonts have to follow the same rule or text stays 100%-sized
@@ -201,17 +195,11 @@ struct Theme {
     // ui.font (fonts.h). Changing it drops the cached formats, like a scale change.
     UiFont ui_font = UiFont::Inter;
     void SetUiFont(UiFont f);
-    // What each host gives its Canvas for a frame's text (OverlayHost::DrawFrame, the toast,
-    // the tests' HeadlessDraw): Inter and Geist carry no hinting, so DirectWrite's vertical
-    // grid-fitting rounds their x-height up a pixel (13 px Inter drew 12% taller).
-    // Grid-fit off for them; null (DirectWrite's default) for hinted Segoe.
-    IDWriteRenderingParams* TextRendering() const;
-    IDWriteRenderingParams* NoGridFit() const;  // what TextRendering returns for Inter and Geist
     // The OMBRA wordmark beside the mark: Display in Inter whatever ui.font is, so the brand looks
-    // the same for everyone. Draw it under NoGridFit().
+    // the same for everyone.
     const TextFont* WordmarkFont() const;
 
-    // Real DirectWrite measurement, in the same physical pixels as layout (the fonts are already
+    // Real measurement, in the same physical pixels as layout (the fonts are already
     // DPI-scaled, so never multiply the result by dpi_scale). Unwrapped unless `max_w` is given.
     // Builds a throwaway layout, so cache the result if you call it per frame. Returns {0,0} if
     // fonts aren't initialised.
@@ -253,8 +241,9 @@ private:
     std::string palette_key_ = "dark";
     // [role][align][wrap][trim][vcenter]
     mutable std::shared_ptr<const TextFont> type_cache_[6][3][2][2][2];
-    mutable ComPtr<IDWriteRenderingParams> no_grid_fit_;  // built on first NoGridFit()
     mutable std::shared_ptr<const TextFont> wordmark_font_;
+    std::shared_ptr<const FontSource> fonts_;  // null before InitFonts
+    FontSpec Face(TypeRole role) const;  // without the options of a call
     void DropFonts();
 };
 

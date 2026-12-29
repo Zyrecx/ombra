@@ -6,7 +6,6 @@
 #include <d2d1_1.h>
 #include <d3d11.h>
 #include <dcomp.h>
-#include <dwrite.h>
 #include <dxgi1_3.h>
 #include <wrl/client.h>
 
@@ -29,7 +28,6 @@ struct PopupGraphics {
     Microsoft::WRL::ComPtr<ID2D1Factory1>       d2d_factory;
     Microsoft::WRL::ComPtr<ID2D1Device>         d2d;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext>  dc;
-    Microsoft::WRL::ComPtr<IDWriteFactory>      dwrite;
     Microsoft::WRL::ComPtr<IDCompositionDevice> dcomp;
     std::wstring                                adapter_name;
 

@@ -5,7 +5,6 @@
 #include <dxgi1_3.h>
 #include <d2d1_1.h>
 #include <d2d1_1helper.h>
-#include <dwrite.h>
 #include <dcomp.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -529,7 +528,6 @@ private:
     ComPtr<ID2D1DeviceContext>  d2d_context_;
     ComPtr<ID2D1Bitmap1>        d2d_target_bitmap_;
 
-    ComPtr<IDWriteFactory>      dwrite_factory_;
     ComPtr<IDCompositionDevice> dcomp_device_;
     ComPtr<IDCompositionTarget> dcomp_target_;
     ComPtr<IDCompositionVisual> dcomp_visual_;

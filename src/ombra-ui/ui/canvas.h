@@ -7,6 +7,8 @@
 // The canvas alone moves the origin and sets how text is drawn. A change, or a clip, lasts as long as
 // the Scope it returns, and scopes nest.
 
+#include "ombra-ui/ui/fonts.h"
+
 #include <d2d1_3.h>
 #include <d2d1svg.h>
 #include <dwrite.h>
@@ -88,9 +90,30 @@ struct GradientStop {
     Color color;
 };
 
+enum class TextAlign { Leading, Center, Trailing };
+
+struct FontSpec {
+    std::wstring family;     // unless `embedded` names one
+    UiFont       embedded = UiFont::System;  // Inter or Geist: the one inside the program; System: `family`
+    int          weight = 400;
+    float        size = 13;  // pixels
+    TextAlign    align = TextAlign::Leading;
+    bool         wrap = false, trim = false, vcenter = false;  // as TextOpts
+    // Off for faces without hinting: rounding their x-height up a pixel drew 13 px Inter 12% taller.
+    bool         grid_fit = true;
+};
+
 struct TextMetrics {
     float width = 0, width_trailing = 0, height = 0;  // trailing: with the blanks at the end
+    int   lines = 0;
 };
+
+// Text in a box of `w` by `h`. Lays it out anew each time.
+TextMetrics MeasureText(const TextFont& font, const std::wstring& text, float w, float h);
+// Its width there if the font didn't cut it short; 0 for a font that never does.
+float UntrimmedWidth(const TextFont& font, const std::wstring& text, float w, float h);
+// How far under the top of `text`'s box the middle of its first line's capitals is.
+float CapMiddle(const TextFont& font, const std::wstring& text);
 
 // Text laid out once and drawn many times, in a box of its own (Theme::LayOut). Everything else is Canvas::Text.
 class TextLayout {
@@ -107,6 +130,22 @@ public:
 
 private:
     friend class Canvas;
+    std::unique_ptr<Native> n_;
+};
+
+// Makes fonts. A theme opens one for itself; what it made outlives it.
+class FontSource {
+public:
+    static std::shared_ptr<const FontSource> Open();  // null on failure
+    std::shared_ptr<const TextFont> Make(const FontSpec& spec) const;  // null on failure
+    // One line, its digits all of one width. Null on failure.
+    std::unique_ptr<TextLayout> LayOut(const std::wstring& text, const FontSpec& spec) const;
+
+    struct Native;
+    explicit FontSource(std::unique_ptr<Native> n);
+    ~FontSource();
+
+private:
     std::unique_ptr<Native> n_;
 };
 
@@ -142,10 +181,9 @@ private:
 
 class Canvas {
 public:
-    // For a frame begun on `dc`: the origin at the target's corner, and `text` as the frame's text
-    // settings (Theme::TextRendering; null: DirectWrite's own). Both are set here, whatever the
-    // context was left with by another window's frame.
-    Canvas(ID2D1DeviceContext* dc, IDWriteRenderingParams* text);
+    // For a frame begun on `dc`: the origin at the target's corner, whatever the context was left
+    // with by another window's frame.
+    explicit Canvas(ID2D1DeviceContext* dc);
     Canvas(const Canvas&) = delete;
     Canvas& operator=(const Canvas&) = delete;
 
@@ -157,19 +195,17 @@ public:
 
     private:
         friend class Canvas;
-        enum class Kind { Offset, Clip, Layer, Fade, Text };
+        enum class Kind { Offset, Clip, Layer, Fade };
         Scope(Canvas& canvas, Point to);
         Scope(Canvas& canvas, const Rect& r, Edge edge);
         Scope(Canvas& canvas, const Rect& r, float radius);
         Scope(Canvas& canvas, const Path& path, const Rect& bounds);
         Scope(Canvas& canvas, float opacity);
-        Scope(Canvas& canvas, IDWriteRenderingParams* text);
-        Canvas&                                        canvas_;
-        Kind                                           kind_;
-        Point                                          at_{};  // as it was
-        Rect                                           clip_{};
-        size_t                                         probe_first_ = 0;  // g_draw_probe's texts before the clip
-        Microsoft::WRL::ComPtr<IDWriteRenderingParams> text_;
+        Canvas& canvas_;
+        Kind    kind_;
+        Point   at_{};  // as it was
+        Rect    clip_{};
+        size_t  probe_first_ = 0;  // g_draw_probe's texts before the clip
     };
 
     Scope Offset(float dx, float dy);                // moves the origin
@@ -177,7 +213,6 @@ public:
     Scope ClipRound(const Rect& r, float radius);    // the same with round corners, its edge blended
     Scope ClipPath(const Path& path, const Rect& bounds);  // the same inside an outline that `bounds` holds
     Scope Fade(float opacity);                       // all that is drawn, as one picture: parts that overlap don't show through
-    Scope TextSettings(IDWriteRenderingParams* text);
 
     Point Origin() const { return at_; }             // the offsets, added up
 
@@ -214,7 +249,7 @@ public:
 
 private:
     void Move(Point at);
-    void SetText(IDWriteRenderingParams* text);
+    void SetText(IDWriteRenderingParams* text);  // how the font wants to be drawn; null: DirectWrite's own
 
     ID2D1DeviceContext*                            dc_;
     Point                                          at_{};

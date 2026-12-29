@@ -8,7 +8,6 @@
 #include "ombra/json.h"
 #include "ombra/panel_feed.h"
 
-#include <dwrite.h>
 #include <wrl/client.h>
 
 #include <string>
@@ -24,13 +23,8 @@ PanelFeed::Item Item(const char* id, const char* text, const char* spot = "top_l
 }
 
 struct Fonts {
-    Microsoft::WRL::ComPtr<IDWriteFactory> dwrite;
-    Theme                                  theme;
-    Fonts() {
-        REQUIRE(SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                              reinterpret_cast<IUnknown**>(dwrite.GetAddressOf()))));
-        REQUIRE(theme.InitFonts(dwrite.Get()));
-    }
+    Theme theme;
+    Fonts() { REQUIRE(theme.InitFonts()); }
 };
 
 PanelFeed Feed(std::vector<PanelFeed::Item> panels) { return {1, std::move(panels)}; }
