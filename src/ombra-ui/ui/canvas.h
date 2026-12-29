@@ -10,11 +10,13 @@
 #include <d2d1_1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
+#include <string>
 
 namespace ombra_ui {
 
 struct Theme;
 enum class IconType;
+class TextFont;  // a family, size and layout options, from Theme::Font
 
 // Direct2D's own types, so drawing that isn't on the canvas yet shares its values.
 using Rect  = D2D1_RECT_F;
@@ -58,6 +60,10 @@ public:
     void Stroke(const Rect& r, float radius, const Color& c, float w);
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
     void Line(Point a, Point b, const Color& c, float w);
+
+    // Laid out in `r` by the font's options, not cut at its edges. All of a widget's text goes through
+    // here: g_draw_probe (ui/draw_probe.h) sees no other. Nothing for a null font.
+    void Text(const std::wstring& s, const TextFont* font, const Rect& r, const Color& c);
 
     // For drawing that has no call here yet. Leave its transform, target and text settings alone.
     ID2D1DeviceContext* native() const { return dc_; }

@@ -31,8 +31,8 @@ void Measure(IDWriteTextLayout* layout, float box_w, float box_h, DrawnText& t, 
     t.lines  = m.lineCount;
     // Half a pixel of slack: DirectWrite's fractional advances round differently from the boxes.
     t.overflow_x = m.width > box_w + 0.5f;
-    // Vertically, a line a pixel or two taller than a tight box isn't clipped (DrawString doesn't
-    // clip unless asked); a fifth of a line over means a wrapped line spilling out.
+    // Vertically, a line a pixel or two taller than a tight box isn't clipped (Canvas::Text doesn't
+    // clip); a fifth of a line over means a wrapped line spilling out.
     t.overflow_y = m.height > box_h + (std::max)(2.0f, 0.2f * m.height / (std::max)(1u, m.lineCount));
     // A trimmed line (ellipsis) reports the trimmed width; compare against the untrimmed one.
     DWRITE_TRIMMING trim{};

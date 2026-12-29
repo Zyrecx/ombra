@@ -70,8 +70,7 @@ struct Paint {
     }
     void Text(const std::wstring& str, TypeRole role, const D2D1_RECT_F& r, const D2D1_COLOR_F& c,
               TextOpts o = {}) const {
-        if (IDWriteTextFormat* f = t.Font(role, o))
-            DrawString(canvas->native(), str.c_str(), static_cast<UINT32>(str.size()), f, r, B(c).Get());
+        canvas->Text(str, t.Font(role, o), r, A(c));
     }
     float TextW(const std::wstring& str, TypeRole role) const { return t.MeasureText(t.Font(role), str).width; }
     // The caret, or a divider inside a field: icon-high, centred in the control.

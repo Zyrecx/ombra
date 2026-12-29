@@ -21,6 +21,7 @@
 #include "ombra-ui/popup_window.h"
 #include "ombra-ui/toast_window.h"
 #include "ombra-ui/pipe_client.h"
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/attached_panel.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/disk_location.h"
@@ -3684,13 +3685,13 @@ TEST_CASE("ui: the embedded fonts load with real weights, and scripts they lack 
     REQUIRE(theme.InitFonts(dw.Get()));
     CHECK(theme.ui_font == UiFont::Inter);  // the default
     wchar_t name[64] = {};
-    theme.Font(TypeRole::Body)->GetFontFamilyName(name, 64);
+    theme.Font(TypeRole::Body)->format->GetFontFamilyName(name, 64);
     CHECK(std::wstring(name) == L"Inter");
     CHECK(theme.TextRendering() != nullptr);  // grid-fit off for an unhinted face
 
     const std::wstring text = L"Valorant 原神 アペックス 한국어";
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-    REQUIRE(SUCCEEDED(dw->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), theme.Font(TypeRole::Body),
+    REQUIRE(SUCCEEDED(dw->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), FormatOf(theme.Font(TypeRole::Body)),
                                            1000, 100, &layout)));
     GlyphProbe probe;
     REQUIRE(SUCCEEDED(layout->Draw(nullptr, &probe, 0, 0)));
@@ -3699,10 +3700,10 @@ TEST_CASE("ui: the embedded fonts load with real weights, and scripts they lack 
     CHECK(probe.faces.size() >= 2);  // the CJK came from somewhere else
 
     theme.SetUiFont(UiFont::System);
-    theme.Font(TypeRole::Body)->GetFontFamilyName(name, 64);
+    theme.Font(TypeRole::Body)->format->GetFontFamilyName(name, 64);
     CHECK(std::wstring(name) == L"Segoe UI Variable Text");
     CHECK(theme.TextRendering() == nullptr);  // hinted: DirectWrite's default
-    theme.WordmarkFont()->GetFontFamilyName(name, 64);
+    theme.WordmarkFont()->format->GetFontFamilyName(name, 64);
     CHECK(std::wstring(name) == L"Inter");  // the brand doesn't follow ui.font
 }
 
@@ -6502,7 +6503,7 @@ TEST_CASE("ui: fonts follow the monitor's DPI, and MeasureText reports layout pi
     const D2D1_SIZE_F at150 = h.theme.MeasureText(h.theme.Font(TypeRole::Label), text);
     CHECK(at150.width == doctest::Approx(at100.width * 1.5f).epsilon(0.08));
     CHECK(at150.height == doctest::Approx(at100.height * 1.5f).epsilon(0.08));
-    CHECK(h.theme.Font(TypeRole::Caption)->GetFontSize() == doctest::Approx(SpecFor(TypeRole::Caption).size * 1.5f));
+    CHECK(h.theme.Font(TypeRole::Caption)->format->GetFontSize() == doctest::Approx(SpecFor(TypeRole::Caption).size * 1.5f));
 
     h.theme.SetFontScale(1.0f);
     CHECK(h.theme.MeasureText(h.theme.Font(TypeRole::Label), text).width == doctest::Approx(at100.width));

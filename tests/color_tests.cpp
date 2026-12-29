@@ -1,6 +1,7 @@
 // Theme tokens (ui/color.h, Theme::color/size/Font) and the ui.accent / ui.density keys.
 #include <doctest/doctest.h>
 
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/color.h"
 #include "ombra-ui/ui/theme.h"
 #include "ombra/config.h"
@@ -292,16 +293,16 @@ TEST_CASE("theme: Font() builds one format per role and options, at the font sca
     Theme t;
     CHECK(t.Font(TypeRole::Body) == nullptr);  // before InitFonts
     REQUIRE(t.InitFonts(dw.Get()));
-    IDWriteTextFormat* body = t.Font(TypeRole::Body);
+    const TextFont* body = t.Font(TypeRole::Body);
     REQUIRE(body);
     CHECK(body == t.Font(TypeRole::Body));
     CHECK(body != t.Font(TypeRole::Body, {TextAlign::Center}));
-    CHECK(body->GetFontSize() == 13.0f);
-    CHECK(body->GetWordWrapping() == DWRITE_WORD_WRAPPING_NO_WRAP);
-    CHECK(t.Font(TypeRole::Caption, {TextAlign::Leading, true})->GetWordWrapping() == DWRITE_WORD_WRAPPING_WRAP);
-    CHECK(t.Font(TypeRole::Label)->GetFontWeight() == DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    CHECK(body->format->GetFontSize() == 13.0f);
+    CHECK(body->format->GetWordWrapping() == DWRITE_WORD_WRAPPING_NO_WRAP);
+    CHECK(t.Font(TypeRole::Caption, {TextAlign::Leading, true})->format->GetWordWrapping() == DWRITE_WORD_WRAPPING_WRAP);
+    CHECK(t.Font(TypeRole::Label)->format->GetFontWeight() == DWRITE_FONT_WEIGHT_SEMI_BOLD);
     t.SetFontScale(1.5f);
-    CHECK(t.Font(TypeRole::Display)->GetFontSize() == 30.0f);
+    CHECK(t.Font(TypeRole::Display)->format->GetFontSize() == 30.0f);
 }
 
 TEST_CASE("config: ui.accent takes a preset or #rrggbb, ui.density its three levels") {

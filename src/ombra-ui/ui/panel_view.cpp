@@ -1,5 +1,6 @@
 #include "ombra-ui/ui/panel_view.h"
 
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/util.h"
@@ -54,7 +55,7 @@ bool FillsWidth(const PanelNode& n) {
 }
 
 ComPtr<IDWriteTextLayout> MakeText(const Theme& t, const PanelNode& n, const std::string& font, float s) {
-    IDWriteTextFormat* base = t.Font(TypeRole::Body);
+    IDWriteTextFormat* base = FormatOf(t.Font(TypeRole::Body));
     if (!base || !t.dwrite) return nullptr;
     // Ombra's own font unless a family is named; one this PC lacks falls back to a system font.
     std::wstring                  family = ombra::WideFromUtf8(font);

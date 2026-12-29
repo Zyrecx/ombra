@@ -945,7 +945,7 @@ void DrawTooltip(Canvas& canvas, const Theme& t, float s, const std::wstring& ti
     const std::wstring text = tip.substr(0, tab), key = tab == std::wstring::npos ? L"" : tip.substr(tab + 1);
     const Sizes& z = t.size;
     const TextOpts wrap{TextAlign::Leading, true, false, false};
-    IDWriteTextFormat* f = t.Font(TypeRole::Caption, wrap);
+    const TextFont* f = t.Font(TypeRole::Caption, wrap);
     if (!f) return;
     const D2D1_SIZE_F m = t.MeasureText(f, text, 260 * s);
     const float px = z.space_sm() * s, py = z.space_xs() * s;

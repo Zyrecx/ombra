@@ -3,6 +3,7 @@
 #include "ombra/config.h"
 #include "ombra/json.h"
 #include "ombra/util.h"
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/color.h"
 
 #include <windows.h>
@@ -23,6 +24,12 @@ ComPtr<IDWriteTextFormat> MakeFormat(IDWriteFactory* f, const wchar_t* family, I
     return fmt;
 }
 
+std::shared_ptr<const TextFont> FontOf(ComPtr<IDWriteTextFormat> format) {
+    auto font = std::make_shared<TextFont>();
+    font->format = std::move(format);
+    return font;
+}
+
 }  // namespace
 
 bool Theme::InitFonts(IDWriteFactory* f) {
@@ -39,8 +46,8 @@ bool Theme::InitFonts(IDWriteFactory* f) {
 }
 
 void Theme::DropFonts() {
-    for (auto& a : type_cache_) for (auto& b : a) for (auto& c : b) for (auto& d : c) for (auto& e : d) e.Reset();
-    wordmark_format_.Reset();
+    for (auto& a : type_cache_) for (auto& b : a) for (auto& c : b) for (auto& d : c) for (auto& e : d) e.reset();
+    wordmark_font_.reset();
 }
 
 void Theme::SetFontScale(float scale) {
@@ -59,16 +66,18 @@ IDWriteRenderingParams* Theme::TextRendering() const {
     return ui_font == UiFont::System ? nullptr : NoGridFit();
 }
 
-IDWriteTextFormat* Theme::WordmarkFont() const {
+const TextFont* Theme::WordmarkFont() const {
     if (!dwrite) return nullptr;
-    if (!wordmark_format_) {
+    if (!wordmark_font_) {
         IDWriteFontCollection* inter = EmbeddedFontCollection(dwrite.Get(), UiFont::Inter);
         const TypeSpec s = SpecFor(TypeRole::Display);
-        wordmark_format_ = MakeFormat(dwrite.Get(), inter ? L"Inter" : L"Segoe UI", inter, s.weight, s.size * font_scale,
-                                      DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-        if (wordmark_format_) wordmark_format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        ComPtr<IDWriteTextFormat> format = MakeFormat(dwrite.Get(), inter ? L"Inter" : L"Segoe UI", inter, s.weight, s.size * font_scale,
+                                                      DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        if (!format) return nullptr;
+        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        wordmark_font_ = FontOf(std::move(format));
     }
-    return wordmark_format_.Get();
+    return wordmark_font_.get();
 }
 
 IDWriteRenderingParams* Theme::NoGridFit() const {
@@ -100,11 +109,11 @@ TypeSpec SpecFor(TypeRole role) {
     return {13, DWRITE_FONT_WEIGHT_REGULAR, false};
 }
 
-IDWriteTextFormat* Theme::Font(TypeRole role, TextOpts o) const {
+const TextFont* Theme::Font(TypeRole role, TextOpts o) const {
     if (!dwrite) return nullptr;
     const int ri = static_cast<int>(role), ai = static_cast<int>(o.align);
-    ComPtr<IDWriteTextFormat>& slot = type_cache_[ri][ai][o.wrap][o.trim][o.vcenter];
-    if (slot) return slot.Get();
+    std::shared_ptr<const TextFont>& slot = type_cache_[ri][ai][o.wrap][o.trim][o.vcenter];
+    if (slot) return slot.get();
     const TypeSpec s = SpecFor(role);
     const DWRITE_TEXT_ALIGNMENT h = o.align == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
                                   : o.align == TextAlign::Trailing ? DWRITE_TEXT_ALIGNMENT_TRAILING
@@ -127,18 +136,19 @@ IDWriteTextFormat* Theme::Font(TypeRole role, TextOpts o) const {
         collection = EmbeddedFontCollection(dwrite.Get(), ui_font);
         if (ui_font != UiFont::System && !collection) family = L"Segoe UI";  // resources missing
     }
-    slot = MakeFormat(dwrite.Get(), family, collection, s.weight, s.size * font_scale, h,
-                      o.vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-    if (!slot) return nullptr;
-    slot->SetWordWrapping(o.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    ComPtr<IDWriteTextFormat> format = MakeFormat(dwrite.Get(), family, collection, s.weight, s.size * font_scale, h,
+                                                  o.vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    if (!format) return nullptr;
+    format->SetWordWrapping(o.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
     if (o.trim) {
         DWRITE_TRIMMING trimming{};
         trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
         // The sign takes this format's font and size, so each trimmed format gets its own.
         ComPtr<IDWriteInlineObject> ellipsis;
-        if (SUCCEEDED(dwrite->CreateEllipsisTrimmingSign(slot.Get(), &ellipsis))) slot->SetTrimming(&trimming, ellipsis.Get());
+        if (SUCCEEDED(dwrite->CreateEllipsisTrimmingSign(format.Get(), &ellipsis))) format->SetTrimming(&trimming, ellipsis.Get());
     }
-    return slot.Get();
+    slot = FontOf(std::move(format));
+    return slot.get();
 }
 
 float DensityScale(Density d) {
@@ -218,7 +228,8 @@ void Theme::RefreshRoles() {
     r.accent_near_danger = NearStatusHue(picked, rgb(r.danger));
 }
 
-D2D1_SIZE_F Theme::MeasureText(IDWriteTextFormat* fmt, const std::wstring& text, float max_w) const {
+D2D1_SIZE_F Theme::MeasureText(const TextFont* font, const std::wstring& text, float max_w) const {
+    IDWriteTextFormat* const fmt = FormatOf(font);
     if (!dwrite || !fmt || text.empty()) return D2D1::SizeF(0.0f, 0.0f);
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt, max_w, 1.0e6f, &layout)) ||

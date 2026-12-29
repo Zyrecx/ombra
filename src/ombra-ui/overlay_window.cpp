@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include "ombra-ui/ui/attached_panel.h"
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/brand.h"
 #include "ombra/brand_mark.h"
@@ -2514,22 +2515,14 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
     const Sizes& z = theme_.size;
     const paint::Paint p{&canvas, theme_, dpi_scale_};
     // Inter whatever ui.font is (Theme::WordmarkFont), without grid-fit even under System's params.
-    if (IDWriteTextFormat* wordmark = theme_.WordmarkFont()) {
-        ComPtr<ID2D1SolidColorBrush> brush;
-        d2d_context_->CreateSolidColorBrush(theme_.color.on_scrim, &brush);
-        const float top = CapCenteredTop(theme_.dwrite.Get(), wordmark, kWordmark, logo_cy);
+    if (const TextFont* wordmark = theme_.WordmarkFont()) {
+        const float top = CapCenteredTop(theme_.dwrite.Get(), FormatOf(wordmark), kWordmark, logo_cy);
+        const float left = logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_;
         {
             const auto text = canvas.TextSettings(theme_.NoGridFit());
-            DrawString(d2d_context_.Get(), kWordmark, static_cast<UINT32>(wcslen(kWordmark)), wordmark,
-                       D2D1::RectF(logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_, top, view_w * 0.5f, top + logo_sz),
-                       brush.Get());
+            canvas.Text(kWordmark, wordmark, D2D1::RectF(left, top, view_w * 0.5f, top + logo_sz), theme_.color.on_scrim);
         }
-        ComPtr<IDWriteTextLayout> name;
-        DWRITE_TEXT_METRICS       size{};
-        if (SUCCEEDED(theme_.dwrite->CreateTextLayout(kWordmark, static_cast<UINT32>(wcslen(kWordmark)), wordmark, view_w, logo_sz, &name)) &&
-            SUCCEEDED(name->GetMetrics(&size)))
-            boxes_.push_back(D2D1::RectF(margin, margin, margin + logo_sz + z.space_md() * dpi_scale_ + size.widthIncludingTrailingWhitespace,
-                                         margin + logo_sz));
+        boxes_.push_back(D2D1::RectF(margin, margin, left + theme_.MeasureText(wordmark, kWordmark).width, margin + logo_sz));
     }
 
     // Gear/back+close pill: a small standalone rounded rect in the top-right corner, its corners
@@ -2592,7 +2585,7 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
         RefreshPillTimes();
         const float gap = z.space_lg() * dpi_scale_;
         float left = logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_;
-        if (IDWriteTextFormat* wordmark = theme_.WordmarkFont())
+        if (const TextFont* wordmark = theme_.WordmarkFont())
             left += theme_.MeasureText(wordmark, kWordmark).width;
         rec_pills_.Place(left + gap, header_left - gap, logo_cy, theme_, dpi_scale_);
         rec_pills_.Draw(canvas, theme_, dpi_scale_);

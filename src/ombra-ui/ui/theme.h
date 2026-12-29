@@ -6,12 +6,14 @@
 #include <d2d1svg.h>   // ID2D1SvgDocument
 #include <dwrite.h>
 #include <wrl/client.h>
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/fonts.h"
 #include "ombra/ui_palette.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -170,9 +172,9 @@ struct Theme {
     // Tokens (see ColorRoles / Sizes above). Refreshed by ApplyMode/ApplyAccent/ApplyUiConfig.
     ColorRoles color;
     Sizes size;
-    // The text format for a role with these options, built at font_scale on first use and cached
-    // until the scale changes. Null before InitFonts.
-    IDWriteTextFormat* Font(TypeRole role, TextOpts opts = {}) const;
+    // The font for a role with these options, built at font_scale on first use and kept until the
+    // scale or ui.font changes. Null before InitFonts.
+    const TextFont* Font(TypeRole role, TextOpts opts = {}) const;
     // The colour the user picked, before contrast adjusts it: what the brand mark's ring shows, the
     // same as the tray icon (tray.cpp RingColorForAccent), so mono is the pale one in both modes.
     uint32_t PickedRgb() const;
@@ -211,13 +213,13 @@ struct Theme {
     IDWriteRenderingParams* NoGridFit() const;  // what TextRendering returns for Inter and Geist
     // The OMBRA wordmark beside the mark: Display in Inter whatever ui.font is, so the brand looks
     // the same for everyone. Draw it under NoGridFit().
-    IDWriteTextFormat* WordmarkFont() const;
+    const TextFont* WordmarkFont() const;
 
-    // Real DirectWrite measurement, in the same physical pixels as layout (the formats are already
+    // Real DirectWrite measurement, in the same physical pixels as layout (the fonts are already
     // DPI-scaled, so never multiply the result by dpi_scale). Unwrapped unless `max_w` is given.
     // Builds a throwaway layout, so cache the result if you call it per frame. Returns {0,0} if
     // fonts aren't initialised.
-    D2D1_SIZE_F MeasureText(IDWriteTextFormat* fmt, const std::wstring& text, float max_w = 1.0e6f) const;
+    D2D1_SIZE_F MeasureText(const TextFont* font, const std::wstring& text, float max_w = 1.0e6f) const;
 
     void ApplyAccent(AccentId id);
     // A ui.accent value: a preset name or "#rrggbb". Anything else leaves the accent alone.
@@ -255,9 +257,9 @@ private:
     void RefreshRoles();  // `color` from mode + palette + accent
     std::string palette_key_ = "dark";
     // [role][align][wrap][trim][vcenter]
-    mutable ComPtr<IDWriteTextFormat> type_cache_[6][3][2][2][2];
+    mutable std::shared_ptr<const TextFont> type_cache_[6][3][2][2][2];
     mutable ComPtr<IDWriteRenderingParams> no_grid_fit_;  // built on first NoGridFit()
-    mutable ComPtr<IDWriteTextFormat> wordmark_format_;
+    mutable std::shared_ptr<const TextFont> wordmark_font_;
     void DropFonts();
 };
 

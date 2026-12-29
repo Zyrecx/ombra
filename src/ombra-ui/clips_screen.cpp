@@ -46,18 +46,6 @@ std::wstring FormatClipBytes(uint64_t bytes) {
 
 namespace {
 
-ComPtr<ID2D1SolidColorBrush> Solid(ID2D1DeviceContext* dc, const D2D1_COLOR_F& c) {
-    ComPtr<ID2D1SolidColorBrush> b;
-    dc->CreateSolidColorBrush(c, &b);
-    return b;
-}
-
-void Text(ID2D1DeviceContext* dc, const std::wstring& s, IDWriteTextFormat* fmt, const D2D1_RECT_F& r,
-          const D2D1_COLOR_F& c) {
-    if (!fmt || s.empty()) return;
-    DrawString(dc, s.c_str(), static_cast<UINT32>(s.size()), fmt, r, Solid(dc, c).Get());
-}
-
 // "0:07.40": to the hundredth, so a frame step visibly moves it.
 std::wstring FormatPrecise(double seconds) {
     const double t = (std::max)(0.0, seconds);

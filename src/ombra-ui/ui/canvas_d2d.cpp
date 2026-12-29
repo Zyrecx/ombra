@@ -1,7 +1,9 @@
 // Canvas (ui/canvas.h) on Direct2D, and the drawing that needs its own transform or target.
 
 #include "ombra-ui/ui/canvas.h"
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/controls.h"
+#include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/icons_svg.h"
 #include "ombra/log.h"
 
@@ -69,6 +71,14 @@ void Canvas::StrokeEllipse(Point centre, float r, const Color& c, float w) {
 }
 
 void Canvas::Line(Point a, Point b, const Color& c, float w) { dc_->DrawLine(a, b, Brush(dc_, c).Get(), w); }
+
+void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, const Color& c) {
+    IDWriteTextFormat* const format = FormatOf(font);
+    if (!format) return;
+    const UINT32 n = static_cast<UINT32>(s.size());
+    if (g_draw_probe) g_draw_probe->Record(dc_, s.c_str(), n, format, r);
+    dc_->DrawTextW(s.c_str(), n, format, r, Brush(dc_, c).Get());
+}
 
 namespace {
 int g_shadow_renders = 0;

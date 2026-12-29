@@ -1,6 +1,6 @@
 // What a frame drew as text, for `ombra-ui.exe --drive` (driver.cpp): find-by-text clicks, a text
 // dump of the screen and overflow checks, without a widget tree to walk. Every widget draws its text
-// through DrawString, so one hook sees all of it. Off in normal runs: `g_draw_probe` is null and the
+// through Canvas::Text, so one hook sees all of it. Off in normal runs: `g_draw_probe` is null and the
 // cost is one pointer test per string.
 #pragma once
 
@@ -47,13 +47,5 @@ private:
 };
 
 extern DrawProbe* g_draw_probe;
-
-// All widget text goes through here (not ID2D1RenderTarget::DrawText directly).
-inline void DrawString(ID2D1RenderTarget* rt, const wchar_t* s, UINT32 n, IDWriteTextFormat* fmt,
-                       const D2D1_RECT_F& r, ID2D1Brush* brush,
-                       D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE) {
-    if (g_draw_probe) g_draw_probe->Record(rt, s, n, fmt, r);
-    rt->DrawTextW(s, n, fmt, r, brush, options);
-}
 
 }  // namespace ombra_ui
