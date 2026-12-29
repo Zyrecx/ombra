@@ -3512,6 +3512,32 @@ TEST_CASE("canvas: a gradient runs from its first point to its last, inside roun
     CHECK(h.Pixel(50, 87).b > 0.9f);
 }
 
+TEST_CASE("canvas: a shadow is blurred again for another colour or device, not for another place") {
+    HeadlessDraw h(100, 100), other(100, 100);
+    REQUIRE(h.ok);
+    REQUIRE(other.ok);
+    struct Caster {
+        ShadowCache cache;
+        Rect box{30, 30, 60, 60};
+        Color color = D2D1::ColorF(1, 0, 0, 1);
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Shadow(cache, box, 4, 3, 5, color); }
+    } caster;
+    const int before = ShadowCache::RendersForTest();
+    h.Draw(caster);
+    CHECK(h.Pixel(45, 50).r > 0.9f);
+    CHECK(h.Pixel(45, 66).a > h.Pixel(45, 28).a);  // it lies lower than its box
+    caster.box = {40, 30, 70, 60};
+    h.Draw(caster);
+    CHECK(ShadowCache::RendersForTest() == before + 1);
+    caster.color = D2D1::ColorF(0, 0, 1, 1);
+    h.Draw(caster);
+    CHECK(h.Pixel(55, 50).b > 0.9f);
+    CHECK(ShadowCache::RendersForTest() == before + 2);
+    other.Draw(caster);
+    CHECK(other.Pixel(55, 50).b > 0.9f);
+    CHECK(ShadowCache::RendersForTest() == before + 3);
+}
+
 TEST_CASE("canvas: a part of a picture fills the box") {
     HeadlessDraw h(40, 40);
     REQUIRE(h.ok);

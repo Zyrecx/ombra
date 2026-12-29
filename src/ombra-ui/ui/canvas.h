@@ -75,6 +75,22 @@ struct GradientStop {
     Color color;
 };
 
+// A blurred shadow, kept between frames by what casts it.
+class ShadowCache {
+public:
+    void Reset() { bitmap_.Reset(), device_.Reset(); }
+    static int RendersForTest();  // blurs so far, of every cache
+
+private:
+    friend class Canvas;
+    void Render(ID2D1DeviceContext* dc);
+    Size                                 box_{};
+    float                                radius_ = 0, deviation_ = 0, margin_ = 0;
+    Color                                color_{};
+    Microsoft::WRL::ComPtr<ID2D1Device>  device_;  // the one bitmap_ is on
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
+};
+
 class Canvas {
 public:
     // For a frame begun on `dc`: the origin at the target's corner, and `text` as the frame's text
@@ -127,6 +143,9 @@ public:
     bool Draw(Image& image, const Rect& r, float radius = 0, float opacity = 1, Scaling scaling = Scaling::Linear,
               const Rect* from = nullptr);
 
+    // Under a solid `box` with corners of `radius`: its shape blurred by `deviation` (standard, in pixels),
+    // `down` pixels lower. Blurred again only when something but the place changes.
+    void Shadow(ShadowCache& cache, const Rect& box, float radius, float deviation, float down, const Color& c);
 
     // Laid out in `r` by the font's options, not cut at its edges. g_draw_probe (ui/draw_probe.h) sees
     // this text; text drawn another way needs DrawProbe::Note. Nothing for a null font.

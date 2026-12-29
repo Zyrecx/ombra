@@ -10,8 +10,6 @@
 #include "ombra/hotkey_spec.h"
 #include "ombra/i18n.h"
 
-#include <d2d1effects.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -862,10 +860,8 @@ CursorKind MenuPopup::CursorAt(D2D1_POINT_2F pt) const {
 }
 
 void SoftShadow::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& r, float radius) {
-    ID2D1DeviceContext* const dc = canvas.native();
-    const float w = r.right - r.left, h = r.bottom - r.top;
-    if (!bitmap_ || for_.width != w || for_.height != h || radius_ != radius || mode_ != t.mode) Render(dc, t, s, w, h, radius);
-    if (bitmap_) dc->DrawImage(bitmap_.Get(), D2D1::Point2F(r.left - margin_, r.top - margin_ + t.size.space_xs() * s));
+    const bool light = t.mode == ThemeMode::Light;
+    canvas.Shadow(cache_, r, radius, (light ? 6.0f : 8.0f) * s, t.size.space_xs() * s, D2D1::ColorF(0, 0, 0, light ? 0.16f : 0.5f));
 }
 
 void DrawTooltip(Canvas& canvas, const Theme& t, float s, const std::wstring& tip, D2D1_POINT_2F anchor,

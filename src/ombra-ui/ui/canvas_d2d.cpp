@@ -7,6 +7,7 @@
 #include "ombra-ui/ui/icons_svg.h"
 #include "ombra/log.h"
 
+#include <d2d1effects.h>
 #include <shlwapi.h>  // SHCreateMemStream -- wraps an embedded icon SVG's XML bytes as an IStream
 #include <cmath>
 #include <cwchar>
@@ -207,20 +208,14 @@ void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, co
     dc_->DrawTextW(s.c_str(), n, format, r, Brush(dc_, c).Get());
 }
 
-namespace {
-int g_shadow_renders = 0;
-}  // namespace
+static int g_shadow_renders = 0;
 
-int SoftShadow::RendersForTest() { return g_shadow_renders; }
+int ShadowCache::RendersForTest() { return g_shadow_renders; }
 
-void SoftShadow::Render(ID2D1DeviceContext* dc, const Theme& t, float s, float w, float h, float rad) {
-    using Microsoft::WRL::ComPtr;
-    const float sd = (t.mode == ThemeMode::Light ? 6.0f : 8.0f) * s;  // the blur's standard deviation
-    margin_ = std::ceil(sd * 3);
-    for_ = D2D1::SizeF(w, h);
-    radius_ = rad;
-    mode_ = t.mode;
+void ShadowCache::Render(ID2D1DeviceContext* dc) {
     bitmap_.Reset();
+    dc->GetDevice(&device_);
+    margin_ = std::ceil(deviation_ * 3);
 
     ComPtr<ID2D1Image> target;
     dc->GetTarget(&target);
@@ -228,24 +223,23 @@ void SoftShadow::Render(ID2D1DeviceContext* dc, const Theme& t, float s, float w
     dc->GetTransform(&xf);
     dc->SetTransform(D2D1::Matrix3x2F::Identity());
     ComPtr<ID2D1CommandList> shape;
-    ComPtr<ID2D1SolidColorBrush> black;
     ComPtr<ID2D1Effect> blur;
-    const auto size = D2D1::SizeU(static_cast<UINT32>(std::ceil(w + 2 * margin_)),
-                                  static_cast<UINT32>(std::ceil(h + 2 * margin_)));
+    const auto size = D2D1::SizeU(static_cast<UINT32>(std::ceil(box_.width + 2 * margin_)),
+                                  static_cast<UINT32>(std::ceil(box_.height + 2 * margin_)));
     FLOAT dpi_x = 96, dpi_y = 96;
     dc->GetDpi(&dpi_x, &dpi_y);
     const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
                                                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
                                                dpi_x, dpi_y);
-    if (SUCCEEDED(dc->CreateCommandList(&shape)) && SUCCEEDED(dc->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), &black)) &&
-        SUCCEEDED(dc->CreateEffect(CLSID_D2D1Shadow, &blur)) && SUCCEEDED(dc->CreateBitmap(size, nullptr, 0, props, &bitmap_))) {
+    if (SUCCEEDED(dc->CreateCommandList(&shape)) && SUCCEEDED(dc->CreateEffect(CLSID_D2D1Shadow, &blur)) &&
+        SUCCEEDED(dc->CreateBitmap(size, nullptr, 0, props, &bitmap_))) {
         dc->SetTarget(shape.Get());
-        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(margin_, margin_, margin_ + w, margin_ + h), rad, rad),
-                                 black.Get());
+        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(margin_, margin_, margin_ + box_.width, margin_ + box_.height), radius_, radius_),
+                                 Brush(dc, D2D1::ColorF(0, 0, 0, 1)).Get());
         shape->Close();
         blur->SetInput(0, shape.Get());
-        blur->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, sd);
-        blur->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(0, 0, 0, t.mode == ThemeMode::Light ? 0.16f : 0.5f));
+        blur->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, deviation_);
+        blur->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(color_.r, color_.g, color_.b, color_.a));
         dc->SetTarget(bitmap_.Get());
         dc->Clear(D2D1::ColorF(0, 0, 0, 0));
         dc->DrawImage(blur.Get());
@@ -255,6 +249,23 @@ void SoftShadow::Render(ID2D1DeviceContext* dc, const Theme& t, float s, float w
     }
     dc->SetTarget(target.Get());
     dc->SetTransform(xf);
+}
+
+void Canvas::Shadow(ShadowCache& cache, const Rect& box, float radius, float deviation, float down, const Color& c) {
+    const float w = box.right - box.left, h = box.bottom - box.top;
+    ComPtr<ID2D1Device> device;
+    dc_->GetDevice(&device);
+    const Color& was = cache.color_;
+    if (!cache.bitmap_ || cache.device_ != device || cache.box_.width != w || cache.box_.height != h || cache.radius_ != radius ||
+        cache.deviation_ != deviation || was.r != c.r || was.g != c.g || was.b != c.b || was.a != c.a) {
+        cache.box_ = {w, h};
+        cache.radius_ = radius;
+        cache.deviation_ = deviation;
+        cache.color_ = c;
+        cache.Render(dc_);
+    }
+    if (cache.bitmap_)
+        dc_->DrawImage(cache.bitmap_.Get(), D2D1::Point2F(box.left - cache.margin_, box.top - cache.margin_ + down));
 }
 
 namespace {

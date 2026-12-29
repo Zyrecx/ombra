@@ -167,22 +167,15 @@ private:
     void Pick(int i);
 };
 
-// A floating surface's shadow (menus, the volume column): its rounded shape blurred by D2D's
-// shadow effect into a bitmap, redone only when the size, corner or theme changes, so a
-// hover just draws the bitmap.
+// A floating surface's shadow (menus, the volume column), as deep and dark as the theme asks.
 class SoftShadow {
 public:
     // Under `r` (pixels), dropped by space_xs.
     void Draw(Canvas& canvas, const Theme& theme, float s, const D2D1_RECT_F& r, float radius);
-    void Reset() { bitmap_.Reset(); }
-    static int RendersForTest();
+    void Reset() { cache_.Reset(); }
 
 private:
-    void Render(ID2D1DeviceContext* dc, const Theme& theme, float s, float w, float h, float radius);
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
-    D2D1_SIZE_F for_{};  // the size it was blurred for
-    float radius_ = 0.0f, margin_ = 0.0f;
-    ThemeMode mode_ = ThemeMode::Dark;
+    ShadowCache cache_;
 };
 
 // A hover label above `anchor` (a control's QueryTooltip), or under it with `below` (the header,
@@ -289,7 +282,7 @@ public:
     // the event that closed it, never from inside its own callback.
     bool Closed() const { return closed_; }
 
-    static int ShadowRendersForTest() { return SoftShadow::RendersForTest(); }
+    static int ShadowRendersForTest() { return ShadowCache::RendersForTest(); }
 
 protected:
     void Close() { closed_ = true; visible = false; }
