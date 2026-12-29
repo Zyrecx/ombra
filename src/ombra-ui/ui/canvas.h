@@ -7,7 +7,8 @@
 // The canvas alone moves the origin and sets how text is drawn. A change, or a clip, lasts as long as
 // the Scope it returns, and scopes nest.
 
-#include <d2d1_1.h>
+#include <d2d1_3.h>
+#include <d2d1svg.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 #include <cstdint>
@@ -20,7 +21,6 @@ struct IDXGISurface;
 
 namespace ombra_ui {
 
-struct Theme;
 enum class IconType;
 class TextFont;  // a family, size and layout options, from Theme::Font
 
@@ -126,6 +126,20 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
 };
 
+// The icons drawn so far, loaded once each. They belong to the device they were first drawn on:
+// Reset before drawing on another, and before that one goes.
+class IconCache {
+public:
+    // Documents first: the context may hold the last reference to their device, and they need it to go.
+    void Reset() { documents_.clear(), dc_.Reset(); }
+
+private:
+    friend class Canvas;
+    ID2D1SvgDocument* Get(ID2D1DeviceContext* dc, IconType icon);  // null: no SVG, or it failed to load
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext5>           dc_;
+    std::vector<Microsoft::WRL::ComPtr<ID2D1SvgDocument>> documents_;  // by IconType
+};
+
 class Canvas {
 public:
     // For a frame begun on `dc`: the origin at the target's corner, and `text` as the frame's text
@@ -196,7 +210,7 @@ public:
 
     // The icon's embedded SVG in colour `c`, its corner on a whole pixel; an id="dot" part takes
     // `dot_color` if given. False if the icon has no SVG, or it failed to load.
-    bool Icon(const Theme& theme, IconType icon, float cx, float cy, float size, const Color& c, const Color* dot_color);
+    bool Icon(IconCache& cache, IconType icon, float cx, float cy, float size, const Color& c, const Color* dot_color);
 
 private:
     void Move(Point at);

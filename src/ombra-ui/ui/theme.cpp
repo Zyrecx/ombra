@@ -35,11 +35,7 @@ std::shared_ptr<const TextFont> FontOf(ComPtr<IDWriteTextFormat> format) {
 bool Theme::InitFonts(IDWriteFactory* f) {
     if (!f) return false;
     dwrite = f;
-    // Called once, right after D2D device/context creation (overlay_window.cpp's InitGraphics) --
-    // Theme's lifetime already matches d2d_context_'s 1:1, so this is also where the SVG icon
-    // cache (device-dependent) gets torn down, keeping a future device-recreate path from leaving
-    // a stale ID2D1SvgDocument bound to a dead device. See theme.h's ResetIconCache() comment.
-    ResetIconCache();
+    icons.Reset();  // hosts call this right after making their device, and icons belong to the old one
     DropFonts();
     no_grid_fit_.Reset();
     return Font(TypeRole::Body) != nullptr;

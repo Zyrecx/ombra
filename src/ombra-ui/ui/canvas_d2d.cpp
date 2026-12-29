@@ -368,27 +368,21 @@ void Canvas::Shadow(ShadowCache& cache, const Rect& box, float radius, float dev
         dc_->DrawImage(cache.bitmap_.Get(), D2D1::Point2F(box.left - cache.margin_, box.top - cache.margin_ + down));
 }
 
-namespace {
-
-// Lazily creates (and caches on `theme`, see theme.h's ResetIconCache comment) the SVG document
-// for `icon`; null without one.
-ID2D1SvgDocument* GetOrCreateSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon) {
+ID2D1SvgDocument* IconCache::Get(ID2D1DeviceContext* dc, IconType icon) {
     const int idx = static_cast<int>(icon);
     if (idx < 0) return nullptr;
 
-    if (!theme.svg_ctx5) {
-        dc->QueryInterface(IID_PPV_ARGS(&theme.svg_ctx5));
-        if (!theme.svg_ctx5) {
+    if (!dc_) {
+        dc->QueryInterface(IID_PPV_ARGS(&dc_));
+        if (!dc_) {
             static bool logged = false;
-            if (!logged) ombra::Log::Warn("GetOrCreateSvgIcon: no ID2D1DeviceContext5, icons stay blank");
+            if (!logged) ombra::Log::Warn("icons: no ID2D1DeviceContext5, they stay blank");
             logged = true;
             return nullptr;
         }
     }
-    if (static_cast<size_t>(idx) >= theme.svg_icon_cache.size()) {
-        theme.svg_icon_cache.resize(idx + 1);
-    }
-    if (theme.svg_icon_cache[idx]) return theme.svg_icon_cache[idx].Get();
+    if (static_cast<size_t>(idx) >= documents_.size()) documents_.resize(idx + 1);
+    if (documents_[idx]) return documents_[idx].Get();
 
     const char* xml = IconSvgSource(icon);
     if (!xml) return nullptr;
@@ -398,14 +392,16 @@ ID2D1SvgDocument* GetOrCreateSvgIcon(ID2D1DeviceContext* dc, const Theme& theme,
     if (!stream) return nullptr;
 
     ComPtr<ID2D1SvgDocument> doc;
-    HRESULT hr = theme.svg_ctx5->CreateSvgDocument(stream.Get(), D2D1::SizeF(24.0f, 24.0f), &doc);
+    HRESULT hr = dc_->CreateSvgDocument(stream.Get(), D2D1::SizeF(24.0f, 24.0f), &doc);
     if (FAILED(hr) || !doc) {
-        ombra::Log::Warn("GetOrCreateSvgIcon: CreateSvgDocument failed for icon %d (hr=0x%08lX)", idx, hr);
+        ombra::Log::Warn("icons: CreateSvgDocument failed for icon %d (hr=0x%08lX)", idx, hr);
         return nullptr;
     }
-    theme.svg_icon_cache[idx] = doc;
+    documents_[idx] = doc;
     return doc.Get();
 }
+
+namespace {
 
 void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
     swprintf_s(out, L"#%02X%02X%02X",
@@ -423,8 +419,8 @@ void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
 // its own `fill` attribute -- this is what lets Record's center dot turn red independently of its
 // ring once `dot_active` is set (ActionTileControl, containers.cpp).
 // Returns false if this icon has no SVG or it failed to load.
-bool Canvas::Icon(const Theme& theme, IconType icon, float cx, float cy, float size, const Color& color, const Color* dot_color) {
-    ID2D1SvgDocument* doc = GetOrCreateSvgIcon(dc_, theme, icon);
+bool Canvas::Icon(IconCache& cache, IconType icon, float cx, float cy, float size, const Color& color, const Color* dot_color) {
+    ID2D1SvgDocument* doc = cache.Get(dc_, icon);
     if (!doc) return false;
 
     ComPtr<ID2D1SvgElement> root;
@@ -457,7 +453,7 @@ bool Canvas::Icon(const Theme& theme, IconType icon, float cx, float cy, float s
     }
     D2D1_MATRIX_3X2_F icon_xf = D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(x0, y0);
     dc_->SetTransform(icon_xf * old_xf);
-    theme.svg_ctx5->DrawSvgDocument(doc);
+    cache.dc_->DrawSvgDocument(doc);
     dc_->SetTransform(old_xf);
     return true;
 }

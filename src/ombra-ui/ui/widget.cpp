@@ -11,7 +11,7 @@ namespace ombra_ui {
 
 void DrawIcon(Canvas& canvas, const Theme& theme, IconType icon, float cx, float cy, float size,
               const Color& c, const Color* dot_color) {
-    if (icon != IconType::None) canvas.Icon(theme, icon, cx, cy, size, c, dot_color);
+    if (icon != IconType::None) canvas.Icon(theme.icons, icon, cx, cy, size, c, dot_color);
 }
 
 

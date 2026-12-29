@@ -1,9 +1,5 @@
 #pragma once
 
-#include <d2d1_1.h>
-#include <d2d1_1helper.h>
-#include <d2d1_3.h>    // ID2D1DeviceContext5 -- SVG icon rendering
-#include <d2d1svg.h>   // ID2D1SvgDocument
 #include <dwrite.h>
 #include <wrl/client.h>
 #include "ombra-ui/ui/canvas.h"
@@ -249,18 +245,8 @@ struct Theme {
     // current value alone.
     void ApplyUiConfig(const std::function<const ombra::JsonValue*(const char*)>& get);
 
-    // --- SVG icon cache ---
-    // Device-dependent (ID2D1SvgDocument is bound to the D2D device that created it), so it lives
-    // here rather than a file-static in canvas_d2d.cpp: Theme is an OverlayHost member whose lifetime
-    // already matches d2d_context_'s 1:1 (InitFonts() is called right after device creation, see
-    // overlay_window.cpp's InitGraphics -- calling ResetIconCache() from the same place keeps a
-    // device recreate from leaving a stale doc bound to a dead device). Mutable because Draw()
-    // takes Theme by const& throughout the widget layer, and this is populated lazily on first
-    // use per icon by canvas_d2d.cpp's GetOrCreateSvgIcon, not eagerly here.
-    mutable ComPtr<ID2D1DeviceContext5> svg_ctx5;         // QI'd once from whatever dc first draws an icon
-    mutable std::vector<ComPtr<ID2D1SvgDocument>> svg_icon_cache;  // indexed by IconType; empty slot = not loaded yet / fell back
-    // Documents first: the context may hold the last reference to their device, and they need it to go.
-    void ResetIconCache() const { svg_icon_cache.clear(); svg_ctx5.Reset(); }
+    // Filled by drawing, which takes the theme as const.
+    mutable IconCache icons;
 
 private:
     void RefreshRoles();  // `color` from mode + palette + accent

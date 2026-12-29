@@ -11,12 +11,9 @@
 // out/snapshots).
 //
 // Each source has `stroke="currentColor"` replaced with a literal `#FFFFFF` placeholder --
-// Direct2D's SVG 1.1-subset parser (ID2D1DeviceContext5::CreateSvgDocument) does not understand
-// the `currentColor` keyword and CreateSvgDocument fails outright if it's present. The placeholder
-// is never actually seen: canvas_d2d.cpp's GetOrCreateSvgIcon overwrites the root element's `stroke`
-// attribute via ID2D1SvgElement::SetAttributeValue(..., D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, ...)
-// with the caller's real brush color on every draw, before the document is drawn. All ten icons
-// share the same 24x24 viewBox, 2px stroke, round cap/join -- Lucide's default style, unmodified.
+// Direct2D's SVG 1.1-subset parser does not understand the `currentColor` keyword and fails outright if it's present.
+// The placeholder is never seen: Canvas::Icon sets the root element's `stroke` to the caller's
+// colour on every draw. All icons share the same 24x24 viewBox, 2px stroke, round cap/join -- Lucide's default style, unmodified.
 
 #include "ombra-ui/ui/widget.h"
 
