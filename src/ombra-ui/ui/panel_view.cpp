@@ -257,7 +257,8 @@ float PanelView::Radius(const Theme& t, float s, const D2D1_RECT_F& card) const 
     return paint::Paint::Cap(card, static_cast<float>(layout_.radius.value_or(t.size.radius_panel())) * s);
 }
 
-void PanelView::Draw(ID2D1DeviceContext* dc, const Theme& t, float s, const D2D1_RECT_F& card, ID2D1Geometry* shape) {
+void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, ID2D1Geometry* shape) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!root_.node) return;
     const paint::Paint p{dc, t, s};
     const float radius = static_cast<float>(layout_.radius.value_or(t.size.radius_panel())) * s;

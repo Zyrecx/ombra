@@ -530,7 +530,7 @@ float HudScreen::PutLeft(Control& c, float x, float cy) {
     const D2D1_SIZE_F   m  = c.Measure(LayoutConstraints{}, ctx);
     const float         px = std::round(card_.left + x * cs_), py = std::round(card_.top + cy * cs_ - m.height * 0.5f);
     c.Arrange(D2D1::RectF(px, py, px + m.width, py + m.height), ctx);
-    c.Draw(dc_, *theme_, cs_);
+    c.Draw(*canvas_, *theme_, cs_);
     live_.push_back(&c);
     return m.width / cs_;
 }
@@ -589,13 +589,14 @@ void HudScreen::DrawSpot(const D2D1_RECT_F& r, float s, const std::wstring& name
     p.Text(name, TypeRole::Caption, chip, theme_->color.on_scrim, {TextAlign::Center});
 }
 
-void HudScreen::Draw(ID2D1DeviceContext* dc, Theme& theme, const D2D1_RECT_F& area, const D2D1_RECT_F& work, float s) {
+void HudScreen::Draw(Canvas& canvas, Theme& theme, const D2D1_RECT_F& area, const D2D1_RECT_F& work, float s) {
     const D2D1_RECT_F all = D2D1::RectF((std::min)(area.left, work.left), (std::min)(area.top, work.top),
                                         (std::max)(area.right, work.right), (std::max)(area.bottom, work.bottom));
-    Draw(dc, theme, {{{std::string(), all, area, work, s}}, 0, {}});
+    Draw(canvas, theme, {{{std::string(), all, area, work, s}}, 0, {}});
 }
 
-void HudScreen::Draw(ID2D1DeviceContext* dc, Theme& theme, HudDisplays displays) {
+void HudScreen::Draw(Canvas& canvas, Theme& theme, HudDisplays displays) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (displays.sides.empty()) return;
     if (displays.game >= displays.sides.size()) displays.game = 0;
     // One went or came: what a drag knows about the others is about places that are gone.
@@ -603,6 +604,7 @@ void HudScreen::Draw(ID2D1DeviceContext* dc, Theme& theme, HudDisplays displays)
         return a.device == b.device && a.scale == b.scale && SameArea(a.area, b.area);
     };
     if (drag_ && !std::equal(displays.sides.begin(), displays.sides.end(), shows_.sides.begin(), shows_.sides.end(), same)) drag_->others.reset();
+    canvas_ = &canvas;
     dc_    = dc;
     theme_ = &theme;
     shows_ = std::move(displays);
@@ -665,21 +667,24 @@ void HudScreen::Draw(ID2D1DeviceContext* dc, Theme& theme, HudDisplays displays)
         if (card_.top != last_card.top || card_.bottom != last_card.bottom || card_.left != last_card.left) host_->RequestRepaint();
     }
     theme.SetFontScale(s_);
+    canvas_ = nullptr;
     dc_    = nullptr;
     theme_ = nullptr;
 }
 
-void HudScreen::DrawSide(ID2D1DeviceContext* dc, Theme& theme, size_t side) {
+void HudScreen::DrawSide(Canvas& canvas, Theme& theme, size_t side) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (side >= shows_.sides.size()) return;
+    canvas_ = &canvas;
     dc_    = dc;
     theme_ = &theme;
-    D2D1::Matrix3x2F base;
-    dc->GetTransform(&base);
     const D2D1_RECT_F& at = shows_.sides[side].bounds;
-    dc->SetTransform(D2D1::Matrix3x2F::Translation(-at.left, -at.top) * base);
-    DrawStage(side, card_);
-    dc->SetTransform(base);
+    {
+        const auto beside = canvas.Offset(-at.left, -at.top);
+        DrawStage(side, card_);
+    }
     theme.SetFontScale(s_);
+    canvas_ = nullptr;
     dc_    = nullptr;
     theme_ = nullptr;
 }
@@ -694,12 +699,9 @@ void HudScreen::DrawStage(size_t side, const D2D1_RECT_F& card) {
     const bool sample = sample_shown_ && side == shows_.game;
     theme.SetFontScale(s);
 
-    D2D1::Matrix3x2F base;
-    dc->GetTransform(&base);
     const auto draw = [&](PanelBoard& board, const StackWindow& w, float x, float y, float scale) {
-        dc->SetTransform(D2D1::Matrix3x2F::Translation(x, y) * base);
-        board.Draw(dc, theme, scale, w);
-        dc->SetTransform(base);
+        const auto place = canvas_->Offset(x, y);
+        board.Draw(*canvas_, theme, scale, w);
     };
     PanelBoard& board = boards_[side];
     for (const StackWindow& w : board.Windows()) draw(board, w, static_cast<float>(w.bounds.left), static_cast<float>(w.bounds.top), s);
@@ -710,7 +712,7 @@ void HudScreen::DrawStage(size_t side, const D2D1_RECT_F& card) {
             nothing.opacity = 0;
             dc->PushLayer(nothing, nullptr);
         }
-        sample_.Draw(dc, theme, s);
+        sample_.Draw(*canvas_, theme, s);
         if (moving_toast) dc->PopLayer();
     }
 
@@ -747,7 +749,7 @@ void HudScreen::DrawStage(size_t side, const D2D1_RECT_F& card) {
         const float x = std::round(mouse_.x - (std::min)(drag_->grab.x, w)), y = std::round(mouse_.y - (std::min)(drag_->grab.y, h));
         carried.spot   = ToastSpot::TopLeft;
         carried.bounds = D2D1::RectF(x, y, x + w, y + h);
-        carried.Draw(dc, theme, s);
+        carried.Draw(*canvas_, theme, s);
         outline(carried, 2.0f);
     } else if (moving) {
         if (!drag_) return;
@@ -808,7 +810,7 @@ void HudScreen::DrawCard() {
     const ColorRoles& c = theme_->color;
     const Paint p{dc_, *theme_, cs_};
     const float radius = theme_->size.radius_panel() * cs_;
-    card_shadow_.Draw(dc_, *theme_, cs_, card_, radius);
+    card_shadow_.Draw(*canvas_, *theme_, cs_, card_, radius);
     p.Fill(card_, radius, c.panel);
     p.Stroke(card_, radius, c.line_strong);
 

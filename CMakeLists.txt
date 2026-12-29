@@ -283,6 +283,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/theme.cpp
     src/ombra-ui/ui/fonts.cpp
     src/ombra-ui/ui/color.cpp
+    src/ombra-ui/ui/canvas_d2d.cpp
     src/ombra-ui/ui/controls.cpp
     src/ombra-ui/ui/containers.cpp
     src/ombra-ui/ui/notes_sheet.cpp
@@ -304,9 +305,9 @@ target_link_libraries(ombra_ui_core PUBLIC
 # winmm: PlaySoundW, the toast's sound (toast_window.cpp).
 # d2d1/dwrite/dcomp/dxgi/d3d11/windowscodecs: overlay_window.cpp + ui/*.cpp --
 # the D3D11/DComp/Direct2D overlay and its offscreen-PNG test/snapshot path.
-# dxguid: CLSID_D2D1Shadow, the menu popup's shadow (ui/controls.cpp).
+# dxguid: CLSID_D2D1Shadow, the menu popup's shadow (ui/canvas_d2d.cpp).
 # shlwapi: SHCreateMemStream, wrapping an in-memory SVG icon's XML bytes as an IStream for
-# ID2D1DeviceContext5::CreateSvgDocument (widget.cpp's DrawIcon).
+# ID2D1DeviceContext5::CreateSvgDocument (ui/canvas_d2d.cpp).
 # settings_window.{h,cpp} is deleted -- gdi32/comctl32 dropped with it.
 
 # --- behavior tests: console exe, doctest, never touches the real install -------------------------

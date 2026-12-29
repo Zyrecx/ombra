@@ -3,6 +3,7 @@
 // An add-on's on-screen panel (ombra/panel_layout.h), measured and drawn. The live panels, what
 // arranges them and the test images draw through here, so they can't differ.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/file_icon.h"
 #include "ombra-ui/ui/theme.h"
@@ -36,7 +37,7 @@ public:
 
     // The card and what is in it. `shape`: only what is in it, kept inside the attached shape it is
     // part of (DrawAttachedShape's). Measure first.
-    void Draw(ID2D1DeviceContext* dc, const Theme& t, float s, const D2D1_RECT_F& card, ID2D1Geometry* shape = nullptr);
+    void Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, ID2D1Geometry* shape = nullptr);
 
     // The card's corners, unless it is part of an attached shape.
     float Radius(const Theme& t, float s, const D2D1_RECT_F& card) const;

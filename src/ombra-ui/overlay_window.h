@@ -10,6 +10,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/clips_screen.h"
 #include "ombra-ui/panel_buttons.h"
 #include "ombra-ui/setup_screen.h"
@@ -263,7 +264,7 @@ private:
     // The mark, rendered once per ring colour (Theme::PickedRgb) on this device.
     ComPtr<ID2D1Bitmap> logo_bmp_;
     uint32_t logo_rgb_ = 0;
-    void DrawFloatingHeader(float view_w, float view_h);
+    void DrawFloatingHeader(Canvas& canvas, float view_w, float view_h);
 
     // engine.autotune result surfacing (Show()'s get_status poll) -- built as data first, shown as
     // a real ShowModal() only once the overlay's own D3D11/D2D1 resources exist (ShowModal's

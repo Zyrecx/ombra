@@ -371,13 +371,14 @@ void NotificationsPanel::Layout(const Theme& t, float s) {
 
 // --- Drawing ----------------------------------------------------------------------------------
 
-void NotificationsPanel::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+void NotificationsPanel::Draw(Canvas& canvas, const Theme& t, float s) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     if (theme_ != &t || s_ != s) Relayout(t, s);
     else Layout(t, s);
     const Sizes& z = t.size;
     const ColorRoles& c = t.color;
-    DrawSurface(dc, t, s);
+    DrawSurface(canvas, t, s);
     const Paint p{dc, t, s};
     p.Text(Tr(L"Notifications"), TypeRole::Title, title_, c.text);
 
@@ -415,7 +416,7 @@ void NotificationsPanel::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
         p.Text(item.title, TypeRole::Label, D2D1::RectF(tx, ty, tr, ty + m.title), c.text, kWrapped);
         ty += m.title + z.space_xxs() * s;
         if (m.detail > 0) p.Text(item.detail, TypeRole::Body, D2D1::RectF(tx, ty, tr, ty + m.detail), c.text2, kWrapped);
-        if (i < now_primary_.size()) now_primary_[i].Draw(dc, t, s);
+        if (i < now_primary_.size()) now_primary_[i].Draw(canvas, t, s);
         if (i < now_secondary_.size() && item.secondary != NowAction::None) {
             const bool on = hovered_now_ == static_cast<int>(i) && hovered_part_ == Part::NowSecondary;
             p.Text(NowActionLabel(item.secondary), TypeRole::Label, now_secondary_[i], on ? c.text : c.text2,

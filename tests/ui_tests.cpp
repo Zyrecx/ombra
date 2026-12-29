@@ -2746,7 +2746,7 @@ struct StubTile : Widget {
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext&) override {
         return D2D1::SizeF(c.BoundedWidth() ? c.max_w : 10.0f, h);
     }
-    void Draw(ID2D1DeviceContext*, const Theme&, float) override {}
+    void Draw(Canvas&, const Theme&, float) override {}
 };
 }  // namespace
 
@@ -2867,7 +2867,7 @@ struct ClickTile : Widget {
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext&) override {
         return D2D1::SizeF(c.BoundedWidth() ? c.max_w : 10.0f, h);
     }
-    void Draw(ID2D1DeviceContext*, const Theme&, float) override {}
+    void Draw(Canvas&, const Theme&, float) override {}
     bool OnMouseDown(D2D1_POINT_2F pt) override {
         if (!HitTest(pt)) return false;
         ++clicks;
@@ -2980,13 +2980,15 @@ struct HeadlessDraw {
                                        reinterpret_cast<IUnknown**>(dw.GetAddressOf())))) return;
         ok = theme.InitFonts(dw.Get());
     }
-    // Anything with Draw(dc, theme, dpi): a widget, or a whole SettingsScreen.
+    // Between BeginDraw and EndDraw.
+    Canvas Frame() { return Canvas(dc.Get(), theme.TextRendering()); }
+    // Anything with Draw(canvas, theme, dpi): a widget, or a whole SettingsScreen.
     template <typename T>
     void Draw(T& w) {
         dc->BeginDraw();
         dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-        dc->SetTextRenderingParams(theme.TextRendering());
-        w.Draw(dc.Get(), theme, 1.0f);
+        Canvas canvas = Frame();
+        w.Draw(canvas, theme, 1.0f);
         REQUIRE(SUCCEEDED(dc->EndDraw()));
     }
     // One drawn pixel, as straight (non-premultiplied) 0..1 RGB.
@@ -3023,8 +3025,8 @@ D2D1_SIZE_F DrawPanel(HeadlessDraw& h, PanelView& view) {
     struct Drawn {
         PanelView&  view;
         D2D1_SIZE_F size;
-        void Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
-            view.Draw(dc, t, s, D2D1::RectF(0, 0, size.width, size.height));
+        void Draw(Canvas& canvas, const Theme& t, float s) {
+            view.Draw(canvas, t, s, D2D1::RectF(0, 0, size.width, size.height));
         }
     } drawn{view, view.Measure(h.theme, 1.0f)};
     h.Draw(drawn);
@@ -3202,7 +3204,8 @@ TEST_CASE("panels: the user's opacity for what a panel holds replaces the layout
         const RECT at = board.Windows()[0].items.at(0).rect;
         h.dc->BeginDraw();
         h.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-        board.Draw(h.dc.Get(), h.theme, 1.0f, board.Windows()[0]);
+        Canvas canvas = h.Frame();
+        board.Draw(canvas, h.theme, 1.0f, board.Windows()[0]);
         REQUIRE(SUCCEEDED(h.dc->EndDraw()));
         Near(h.Pixel(at.left + 20, at.top + 20), first, first, first);
         Near(h.Pixel(at.left + 60, at.top + 20), second, second, second);
@@ -3272,7 +3275,8 @@ TEST_CASE("panel view: attached panels keep their colours inside one rounded sha
     HeadlessDraw h(300, 200);
     REQUIRE(h.ok);
     struct Shape {
-        void Draw(ID2D1DeviceContext* dc, const Theme&, float) {
+        void Draw(Canvas& canvas, const Theme&, float) {
+            ID2D1DeviceContext* const dc = canvas.native();
             DrawAttachedShape(dc, ToastSpot::TopLeft, D2D1::RectF(0, 0, 200, 100), 20,
                               {{0, 50, D2D1::ColorF(1, 0, 0)}, {50, 100, D2D1::ColorF(0, 0, 1)}});
         }
@@ -3315,7 +3319,8 @@ TEST_CASE("ui: an icon is as see-through as the brush it is drawn with") {
     REQUIRE(d.ok);
     struct Icon {
         float alpha;
-        void Draw(ID2D1DeviceContext* dc, const Theme& t, float) {
+        void Draw(Canvas& canvas, const Theme& t, float) {
+            ID2D1DeviceContext* const dc = canvas.native();
             Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> b;
             dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, alpha), &b);
             DrawIcon(dc, t, IconType::Kill, 24, 24, 48, b.Get());
@@ -3417,7 +3422,8 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
     DrawProbe probe(h.theme.dwrite.Get());
     g_draw_probe = &probe;
     h.dc->BeginDraw();
-    screen.Draw(h.dc.Get(), host.GetTheme(), 1.0f);
+    Canvas canvas = h.Frame();
+    screen.Draw(canvas, host.GetTheme(), 1.0f);
     REQUIRE(SUCCEEDED(h.dc->EndDraw()));
     g_draw_probe = nullptr;
     const DrawnText* head = nullptr;
@@ -3496,7 +3502,8 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
         DrawProbe probe(h.theme.dwrite.Get());
         g_draw_probe = &probe;
         h.dc->BeginDraw();
-        screen.Draw(h.dc.Get(), host.GetTheme(), 1.0f);
+        Canvas canvas = h.Frame();
+        screen.Draw(canvas, host.GetTheme(), 1.0f);
         const HRESULT hr = h.dc->EndDraw();
         g_draw_probe = nullptr;
         REQUIRE(SUCCEEDED(hr));
@@ -6386,7 +6393,8 @@ TEST_CASE("ui: a long modal message stays inside the card, above the buttons, at
         m.bounds = D2D1::RectF(0, 0, 1600, 1000);
         probe.Clear();
         h.dc->BeginDraw();
-        m.Draw(h.dc.Get(), h.theme, s);
+        Canvas canvas = h.Frame();
+        m.Draw(canvas, h.theme, s);
         REQUIRE(SUCCEEDED(h.dc->EndDraw()));
         const DrawnText* msg = nullptr;
         const DrawnText* confirm = nullptr;
@@ -9983,7 +9991,8 @@ TEST_CASE("ui: Now leads with a game in exclusive fullscreen, its How to fix clo
     DrawProbe probe(h.theme.dwrite.Get());
     g_draw_probe = &probe;
     h.dc->BeginDraw();
-    panel.Draw(h.dc.Get(), theme, 1.0f);
+    Canvas canvas = h.Frame();
+    panel.Draw(canvas, theme, 1.0f);
     const HRESULT hr = h.dc->EndDraw();
     g_draw_probe = nullptr;
     REQUIRE(SUCCEEDED(hr));
@@ -10384,7 +10393,8 @@ TEST_CASE("ui: an add-on's name line fits its row: a linked folder shortens befo
         probe.Clear();
         g_draw_probe = &probe;
         h.dc->BeginDraw();
-        row.Draw(h.dc.Get(), h.theme, 1.0f);
+        Canvas canvas = h.Frame();
+        row.Draw(canvas, h.theme, 1.0f);
         const HRESULT hr = h.dc->EndDraw();
         g_draw_probe = nullptr;
         REQUIRE(SUCCEEDED(hr));
@@ -11539,7 +11549,8 @@ struct HudBench {
         h.dc->BeginDraw();
         h.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
         h.theme.SetFontScale(scale);
-        screen.Draw(h.dc.Get(), h.theme, area, work.value_or(area), scale);
+        Canvas canvas = h.Frame();
+        screen.Draw(canvas, h.theme, area, work.value_or(area), scale);
         REQUIRE(SUCCEEDED(h.dc->EndDraw()));
     }
     D2D1_POINT_2F Middle(const char* id) {
@@ -11580,8 +11591,9 @@ struct HudSidesBench : HudBench {
         h.dc->BeginDraw();
         h.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
         h.theme.SetFontScale(1);
-        screen.Draw(h.dc.Get(), h.theme, d);
-        if (!one) screen.DrawSide(h.dc.Get(), h.theme, 1);
+        Canvas canvas = h.Frame();
+        screen.Draw(canvas, h.theme, d);
+        if (!one) screen.DrawSide(canvas, h.theme, 1);
         D2D1::Matrix3x2F left;
         h.dc->GetTransform(&left);
         CHECK(left.IsIdentity());
@@ -11699,7 +11711,8 @@ TEST_CASE("hud screen: an open Display menu still means its own displays once on
         if (!all) d.on.back().device = "second";  // Windows hands the names out anew
         d.sides.push_back({d.on.back().device, third, third, third, 1});
         b.h.dc->BeginDraw();
-        b.screen.Draw(b.h.dc.Get(), b.h.theme, d);
+        Canvas canvas = b.h.Frame();
+        b.screen.Draw(canvas, b.h.theme, d);
         REQUIRE(SUCCEEDED(b.h.dc->EndDraw()));
     };
     draw(true);

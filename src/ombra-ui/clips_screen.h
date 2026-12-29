@@ -7,6 +7,7 @@
 // An isolated instance (tests, --drive) never sees the user's clips: its root is the sandbox's
 // own clips folder, whatever output.root says.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/cut_player.h"
 #include "ombra/clip_edits.h"
 #include "ombra/clip_file.h"
@@ -141,7 +142,7 @@ public:
     // What the open clip's sidebar takes of a panel this wide, its gap included; 0 without one.
     float SidebarColumn(float width, const Theme& theme, float dpi_scale) const;
     void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale);
+    void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
     bool OnMouseMove(D2D1_POINT_2F pt);
     CursorKind CursorAt(D2D1_POINT_2F pt) const;
     bool OnMouseDown(D2D1_POINT_2F pt);
@@ -329,7 +330,7 @@ private:
     double left_at_ = 0.0;      // where the open clip goes on, until its player is ready
     void Reopen();              // reopen_, once the list is in and it can be told whether an add-on has the clip
     void StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path);
-    void DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run, size_t slot);
+    void DrawRun(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run, size_t slot);
     void OpenClip(int index);
     // The clip before or after the open one, in the grid's order and filter; stays in full screen,
     // and playing if it was.
@@ -337,7 +338,7 @@ private:
     void UpdatePlace();
     // "3 of 24" between its two buttons, ending at `right`: its left edge.
     float LayoutPlace(float right, float y, float h, const Sizes& z);
-    void DrawPlace(ID2D1DeviceContext* dc, const Theme& theme);
+    void DrawPlace(Canvas& canvas, const Theme& theme);
     void SetStatus(const std::wstring& text);
 
     // Player actions
@@ -423,7 +424,7 @@ private:
 
     double TimelineTime(float x) const;
     float  TimelineX(double seconds) const;
-    void   DrawStrip(ID2D1DeviceContext* dc, const Theme& theme, double dur);
+    void   DrawStrip(Canvas& canvas, const Theme& theme, double dur);
     void   LoadStripPictures(double dur);
     void   DropStripPictures();
     void   CloseFiles();  // nothing of the open clip's is read any more
@@ -513,7 +514,7 @@ private:
     void InitSidebar();
     void SyncAudioRows();
     void LayoutSidebar(const D2D1_RECT_F& card, const LayoutContext& ctx);
-    void DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme);
+    void DrawSidebar(Canvas& canvas, const Theme& theme);
     std::vector<Control*> SidebarControls();      // those that scroll; the foot's are in Buttons()
     std::wstring SizeText(SizeGoal goal) const;   // "35 MB"
     std::wstring SizeDetail() const;              // "1920×1080, 60 fps"
@@ -654,8 +655,8 @@ private:
     bool WakeBar();   // true if it was hidden
     bool RestBar();   // true if it just hid
     void LayoutFullScreen(const LayoutContext& ctx);
-    void DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme);
-    void DrawVideo(ID2D1DeviceContext* dc, const Theme& theme, float radius);
+    void DrawFullScreen(Canvas& canvas, const Theme& theme);
+    void DrawVideo(Canvas& canvas, const Theme& theme, float radius);
     std::wstring Readout() const;  // position / length
 };
 

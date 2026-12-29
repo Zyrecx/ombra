@@ -480,8 +480,8 @@ ToastCard ToastWindow::MakeCard() const {
 }
 
 void ToastWindow::DrawCard() {
-    gfx_.dc->SetTextRenderingParams(theme_.TextRendering());  // ui.font's grid-fit (Theme::TextRendering)
-    MakeCard().Draw(gfx_.dc.Get(), theme_, dpi_scale);
+    Canvas canvas(gfx_.dc.Get(), theme_.TextRendering());
+    MakeCard().Draw(canvas, theme_, dpi_scale);
 }
 
 void ToastWindow::RenderCard() {

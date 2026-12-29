@@ -15,6 +15,7 @@
 //     scroll).
 //   * Wrapping a Column is not supported.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/layout.h"
 #include "ombra-ui/ui/widget.h"
 
@@ -67,7 +68,7 @@ public:
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
 
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) override;
+    void Draw(Canvas& canvas, const Theme& theme, float dpi_scale) override;
     // Same contract ScrollAreaWidget always had: events are broadcast to the children in order and
     // each child does its own hit test. Deliberately NOT gated on this container's bounds -- a
     // widget may draw (a dropdown arrow, a drag ghost) outside its own rect.

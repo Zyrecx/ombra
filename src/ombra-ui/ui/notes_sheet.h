@@ -3,6 +3,7 @@
 // the Markdown GitHub keeps for each release; only what Ombra's notes use is drawn as such.
 #pragma once
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/scroll_bar.h"
 
@@ -33,7 +34,7 @@ public:
     std::wstring         foot;      // beside the buttons: what the confirm button does
     bool confirm_secondary = false;  // the confirm button only closes it (a Close, nothing to do)
 
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;

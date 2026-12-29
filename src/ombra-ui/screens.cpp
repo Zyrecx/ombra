@@ -956,7 +956,8 @@ constexpr const wchar_t* kScoopUpdateCommand = L"scoop update ombra";
 }
 
 // The dot, the headline, Scoop's command, then the buttons.
-float HomeScreen::UpdateRow(ID2D1DeviceContext* dc, const Theme& t, float s, float x, float cy, float max_w) const {
+float HomeScreen::UpdateRow(Canvas* canvas, const Theme& t, float s, float x, float cy, float max_w) const {
+    ID2D1DeviceContext* const dc = canvas ? canvas->native() : nullptr;
     const paint::Paint p{dc, t, s};
     const Sizes& z = t.size;
     const LayoutContext ctx{s, &t};
@@ -995,13 +996,13 @@ float HomeScreen::UpdateRow(ID2D1DeviceContext* dc, const Theme& t, float s, flo
     if (nm.width > 0) {
         w += sp * 1.5f;
         update_notes_btn_.Arrange(D2D1::RectF(x + w, cy - nm.height * 0.5f, x + w + nm.width, cy + nm.height * 0.5f), ctx);
-        update_notes_btn_.Draw(dc, t, s);
+        update_notes_btn_.Draw(*canvas, t, s);
         w += nm.width;
     }
     if (am.width <= 0) return w;
     w += sp;
     update_action_btn_.Arrange(D2D1::RectF(x + w, cy - am.height * 0.5f, x + w + am.width, cy + am.height * 0.5f), ctx);
-    update_action_btn_.Draw(dc, t, s);
+    update_action_btn_.Draw(*canvas, t, s);
     return w + am.width;
 }
 
@@ -1315,14 +1316,15 @@ void HomeScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
                                 hint_bounds_.bottom + z.space_xs() * s + stats_h);
 }
 
-void HomeScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
+void HomeScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
+    ID2D1DeviceContext* const dc = canvas.native();
     const float s = dpi_scale;
     const paint::Paint p{dc, theme, s};
     const ColorRoles& c = theme.color;
-    replay_card_.Draw(dc, theme, s);
+    replay_card_.Draw(canvas, theme, s);
     if (my_recording_) RefreshRecordTile();  // the time, counted on between status replies
-    record_card_.Draw(dc, theme, s);
-    clips_card_.Draw(dc, theme, s);
+    record_card_.Draw(canvas, theme, s);
+    clips_card_.Draw(canvas, theme, s);
 
     // "Press [Alt] [F10] to save the last 60 seconds", centred under the tiles.
     const std::vector<std::wstring> keys = HintKeys();
@@ -1376,7 +1378,7 @@ void HomeScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scal
         const auto plate = next_plate();
         const float room = plate.right - plate.left - 2 * pad;
         const float w = UpdateRow(nullptr, theme, s, 0, 0, room);
-        UpdateRow(dc, theme, s, (plate.left + plate.right - w) * 0.5f, paint::Cy(plate), room);
+        UpdateRow(&canvas, theme, s, (plate.left + plate.right - w) * 0.5f, paint::Cy(plate), room);
     }
     if (outage_) {
         // Recording is down: that, in the same plate, instead of a hint and a full buffer that say all is well.
@@ -7254,7 +7256,8 @@ void SettingsScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
     if (std::exchange(follow_focus_, false)) RevealFocus();
 }
 
-void SettingsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
+void SettingsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
+    ID2D1DeviceContext* const dc = canvas.native();
     {
         const paint::Paint p{dc, theme, dpi_scale};
         const float r = theme.size.radius_panel() * dpi_scale;
@@ -7266,11 +7269,11 @@ void SettingsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_
         memory_card_.bounds.bottom = (std::min)(memory_card_.bounds.bottom,
             memory_card_.bounds.top + memory_card_.ContentHeight(dc, theme, dpi_scale));
     }
-    memory_card_.Draw(dc, theme, dpi_scale);
-    rail_.Draw(dc, theme, dpi_scale);
-    if (!tabs_.tabs.empty()) tabs_.Draw(dc, theme, dpi_scale);
-    scroll_area_.Draw(dc, theme, dpi_scale);
-    save_bar_.Draw(dc, theme, dpi_scale);  // draws nothing while hidden
+    memory_card_.Draw(canvas, theme, dpi_scale);
+    rail_.Draw(canvas, theme, dpi_scale);
+    if (!tabs_.tabs.empty()) tabs_.Draw(canvas, theme, dpi_scale);
+    scroll_area_.Draw(canvas, theme, dpi_scale);
+    save_bar_.Draw(canvas, theme, dpi_scale);  // draws nothing while hidden
 
     // The audio row being dragged, raised under the pointer, above the page and its clip.
     if (dragging_audio_ && drag_audio_ghost_) {
@@ -7281,11 +7284,11 @@ void SettingsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_
         const float x = drag_audio_pt_.x - 2.0f * theme.size.card_padding() * dpi_scale, y = drag_audio_pt_.y - h * 0.5f;
         const auto box = D2D1::RectF(x, y, x + w, y + h);
         const float rad = theme.size.radius_card() * dpi_scale;
-        drag_audio_shadow_.Draw(dc, theme, dpi_scale, box, rad);
+        drag_audio_shadow_.Draw(canvas, theme, dpi_scale, box, rad);
         p.Fill(box, rad, theme.color.raised);
         p.Stroke(box, rad, theme.color.line_strong);
         drag_audio_ghost_->Arrange(box, ctx);
-        drag_audio_ghost_->Draw(dc, theme, dpi_scale);
+        drag_audio_ghost_->Draw(canvas, theme, dpi_scale);
     }
 }
 

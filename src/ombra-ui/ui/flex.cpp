@@ -224,10 +224,10 @@ void FlexWidget::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
     }
 }
 
-void FlexWidget::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
+void FlexWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     if (!visible) return;
     for (auto& it : items) {
-        if (Live(it)) it.widget->Draw(dc, theme, dpi_scale);
+        if (Live(it)) it.widget->Draw(canvas, theme, dpi_scale);
     }
 }
 

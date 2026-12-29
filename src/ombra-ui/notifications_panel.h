@@ -8,6 +8,7 @@
 // thread) and hands it the rows. Tab, Space and Enter reach every button; Esc closes.
 #pragma once
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/controls.h"
 #include "ombra/json.h"
@@ -68,7 +69,7 @@ public:
     void Place(const D2D1_RECT_F& anchor, const D2D1_RECT_F& view, const Theme& theme, float s) override;
     // After `now` or `earlier` changed: the new height, the scroll kept in range.
     void Relayout(const Theme& theme, float s);
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;

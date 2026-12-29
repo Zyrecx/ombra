@@ -8,6 +8,7 @@
 // (title, help under it) and its control on the right, and the control wraps under the text when
 // the row is too narrow for both. Sizes are ours (Theme::size), not the toolkit's.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/controls.h"
 #include "ombra-ui/ui/file_icon.h"
 #include "ombra-ui/ui/picture_box.h"
@@ -62,7 +63,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -108,7 +109,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -140,7 +141,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -175,7 +176,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -198,7 +199,7 @@ class InfoLine : public Widget {
 public:
     std::wstring text;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
 };
 
 // A line in a card that folds out what the next row holds: a title and a chevron, clicked anywhere.
@@ -210,7 +211,7 @@ public:
     bool divider_above = false;  // set by CardContainer between rows
     std::function<void()> on_toggle;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
     void Press(D2D1_POINT_2F pt) override;
@@ -220,7 +221,7 @@ protected:
 class RowButton : public Control {
 public:
     std::function<void()> on_click;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
     void Press(D2D1_POINT_2F pt) override;
@@ -242,7 +243,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -270,7 +271,7 @@ public:
     bool on = false;
     std::function<void(bool)> on_change;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
     void Press(D2D1_POINT_2F pt) override;
@@ -296,7 +297,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -321,7 +322,7 @@ public:
     std::vector<AccessCard::Line> lines;
     std::wstring kept;  // the confined add-on's closing line, ticked in green
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
 private:
     static float TextHeight(const std::wstring& text, float w, const Theme& t, float s);  // in a list `w` wide
 };
@@ -337,7 +338,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -374,7 +375,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -425,7 +426,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -457,7 +458,7 @@ public:
     std::wstring label;
     bool active = false;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
 };
 
 // A selectable picture: a monitor, a GPU, a quality preset. Chosen: accent tint and outline.
@@ -496,7 +497,7 @@ public:
     std::function<void(bool)> on_change;
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
     void Press(D2D1_POINT_2F pt) override;
@@ -532,7 +533,7 @@ public:
     bool wide = false;          // wide and short: the disc at the leading edge, the words beside it
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
     bool OnMouseUp(D2D1_POINT_2F pt) override;
@@ -556,7 +557,7 @@ public:
     bool wide = false;           // as ActionTileControl::wide
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -589,7 +590,7 @@ public:
     void Place(float left, float right, float cy, const Theme& theme, float s);
     // Around all that is placed; empty when nothing is.
     D2D1_RECT_F Placed() const;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool HitTest(D2D1_POINT_2F pt) const override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
@@ -658,7 +659,7 @@ public:
     bool  time_bar = false;   // the foot's room, so a pending save's text sits where its result's will
     bool  bar_track = true;   // and the track in it (a pending save has none yet)
     float bar_fill = 0.0f;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     // What was last drawn: all of `bounds`, or the part of it a pill takes.
     const D2D1_RECT_F& Shape() const { return shape_; }
     bool               Pill() const { return pill_; }
@@ -716,7 +717,7 @@ public:
     std::function<void(int)> on_change;
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override { return IndexAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow; }
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnKeyDown(UINT vk) override;
@@ -748,7 +749,7 @@ public:
     enum class Result { None, Confirm, Cancel };
     Result last_result = Result::None;
 
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool HitTest(D2D1_POINT_2F) const override { return visible; }  // modal: takes every click
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
@@ -782,7 +783,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override { return tiles->CursorAt(pt); }
     bool OnMouseMove(D2D1_POINT_2F pt) override { return tiles->OnMouseMove(pt); }
     bool OnMouseDown(D2D1_POINT_2F pt) override { return tiles->OnMouseDown(pt); }
@@ -798,7 +799,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -822,7 +823,7 @@ public:
     std::function<void()> on_hide;
     std::function<void(bool)> on_change;
 
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnKeyDown(UINT vk) override;
 protected:
     void Press(D2D1_POINT_2F pt) override;
@@ -841,7 +842,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -866,7 +867,7 @@ public:
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;
@@ -886,7 +887,7 @@ public:
     bool live = false;
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
 };
 
 // What the running config costs in RAM, as a card of its own beside the Settings panel and the rail.
@@ -922,7 +923,7 @@ struct MemoryCardData {
 class MemoryCard : public Widget {
 public:
     MemoryCardData data;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     static float Width(float s) { return 224.0f * s; }
     // Height the content needs, so the card ends where its content does instead of stretching to the
     // settings panel and leaving a dead band.

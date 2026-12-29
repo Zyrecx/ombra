@@ -7,6 +7,7 @@
 // Immediate style: Draw lays out and paints the current step and records what's clickable, so the
 // layout and the hit tests can't disagree. Controls persist by name, keeping their state.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/screens.h"
 #include "ombra-ui/ui/controls.h"
 #include "ombra-ui/ui/theme.h"
@@ -50,7 +51,7 @@ public:
     // dpi_scale when it fits, less when it doesn't.
     float FitScale(const Theme& theme, float panel_height, float dpi_scale) const;
     void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale);
+    void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
     bool OnMouseMove(D2D1_POINT_2F pt);
     CursorKind CursorAt(D2D1_POINT_2F pt) const;
     bool QueryHoverTooltip(std::wstring* text, D2D1_POINT_2F* anchor) const;
@@ -136,7 +137,8 @@ private:
     ScreenHost* host_ = nullptr;
     D2D1_RECT_F bounds_{};
     float s_ = 1.0f;
-    ID2D1DeviceContext* dc_ = nullptr;  // only during Draw
+    Canvas* canvas_ = nullptr;          // only during Draw
+    ID2D1DeviceContext* dc_ = nullptr;  // canvas_'s own
     const Theme* theme_ = nullptr;      // only during Draw
     int step_ = 0;
     int open_row_ = -1;

@@ -6,6 +6,7 @@
 //
 // Immediate style, as SetupScreen: Draw lays out, paints and records what can be hit. Controls persist by name.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/addon_settings.h"
 #include "ombra-ui/hud_edit.h"
 #include "ombra-ui/panel_window.h"
@@ -62,11 +63,11 @@ public:
     bool InGame() const { return !game_.empty(); }
 
     // The window's own display, the card on it. Gives the theme its font scale back.
-    void Draw(ID2D1DeviceContext* dc, Theme& theme, HudDisplays displays);
+    void Draw(Canvas& canvas, Theme& theme, HudDisplays displays);
     // Then each other one, as that Draw laid it out, on a target of its own.
-    void DrawSide(ID2D1DeviceContext* dc, Theme& theme, size_t side);
+    void DrawSide(Canvas& canvas, Theme& theme, size_t side);
     // With one display only.
-    void Draw(ID2D1DeviceContext* dc, Theme& theme, const D2D1_RECT_F& area, const D2D1_RECT_F& work, float s);
+    void Draw(Canvas& canvas, Theme& theme, const D2D1_RECT_F& area, const D2D1_RECT_F& work, float s);
 
     // What was changed and not saved, to leave for the notification settings and come back to: Open, then Resume.
     struct Edits {
@@ -267,7 +268,8 @@ private:
     std::vector<size_t> no_room_;  // of the last Arrange
 
     // Only during Draw.
-    ID2D1DeviceContext* dc_    = nullptr;
+    Canvas*             canvas_ = nullptr;
+    ID2D1DeviceContext* dc_    = nullptr;  // canvas_'s own
     Theme*              theme_ = nullptr;
     D2D1_RECT_F         area_{};          // of the window's own display
     float               s_ = 1, cs_ = 1;  // its scale; the card's, smaller where it wouldn't fit

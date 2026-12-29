@@ -77,7 +77,8 @@ int NavRail::ItemAt(D2D1_POINT_2F pt) const {
     return -1;
 }
 
-void NavRail::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+void NavRail::Draw(Canvas& canvas, const Theme& t, float s) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -142,7 +143,8 @@ D2D1_RECT_F TabBar::TabRect(int i) const {
     return D2D1::RectF(bounds.left + w * static_cast<float>(i), bounds.top, bounds.left + w * static_cast<float>(i + 1), bounds.bottom);
 }
 
-void TabBar::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+void TabBar::Draw(Canvas& canvas, const Theme& t, float s) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -215,7 +217,8 @@ void SaveBar::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
     discard.Arrange(D2D1::RectF(dx, y, dx + dm.width, y + dm.height), ctx);
 }
 
-void SaveBar::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+void SaveBar::Draw(Canvas& canvas, const Theme& t, float s) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{dc, t, s};
     const ColorRoles& c = t.color;
@@ -228,8 +231,8 @@ void SaveBar::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     p.Text(title, TypeRole::Label, D2D1::RectF(x, top, right, top + th), failed ? c.danger : c.text, {TextAlign::Leading, false, true});
     if (!detail.empty())
         p.Text(detail, TypeRole::Caption, D2D1::RectF(x, top + th, right, top + th + dh), c.text2, {TextAlign::Leading, false, true});
-    discard.Draw(dc, t, s);
-    save.Draw(dc, t, s);
+    discard.Draw(canvas, t, s);
+    save.Draw(canvas, t, s);
 }
 
 CursorKind SaveBar::CursorAt(D2D1_POINT_2F pt) const {

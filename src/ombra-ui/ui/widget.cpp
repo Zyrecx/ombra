@@ -1,11 +1,8 @@
 #include "ombra-ui/ui/widget.h"
-#include "ombra-ui/ui/icons_svg.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/i18n.h"
-#include "ombra/log.h"
 
 #include <wrl/client.h>
-#include <shlwapi.h>  // SHCreateMemStream -- wraps an embedded icon SVG's XML bytes as an IStream
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
@@ -34,99 +31,6 @@ ComPtr<ID2D1SolidColorBrush> Brush(ID2D1DeviceContext* dc, const D2D1_COLOR_F& c
     ComPtr<ID2D1SolidColorBrush> b;
     dc->CreateSolidColorBrush(col, &b);
     return b;
-}
-
-// Lazily creates (and caches on `theme`, see theme.h's ResetIconCache comment) the SVG document
-// for `icon`. Returns nullptr -- and the caller must fall back to the hand-drawn switch below --
-// on anything from "pre-1709 Windows, no ID2D1DeviceContext5" to "malformed SVG"; this codebase's
-// standing posture is that one bad icon shouldn't blank a tile.
-ID2D1SvgDocument* GetOrCreateSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon) {
-    const int idx = static_cast<int>(icon);
-    if (idx < 0) return nullptr;
-
-    if (!theme.svg_ctx5) {
-        dc->QueryInterface(IID_PPV_ARGS(&theme.svg_ctx5));
-        if (!theme.svg_ctx5) return nullptr;
-    }
-    if (static_cast<size_t>(idx) >= theme.svg_icon_cache.size()) {
-        theme.svg_icon_cache.resize(idx + 1);
-    }
-    if (theme.svg_icon_cache[idx]) return theme.svg_icon_cache[idx].Get();
-
-    const char* xml = IconSvgSource(icon);
-    if (!xml) return nullptr;
-
-    ComPtr<IStream> stream;
-    stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(xml), static_cast<UINT>(strlen(xml))));
-    if (!stream) return nullptr;
-
-    ComPtr<ID2D1SvgDocument> doc;
-    HRESULT hr = theme.svg_ctx5->CreateSvgDocument(stream.Get(), D2D1::SizeF(24.0f, 24.0f), &doc);
-    if (FAILED(hr) || !doc) {
-        ombra::Log::Warn("GetOrCreateSvgIcon: CreateSvgDocument failed for icon %d (hr=0x%08lX)", idx, hr);
-        return nullptr;
-    }
-    theme.svg_icon_cache[idx] = doc;
-    return doc.Get();
-}
-
-void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
-    swprintf_s(out, L"#%02X%02X%02X",
-              static_cast<int>(color.r * 255.0f + 0.5f),
-              static_cast<int>(color.g * 255.0f + 0.5f),
-              static_cast<int>(color.b * 255.0f + 0.5f));
-}
-
-// Draws icon's cached SVG document, tinted to `brush`'s color via the root element's `stroke`
-// attribute (see icons_svg.h's provenance comment for why this can't just be baked into the SVG).
-// If the icon has an `id="dot"` sub-element (Replay, Record -- icons_svg.h), it's separately tinted
-// to `dot_color` (or `brush`'s color, matching the rest of the icon, if `dot_color` is null) via
-// its own `fill` attribute -- this is what lets Record's center dot turn red independently of its
-// ring once `dot_active` is set (ActionTileControl, containers.cpp).
-// Returns false if there's no usable SVG for this icon, so the caller can fall back.
-bool DrawSvgIcon(ID2D1DeviceContext* dc, const Theme& theme, IconType icon, float cx, float cy,
-                 float size, ID2D1Brush* brush, const D2D1_COLOR_F* dot_color) {
-    ID2D1SvgDocument* doc = GetOrCreateSvgIcon(dc, theme, icon);
-    if (!doc) return false;
-
-    ComPtr<ID2D1SvgElement> root;
-    doc->GetRoot(&root);
-    if (!root) return false;
-
-    D2D1_COLOR_F color = D2D1::ColorF(D2D1::ColorF::White);
-    ComPtr<ID2D1SolidColorBrush> solid;
-    if (SUCCEEDED(brush->QueryInterface(IID_PPV_ARGS(&solid))) && solid) {
-        color = solid->GetColor();
-    }
-    wchar_t hex[16];
-    ColorToSvgHex(color, hex);
-    root->SetAttributeValue(L"stroke", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, hex);
-    // On the whole icon, so strokes that cross don't show through each other. Set every time: the
-    // document is shared by every use of the icon.
-    root->SetAttributeValue(L"opacity", color.a);
-
-    ComPtr<ID2D1SvgElement> dot;
-    if (SUCCEEDED(doc->FindElementById(L"dot", &dot)) && dot) {
-        wchar_t dot_hex[16];
-        ColorToSvgHex(dot_color ? *dot_color : color, dot_hex);
-        dot->SetAttributeValue(L"fill", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, dot_hex);
-    }
-
-    D2D1_MATRIX_3X2_F old_xf;
-    dc->GetTransform(&old_xf);
-    const float scale = size / 24.0f;
-    // The icon's corner on a whole device pixel: off the grid, a symmetric glyph anti-aliases
-    // unevenly (Close's "\" came out sharp and its "/" soft, one arm a pixel longer; 2026-11-06).
-    float x0 = cx - size * 0.5f, y0 = cy - size * 0.5f;
-    if (old_xf._11 == 1.0f && old_xf._22 == 1.0f && old_xf._12 == 0.0f && old_xf._21 == 0.0f) {
-        x0 = std::round(x0 + old_xf.dx) - old_xf.dx;
-        y0 = std::round(y0 + old_xf.dy) - old_xf.dy;
-    }
-    D2D1_MATRIX_3X2_F icon_xf = D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(x0, y0);
-    dc->SetTransform(icon_xf * old_xf);
-    theme.svg_ctx5->DrawSvgDocument(doc);
-    dc->SetTransform(old_xf);
-    return true;
 }
 
 }  // namespace
@@ -287,26 +191,24 @@ D2D1_RECT_F ScrollAreaWidget::ClipRect(const Theme& theme, float dpi_scale) cons
                        bounds.bottom + std::clamp(room - below, 0.0f, room));
 }
 
-void ScrollAreaWidget::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
+void ScrollAreaWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
 
     const D2D1_RECT_F clip = ClipRect(theme, dpi_scale);
     dc->PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
 
-    D2D1_MATRIX_3X2_F old_tf;
-    dc->GetTransform(&old_tf);
-    dc->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, -scroll_y) * old_tf);
-
-    for (auto& child : children) {
-        if (child && child->visible) {
-            if (child->bounds.bottom - scroll_y >= bounds.top && child->bounds.top - scroll_y <= bounds.bottom) {
-                child->Draw(dc, theme, dpi_scale);
+    {
+        const auto scrolled = canvas.Offset(0.0f, -scroll_y);
+        for (auto& child : children) {
+            if (child && child->visible) {
+                if (child->bounds.bottom - scroll_y >= bounds.top && child->bounds.top - scroll_y <= bounds.bottom) {
+                    child->Draw(canvas, theme, dpi_scale);
+                }
             }
         }
     }
-
-    dc->SetTransform(old_tf);
     dc->PopAxisAlignedClip();
     if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, clip);
 

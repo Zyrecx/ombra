@@ -132,7 +132,8 @@ float NotesSheet::Flow(ID2D1DeviceContext* dc, const Theme& t, float s, float x,
 
 // As ModalDialog, wider, with the notes between the title and the buttons. The card grows with
 // them up to the window less a margin; past that the notes scroll and the rest stays put.
-void NotesSheet::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
+void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{dc, t, s};
     const ColorRoles& c = t.color;
@@ -160,7 +161,7 @@ void NotesSheet::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
     const auto card = D2D1::RectF(std::round(cx - card_w / 2), std::round(cy - card_h / 2), std::round(cx + card_w / 2),
                                   std::round(cy + card_h / 2));
     const float rad = z.radius_card() * s;
-    shadow_.Draw(dc, t, s, card, rad);
+    shadow_.Draw(canvas, t, s, card, rad);
     p.Fill(card, rad, c.card);
     p.CardEdge(card, rad);
 
@@ -196,8 +197,8 @@ void NotesSheet::Draw(ID2D1DeviceContext* dc, const Theme& t, float s) {
         const TextOpts wrap{TextAlign::Leading, true, false, true};
         p.Text(foot, TypeRole::Caption, D2D1::RectF(left, y - cap, foot_r, y + cm.height + cap), c.text2, wrap);
     }
-    cancel_.Draw(dc, t, s);
-    confirm_.Draw(dc, t, s);
+    cancel_.Draw(canvas, t, s);
+    confirm_.Draw(canvas, t, s);
 }
 
 bool NotesSheet::SetScroll(float y) {

@@ -148,7 +148,8 @@ void PanelBoard::Place(const Theme& t, const RECT& area, float s, const std::vec
     no_room_ = std::move(placed.hidden);
 }
 
-void PanelBoard::Draw(ID2D1DeviceContext* dc, const Theme& t, float s, const StackWindow& w) {
+void PanelBoard::Draw(Canvas& canvas, const Theme& t, float s, const StackWindow& w) {
+    ID2D1DeviceContext* const dc = canvas.native();
     const auto rect = [](const RECT& r) {
         return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right),
                            static_cast<float>(r.bottom));
@@ -163,7 +164,7 @@ void PanelBoard::Draw(ID2D1DeviceContext* dc, const Theme& t, float s, const Sta
     }
     for (const StackWindow::Item& i : w.items) {
         const Panel& p = panels_[i.panel];
-        p.view->Draw(dc, t, s * static_cast<float>(p.item.scale), rect(i.rect), shape.Get());
+        p.view->Draw(canvas, t, s * static_cast<float>(p.item.scale), rect(i.rect), shape.Get());
     }
 }
 
@@ -681,10 +682,10 @@ private:
         l.frame = frame;
         if (first || resized || look != l.look) {
             gfx_.dc->SetTarget(l.surface.bitmap.Get());
-            gfx_.dc->SetTextRenderingParams(side.theme.TextRendering());
             gfx_.dc->BeginDraw();
             gfx_.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-            side.board.Draw(gfx_.dc.Get(), side.theme, side.where->scale, w);
+            Canvas canvas(gfx_.dc.Get(), side.theme.TextRendering());
+            side.board.Draw(canvas, side.theme, side.where->scale, w);
             HRESULT hr = gfx_.dc->EndDraw();
             if (SUCCEEDED(hr)) hr = l.surface.swapchain->Present(0, 0);
             if (FAILED(hr)) {

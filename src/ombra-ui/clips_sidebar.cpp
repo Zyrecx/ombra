@@ -457,7 +457,8 @@ static void DrawProgressBar(ID2D1DeviceContext* dc, const paint::Paint& p, const
     dc->PopAxisAlignedClip();
 }
 
-void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
+void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (addon_view_.right <= addon_view_.left) return;
     const float s = s_;
     const paint::Paint p{dc, theme, s};
@@ -481,19 +482,19 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
         AudioRow& a = *audio_rows_[i];
         const bool on = edit_.tracks[i];
         a.mute.enabled = a.level.enabled = ready;
-        a.mute.Draw(dc, theme, s);
+        a.mute.Draw(canvas, theme, s);
         const std::wstring value = on ? std::to_wstring(std::lround(a.level.value)) + L"%" : std::wstring(Tr(L"Off"));
         const float vw = p.TextW(value, TypeRole::Body);
         p.Text(Tr(track_names_[i]), TypeRole::Body, D2D1::RectF(a.name.left, a.name.top, a.name.right - vw - sm, a.name.bottom), on ? c.text : c.text3, line);
         p.Text(value, TypeRole::Body, D2D1::RectF(a.name.right - vw - 1.0f, a.name.top, a.name.right, a.name.bottom), on ? c.text2 : c.text3, {TextAlign::Trailing});
-        a.level.Draw(dc, theme, s);
+        a.level.Draw(canvas, theme, s);
     }
     shape_tiles_.enabled = ready && clip_w_ > 0;
     size_tiles_.enabled = size_mb_.enabled = format_.enabled = ready;
-    for (Control* b : std::initializer_list<Control*>{&shape_tiles_, &size_tiles_, &size_mb_, &format_}) b->Draw(dc, theme, s);
+    for (Control* b : std::initializer_list<Control*>{&shape_tiles_, &size_tiles_, &size_mb_, &format_}) b->Draw(canvas, theme, s);
     for (const auto& r : addon_rows_) {
         const float box = std::round(z.app_icon_sm() * s), top = std::round(paint::Cy(r->head) - box * 0.5f);
-        r->picture.Draw(dc, theme, s, D2D1::RectF(r->head.left, top, r->head.left + box, top + box), c.card, r->usable ? 1.0f : 0.4f);
+        r->picture.Draw(canvas, theme, s, D2D1::RectF(r->head.left, top, r->head.left + box, top + box), c.card, r->usable ? 1.0f : 0.4f);
         const float x = r->head.left + box + sm;
         const D2D1_COLOR_F ink = r->usable ? c.text : c.text3;
         // The note keeps its width up to 60% of the line; the name trims.
@@ -503,11 +504,11 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
         p.Text(r->name, TypeRole::Label, D2D1::RectF(x, r->head.top, name_end - (nw > 0.0f ? nw + sm : 0.0f), r->head.bottom), ink, line);
         if (nw > 0.0f)
             p.Text(r->note, TypeRole::Caption, D2D1::RectF(r->head.right - nw, r->head.top, r->head.right, r->head.bottom), c.text3, {TextAlign::Trailing, false, true});
-        r->setting.Draw(dc, theme, s);
+        r->setting.Draw(canvas, theme, s);
         for (size_t k = 0; k < r->buttons.size(); ++k) {
             ButtonControl& b = *r->buttons[k];
             if (static_cast<int>(k) != r->running) {
-                b.Draw(dc, theme, s);
+                b.Draw(canvas, theme, s);
                 continue;
             }
             const D2D1_RECT_F bar = D2D1::RectF(b.bounds.left, b.bounds.top, r->cancel.bounds.left - z.space_xs() * s, b.bounds.bottom);
@@ -518,7 +519,7 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
                 if (p.TextW(label, TypeRole::Label) > bar.right - bar.left - 2.0f * sm) label = pct;
             }
             DrawProgressBar(dc, p, theme, bar, z.control_radius(bar.bottom - bar.top, s), r->fraction, label, sm);
-            r->cancel.Draw(dc, theme, s);
+            r->cancel.Draw(canvas, theme, s);
         }
     }
     dc->PopAxisAlignedClip();
@@ -530,7 +531,7 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
     p.Line(side_card_.left, side_foot_.top, side_card_.right, side_foot_.top, c.line, 1.0f);
     const bool changed = SaveChanges();
     save_as_.enabled = idle;
-    save_as_.Draw(dc, theme, s);
+    save_as_.Draw(canvas, theme, s);
     const std::wstring length = FormatClipLength(ombra::RangesLength(Kept()));
     // A clip well inside the limit already is saved at its own rate.
     uint64_t bytes = FullBytes();
@@ -560,7 +561,7 @@ void ClipsScreen::DrawSidebar(ID2D1DeviceContext* dc, const Theme& theme) {
                                                     : TrF(export_.replace ? L"Replacing {0}%" : L"Saving {0}%", {std::to_wstring(pct)});
         DrawProgressBar(dc, p, theme, bar, z.control_radius(bar.bottom - bar.top, s), export_.total ? static_cast<double>(export_.done) / export_.total : 0.0, what, 0.0f);
     }
-    for (Control* b : std::initializer_list<Control*>{&copy_btn_, &save_btn_, &cancel_export_btn_}) b->Draw(dc, theme, s);
+    for (Control* b : std::initializer_list<Control*>{&copy_btn_, &save_btn_, &cancel_export_btn_}) b->Draw(canvas, theme, s);
 }
 
 }  // namespace ombra_ui

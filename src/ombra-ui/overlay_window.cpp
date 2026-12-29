@@ -1448,14 +1448,14 @@ HRESULT OverlayHost::DrawSideWindows() {
         SideWindow& side = *side_windows_[i];
         d2d_context_->SetTarget(side.drawn.bitmap.Get());
         d2d_context_->BeginDraw();
-        d2d_context_->SetTransform(D2D1::Matrix3x2F::Identity());
+        Canvas canvas(d2d_context_.Get(), theme_.TextRendering());
         d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));
         const D2D1_RECT_F all = D2D1::RectF(0, 0, static_cast<float>(side.bounds.right - side.bounds.left),
                                             static_cast<float>(side.bounds.bottom - side.bounds.top));
         const paint::Paint p{d2d_context_.Get(), theme_, side.scale};
         p.Fill(all, 0, theme_.color.scrim);
         const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-        hud_screen_->DrawSide(d2d_context_.Get(), theme_, i + 1);  // as ArrangedDisplays lists them
+        hud_screen_->DrawSide(canvas, theme_, i + 1);  // as ArrangedDisplays lists them
         if (g_draw_probe) g_draw_probe->MoveSince(probe_first, static_cast<float>(side.bounds.left - bounds_.left),
                                                   static_cast<float>(side.bounds.top - bounds_.top));
         if (active_modal_ && active_modal_->visible) p.Fill(all, 0, theme_.color.scrim);
@@ -2501,7 +2501,7 @@ void OverlayHost::DrawBrandLogo(float cx, float cy, float size) {
 // logo+wordmark floats with no background in the top-left corner; a small independent dark pill
 // holds gear/back+close in the top-right corner -- neither is part of a wrapping panel (there
 // isn't one on either screen any more). Fixed screen-corner insets, not panel-relative.
-void OverlayHost::DrawFloatingHeader(float view_w, float view_h) {
+void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h) {
     if (!d2d_context_) return;
     (void)view_h;  // both floating elements anchor off view_w/fixed margins only, for now
 
@@ -2515,16 +2515,15 @@ void OverlayHost::DrawFloatingHeader(float view_w, float view_h) {
     const paint::Paint p{d2d_context_.Get(), theme_, dpi_scale_};
     // Inter whatever ui.font is (Theme::WordmarkFont), without grid-fit even under System's params.
     if (IDWriteTextFormat* wordmark = theme_.WordmarkFont()) {
-        ComPtr<IDWriteRenderingParams> ui_params;
-        d2d_context_->GetTextRenderingParams(&ui_params);
-        d2d_context_->SetTextRenderingParams(theme_.NoGridFit());
         ComPtr<ID2D1SolidColorBrush> brush;
         d2d_context_->CreateSolidColorBrush(theme_.color.on_scrim, &brush);
         const float top = CapCenteredTop(theme_.dwrite.Get(), wordmark, kWordmark, logo_cy);
-        DrawString(d2d_context_.Get(), kWordmark, static_cast<UINT32>(wcslen(kWordmark)), wordmark,
-                   D2D1::RectF(logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_, top, view_w * 0.5f, top + logo_sz),
-                   brush.Get());
-        d2d_context_->SetTextRenderingParams(ui_params.Get());
+        {
+            const auto text = canvas.TextSettings(theme_.NoGridFit());
+            DrawString(d2d_context_.Get(), kWordmark, static_cast<UINT32>(wcslen(kWordmark)), wordmark,
+                       D2D1::RectF(logo_cx + logo_sz * 0.5f + z.space_md() * dpi_scale_, top, view_w * 0.5f, top + logo_sz),
+                       brush.Get());
+        }
         ComPtr<IDWriteTextLayout> name;
         DWRITE_TEXT_METRICS       size{};
         if (SUCCEEDED(theme_.dwrite->CreateTextLayout(kWordmark, static_cast<UINT32>(wcslen(kWordmark)), wordmark, view_w, logo_sz, &name)) &&
@@ -2561,17 +2560,17 @@ void OverlayHost::DrawFloatingHeader(float view_w, float view_h) {
         const float ex = box.left + pill_pad, lx = box.right - pill_pad - btn_sz;
         if (HudShown()) {
             hud_btn_.bounds = D2D1::RectF(ex, by, ex + btn_sz, by + btn_sz);
-            hud_btn_.Draw(d2d_context_.Get(), theme_, dpi_scale_);
+            hud_btn_.Draw(canvas, theme_, dpi_scale_);
         }
         hud_edit_btn_.bounds = D2D1::RectF(lx, by, lx + btn_sz, by + btn_sz);
-        hud_edit_btn_.Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        hud_edit_btn_.Draw(canvas, theme_, dpi_scale_);
         header_left = box.left;
     }
     if (bell) {
         bell_btn_.bounds = D2D1::RectF(bx, by, bx + btn_sz, by + btn_sz);
         if (OpenNotificationsPanel())  // open: the button stays lit under its panel
             p.Fill(bell_btn_.bounds, z.control_radius(btn_sz, dpi_scale_), theme_.color.PressedLayer());
-        bell_btn_.Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        bell_btn_.Draw(canvas, theme_, dpi_scale_);
         DrawBellBadge();
         bx += btn_sz + pill_pad;
     } else {
@@ -2580,13 +2579,13 @@ void OverlayHost::DrawFloatingHeader(float view_w, float view_h) {
     IconButtonControl& toggle_btn = NavButton();
     if (nav) {
         toggle_btn.bounds = D2D1::RectF(bx, by, bx + btn_sz, by + btn_sz);
-        toggle_btn.Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        toggle_btn.Draw(canvas, theme_, dpi_scale_);
         bx += btn_sz + pill_pad;
     } else {
         toggle_btn.bounds = D2D1::RectF(0, 0, 0, 0);
     }
     close_btn_.bounds = D2D1::RectF(bx, by, bx + btn_sz, by + btn_sz);
-    close_btn_.Draw(d2d_context_.Get(), theme_, dpi_scale_);
+    close_btn_.Draw(canvas, theme_, dpi_scale_);
 
     // Apps' recordings, between the wordmark and the nav pill.
     if (!rec_pills_.Entries().empty()) {
@@ -2596,14 +2595,13 @@ void OverlayHost::DrawFloatingHeader(float view_w, float view_h) {
         if (IDWriteTextFormat* wordmark = theme_.WordmarkFont())
             left += theme_.MeasureText(wordmark, kWordmark).width;
         rec_pills_.Place(left + gap, header_left - gap, logo_cy, theme_, dpi_scale_);
-        rec_pills_.Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        rec_pills_.Draw(canvas, theme_, dpi_scale_);
     }
 }
 
 HRESULT OverlayHost::DrawFrame() {
     d2d_context_->BeginDraw();
-    d2d_context_->SetTransform(D2D1::Matrix3x2F::Identity());
-    d2d_context_->SetTextRenderingParams(theme_.TextRendering());  // follows ui.font (Theme::TextRendering)
+    Canvas canvas(d2d_context_.Get(), theme_.TextRendering());
     d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));  // fully transparent -- desktop/game stays visible
 
     const float view_w = static_cast<float>(bounds_.right - bounds_.left);
@@ -2628,7 +2626,7 @@ HRESULT OverlayHost::DrawFrame() {
         boxes_.push_back(D2D1::RectF(0.0f, 0.0f, view_w, view_h));  // panels go behind the video
         TellHeader();
     } else {
-        DrawFloatingHeader(view_w, view_h);
+        DrawFloatingHeader(canvas, view_w, view_h);
         TellHeader();  // not without one: arranging hides the panels, which needn't go back first
     }
 
@@ -2647,7 +2645,7 @@ HRESULT OverlayHost::DrawFrame() {
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
 
         home_screen_->Layout(place.content, dpi_scale_);
-        home_screen_->Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        home_screen_->Draw(canvas, theme_, dpi_scale_);
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (home_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
@@ -2693,7 +2691,7 @@ HRESULT OverlayHost::DrawFrame() {
 
         if (place.attached) DrawAttachedPanel(place.panel);
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
-        settings_screen_->Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        settings_screen_->Draw(canvas, theme_, dpi_scale_);
 
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
@@ -2702,7 +2700,7 @@ HRESULT OverlayHost::DrawFrame() {
         }
     } else if (full) {
         clips_screen_->Layout(D2D1::RectF(0.0f, 0.0f, view_w, view_h), dpi_scale_);
-        clips_screen_->Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        clips_screen_->Draw(canvas, theme_, dpi_scale_);
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (!clips_screen_->PointerHidden() && clips_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
@@ -2725,7 +2723,7 @@ HRESULT OverlayHost::DrawFrame() {
         if (place.attached) DrawAttachedPanel(place.panel);
         boxes_.push_back(place.attached ? place.panel.bg : place.content);
         clips_screen_->Layout(place.content, dpi_scale_);
-        clips_screen_->Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        clips_screen_->Draw(canvas, theme_, dpi_scale_);
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (clips_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
@@ -2744,7 +2742,7 @@ HRESULT OverlayHost::DrawFrame() {
         const float setup_scale = setup_screen_->FitScale(theme_, place.content.bottom - place.content.top, dpi_scale_);
         theme_.SetFontScale(setup_scale);
         setup_screen_->Layout(place.content, setup_scale);
-        setup_screen_->Draw(d2d_context_.Get(), theme_, setup_scale);
+        setup_screen_->Draw(canvas, theme_, setup_scale);
         theme_.SetFontScale(dpi_scale_);
 
         std::wstring tooltip_text;
@@ -2755,7 +2753,7 @@ HRESULT OverlayHost::DrawFrame() {
     } else if (arranging) {
         // Every edit draws, and so do Discard and a save.
         if (panels_hold_) panels_hold_->Preview(hud_screen_->Settings().Patch());
-        hud_screen_->Draw(d2d_context_.Get(), theme_, ArrangedDisplays());
+        hud_screen_->Draw(canvas, theme_, ArrangedDisplays());
     }
 
     // The header's tooltips, over the screen under it.
@@ -2775,10 +2773,10 @@ HRESULT OverlayHost::DrawFrame() {
 
     if (active_modal_ && active_modal_->visible) {
         active_modal_->bounds = D2D1::RectF(0.0f, 0.0f, view_w, view_h);
-        active_modal_->Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        active_modal_->Draw(canvas, theme_, dpi_scale_);
     }
     if (active_popup_ && active_popup_->visible) {
-        active_popup_->Draw(d2d_context_.Get(), theme_, dpi_scale_);
+        active_popup_->Draw(canvas, theme_, dpi_scale_);
     }
 
     // A dialog or another screen came under a pointer that stands still.

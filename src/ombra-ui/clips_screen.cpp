@@ -666,8 +666,9 @@ bool ClipsScreen::CanStart(const ClipAddonActions& a) const {
 }
 
 // Over the clip's picture, as the duration badge is: a dark scrim and white text in either theme.
-void ClipsScreen::DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run,
+void ClipsScreen::DrawRun(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run,
                           size_t slot) {
+    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
     const paint::Paint p{dc, theme, s};
     const Sizes& z = theme.size;
@@ -698,7 +699,7 @@ void ClipsScreen::DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1
         b.bounds = D2D1::RectF(thumb.right - m - bs.width, thumb.top + m, thumb.right - m, thumb.top + m + bs.height);
         // Only where it can be seen: a tile scrolled under the grid's edge keeps no live button.
         b.visible = b.bounds.top >= grid_rect_.top && b.bounds.bottom <= grid_rect_.bottom;
-        if (b.visible) b.Draw(dc, theme, s);
+        if (b.visible) b.Draw(canvas, theme, s);
     }
 }
 
@@ -2087,7 +2088,8 @@ float ClipsScreen::LayoutPlace(float right, float y, float h, const Sizes& z) {
     return prev_clip_btn_.bounds.left;
 }
 
-void ClipsScreen::DrawPlace(ID2D1DeviceContext* dc, const Theme& theme) {
+void ClipsScreen::DrawPlace(Canvas& canvas, const Theme& theme) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (place_.count < 2) return;
     prev_clip_btn_.enabled = place_.at > 0;
     next_clip_btn_.enabled = place_.at + 1 < place_.count;
@@ -2095,8 +2097,8 @@ void ClipsScreen::DrawPlace(ID2D1DeviceContext* dc, const Theme& theme) {
     p.Text(TrF(L"{0} of {1}", {std::to_wstring(place_.at + 1), std::to_wstring(place_.count)}), TypeRole::Body,
            D2D1::RectF(prev_clip_btn_.bounds.right, prev_clip_btn_.bounds.top, next_clip_btn_.bounds.left, prev_clip_btn_.bounds.bottom),
            theme.color.text2, {TextAlign::Center});
-    prev_clip_btn_.Draw(dc, theme, s_);
-    next_clip_btn_.Draw(dc, theme, s_);
+    prev_clip_btn_.Draw(canvas, theme, s_);
+    next_clip_btn_.Draw(canvas, theme, s_);
 }
 
 void ClipsScreen::Layout(const D2D1_RECT_F& outer, float dpi_scale) {
@@ -2324,12 +2326,13 @@ void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
     note_right_ = LayoutPlace(copy_btn_.bounds.left - z.space_md() * s, cy, bh, z) - z.space_md() * s;
 }
 
-void ClipsScreen::DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme) {
+void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
+    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
     const paint::Paint p{dc, theme, s};
     const ColorRoles& c = theme.color;
     const Sizes& z = theme.size;
-    DrawVideo(dc, theme, 0.0f);
+    DrawVideo(canvas, theme, 0.0f);
     if (bar_hidden_) return;
 
     const float r = z.radius_panel() * s;
@@ -2362,9 +2365,9 @@ void ClipsScreen::DrawFullScreen(ID2D1DeviceContext* dc, const Theme& theme) {
     for (Control* b : std::initializer_list<Control*>{&play_btn_, &volume_, &speed_select_, &step_back_btn_, &step_fwd_btn_}) b->enabled = ready;
     p.Text(Readout(), TypeRole::Body,
            D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.bounds.left, play_btn_.bounds.bottom), c.text);
-    DrawPlace(dc, theme);
+    DrawPlace(canvas, theme);
     for (Control* b : Buttons())
-        if (b != &prev_clip_btn_ && b != &next_clip_btn_) b->Draw(dc, theme, s);
+        if (b != &prev_clip_btn_ && b != &next_clip_btn_) b->Draw(canvas, theme, s);
 
     // What Copy is doing, or did.
     std::wstring note;
@@ -2389,9 +2392,10 @@ std::wstring ClipsScreen::Readout() const {
     return (paused ? FormatPrecise(pos) : FormatClipLength(pos)) + L" / " + FormatClipLength(dur);
 }
 
-void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
+void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (full_screen_ && selected_ >= 0) {
-        DrawFullScreen(dc, theme);
+        DrawFullScreen(canvas, theme);
         return;
     }
     const float s = dpi_scale;
@@ -2420,10 +2424,10 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
                                                    {std::to_wstring(clips_.size()), FormatClipBytes(total)});
         p.Text(sub, TypeRole::Caption, D2D1::RectF(bounds_.left, title_b, text_r, title_b + LineHeight(TypeRole::Caption) * s),
                status ? c.text2 : c.text3);
-        open_folder_btn_.Draw(dc, theme, s);
-        sort_select_.Draw(dc, theme, s);
+        open_folder_btn_.Draw(canvas, theme, s);
+        sort_select_.Draw(canvas, theme, s);
 
-        filter_chips_.Draw(dc, theme, s);
+        filter_chips_.Draw(canvas, theme, s);
 
         if (clips_.empty() && !loading_) {
             const float cy = paint::Cy(grid_rect_);
@@ -2485,7 +2489,7 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
                 DrawIcon(dc, theme, IconType::Film, (thumb.left + thumb.right) * 0.5f, paint::Cy(thumb), z.space_xl() * s, p.B(c.text3).Get());
             }
             if (const ClipAddonRun* run = RunOn(clip.path)) {
-                DrawRun(dc, theme, thumb, *run, static_cast<size_t>(run - runs_.data()));
+                DrawRun(canvas, theme, thumb, *run, static_cast<size_t>(run - runs_.data()));
             } else if (clip.duration_s > 0.0) {
                 // Over the picture in either theme: a dark scrim with white text, not a theme colour.
                 const std::wstring d = FormatClipLength(clip.duration_s);
@@ -2526,12 +2530,12 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
                                std::filesystem::path(clip.path).filename().wstring()),
            TypeRole::Caption, D2D1::RectF(title_r.left, title_r.bottom, title_r.right, title_r.bottom + LineHeight(TypeRole::Caption) * s),
            c.text3, {TextAlign::Leading, false, true});
-    DrawPlace(dc, theme);
-    close_btn_.Draw(dc, theme, s);
+    DrawPlace(canvas, theme);
+    close_btn_.Draw(canvas, theme, s);
 
-    DrawSidebar(dc, theme);
+    DrawSidebar(canvas, theme);
 
-    DrawVideo(dc, theme, z.radius_card() * s);
+    DrawVideo(canvas, theme, z.radius_card() * s);
     const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
     if (full_btn_.visible) {  // on its own box, as the header's buttons: the video under it can be any colour
         const float pad = z.space_xs() * s, r = z.control_radius(z.control() * s, s) + pad;
@@ -2539,21 +2543,21 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
         full_box_ = D2D1::RectF(b.left - pad, b.top - pad, b.right + pad, b.bottom + pad);
         p.Fill(full_box_, r, c.card);
         p.Stroke(full_box_, r, c.line);
-        full_btn_.Draw(dc, theme, s);
+        full_btn_.Draw(canvas, theme, s);
     }
 
-    DrawStrip(dc, theme, clip.duration_s > 0 ? clip.duration_s : (player_ ? player_->Duration() : 0.0));
+    DrawStrip(canvas, theme, clip.duration_s > 0 ? clip.duration_s : (player_ ? player_->Duration() : 0.0));
 
     // Transport and actions.
     play_btn_.icon = player_ && player_->Playing() ? IconType::Pause : IconType::Play;
     play_btn_.enabled = player_ && st == ClipPlayer::State::Ready;
-    play_btn_.Draw(dc, theme, s);
+    play_btn_.Draw(canvas, theme, s);
 
     // Volume: one level for every track (the engine has no per-track volume).
     volume_.value = player_ ? player_->Volume() : 1.0;
     volume_.muted = player_ && player_->Muted();
     volume_.enabled = play_btn_.enabled;
-    volume_.Draw(dc, theme, s);
+    volume_.Draw(canvas, theme, s);
 
     p.Text(Readout(), TypeRole::Body,
            D2D1::RectF(volume_.bounds.right + z.space_md() * s, play_btn_.bounds.top, speed_select_.visible ? speed_select_.bounds.left : tools_box_.left,
@@ -2561,7 +2565,7 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
            c.text);
 
     speed_select_.enabled = play_btn_.enabled;
-    speed_select_.Draw(dc, theme, s);
+    speed_select_.Draw(canvas, theme, s);
 
     {
         const float r = z.control_radius(tools_box_.bottom - tools_box_.top, s);
@@ -2571,14 +2575,14 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
         for (float dx : tool_dividers_) p.Line(dx, tools_box_.top + in, dx, tools_box_.bottom - in, c.line_strong, 1.0f);
         for (IconButtonControl* b : {&undo_btn_, &redo_btn_, &step_back_btn_, &step_fwd_btn_, &start_btn_, &end_btn_, &split_btn_, &part_btn_}) {
             b->enabled = b == &undo_btn_ ? !undo_.empty() : b == &redo_btn_ ? !redo_.empty() : play_btn_.enabled;
-            b->Draw(dc, theme, s);
+            b->Draw(canvas, theme, s);
         }
     }
 
     const bool exporting = export_.active;
     reset_btn_.enabled = Edited() && !busy_ && !exporting;
     delete_btn_.enabled = !exporting && !RunOn(clip.path);
-    for (ButtonControl* b : {&reset_btn_, &show_btn_, &delete_btn_}) b->Draw(dc, theme, s);
+    for (ButtonControl* b : {&reset_btn_, &show_btn_, &delete_btn_}) b->Draw(canvas, theme, s);
 }
 
 void ClipsScreen::DropStripPictures() {
@@ -2612,7 +2616,8 @@ void ClipsScreen::LoadStripPictures(double dur) {
 
 // The clip as pictures over its length: deleted parts and what the ends trim off are dark, the
 // part Delete would take is outlined.
-void ClipsScreen::DrawStrip(ID2D1DeviceContext* dc, const Theme& theme, double dur) {
+void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
+    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
     const paint::Paint p{dc, theme, s};
     const ColorRoles& c = theme.color;
@@ -2813,7 +2818,8 @@ void ClipsScreen::DrawCrop(ID2D1DeviceContext* dc, const Theme& theme) {
     }
 }
 
-void ClipsScreen::DrawVideo(ID2D1DeviceContext* dc, const Theme& theme, float radius) {
+void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
+    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
     const paint::Paint p{dc, theme, s};
     const Sizes& z = theme.size;
@@ -2851,7 +2857,7 @@ void ClipsScreen::DrawVideo(ID2D1DeviceContext* dc, const Theme& theme, float ra
         const float cy = paint::Cy(video_rect_), m = z.space_lg() * s;
         p.Text(msg, TypeRole::Body, D2D1::RectF(video_rect_.left + m, cy - LineHeight(TypeRole::Body) * s, video_rect_.right - m, cy),
                D2D1::ColorF(1, 1, 1, 0.75f), {TextAlign::Center});
-        if (needs_extension_) store_btn_.Draw(dc, theme, s);
+        if (needs_extension_) store_btn_.Draw(canvas, theme, s);
     }
     DrawCrop(dc, theme);
 }

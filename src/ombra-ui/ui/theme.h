@@ -203,7 +203,7 @@ struct Theme {
     // ui.font (fonts.h). Changing it drops the cached formats, like a scale change.
     UiFont ui_font = UiFont::Inter;
     void SetUiFont(UiFont f);
-    // What each host sets on its D2D context before drawing text (OverlayHost::RenderFrame, the toast,
+    // What each host gives its Canvas for a frame's text (OverlayHost::DrawFrame, the toast,
     // the tests' HeadlessDraw): Inter and Geist carry no hinting, so DirectWrite's vertical
     // grid-fitting rounds their x-height up a pixel (13 px Inter drew 12% taller).
     // Grid-fit off for them; null (DirectWrite's default) for hinted Segoe.
@@ -241,12 +241,12 @@ struct Theme {
 
     // --- SVG icon cache ---
     // Device-dependent (ID2D1SvgDocument is bound to the D2D device that created it), so it lives
-    // here rather than a file-static in widget.cpp: Theme is an OverlayHost member whose lifetime
+    // here rather than a file-static in canvas_d2d.cpp: Theme is an OverlayHost member whose lifetime
     // already matches d2d_context_'s 1:1 (InitFonts() is called right after device creation, see
     // overlay_window.cpp's InitGraphics -- calling ResetIconCache() from the same place keeps a
     // device recreate from leaving a stale doc bound to a dead device). Mutable because Draw()
     // takes Theme by const& throughout the widget layer, and this is populated lazily on first
-    // use per icon by widget.cpp's GetOrCreateSvgIcon, not eagerly here.
+    // use per icon by canvas_d2d.cpp's GetOrCreateSvgIcon, not eagerly here.
     mutable ComPtr<ID2D1DeviceContext5> svg_ctx5;         // QI'd once from whatever dc first draws an icon
     mutable std::vector<ComPtr<ID2D1SvgDocument>> svg_icon_cache;  // indexed by IconType; empty slot = not loaded yet / fell back
     void ResetIconCache() const { svg_ctx5.Reset(); svg_icon_cache.clear(); }

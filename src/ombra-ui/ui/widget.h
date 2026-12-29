@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/layout.h"
 #include "ombra-ui/ui/scroll_bar.h"
 #include "ombra-ui/ui/theme.h"
@@ -11,7 +12,7 @@
 
 namespace ombra_ui {
 
-// Values are also used as an index into Theme's SVG icon cache (widget.cpp's GetOrCreateSvgIcon) --
+// Values are also used as an index into Theme's SVG icon cache (canvas_d2d.cpp's GetOrCreateSvgIcon) --
 // keep None first and don't renumber existing entries without checking that array's size.
 enum class IconType {
     None,
@@ -150,7 +151,7 @@ public:
     bool focused = false;
     int  tab_index = -1;
 
-    virtual void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) = 0;
+    virtual void Draw(Canvas& canvas, const Theme& theme, float dpi_scale) = 0;
 
     // Layout protocol (ui/layout.h). Measure() answers "how big do you want to be inside these
     // constraints" -- a widget placed in a container MUST override it (the default answers 0 tall,
@@ -192,7 +193,7 @@ public:
     // What Draw clips to: `bounds`, plus the focus ring's room at the sides and past the content's
     // first and last line. Content scrolled out still ends at `bounds`.
     D2D1_RECT_F ClipRect(const Theme& theme, float dpi_scale) const;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) override;
+    void Draw(Canvas& canvas, const Theme& theme, float dpi_scale) override;
     bool HitTest(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;

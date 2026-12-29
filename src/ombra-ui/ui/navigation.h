@@ -4,6 +4,7 @@
 // Save/Discard bar every page shares. Same rules as controls.h: new tokens only, every state
 // settable directly so the gallery can draw it.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/controls.h"
 
 #include <string>
@@ -23,7 +24,7 @@ public:
     std::function<void(int)> on_change;
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnKeyDown(UINT vk) override;
     D2D1_RECT_F ItemRect(const Theme& theme, float s, int i) const;
@@ -50,7 +51,7 @@ public:
     std::function<void(int)> on_change;
 
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnKeyDown(UINT vk) override;
     D2D1_RECT_F TabRect(int i) const;
@@ -71,7 +72,7 @@ public:
     SaveBar();
     D2D1_SIZE_F Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) override;
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float s) override;
+    void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(D2D1_POINT_2F pt) const override;
     bool OnMouseMove(D2D1_POINT_2F pt) override;
     bool OnMouseDown(D2D1_POINT_2F pt) override;

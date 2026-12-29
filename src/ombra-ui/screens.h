@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/audio_levels.h"
 #include "ombra-ui/pipe_client.h"
 #include "ombra-ui/ui/theme.h"
@@ -408,7 +409,7 @@ public:
     // which fills it exactly.
     D2D1_SIZE_F Measure(float max_w, float max_h, float dpi_scale, float fit_h) const;
     void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale);
+    void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
 
     bool OnMouseMove(D2D1_POINT_2F pt);
     CursorKind CursorAt(D2D1_POINT_2F pt) const;
@@ -508,9 +509,9 @@ private:
     float        PlateHeight(float s) const;       // one plate under the hint's, with the gap above it
     float        ExtraPlatesHeight(float s) const;  // those that show: some displays down, an offer
     float        UpdateWidth(float s) const;   // the plate's own width, before matching the hint's
-    // The plate's row from `x`, centred on `cy`; returns its width. Measures only without `dc`.
+    // The plate's row from `x`, centred on `cy`; returns its width. Measures only without `canvas`.
     // Past `max_w` the headline is cut short.
-    float        UpdateRow(ID2D1DeviceContext* dc, const Theme& t, float s, float x, float cy, float max_w) const;
+    float        UpdateRow(Canvas* canvas, const Theme& t, float s, float x, float cy, float max_w) const;
     void         ApplyUpdate(UpdateView v);  // update_, and the buttons to match
     void         RefreshOfferButtons();      // which of the plate's buttons show, and what they say
     UpdateView   update_;
@@ -732,7 +733,7 @@ public:
     // edit of it still staged here is dropped, so a later Save can't undo the fix.
     void AdoptSavedValue(const std::string& key, const ombra::JsonValue& val);
     void Layout(const D2D1_RECT_F& bounds, float dpi_scale);
-    void Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale);
+    void Draw(Canvas& canvas, const Theme& theme, float dpi_scale);
 
     bool OnMouseMove(D2D1_POINT_2F pt);
     CursorKind CursorAt(D2D1_POINT_2F pt) const;

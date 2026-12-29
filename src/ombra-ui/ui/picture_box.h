@@ -3,6 +3,7 @@
 // An add-on's picture in its box: the Add-ons page's rows and its access card, and the clip menu's
 // headings.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/file_icon.h"
 #include "ombra-ui/ui/widget.h"
 
@@ -24,7 +25,7 @@ struct PictureBox {
 
     // Fills `box` (pixels). `surface` is the colour behind it: a see-through picture that would be
     // hard to see on it gets a tile of the other shade.
-    void Draw(ID2D1DeviceContext* dc, const Theme& t, float s, const D2D1_RECT_F& box, const D2D1_COLOR_F& surface,
+    void Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& box, const D2D1_COLOR_F& surface,
               float opacity = 1.0f);
 
 private:

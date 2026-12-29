@@ -192,7 +192,7 @@ float SetupScreen::Put(Widget& w, float x, float y) {
     const D2D1_SIZE_F m = w.Measure(LayoutConstraints{}, ctx);
     const float px = bounds_.left + x * s_, py = bounds_.top + y * s_;
     w.Arrange(D2D1::RectF(px, py, px + m.width, py + m.height), ctx);
-    w.Draw(dc_, *theme_, s_);
+    w.Draw(*canvas_, *theme_, s_);
     live_.push_back(&w);
     return m.width / s_;
 }
@@ -440,7 +440,9 @@ void SetupScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
     s_ = dpi_scale;
 }
 
-void SetupScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_scale) {
+void SetupScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
+    ID2D1DeviceContext* const dc = canvas.native();
+    canvas_ = &canvas;
     dc_ = dc;
     theme_ = &theme;
     s_ = dpi_scale;
@@ -455,6 +457,7 @@ void SetupScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
     else if (step_ == 2) DrawAppearance();
     else DrawSharing();
     dc_ = nullptr;
+    canvas_ = nullptr;
 }
 
 bool SetupScreen::OnMouseMove(D2D1_POINT_2F pt) {
