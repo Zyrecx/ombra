@@ -218,7 +218,7 @@ D2D1_RECT_F SettingRow::GripRect() const {
 void SettingRow::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, !enabled ? 0.4f : lifted ? 0.3f : 1.0f};
+    const Paint p{&canvas, t, s, !enabled ? 0.4f : lifted ? 0.3f : 1.0f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
@@ -399,8 +399,8 @@ void AddonRow::Draw(Canvas& canvas, const Theme& t, float s) {
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
-    const Paint full{dc, t, s};
-    const Paint p{dc, t, s, on ? 1.0f : 0.5f};
+    const Paint full{&canvas, t, s};
+    const Paint p{&canvas, t, s, on ? 1.0f : 0.5f};
     if (divider_above) full.Line(r.left, r.top + 0.5f * s, r.right, r.top + 0.5f * s, c.line, 1.0f);
 
     const float pad = z.card_padding() * s, ib = AddonIconBox(z, s);
@@ -514,9 +514,8 @@ D2D1_SIZE_F InfoLine::Measure(const LayoutConstraints& c, const LayoutContext& c
 }
 
 void InfoLine::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const float ic = t.size.icon() * s, x = bounds.left, lh = LineHeight(TypeRole::Caption) * s;
     const float cy = bounds.top + (std::max)(lh, ic) * 0.5f, rr = ic * 0.5f;
     p.Ring(x + rr, cy, rr - 0.6f * s, t.color.text3, 1.2f);
@@ -578,7 +577,7 @@ bool RowList::SetScroll(float y) {
 void RowList::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     dc->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_ALIASED);
     if (rows.empty()) {
         const float pad = t.size.card_padding() * s;
@@ -734,7 +733,7 @@ bool SentList::SetScroll(float y) {
 void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float pad_x = z.card_padding() * s, x0 = bounds.left + pad_x, right = bounds.right - pad_x;
@@ -870,7 +869,7 @@ D2D1_SIZE_F DropSlot::Measure(const LayoutConstraints& c, const LayoutContext& c
 void DropSlot::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const float rad = t.size.radius_card() * s, w = (active ? 1.5f : 1.0f) * s, i = w * 0.5f;
     if (active) p.Fill(bounds, rad, c.accent_soft);
@@ -947,7 +946,7 @@ void SwitchTable::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
 void SwitchTable::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
@@ -1084,9 +1083,8 @@ void CardContainer::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
 }
 
 void CardContainer::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const float rad = t.size.radius_card() * s;
     p.Fill(bounds, rad, c.card);
@@ -1146,9 +1144,8 @@ D2D1_SIZE_F FoldRow::Measure(const LayoutConstraints& c, const LayoutContext& ct
 }
 
 void FoldRow::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
     const float pad = z.card_padding() * s, lh = LineHeight(TypeRole::Body) * s;
@@ -1173,8 +1170,7 @@ void FoldRow::Press(D2D1_POINT_2F) {
 // --- Row button ---------------------------------------------------------------------------------
 
 void RowButton::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
-    if (visible && focus_visible) Paint{dc, t, s}.FocusInside(bounds, t.size.radius_control() * s);
+    if (visible && focus_visible) Paint{&canvas, t, s}.FocusInside(bounds, t.size.radius_control() * s);
 }
 
 void RowButton::Press(D2D1_POINT_2F) {
@@ -1236,7 +1232,7 @@ void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const bool running = !on || on->on;
-    const Paint full{dc, t, s}, p{dc, t, s, running ? 1.0f : 0.5f};
+    const Paint full{&canvas, t, s}, p{&canvas, t, s, running ? 1.0f : 0.5f};
     const Sizes& z = t.size;
     const ColorRoles& c = t.color;
     const float pad = z.card_padding() * s, head_h = GameHeadHeight(z, s), cy = bounds.top + head_h * 0.5f;
@@ -1280,7 +1276,7 @@ void GameSettingsRow::Draw(Canvas& canvas, const Theme& t, float s) {
     full.Fill(panel, rad, c.panel);
     full.Stroke(panel, rad, c.line);
     if (!help.empty())
-        Paint{dc, t, s, running ? 1.0f : 0.4f}.Text(help, TypeRole::Caption, help_, c.text2, {TextAlign::Leading, true, false, false});
+        Paint{&canvas, t, s, running ? 1.0f : 0.4f}.Text(help, TypeRole::Caption, help_, c.text2, {TextAlign::Leading, true, false, false});
     if (reset) reset->Draw(canvas, t, s);
     for (const auto& r : rows) if (r) r->Draw(canvas, t, s);
 }
@@ -1347,7 +1343,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     action_rect_ = hide_rect_ = {};
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
@@ -1363,7 +1359,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     else p.Stroke(r, rad, c.line_strong);
 
     // A dimmed tile fades its picture and words, not its frame: still chosen, just not there now.
-    const Paint q{dc, t, s, p.op * (dimmed ? 0.45f : 1.0f)};
+    const Paint q{&canvas, t, s, p.op * (dimmed ? 0.45f : 1.0f)};
     float y = r.top + pad;
     D2D1_RECT_F mark_box = r;
     if (pic) {
@@ -1479,7 +1475,7 @@ void TileControl::Draw(Canvas& canvas, const Theme& t, float s) {
         const float dot = z.space_xs() * 0.75f * s;
         const bool loud = note_tone == SettingRow::Tone::Error || note_tone == SettingRow::Tone::Warning;
         // A warning says why the tile is dimmed: it keeps full strength.
-        const Paint qn{dc, t, s, loud ? p.op : q.op};
+        const Paint qn{&canvas, t, s, loud ? p.op : q.op};
         qn.Circle(r.left + pad + dot, y + ch * 0.5f, dot, ToneColor(c, note_tone, c.text3));
         qn.Text(note, TypeRole::Caption, D2D1::RectF(r.left + pad + NoteIndent(z, s), y, r.right - pad, y + ch),
                loud ? ToneColor(c, note_tone, c.text2) : c.text2, {TextAlign::Leading, false, true});
@@ -1531,8 +1527,8 @@ void ActionTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     // Disabled fades what's on the tile, not the tile: over a game a faded surface lets it through.
-    const Paint surface{dc, t, s};
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint surface{&canvas, t, s};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
@@ -1682,7 +1678,7 @@ D2D1_SIZE_F RecordTileControl::Measure(const LayoutConstraints& c, const LayoutC
 void RecordTileControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
@@ -1918,9 +1914,8 @@ D2D1_RECT_F RecordingPillsControl::Placed() const {
 }
 
 void RecordingPillsControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float pad = z.space_md() * s, gap = z.space_sm() * s, dot = z.space_sm() * s;
@@ -2037,11 +2032,10 @@ void LevelDetail::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
 }
 
 void LevelDetail::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     tiles->Draw(canvas, t, s);
     if (tiles->selected < 0 || tiles->selected >= static_cast<int>(stops.size())) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const Stop& st = stops[tiles->selected];
     const float y = tiles->bounds.bottom + LevelTextTop(&t, s), lh = LineHeight(TypeRole::Label) * s;
     p.Text(st.lead, TypeRole::Label, D2D1::RectF(bounds.left, y, bounds.right, y + lh), t.color.text);
@@ -2158,9 +2152,8 @@ void RecordingSources::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx
 }
 
 void RecordingSources::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     if (displays) {
         const float ch = LineHeight(TypeRole::Caption) * s;
         const float gx = bounds.left, dx = rule_x_ + 1 * s + t.size.space_md() * s;
@@ -2194,7 +2187,7 @@ void ScreenControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     hide_rect_ = {};
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F& r = bounds;
@@ -2363,9 +2356,8 @@ D2D1_SIZE_F StatusStrip::Measure(const LayoutConstraints& c, const LayoutContext
 }
 
 void StatusStrip::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const float rad = t.size.radius_card() * s, pad = t.size.card_padding() * s, dot = t.size.space_xs() * 0.75f * s;
     p.Fill(bounds, rad, t.color.card);
     p.CardEdge(bounds, rad);
@@ -2470,7 +2462,7 @@ std::wstring ToastCard::ShownDetail() const { return ombra::AppToastDetail(app, 
 void ToastCard::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     using namespace paint;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float pad = z.space_md() * s, d = z.control() * s;
@@ -2674,7 +2666,7 @@ int ToastPositionControl::IndexAt(D2D1_POINT_2F pt) const {
 void ToastPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const paint::Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const paint::Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const float rad = t.size.radius_panel() * s;
     // An attached card is the panel's colour, so the screen behind it is another one; the stage's
@@ -2753,7 +2745,7 @@ void ModalDialog::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     using namespace paint;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     p.Fill(bounds, 0, D2D1::ColorF(0, 0, 0, 0.6f));  // the overlay behind recedes; the same in both themes
@@ -2842,8 +2834,8 @@ bool ModalDialog::OnKeyDown(UINT vk) {
 
 // One flow measures and draws (draw = false only advances y). A value shares its name's line at
 // the trailing edge.
-float MemoryCard::Flow(ID2D1DeviceContext* dc, const Theme& t, float s, bool draw) const {
-    const Paint p{dc, t, s};
+float MemoryCard::Flow(Canvas& canvas, const Theme& t, float s, bool draw) const {
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float pad = z.card_padding() * s;
@@ -3007,18 +2999,17 @@ float MemoryCard::Flow(ID2D1DeviceContext* dc, const Theme& t, float s, bool dra
     return y + pad;
 }
 
-float MemoryCard::ContentHeight(ID2D1DeviceContext* dc, const Theme& t, float s) const {
-    return Flow(dc, t, s, false) - bounds.top;
+float MemoryCard::ContentHeight(Canvas& canvas, const Theme& t, float s) const {
+    return Flow(canvas, t, s, false) - bounds.top;
 }
 
 void MemoryCard::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const float r = t.size.radius_panel() * s;
     p.Fill(bounds, r, t.color.panel);
     p.CardEdge(bounds, r);
-    Flow(dc, t, s, true);
+    Flow(canvas, t, s, true);
 }
 
 // --- Tick ---------------------------------------------------------------------------------------
@@ -3035,9 +3026,8 @@ D2D1_SIZE_F TickControl::Measure(const LayoutConstraints&, const LayoutContext& 
 }
 
 void TickControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const float b = kTickBoxDip * s, cy = Cy(bounds), h = Hover(), rad = 4 * s;
     const auto box = D2D1::RectF(bounds.left, cy - b * 0.5f, bounds.left + b, cy + b * 0.5f);
@@ -3163,7 +3153,7 @@ float AccessCard::Lay(float left, float top, float w, const LayoutContext& ctx, 
 void AccessCard::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float rad = z.radius_card() * s, ic = z.icon() * s, gap = z.space_sm() * s;
@@ -3246,7 +3236,7 @@ D2D1_SIZE_F AccessLines::Measure(const LayoutConstraints& c, const LayoutContext
 void AccessLines::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const float ic = t.size.icon() * s, gap = t.size.space_sm() * s, lh = LineHeight(TypeRole::Body) * s;
     float y = bounds.top;
     auto line = [&](IconType icon, const std::wstring& text, const D2D1_COLOR_F& ink, const D2D1_COLOR_F& color) {
@@ -3309,7 +3299,7 @@ void LinkPanel::Arrange(const D2D1_RECT_F& r, const LayoutContext& ctx) {
 void LinkPanel::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float rad = z.radius_card() * s, pad = z.card_padding() * s;

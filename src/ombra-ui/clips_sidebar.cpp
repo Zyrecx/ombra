@@ -461,7 +461,7 @@ void ClipsScreen::DrawSidebar(Canvas& canvas, const Theme& theme) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (addon_view_.right <= addon_view_.left) return;
     const float s = s_;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const Sizes& z = theme.size;
     const ColorRoles& c = theme.color;
     const float sm = z.space_sm() * s;

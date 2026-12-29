@@ -56,9 +56,8 @@ D2D1_SIZE_F SwitchControl::Measure(const LayoutConstraints&, const LayoutContext
 }
 
 void SwitchControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const float w = (large ? t.size.switch_lg_w() : t.size.switch_w()) * s, h = (large ? t.size.switch_lg_h() : t.size.switch_h()) * s;
     const D2D1_RECT_F r = RowBox(bounds, bounds.left, w, h);
     const ColorRoles& c = t.color;
@@ -110,7 +109,7 @@ D2D1_SIZE_F ButtonControl::Measure(const LayoutConstraints&, const LayoutContext
 void ButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const D2D1_RECT_F r = in_row ? RowBox(bounds, bounds.left, bounds.right - bounds.left, t.size.control_sm() * s) : bounds;
     const float rad = t.size.control_radius(r.bottom - r.top, s);
@@ -176,7 +175,7 @@ int SplitButtonControl::PartAt(D2D1_POINT_2F pt) const {
 void SplitButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const D2D1_RECT_F r = bounds;
     const float rad = t.size.control_radius(r.bottom - r.top, s);
@@ -236,7 +235,7 @@ D2D1_SIZE_F IconButtonControl::Measure(const LayoutConstraints&, const LayoutCon
 void IconButtonControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const D2D1_RECT_F& r = bounds;
     const float rad = t.size.control_radius(r.bottom - r.top, s);
@@ -316,10 +315,9 @@ int ChipGroupControl::IndexAt(D2D1_POINT_2F pt) const {
 }
 
 void ChipGroupControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     if (chip_w_.size() != options.size() || scale_ != s) Measure({}, LayoutContext{s, &t});
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const float h = t.size.control_xs() * s;
     float x = bounds.left;
@@ -380,7 +378,7 @@ D2D1_SIZE_F ToggleChipControl::Measure(const LayoutConstraints&, const LayoutCon
 void ToggleChipControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F r = RowBox(bounds, bounds.left, bounds.right - bounds.left, z.control_xs() * s);
@@ -439,7 +437,7 @@ void VolumeControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     Measure({}, LayoutContext{s, &t});
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const D2D1_RECT_F sp = Speaker();
     const float rad = t.size.radius_control() * s;
@@ -539,10 +537,9 @@ int SegmentedControl::IndexAt(D2D1_POINT_2F pt) const {
 }
 
 void SegmentedControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     if (seg_w_.size() != options.size()) Measure({}, LayoutContext{s, &t});
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const float h = t.size.control_sm() * s, inset = t.size.space_xxs() * s;
     const float rad = t.size.control_radius(h, s);
@@ -636,11 +633,10 @@ int LevelTilesControl::IndexAt(D2D1_POINT_2F pt) const {
 }
 
 void LevelTilesControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible || options.empty()) return;
     s_ = s;
     gap_ = t.size.space_sm() * s;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float rad = z.radius_control() * s, pad = z.space_md() * s, lh = LineHeight(TypeRole::Label) * s;
@@ -712,9 +708,8 @@ D2D1_SIZE_F SelectControl::Measure(const LayoutConstraints&, const LayoutContext
 }
 
 void SelectControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const D2D1_RECT_F r = RowBox(bounds, bounds.left, bounds.right - bounds.left, z.control_sm() * s);
@@ -946,8 +941,9 @@ void SoftShadow::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F
     if (bitmap_) dc->DrawImage(bitmap_.Get(), D2D1::Point2F(r.left - margin_, r.top - margin_ + t.size.space_xs() * s));
 }
 
-void DrawTooltip(ID2D1DeviceContext* dc, const Theme& t, float s, const std::wstring& tip, D2D1_POINT_2F anchor,
+void DrawTooltip(Canvas& canvas, const Theme& t, float s, const std::wstring& tip, D2D1_POINT_2F anchor,
                  bool below) {
+    ID2D1DeviceContext* const dc = canvas.native();
     if (!dc || tip.empty()) return;
     const size_t tab = tip.find(L'\t');
     const std::wstring text = tip.substr(0, tab), key = tab == std::wstring::npos ? L"" : tip.substr(tab + 1);
@@ -957,7 +953,7 @@ void DrawTooltip(ID2D1DeviceContext* dc, const Theme& t, float s, const std::wst
     if (!f) return;
     const D2D1_SIZE_F m = t.MeasureText(f, text, 260 * s);
     const float px = z.space_sm() * s, py = z.space_xs() * s;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const float key_h = key.empty() ? 0.0f : t.size.control_xs() * s;
     const float key_w = key.empty() ? 0.0f : px + p.KeyW(key, key_h, true);
     const float w = std::ceil(m.width) + key_w + 2 * px, h = (std::max)(std::ceil(m.height), key_h) + 2 * py;
@@ -975,7 +971,7 @@ void Popup::DrawSurface(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     const Sizes& z = t.size;
     shadow_.Draw(canvas, t, s, bounds, z.radius_card() * s);
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     p.Fill(bounds, z.radius_card() * s, t.color.raised);
     p.Stroke(bounds, z.radius_card() * s, t.color.line_strong);
     if (g_draw_probe) g_draw_probe->Occlude(dc, bounds);  // text under the popup can't be seen or clicked
@@ -988,7 +984,7 @@ void MenuPopup::Draw(Canvas& canvas, const Theme& t, float s) {
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     DrawSurface(canvas, t, s);
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const float rad = z.radius_control() * s;
 
     // Clipped to the padded inside: a scrolled list has rows partly out of it.
@@ -1204,9 +1200,8 @@ int ChoiceTilesControl::IndexAt(D2D1_POINT_2F pt) const {
 }
 
 void ChoiceTilesControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible || options.empty()) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const TypeRole role = shapes.empty() ? TypeRole::Label : TypeRole::Caption;
@@ -1304,10 +1299,9 @@ void SliderControl::SetFromX(float x) {
 }
 
 void SliderControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     s_ = s;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const D2D1_RECT_F tr = Track();
     const float f = max > min ? static_cast<float>((value - min) / (max - min)) : 0.0f;
@@ -1374,7 +1368,7 @@ D2D1_SIZE_F LinkControl::Measure(const LayoutConstraints&, const LayoutContext& 
 void LinkControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const float h = Hover(), rad = t.size.radius_control() * s;
     if (pressed) p.Fill(bounds, rad, c.PressedLayer());
@@ -1427,9 +1421,8 @@ D2D1_SIZE_F LevelMeter::Measure(const LayoutConstraints&, const LayoutContext& c
 }
 
 void LevelMeter::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const float gap = t.size.space_xxs() * s, h = (t.size.space_md() + t.size.space_xxs()) * s;
     const D2D1_RECT_F r = RowBox(bounds, bounds.left, bounds.right - bounds.left, h);
@@ -1466,9 +1459,8 @@ bool StepperControl::OnMouseMove(D2D1_POINT_2F pt) {
 }
 
 void StepperControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const float h = t.size.control_sm() * s, rad = t.size.control_radius(h, s);
     const D2D1_RECT_F r = RowBox(bounds, bounds.left, bounds.right - bounds.left, h);
@@ -1530,9 +1522,8 @@ D2D1_SIZE_F TextFieldControl::Measure(const LayoutConstraints&, const LayoutCont
 }
 
 void TextFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const float h = t.size.control_sm() * s, rad = t.size.control_radius(h, s), px = t.size.space_md() * s;
     const auto r = D2D1::RectF(bounds.left, bounds.top, bounds.right, bounds.top + h);
@@ -1759,7 +1750,7 @@ D2D1_SIZE_F TemplateFieldControl::Measure(const LayoutConstraints&, const Layout
 void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float h = z.control() * s, rad = z.control_radius(h, s), px = z.space_md() * s;
@@ -1989,7 +1980,7 @@ D2D1_SIZE_F PathControl::Measure(const LayoutConstraints&, const LayoutContext& 
 void PathControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float h = z.control_sm() * s, rad = z.control_radius(h, s), px = z.space_md() * s;
@@ -2136,9 +2127,8 @@ D2D1_SIZE_F KeyCaptureControl::Measure(const LayoutConstraints&, const LayoutCon
 // Raised keys at the trailing edge, no field and no "+".
 // Recording adds an accent key slot after the held modifiers.
 void KeyCaptureControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float h = z.control_sm() * s, rad = z.control_radius(h, s), px = z.space_sm() * s;
@@ -2235,7 +2225,7 @@ int ColorPickerControl::IndexAt(D2D1_POINT_2F pt, float s) const {
 void ColorPickerControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     SetDims(z, s);
@@ -2453,7 +2443,7 @@ int ThemePickerControl::IndexAt(D2D1_POINT_2F pt) const {
 void ThemePickerControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float rad = z.radius_control() * s, ring_gap = z.space_xxs() * s + 1 * s;
@@ -2735,7 +2725,7 @@ void ColorEditorPopup::Draw(Canvas& canvas, const Theme& t, float s) {
     s_ = s;
     Layout(t, s);
     DrawSurface(canvas, t, s);
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float rad = z.radius_inner() * s, hr = z.S(kHandleDip) * s;
@@ -2950,11 +2940,10 @@ void TextPromptPopup::Layout(const Theme& t, float s) {
 }
 
 void TextPromptPopup::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     Layout(t, s);
     DrawSurface(canvas, t, s);
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     p.Text(caption, TypeRole::Caption, caption_, t.color.text2, {TextAlign::Leading, false, true});
     field_.Draw(canvas, t, s);
 }
@@ -3056,7 +3045,7 @@ int PanelPositionControl::ZoneAt(D2D1_POINT_2F pt) const {
 void PanelPositionControl::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const D2D1_RECT_F sr = ScreenRect();
     // The screen frame, when on, reads as a thicker, rounder rim.

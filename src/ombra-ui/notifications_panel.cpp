@@ -379,7 +379,7 @@ void NotificationsPanel::Draw(Canvas& canvas, const Theme& t, float s) {
     const Sizes& z = t.size;
     const ColorRoles& c = t.color;
     DrawSurface(canvas, t, s);
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     p.Text(Tr(L"Notifications"), TypeRole::Title, title_, c.text);
 
     dc->PushAxisAlignedClip(body_, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);

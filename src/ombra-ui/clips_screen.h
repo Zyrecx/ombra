@@ -416,7 +416,7 @@ private:
         D2D1_RECT_F      icon{};     // as last drawn: hover and click test this
     };
     std::vector<MarkerGroup> GroupMarkers(float min_gap) const;
-    void DrawMarkers(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& track);
+    void DrawMarkers(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& track);
     std::wstring MarkerTooltip(const MarkerGroup& g) const;
     // Seeks to the open clip's marker `i`, onto its frame.
     void SeekToMarker(int i);
@@ -557,7 +557,7 @@ private:
     struct { ombra::ClipCrop from; D2D1_POINT_2F at{}; int ex = 0, ey = 0; bool moved = false; } crop_drag_;
     D2D1_RECT_F PictureRect() const;                       // the picture inside video_rect_
     D2D1_RECT_F CropRect() const;                          // the crop on it, on whole pixels
-    void DrawCrop(ID2D1DeviceContext* dc, const Theme& theme);
+    void DrawCrop(Canvas& canvas, const Theme& theme);
     void PressVideo(D2D1_POINT_2F pt);
     // The open clip's audio tracks, file order. One that is off (edit_.tracks) isn't heard, and is
     // left out of Save and Copy.

@@ -243,7 +243,7 @@ KeyCaptureControl& SetupScreen::KeyField(const std::string& name, std::string* s
     auto& c = Get<KeyCaptureControl>(name);
     c.can_clear = false;  // nothing here says Backspace would; Settings does
     if (!c.Recording()) c.spec = Wide(*spec);
-    const paint::Paint measure{dc_, *theme_, s_};
+    const paint::Paint measure{canvas_, *theme_, s_};
     c.width_dip = c.Recording() ? 88.0f
                 : c.spec.empty() ? measure.TextW(Tr(L"Not set"), TypeRole::Body) / s_ + 2 * theme_->size.space_sm()
                                  : measure.Keys(paint::SplitKeys(c.spec), 0, 0, theme_->size.control_xs() * s_, false) / s_ + 8;
@@ -448,7 +448,7 @@ void SetupScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     s_ = dpi_scale;
     live_.clear();
     zones_.clear();
-    const paint::Paint p{dc, theme, s_};
+    const paint::Paint p{&canvas, theme, s_};
     p.Fill(bounds_, theme.size.radius_panel() * s_, theme.color.panel);
     p.Stroke(bounds_, theme.size.radius_panel() * s_, theme.color.line);
     DrawHeader();
@@ -504,7 +504,7 @@ bool SetupScreen::OnMouseUp(D2D1_POINT_2F pt) {
 // -- Pieces ---------------------------------------------------------------------------------------
 
 void SetupScreen::DrawHeader() {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const wchar_t* names[] = {Tr(L"Recording"), Tr(L"Clips"), Tr(L"Appearance"), Tr(L"Reports")};
     const IconType icons[] = {IconType::Record, IconType::Film, IconType::Palette, IconType::Bug};
     constexpr int n = 4;
@@ -544,21 +544,21 @@ void SetupScreen::DrawHeader() {
 }
 
 void SetupScreen::DrawTitle(const std::wstring& title, const std::wstring& sub, float y) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const float w = (bounds_.right - bounds_.left) / s_ - 48;
     p.Text(title, TypeRole::Title, R(24, y, w, 24), theme_->color.text);
     p.Text(sub, TypeRole::Body, R(24, y + 25, w, 20), theme_->color.text2);
 }
 
 void SetupScreen::DrawCard(float x, float y, float w, float h) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto r = R(x, y, w, h);
     p.Fill(r, theme_->size.radius_card() * s_, theme_->color.card);
     p.CardEdge(r, theme_->size.radius_card() * s_);
 }
 
 void SetupScreen::DrawDisc(float cx, float cy, float r, IconType icon, bool accent) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto mid = R(cx, cy, 0, 0);
     p.Circle(mid.left, mid.top, r * s_, accent ? theme_->color.accent_soft : theme_->color.raised);
     auto brush = p.B(accent ? theme_->color.accent_text : theme_->color.text);
@@ -590,7 +590,7 @@ float SetupScreen::FitScale(const Theme& theme, float panel_height, float dpi_sc
 }
 
 void SetupScreen::DrawRow(float x, float y, float w, int index, IconType icon, const std::wstring& value, const std::wstring& desc) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const auto row = R(x + 4, y + 3, w - 8, kRowH - 6);
     if (index >= 0 && Hovering(row)) p.Fill(row, theme_->size.radius_control() * s_, c.HoverLayer(1.0f));
@@ -700,7 +700,7 @@ void SetupScreen::DrawOpenRow(float x, float y, float w, int index) {
 }
 
 void SetupScreen::DrawLane(float x, float y, float w, float h, std::vector<IconType> icons, const std::wstring& name, float seed, bool selected) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const auto box = R(x, y, w, h);
     p.Fill(box, theme_->size.radius_inner() * s_, selected ? c.accent_soft : c.HoverLayer(1.0f));
@@ -728,7 +728,7 @@ void SetupScreen::DrawLane(float x, float y, float w, float h, std::vector<IconT
 constexpr float kLanesH = 48;
 
 void SetupScreen::DrawTrackTile(float x, float y, float w, float h, const std::wstring& title, bool merged, bool selected, bool recommended, std::function<void()> fn) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const auto box = R(x, y, w, h);
     const float r = theme_->size.radius_card() * s_;
@@ -752,7 +752,7 @@ void SetupScreen::DrawTrackTile(float x, float y, float w, float h, const std::w
 }
 
 void SetupScreen::DrawStoreTile(float x, float y, float w, float h, IconType icon, const std::wstring& name, const std::wstring& fact, bool selected, bool recommended, std::function<void()> fn) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const auto box = R(x, y, w, h);
     const float r = theme_->size.radius_card() * s_;
@@ -775,7 +775,7 @@ void SetupScreen::DrawStoreTile(float x, float y, float w, float h, IconType ico
 }
 
 void SetupScreen::DrawKeysFoot() {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const float ch = theme_->size.control();
     const float by = (bounds_.bottom - bounds_.top) / s_ - 24 - ch;
     float kx = 24;
@@ -812,7 +812,7 @@ void SetupScreen::DrawFootButtons(const std::wstring& primary, std::function<voi
 // -- Step 1 ---------------------------------------------------------------------------------------
 
 void SetupScreen::DrawRecording() {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const float W = (bounds_.right - bounds_.left) / s_, cw = W - 48, gap = 12, lw = cw * 0.55f, rw = cw - lw - gap;
 
@@ -934,7 +934,7 @@ std::array<D2D1_RECT_F, 6> SetupScreen::NotifySlots(float w, float h, bool attac
 
 // A small screen with the notification where it will show, attached or floating as the config has it.
 void SetupScreen::DrawNotifyPicture(float x, float y, float w, float h) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const bool attached = StrOf(&ui_config_, "ui.toast_attach", "attached") == "attached";
     const auto screen = R(x, y, w, h);
@@ -1035,7 +1035,7 @@ void SetupScreen::OpenWindowsSecurity() {
 
 // Why the folder refuses and where clips go instead; the text lines up with the row's label.
 void SetupScreen::DrawFolderWarn(float x, float y, float w) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const float ic = 16, gap = 12, lh_label = LineHeight(TypeRole::Label), lh_body = LineHeight(TypeRole::Body);
     const auto box = R(x, y, w, FolderWarnHeight() - kWarnPad);
@@ -1061,7 +1061,7 @@ void SetupScreen::DrawFolderWarn(float x, float y, float w) {
 }
 
 void SetupScreen::DrawClips() {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const float W = (bounds_.right - bounds_.left) / s_, cw = W - 48, gap = 12;
     DrawTitle(Tr(L"Your clips"), Tr(L"Where they go, and where the replay waits until you save."), 54);
@@ -1146,7 +1146,7 @@ void SetupScreen::DrawClips() {
 
 void SetupScreen::DrawThemeTile(float x, float y, float w, float h, ThemeMode mode, const std::wstring& name, const std::string& key,
                                 bool split) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const bool selected = plan_.theme == key;
     const auto box = R(x, y, w, h);
@@ -1183,7 +1183,7 @@ void SetupScreen::DrawThemeTile(float x, float y, float w, float h, ThemeMode mo
 }
 
 void SetupScreen::DrawCornerTile(float x, float y, float w, float h, float radius, const std::wstring& name, const std::string& key) {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const bool selected = plan_.corners == key;
     const auto box = R(x, y, w, h);
@@ -1200,7 +1200,7 @@ void SetupScreen::DrawCornerTile(float x, float y, float w, float h, float radiu
 }
 
 void SetupScreen::DrawAppearance() {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const float W = (bounds_.right - bounds_.left) / s_, cw = W - 48, gap = 12, lw = cw * 0.58f, rw = cw - lw - gap;
     DrawTitle(Tr(L"Make it yours"), Tr(L"Changes show right away. There's more in Settings > Appearance."), 54);
@@ -1273,7 +1273,7 @@ void SetupScreen::DrawAppearance() {
 // Error reporting is asked here, every time, so each person decides it; the
 // choice starts at Error reports, the opt-out default. "Use recommended" lands here too.
 void SetupScreen::DrawSharing() {
-    const paint::Paint p{dc_, *theme_, s_};
+    const paint::Paint p{canvas_, *theme_, s_};
     const auto& c = theme_->color;
     const float W = (bounds_.right - bounds_.left) / s_, cw = W - 48, gap = 12, lw = cw * 0.62f, rw = cw - lw - gap;
     DrawTitle(Tr(L"When something goes wrong"),

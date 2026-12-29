@@ -668,9 +668,8 @@ bool ClipsScreen::CanStart(const ClipAddonActions& a) const {
 // Over the clip's picture, as the duration badge is: a dark scrim and white text in either theme.
 void ClipsScreen::DrawRun(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run,
                           size_t slot) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const Sizes& z = theme.size;
     const float ir = z.radius_control() * s;
     p.Fill(thumb, ir, D2D1::ColorF(0, 0, 0, 0.72f));  // the duration badge's, readable over a busy frame
@@ -2089,11 +2088,10 @@ float ClipsScreen::LayoutPlace(float right, float y, float h, const Sizes& z) {
 }
 
 void ClipsScreen::DrawPlace(Canvas& canvas, const Theme& theme) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (place_.count < 2) return;
     prev_clip_btn_.enabled = place_.at > 0;
     next_clip_btn_.enabled = place_.at + 1 < place_.count;
-    const paint::Paint p{dc, theme, s_};
+    const paint::Paint p{&canvas, theme, s_};
     p.Text(TrF(L"{0} of {1}", {std::to_wstring(place_.at + 1), std::to_wstring(place_.count)}), TypeRole::Body,
            D2D1::RectF(prev_clip_btn_.bounds.right, prev_clip_btn_.bounds.top, next_clip_btn_.bounds.left, prev_clip_btn_.bounds.bottom),
            theme.color.text2, {TextAlign::Center});
@@ -2327,9 +2325,8 @@ void ClipsScreen::LayoutFullScreen(const LayoutContext& ctx) {
 }
 
 void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const ColorRoles& c = theme.color;
     const Sizes& z = theme.size;
     DrawVideo(canvas, theme, 0.0f);
@@ -2352,7 +2349,7 @@ void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
             if (cut) p.Fill(D2D1::RectF(x0, track.top, x1, track.bottom), 0.0f, c.accent_line);
             if (px > x0) p.Fill(D2D1::RectF(x0, track.top, (std::min)(px, x1), track.bottom), cut ? 0.0f : th, c.text);
         }
-        DrawMarkers(dc, theme, track);
+        DrawMarkers(canvas, theme, track);
         p.Circle(px, tcy, 6.0f * s, c.text);
     }
 
@@ -2399,7 +2396,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
         return;
     }
     const float s = dpi_scale;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const ColorRoles& c = theme.color;
     const Sizes& z = theme.size;
     {
@@ -2619,7 +2616,7 @@ void ClipsScreen::LoadStripPictures(double dur) {
 void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
     ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const ColorRoles& c = theme.color;
     const Sizes& z = theme.size;
     const D2D1_RECT_F& r = strip_rect_;
@@ -2710,7 +2707,7 @@ void ClipsScreen::DrawStrip(Canvas& canvas, const Theme& theme, double dur) {
         restore_btns_.push_back({box, part});
     }
 
-    DrawMarkers(dc, theme, r);
+    DrawMarkers(canvas, theme, r);
 
     // The handles, just outside what they keep.
     const float hw = z.space_sm() * s, grip = z.space_md() * s * 0.5f;
@@ -2772,11 +2769,11 @@ D2D1_RECT_F ClipsScreen::CropRect() const {
 
 // What the crop leaves out is dimmed; on the player also its frame, with a grip wherever it can be
 // taken. White on black: over a video, in either theme.
-void ClipsScreen::DrawCrop(ID2D1DeviceContext* dc, const Theme& theme) {
+void ClipsScreen::DrawCrop(Canvas& canvas, const Theme& theme) {
     const D2D1_RECT_F r = CropRect(), pic = PictureRect();
     if (r.right <= r.left) return;
     const float s = s_;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const D2D1_COLOR_F out = D2D1::ColorF(0, 0, 0, 0.65f), white = D2D1::ColorF(1, 1, 1, 1), dark = D2D1::ColorF(0, 0, 0, 0.5f);
     for (const D2D1_RECT_F& o : {D2D1::RectF(pic.left, pic.top, pic.right, r.top), D2D1::RectF(pic.left, r.bottom, pic.right, pic.bottom),
                                  D2D1::RectF(pic.left, r.top, r.left, r.bottom), D2D1::RectF(r.right, r.top, pic.right, r.bottom)})
@@ -2821,7 +2818,7 @@ void ClipsScreen::DrawCrop(ID2D1DeviceContext* dc, const Theme& theme) {
 void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
     ID2D1DeviceContext* const dc = canvas.native();
     const float s = s_;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const Sizes& z = theme.size;
     p.Fill(video_rect_, radius, D2D1::ColorF(0, 0, 0, 1));
     const ClipPlayer::State st = player_ ? player_->GetState() : ClipPlayer::State::Failed;
@@ -2859,7 +2856,7 @@ void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
                D2D1::ColorF(1, 1, 1, 0.75f), {TextAlign::Center});
         if (needs_extension_) store_btn_.Draw(canvas, theme, s);
     }
-    DrawCrop(dc, theme);
+    DrawCrop(canvas, theme);
 }
 
 float ClipsScreen::TimelineX(double seconds) const {
@@ -2896,7 +2893,8 @@ std::vector<ClipsScreen::MarkerGroup> ClipsScreen::GroupMarkers(float min_gap) c
     return out;
 }
 
-void ClipsScreen::DrawMarkers(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& track) {
+void ClipsScreen::DrawMarkers(Canvas& canvas, const Theme& theme, const D2D1_RECT_F& track) {
+    ID2D1DeviceContext* const dc = canvas.native();
     const ClipEntry& clip = clips_[selected_];
     // Rebuilt each draw: the clip's markers can be replaced (a save over it) between draws.
     marker_groups_.clear();
@@ -2905,7 +2903,7 @@ void ClipsScreen::DrawMarkers(ID2D1DeviceContext* dc, const Theme& theme, const 
         return;
     }
     const float s = s_;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const Sizes& z = theme.size;
     const auto& c = theme.color;
     const auto color_of = [&, kept = Kept()](const ombra::FileMarker& m) {

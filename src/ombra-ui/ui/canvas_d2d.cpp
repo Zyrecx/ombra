@@ -18,7 +18,7 @@ Canvas::Canvas(ID2D1DeviceContext* dc, IDWriteRenderingParams* text) : dc_(dc) {
     SetText(text);
 }
 
-Canvas::Scope::Scope(Canvas& canvas, D2D1_POINT_2F to) : canvas_(canvas), kind_(Kind::Offset), at_(canvas.at_) {
+Canvas::Scope::Scope(Canvas& canvas, Point to) : canvas_(canvas), kind_(Kind::Offset), at_(canvas.at_) {
     canvas.Move(to);
 }
 
@@ -36,7 +36,7 @@ Canvas::Scope Canvas::Offset(float dx, float dy) { return Scope(*this, D2D1::Poi
 
 Canvas::Scope Canvas::TextSettings(IDWriteRenderingParams* text) { return Scope(*this, text); }
 
-void Canvas::Move(D2D1_POINT_2F at) {
+void Canvas::Move(Point at) {
     at_ = at;
     dc_->SetTransform(D2D1::Matrix3x2F::Translation(at.x, at.y));
 }
@@ -45,6 +45,30 @@ void Canvas::SetText(IDWriteRenderingParams* text) {
     text_ = text;
     dc_->SetTextRenderingParams(text);
 }
+
+static ComPtr<ID2D1SolidColorBrush> Brush(ID2D1DeviceContext* dc, const Color& c) {
+    ComPtr<ID2D1SolidColorBrush> b;
+    dc->CreateSolidColorBrush(c, &b);
+    return b;
+}
+
+void Canvas::Fill(const Rect& r, float radius, const Color& c) {
+    dc_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(dc_, c).Get());
+}
+
+void Canvas::FillEllipse(Point centre, float r, const Color& c) {
+    dc_->FillEllipse(D2D1::Ellipse(centre, r, r), Brush(dc_, c).Get());
+}
+
+void Canvas::Stroke(const Rect& r, float radius, const Color& c, float w) {
+    dc_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(dc_, c).Get(), w);
+}
+
+void Canvas::StrokeEllipse(Point centre, float r, const Color& c, float w) {
+    dc_->DrawEllipse(D2D1::Ellipse(centre, r, r), Brush(dc_, c).Get(), w);
+}
+
+void Canvas::Line(Point a, Point b, const Color& c, float w) { dc_->DrawLine(a, b, Brush(dc_, c).Get(), w); }
 
 namespace {
 int g_shadow_renders = 0;

@@ -213,7 +213,7 @@ void ScrollAreaWidget::Draw(Canvas& canvas, const Theme& theme, float dpi_scale)
     if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, clip);
 
     // Centred in the strip the page leaves free on its right.
-    const paint::Paint p{dc, theme, dpi_scale};
+    const paint::Paint p{&canvas, theme, dpi_scale};
     const float half = scrollbar_room_dip * 0.5f * dpi_scale, cx = bounds.right - half;
     p.ScrollThumb(cx, bounds.top, bounds.bottom - bounds.top, content_height, scroll_y);
     bar_.Place(cx, bounds.top, bounds.bottom - bounds.top, content_height, theme.size.control_xs() * dpi_scale, half);

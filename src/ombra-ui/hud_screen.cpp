@@ -540,12 +540,12 @@ float HudScreen::PutRight(Control& c, float right, float cy) {
 }
 
 void HudScreen::Text(const std::wstring& text, TypeRole role, float x, float y, float w, float h, const D2D1_COLOR_F& colour) {
-    Paint{dc_, *theme_, cs_}.Text(text, role, R(x, y, w, h), colour);
+    Paint{canvas_, *theme_, cs_}.Text(text, role, R(x, y, w, h), colour);
 }
 
 void HudScreen::Divider(float y) {
     const D2D1_RECT_F r = R(kCardPad, y, kInner, 0);
-    Paint{dc_, *theme_, cs_}.Line(r.left, r.top, r.right, r.top, theme_->color.line, 1.0f);
+    Paint{canvas_, *theme_, cs_}.Line(r.left, r.top, r.right, r.top, theme_->color.line, 1.0f);
 }
 
 ButtonControl& HudScreen::Button(const std::string& name, const std::wstring& label, ButtonControl::Kind kind, std::function<void()> fn) {
@@ -564,7 +564,7 @@ D2D1_COLOR_F HudScreen::Mark() const {
 
 // An empty spot, or where the dragged panel would land.
 void HudScreen::DrawSpot(const D2D1_RECT_F& r, float s, const std::wstring& name, bool target) {
-    const Paint p{dc_, *theme_, s};
+    const Paint p{canvas_, *theme_, s};
     const float radius = theme_->size.radius_card() * s;
     const D2D1_COLOR_F c = target ? Mark() : theme_->color.on_scrim;
     p.Fill(r, radius, D2D1::ColorF(c.r, c.g, c.b, target ? 0.22f : 0.06f));
@@ -738,7 +738,7 @@ void HudScreen::DrawStage(size_t side, const D2D1_RECT_F& card) {
     const float radius = theme.size.radius_card() * s;
     const auto outline = [&](const ToastCard& toast, float width) {
         const D2D1_RECT_F r = toast.Shape();
-        Paint{dc, theme, s}.Stroke(r, toast.Pill() || theme.size.pill ? Height(r) * 0.5f : radius, Mark(), width);
+        Paint{canvas_, theme, s}.Stroke(r, toast.Pill() || theme.size.pill ? Height(r) * 0.5f : radius, Mark(), width);
     };
     if (moving_toast) {
         if (!sample) return;
@@ -762,14 +762,14 @@ void HudScreen::DrawStage(size_t side, const D2D1_RECT_F& card) {
             const float pw = static_cast<float>(w.bounds.right - w.bounds.left), ph = static_cast<float>(w.bounds.bottom - w.bounds.top);
             const float x = std::round(mouse_.x - (std::min)(drag_->grab.x, pw)), y = std::round(mouse_.y - (std::min)(drag_->grab.y, ph));
             draw(carried_, w, x, y, held);
-            Paint{dc, theme, held}.Stroke(D2D1::RectF(x, y, x + pw, y + ph), theme.size.radius_card() * held, Mark(), 2.0f);
+            Paint{canvas_, theme, held}.Stroke(D2D1::RectF(x, y, x + pw, y + ph), theme.size.radius_card() * held, Mark(), 2.0f);
         }
     } else {
         for (const Shown& o : shown_) {
             if (o.side != side) continue;
             // Mark for both, not the theme's focus color: it is dark in the light theme, and so is many a game.
-            if (o.panel == focused_) Paint{dc, theme, s}.Stroke(o.rect, radius, Mark(), 3.5f);
-            else if (o.panel == selected_) Paint{dc, theme, s}.Stroke(o.rect, radius, Mark(), 2.0f);
+            if (o.panel == focused_) Paint{canvas_, theme, s}.Stroke(o.rect, radius, Mark(), 3.5f);
+            else if (o.panel == selected_) Paint{canvas_, theme, s}.Stroke(o.rect, radius, Mark(), 2.0f);
         }
         if (sample && focused_ == kToast) outline(sample_, 3.5f);
         else if (sample && selected_ == kToast) outline(sample_, 2.0f);
@@ -808,7 +808,7 @@ void HudScreen::DrawCard() {
     card_ = D2D1::RectF(left, top, left + std::round(kCardW * cs_), top + std::round(h * cs_));
 
     const ColorRoles& c = theme_->color;
-    const Paint p{dc_, *theme_, cs_};
+    const Paint p{canvas_, *theme_, cs_};
     const float radius = theme_->size.radius_panel() * cs_;
     card_shadow_.Draw(*canvas_, *theme_, cs_, card_, radius);
     p.Fill(card_, radius, c.panel);
@@ -985,14 +985,14 @@ std::wstring HudScreen::AlwaysNote(size_t panel, const ombra::HudPanel& how) con
 float HudScreen::NoteHeight(const std::wstring& note) const {
     if (note.empty()) return 0;
     const float scale = card_.right > card_.left ? cs_ : s_;  // what the fonts are at
-    return Paint{dc_, *theme_, scale}.TextW(note, TypeRole::Caption) > (kInner - 4) * scale ? kNote * 2 - 4 : kNote;
+    return Paint{canvas_, *theme_, scale}.TextW(note, TypeRole::Caption) > (kInner - 4) * scale ? kNote * 2 - 4 : kNote;
 }
 
 float HudScreen::ClipsNoteHeight() const { return target_ == "monitor" ? 0 : NoteHeight(ClipsNote()); }
 
 void HudScreen::Note(const std::wstring& note, float& y) {
     const float h = NoteHeight(note);
-    if (h > 0) Paint{dc_, *theme_, cs_}.Text(note, TypeRole::Caption, R(kCardPad, y - 5, kInner, h - 2), theme_->color.text3, {.wrap = true});
+    if (h > 0) Paint{canvas_, *theme_, cs_}.Text(note, TypeRole::Caption, R(kCardPad, y - 5, kInner, h - 2), theme_->color.text3, {.wrap = true});
     y += h;
 }
 
@@ -1065,7 +1065,7 @@ void HudScreen::DrawOptions(float& y) {
         });
         move.in_row = true;
         const float w = kInner - PutRight(move, right, y + 14) - theme_->size.space_md();
-        Paint{dc_, *theme_, cs_}.Text(Tr(L"Not shown: its spot has no room for it."), TypeRole::Caption, R(x, y - 3, w, 34), c.warning, {.wrap = true});
+        Paint{canvas_, *theme_, cs_}.Text(Tr(L"Not shown: its spot has no room for it."), TypeRole::Caption, R(x, y - 3, w, 34), c.warning, {.wrap = true});
         y += kListRow;
     }
     const auto row = [&](const std::wstring& label, Control& control) {
@@ -1160,7 +1160,7 @@ const AddonView* HudScreen::Configurable(size_t panel) const {
 void HudScreen::DrawSettings(const AddonView& a, float top, float h) {
     constexpr TextOpts   kInfoText{.wrap = true, .vcenter = false};
     const ColorRoles&    c = theme_->color;
-    const Paint          p{dc_, *theme_, cs_};
+    const Paint          p{canvas_, *theme_, cs_};
     const LayoutContext  ctx{cs_, theme_};
     const float          x = kCardPad, right = kCardW - kCardPad;
     const JsonValue      values = settings_.Values(a.id);

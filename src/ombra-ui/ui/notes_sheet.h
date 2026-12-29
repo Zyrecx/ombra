@@ -47,8 +47,8 @@ public:
     const D2D1_RECT_F& ViewForTest() const { return view_; }
 
 private:
-    // Lays the sections out from `top` across `w`, drawing them when `dc` is set; returns the height.
-    float Flow(ID2D1DeviceContext* dc, const Theme& t, float s, float x, float top, float w) const;
+    // Lays the sections out from `top` across `w`, drawing them when `canvas` is set; returns the height.
+    float Flow(Canvas* canvas, const Theme& t, float s, float x, float top, float w) const;
     bool  SetScroll(float y);
     D2D1_RECT_F view_{};  // the scrolling part, in pixels
     float       content_h_ = 0, scroll_ = 0, s_ = 1;

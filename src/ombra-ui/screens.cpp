@@ -957,8 +957,7 @@ constexpr const wchar_t* kScoopUpdateCommand = L"scoop update ombra";
 
 // The dot, the headline, Scoop's command, then the buttons.
 float HomeScreen::UpdateRow(Canvas* canvas, const Theme& t, float s, float x, float cy, float max_w) const {
-    ID2D1DeviceContext* const dc = canvas ? canvas->native() : nullptr;
-    const paint::Paint p{dc, t, s};
+    const paint::Paint p{canvas, t, s};
     const Sizes& z = t.size;
     const LayoutContext ctx{s, &t};
     const bool exclusive = !exclusive_.game.empty();
@@ -975,7 +974,7 @@ float HomeScreen::UpdateRow(Canvas* canvas, const Theme& t, float s, float x, fl
     if (exclusive && p.TextW(head, TypeRole::Label) > max_w - fixed)
         head = ombra::Tr(exclusive_.fixed ? L"Restart the game to record it" : L"This game can't be recorded in this fullscreen mode");
     const float head_w = (std::max)(0.0f, (std::min)(p.TextW(head, TypeRole::Label), max_w - fixed));
-    if (!dc) return fixed + head_w;
+    if (!canvas) return fixed + head_w;
     float w = 0;
     p.Circle(x + dot, cy, dot, exclusive ? t.color.warning : t.color.accent);
     w += 2 * dot + sp;
@@ -1317,9 +1316,8 @@ void HomeScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
 }
 
 void HomeScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const float s = dpi_scale;
-    const paint::Paint p{dc, theme, s};
+    const paint::Paint p{&canvas, theme, s};
     const ColorRoles& c = theme.color;
     replay_card_.Draw(canvas, theme, s);
     if (my_recording_) RefreshRecordTile();  // the time, counted on between status replies
@@ -7257,9 +7255,8 @@ void SettingsScreen::Layout(const D2D1_RECT_F& bounds, float dpi_scale) {
 }
 
 void SettingsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
-    ID2D1DeviceContext* const dc = canvas.native();
     {
-        const paint::Paint p{dc, theme, dpi_scale};
+        const paint::Paint p{&canvas, theme, dpi_scale};
         const float r = theme.size.radius_panel() * dpi_scale;
         p.Fill(card_bounds_, r, theme.color.panel);
         p.CardEdge(card_bounds_, r);
@@ -7267,7 +7264,7 @@ void SettingsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
 
     if (memory_card_.visible) {
         memory_card_.bounds.bottom = (std::min)(memory_card_.bounds.bottom,
-            memory_card_.bounds.top + memory_card_.ContentHeight(dc, theme, dpi_scale));
+            memory_card_.bounds.top + memory_card_.ContentHeight(canvas, theme, dpi_scale));
     }
     memory_card_.Draw(canvas, theme, dpi_scale);
     rail_.Draw(canvas, theme, dpi_scale);
@@ -7277,7 +7274,7 @@ void SettingsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
 
     // The audio row being dragged, raised under the pointer, above the page and its clip.
     if (dragging_audio_ && drag_audio_ghost_) {
-        const paint::Paint p{dc, theme, dpi_scale};
+        const paint::Paint p{&canvas, theme, dpi_scale};
         const LayoutContext ctx{dpi_scale, &theme};
         const float w = 360.0f * dpi_scale;
         const float h = drag_audio_ghost_->Measure(LayoutConstraints::Exact(w), ctx).height;

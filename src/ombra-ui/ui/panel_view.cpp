@@ -260,7 +260,7 @@ float PanelView::Radius(const Theme& t, float s, const D2D1_RECT_F& card) const 
 void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, ID2D1Geometry* shape) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!root_.node) return;
-    const paint::Paint p{dc, t, s};
+    const paint::Paint p{&canvas, t, s};
     const float radius = static_cast<float>(layout_.radius.value_or(t.size.radius_panel())) * s;
     if (!shape) {
         p.Fill(card, radius, Surface(t, false));
@@ -287,7 +287,7 @@ void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F&
     dc->PushAxisAlignedClip(card, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     if (layer) dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), cut.Get()), nullptr);
     Arrange(root_, s, Inside(t, s, card));
-    DrawBox(dc, t, s, root_);
+    DrawBox(canvas, t, s, root_);
     if (layer) dc->PopLayer();
     dc->PopAxisAlignedClip();
 }
@@ -332,9 +332,10 @@ static float CornerOf(const PanelNode& n, const Theme& t) {
     return n.theme_radius ? t.size.radius_control() : static_cast<float>(n.radius);
 }
 
-void PanelView::DrawButton(ID2D1DeviceContext* dc, const Theme& t, float s, const Box& b) const {
+void PanelView::DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b) const {
+    ID2D1DeviceContext* const dc = canvas.native();
     const PanelNode&   n = *b.node;
-    const paint::Paint p{dc, t, s};
+    const paint::Paint p{&canvas, t, s};
     const bool         over = n.enabled && pointed_ == n.button, down = over && down_;
     const float        h = b.at.bottom - b.at.top;
     const float        radius = t.size.control_radius(h, s);
@@ -364,7 +365,8 @@ void PanelView::DrawButton(ID2D1DeviceContext* dc, const Theme& t, float s, cons
                        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
 
-void PanelView::DrawBox(ID2D1DeviceContext* dc, const Theme& t, float s, Box& b) const {
+void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
+    ID2D1DeviceContext* const dc = canvas.native();
     const PanelNode&  n = *b.node;
     const D2D1_RECT_F r = b.at;
     if (n.opacity <= 0) return;  // it keeps its place
@@ -372,16 +374,16 @@ void PanelView::DrawBox(ID2D1DeviceContext* dc, const Theme& t, float s, Box& b)
     const bool faded = n.opacity < 1;
     if (faded) dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                     D2D1::IdentityMatrix(), static_cast<float>(n.opacity)), nullptr);
-    const paint::Paint p{dc, t, s};
+    const paint::Paint p{&canvas, t, s};
     const float        w = (std::max)(0.0f, r.right - r.left), h = (std::max)(0.0f, r.bottom - r.top);
     switch (n.type) {
         case Type::kRow:
         case Type::kColumn:
             if (n.background) p.Fill(r, CornerOf(n, t) * s, ColorOf(*n.background, t, false));
-            for (Box& child : b.children) DrawBox(dc, t, s, child);
+            for (Box& child : b.children) DrawBox(canvas, t, s, child);
             break;
         case Type::kButton:
-            DrawButton(dc, t, s, b);
+            DrawButton(canvas, t, s, b);
             break;
         case Type::kText: {
             if (!b.text) break;

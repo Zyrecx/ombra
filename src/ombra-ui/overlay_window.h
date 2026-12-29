@@ -491,7 +491,7 @@ private:
     void UpdateHud(const ombra::JsonValue& status, uint64_t sent_ms);
     void SetHudOn(std::optional<bool> on);
     void SendHudOn();
-    void DrawBellBadge();
+    void DrawBellBadge(Canvas& canvas);
     const std::vector<NowItem>& NowItems() const { return now_items_; }
     std::vector<NowItem> now_items_;  // the last status's conditions; none while the engine is away
     void OpenNotifications();

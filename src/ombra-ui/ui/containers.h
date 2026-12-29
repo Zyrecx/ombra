@@ -927,10 +927,10 @@ public:
     static float Width(float s) { return 224.0f * s; }
     // Height the content needs, so the card ends where its content does instead of stretching to the
     // settings panel and leaving a dead band.
-    float ContentHeight(ID2D1DeviceContext* dc, const Theme& theme, float s) const;
+    float ContentHeight(Canvas& canvas, const Theme& theme, float s) const;
 
 private:
-    float Flow(ID2D1DeviceContext* dc, const Theme& theme, float s, bool draw) const;
+    float Flow(Canvas& canvas, const Theme& theme, float s, bool draw) const;
 };
 
 }  // namespace ombra_ui

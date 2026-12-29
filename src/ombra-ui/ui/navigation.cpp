@@ -80,7 +80,7 @@ int NavRail::ItemAt(D2D1_POINT_2F pt) const {
 void NavRail::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float ic = (z.icon() + 4) * s, label_h = LineHeight(TypeRole::Caption) * s;
@@ -144,9 +144,8 @@ D2D1_RECT_F TabBar::TabRect(int i) const {
 }
 
 void TabBar::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s, enabled ? 1.0f : 0.4f};
+    const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     p.Fill(D2D1::RectF(bounds.left, bounds.bottom - s, bounds.right, bounds.bottom), 0, c.line);
@@ -218,9 +217,8 @@ void SaveBar::Arrange(const D2D1_RECT_F& rect, const LayoutContext& ctx) {
 }
 
 void SaveBar::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     p.Fill(D2D1::RectF(bounds.left, bounds.top, bounds.right, bounds.top + s), 0, c.line);

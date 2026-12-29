@@ -1452,7 +1452,7 @@ HRESULT OverlayHost::DrawSideWindows() {
         d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));
         const D2D1_RECT_F all = D2D1::RectF(0, 0, static_cast<float>(side.bounds.right - side.bounds.left),
                                             static_cast<float>(side.bounds.bottom - side.bounds.top));
-        const paint::Paint p{d2d_context_.Get(), theme_, side.scale};
+        const paint::Paint p{&canvas, theme_, side.scale};
         p.Fill(all, 0, theme_.color.scrim);
         const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
         hud_screen_->DrawSide(canvas, theme_, i + 1);  // as ArrangedDisplays lists them
@@ -1609,12 +1609,12 @@ NotificationsPanel* OverlayHost::OpenNotificationsPanel() const {
     return dynamic_cast<NotificationsPanel*>(active_popup_.get());
 }
 
-void OverlayHost::DrawBellBadge() {
+void OverlayHost::DrawBellBadge(Canvas& canvas) {
     const std::vector<NowItem>& items = NowItems();
     if (items.empty()) return;
     const bool danger = std::any_of(items.begin(), items.end(),
                                     [](const NowItem& i) { return i.tone == ToastCard::Tone::Danger; });
-    const paint::Paint p{d2d_context_.Get(), theme_, dpi_scale_};
+    const paint::Paint p{&canvas, theme_, dpi_scale_};
     const std::wstring count = items.size() > 9 ? L"9+" : std::to_wstring(items.size());
     const float h = theme_.size.S(16) * dpi_scale_;
     const float w = (std::max)(h, p.TextW(count, TypeRole::Caption) + theme_.size.space_sm() * dpi_scale_);
@@ -2512,7 +2512,7 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
     DrawBrandLogo(logo_cx, logo_cy, logo_sz);
 
     const Sizes& z = theme_.size;
-    const paint::Paint p{d2d_context_.Get(), theme_, dpi_scale_};
+    const paint::Paint p{&canvas, theme_, dpi_scale_};
     // Inter whatever ui.font is (Theme::WordmarkFont), without grid-fit even under System's params.
     if (IDWriteTextFormat* wordmark = theme_.WordmarkFont()) {
         ComPtr<ID2D1SolidColorBrush> brush;
@@ -2571,7 +2571,7 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
         if (OpenNotificationsPanel())  // open: the button stays lit under its panel
             p.Fill(bell_btn_.bounds, z.control_radius(btn_sz, dpi_scale_), theme_.color.PressedLayer());
         bell_btn_.Draw(canvas, theme_, dpi_scale_);
-        DrawBellBadge();
+        DrawBellBadge(canvas);
         bx += btn_sz + pill_pad;
     } else {
         bell_btn_.bounds = D2D1::RectF(0, 0, 0, 0);
@@ -2649,7 +2649,7 @@ HRESULT OverlayHost::DrawFrame() {
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (home_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
-            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tooltip_text, tooltip_pos);
+            DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
     } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
         // Rail + content card sit directly below the floating header -- OverlayHost
         // only computes the combined row's bounds, same role it plays for Home's tile row above.
@@ -2696,7 +2696,7 @@ HRESULT OverlayHost::DrawFrame() {
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (settings_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos)) {
-            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tooltip_text, tooltip_pos);
+            DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
         }
     } else if (full) {
         clips_screen_->Layout(D2D1::RectF(0.0f, 0.0f, view_w, view_h), dpi_scale_);
@@ -2704,7 +2704,7 @@ HRESULT OverlayHost::DrawFrame() {
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (!clips_screen_->PointerHidden() && clips_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
-            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tooltip_text, tooltip_pos);
+            DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
     } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
         // Wider than Settings and as tall as the screen allows: the preview is the point.
         const float pad = PanelPadding();
@@ -2727,7 +2727,7 @@ HRESULT OverlayHost::DrawFrame() {
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (clips_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos))
-            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tooltip_text, tooltip_pos);
+            DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
     } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
         // Settings' box: the same panel size on every page, and no rail or memory card.
         const float pad = PanelPadding();
@@ -2748,7 +2748,7 @@ HRESULT OverlayHost::DrawFrame() {
         std::wstring tooltip_text;
         D2D1_POINT_2F tooltip_pos{};
         if (setup_screen_->QueryHoverTooltip(&tooltip_text, &tooltip_pos)) {
-            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tooltip_text, tooltip_pos);
+            DrawTooltip(canvas, theme_, dpi_scale_, tooltip_text, tooltip_pos);
         }
     } else if (arranging) {
         // Every edit draws, and so do Discard and a save.
@@ -2765,9 +2765,9 @@ HRESULT OverlayHost::DrawFrame() {
         if (!covered && HudEditShown() && hud) {
             const D2D1_RECT_F& b = hud->bounds;
             at = D2D1::Point2F((b.left + b.right) * 0.5f, b.bottom + theme_.size.space_xs() * dpi_scale_);  // the box's edge
-            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, hud->tooltip, at, true);
+            DrawTooltip(canvas, theme_, dpi_scale_, hud->tooltip, at, true);
         } else if (!covered && !arranging && rec_pills_.QueryTooltip(&tip, &at)) {
-            DrawTooltip(d2d_context_.Get(), theme_, dpi_scale_, tip, at, true);
+            DrawTooltip(canvas, theme_, dpi_scale_, tip, at, true);
         }
     }
 

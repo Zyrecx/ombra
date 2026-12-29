@@ -91,8 +91,8 @@ std::vector<NoteBlock> ParseReleaseNotes(const std::string& markdown) {
     return out;
 }
 
-float NotesSheet::Flow(ID2D1DeviceContext* dc, const Theme& t, float s, float x, float top, float w) const {
-    const Paint p{dc, t, s};
+float NotesSheet::Flow(Canvas* canvas, const Theme& t, float s, float x, float top, float w) const {
+    const Paint p{canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const TextOpts wrap{TextAlign::Leading, true, false, false};
@@ -102,19 +102,19 @@ float NotesSheet::Flow(ID2D1DeviceContext* dc, const Theme& t, float s, float x,
     for (size_t i = 0; i < sections.size(); ++i) {
         const Section& sec = sections[i];
         if (i > 0) y += z.space_lg() * s;
-        if (dc) p.Text(sec.heading, TypeRole::Label, D2D1::RectF(x, y, x + w, y + label), c.text, {TextAlign::Leading, false, true});
+        if (canvas) p.Text(sec.heading, TypeRole::Label, D2D1::RectF(x, y, x + w, y + label), c.text, {TextAlign::Leading, false, true});
         y += label + z.space_xs() * s;
         for (size_t b = 0; b < sec.blocks.size(); ++b) {
             const NoteBlock& blk = sec.blocks[b];
             if (blk.kind == NoteBlock::Kind::Heading) {
                 if (b > 0) y += z.space_xs() * s;
-                if (dc) p.Text(blk.text, TypeRole::Caption, D2D1::RectF(x, y, x + w, y + cap), c.text3, {TextAlign::Leading, false, true});
+                if (canvas) p.Text(blk.text, TypeRole::Caption, D2D1::RectF(x, y, x + w, y + cap), c.text3, {TextAlign::Leading, false, true});
                 y += cap + z.space_xxs() * s;
                 continue;
             }
             const float in = blk.kind == NoteBlock::Kind::Bullet ? bullet_in : 0.0f;
             const float h = std::ceil(t.MeasureText(t.Font(TypeRole::Body, wrap), blk.text, w - in).height);
-            if (dc) {
+            if (canvas) {
                 if (in > 0) p.Circle(x + 4 * s, y + body_line * 0.5f, 2 * s, c.text2);
                 p.Text(blk.text, TypeRole::Body, D2D1::RectF(x + in, y, x + w, y + h + 1), c.text2, wrap);
             }
@@ -124,7 +124,7 @@ float NotesSheet::Flow(ID2D1DeviceContext* dc, const Theme& t, float s, float x,
     if (!after.empty()) {
         y += z.space_sm() * s;
         const float h = std::ceil(t.MeasureText(t.Font(TypeRole::Caption, wrap), after, w).height);
-        if (dc) p.Text(after, TypeRole::Caption, D2D1::RectF(x, y, x + w, y + h + 1), c.text3, wrap);
+        if (canvas) p.Text(after, TypeRole::Caption, D2D1::RectF(x, y, x + w, y + h + 1), c.text3, wrap);
         y += h;
     }
     return y - top;
@@ -135,7 +135,7 @@ float NotesSheet::Flow(ID2D1DeviceContext* dc, const Theme& t, float s, float x,
 void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
-    const Paint p{dc, t, s};
+    const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     s_ = s;
@@ -179,7 +179,7 @@ void NotesSheet::Draw(Canvas& canvas, const Theme& t, float s) {
     scroll_ = std::clamp(scroll_, 0.0f, MaxScroll());
     dc->PushAxisAlignedClip(view_, D2D1_ANTIALIAS_MODE_ALIASED);
     const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-    Flow(dc, t, s, left, view_.top - scroll_, text_w - bar_room);
+    Flow(&canvas, t, s, left, view_.top - scroll_, text_w - bar_room);
     if (g_draw_probe) g_draw_probe->ClipSince(probe_first, dc, view_);
     dc->PopAxisAlignedClip();
     const float bar_cx = right - bar_room * 0.5f + z.space_xs() * s;

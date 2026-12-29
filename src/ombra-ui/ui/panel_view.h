@@ -71,8 +71,8 @@ private:
     void MeasureBox(Box& b, const Theme& t, float s) const;
     D2D1_RECT_F Inside(const Theme& t, float s, const D2D1_RECT_F& card) const;
     void Arrange(Box& b, float s, const D2D1_RECT_F& r) const;
-    void DrawBox(ID2D1DeviceContext* dc, const Theme& t, float s, Box& b) const;
-    void DrawButton(ID2D1DeviceContext* dc, const Theme& t, float s, const Box& b) const;
+    void DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const;
+    void DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b) const;
 
     ombra::PanelLayout layout_;
     Pictures           pictures_;

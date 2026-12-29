@@ -26,7 +26,7 @@ bool NeedsTile(float luminance, const D2D1_COLOR_F& surface) {
 void PictureBox::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& box, const D2D1_COLOR_F& surface,
                       float opacity) {
     ID2D1DeviceContext* const dc = canvas.native();
-    const Paint p{dc, t, s, opacity};
+    const Paint p{&canvas, t, s, opacity};
     const float side = box.right - box.left, rad = t.size.radius_control() * s;
     if (!bitmap_ && picture && !picture->bgra.empty()) {
         const auto props = D2D1::BitmapProperties1(

@@ -3,6 +3,7 @@
 // Draw helpers shared by the controls, containers and screens. Everything here reads only the
 // theme's tokens.
 
+#include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/theme.h"
 
@@ -24,18 +25,19 @@ inline ThumbSpan ScrollThumbSpan(float top, float view_h, float content_h, float
     return {top + (view_h - h) * std::clamp(scroll_y / (content_h - view_h), 0.0f, 1.0f), h};
 }
 
-// One draw call's context: the dc, the tokens, the DPI scale and the disabled fade (everything a
+// One draw call's context: the canvas (null to measure only), the tokens, the DPI scale and the disabled fade (everything a
 // disabled control draws is at 40%).
 struct Paint {
-    ID2D1DeviceContext* dc;
+    Canvas* canvas;
     const Theme& t;
     float s;
     float op = 1.0f;
 
     D2D1_COLOR_F A(D2D1_COLOR_F c, float a = 1.0f) const { c.a *= a * op; return c; }
+    // For drawing the canvas has no call for yet.
     ComPtr<ID2D1SolidColorBrush> B(const D2D1_COLOR_F& c) const {
         ComPtr<ID2D1SolidColorBrush> b;
-        dc->CreateSolidColorBrush(A(c), &b);
+        canvas->native()->CreateSolidColorBrush(A(c), &b);
         return b;
     }
     // Direct2D draws an ellipse when a radius passes half the box; a pill caps at half.
@@ -44,33 +46,32 @@ struct Paint {
     }
     void Fill(const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& c) const {
         radius = Cap(r, radius);
-        dc->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), B(c).Get());
+        canvas->Fill(r, radius, A(c));
     }
     // A 1-DIP (or `w`) line inside `r`.
     void Stroke(const D2D1_RECT_F& r, float radius, const D2D1_COLOR_F& c, float w = 1.0f) const {
         radius = Cap(r, radius);
         const float i = w * s * 0.5f;
         const auto in = D2D1::RectF(r.left + i, r.top + i, r.right - i, r.bottom - i);
-        dc->DrawRoundedRectangle(D2D1::RoundedRect(in, (std::max)(0.0f, radius - i), (std::max)(0.0f, radius - i)),
-                                 B(c).Get(), w * s);
+        canvas->Stroke(in, (std::max)(0.0f, radius - i), A(c), w * s);
     }
     // A card's outline, unless ui.card_borders is off (then the fill alone marks it).
     void CardEdge(const D2D1_RECT_F& r, float radius) const {
         if (t.size.card_lines) Stroke(r, radius, t.color.line);
     }
     void Circle(float cx, float cy, float r, const D2D1_COLOR_F& c) const {
-        dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), B(c).Get());
+        canvas->FillEllipse(D2D1::Point2F(cx, cy), r, A(c));
     }
     void Ring(float cx, float cy, float r, const D2D1_COLOR_F& c, float w) const {
-        dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), B(c).Get(), w * s);
+        canvas->StrokeEllipse(D2D1::Point2F(cx, cy), r, A(c), w * s);
     }
     void Line(float x0, float y0, float x1, float y1, const D2D1_COLOR_F& c, float w = 1.5f) const {
-        dc->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1), B(c).Get(), w * s);
+        canvas->Line(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1), A(c), w * s);
     }
     void Text(const std::wstring& str, TypeRole role, const D2D1_RECT_F& r, const D2D1_COLOR_F& c,
               TextOpts o = {}) const {
         if (IDWriteTextFormat* f = t.Font(role, o))
-            DrawString(dc, str.c_str(), static_cast<UINT32>(str.size()), f, r, B(c).Get());
+            DrawString(canvas->native(), str.c_str(), static_cast<UINT32>(str.size()), f, r, B(c).Get());
     }
     float TextW(const std::wstring& str, TypeRole role) const { return t.MeasureText(t.Font(role), str).width; }
     // The caret, or a divider inside a field: icon-high, centred in the control.
