@@ -903,7 +903,6 @@ void Popup::DrawSurface(Canvas& canvas, const Theme& t, float s) {
 }
 
 void MenuPopup::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible || rows_.empty()) return;
     SettleSubmenu();  // a hover delay that ran out since the last event
     const ColorRoles& c = t.color;
@@ -914,64 +913,65 @@ void MenuPopup::Draw(Canvas& canvas, const Theme& t, float s) {
 
     // Clipped to the padded inside: a scrolled list has rows partly out of it.
     const auto inner = D2D1::RectF(bounds.left + pad_, bounds.top + pad_, bounds.right - pad_, bounds.bottom - pad_);
-    dc->PushAxisAlignedClip(inner, D2D1_ANTIALIAS_MODE_ALIASED);
     const int lit = hovered_index >= 0 ? hovered_index : child_row_;  // an open submenu keeps its row lit
     const float irad = (std::max)(0.0f, rad - pad_ * 0.5f);
     const float inset = z.space_sm() * s, ic = z.icon() * s;
-    for (size_t i = 0; i < rows_.size(); ++i) {
-        MenuItem& r = rows_[i];
-        const float y = inner.top + tops_[i] - scroll_y, bottom = inner.top + tops_[i + 1] - scroll_y;
-        if (bottom < inner.top || y > inner.bottom) continue;
-        const auto item = D2D1::RectF(inner.left, y, inner.right, bottom);
-        if (r.kind == MenuItem::Kind::Separator) {
-            const float ly = std::round(Cy(item)) + 0.5f;
-            p.Line(item.left + inset, ly, item.right - inset, ly, c.line, 1.0f);
-            continue;
-        }
-        if (r.kind == MenuItem::Kind::Heading) {  // sits on the rows under it
-            auto text = D2D1::RectF(item.left + inset, item.top + z.space_xxs() * s, item.right - inset, item.bottom);
-            if (r.picture) {
-                const float top = std::round(Cy(text) - ic * 0.5f);
-                r.picture->Draw(canvas, t, s, D2D1::RectF(text.left, top, text.left + ic, top + ic), c.raised, r.enabled ? 1.0f : 0.5f);
-                text.left += ic + inset;
+    {
+        const auto clipped = canvas.Clip(inner, Edge::Hard);
+        for (size_t i = 0; i < rows_.size(); ++i) {
+            MenuItem& r = rows_[i];
+            const float y = inner.top + tops_[i] - scroll_y, bottom = inner.top + tops_[i + 1] - scroll_y;
+            if (bottom < inner.top || y > inner.bottom) continue;
+            const auto item = D2D1::RectF(inner.left, y, inner.right, bottom);
+            if (r.kind == MenuItem::Kind::Separator) {
+                const float ly = std::round(Cy(item)) + 0.5f;
+                p.Line(item.left + inset, ly, item.right - inset, ly, c.line, 1.0f);
+                continue;
             }
-            p.Text(r.label, TypeRole::Caption, text, c.text3, {TextAlign::Leading, false, true});
-            continue;
+            if (r.kind == MenuItem::Kind::Heading) {  // sits on the rows under it
+                auto text = D2D1::RectF(item.left + inset, item.top + z.space_xxs() * s, item.right - inset, item.bottom);
+                if (r.picture) {
+                    const float top = std::round(Cy(text) - ic * 0.5f);
+                    r.picture->Draw(canvas, t, s, D2D1::RectF(text.left, top, text.left + ic, top + ic), c.raised, r.enabled ? 1.0f : 0.5f);
+                    text.left += ic + inset;
+                }
+                p.Text(r.label, TypeRole::Caption, text, c.text3, {TextAlign::Leading, false, true});
+                continue;
+            }
+            const bool sel = static_cast<int>(i) == selected;
+            D2D1_COLOR_F ink = !r.enabled ? c.text_off : r.danger ? c.danger : c.text;
+            D2D1_COLOR_F icon_ink = !r.enabled ? c.text_off : r.danger ? c.danger : c.text2;
+            if (sel) {
+                p.Fill(item, irad, c.accent_soft);
+                ink = icon_ink = c.accent_text;
+            }
+            p.Fill(item, irad, c.HoverLayer(ItemHover(static_cast<int>(i), lit)));
+            if (sel) {  // a short accent bar sets the current item apart from a hovered one
+                const float bh = z.icon() * s, bw = z.space_xxs() * s;
+                p.Fill(D2D1::RectF(item.left, Cy(item) - bh * 0.5f, item.left + bw, Cy(item) + bh * 0.5f), bw * 0.5f, c.accent);
+            }
+            float x = item.left + inset, right = item.right - inset;
+            if (icons_) {
+                if (r.icon != IconType::None) DrawIcon(canvas, t, r.icon, x + ic * 0.5f, Cy(item), ic, p.A(icon_ink));
+                x += ic + inset;
+            }
+            if (!r.children.empty()) {  // a chevron pointing right, glyph-wide
+                const float gw = z.glyph() * s, cx = right - gw * 0.5f, cy = Cy(item);
+                const float hw = gw * 0.2f, hh = gw * 0.4f;
+                const D2D1_COLOR_F ci = r.enabled ? c.text3 : c.text_off;
+                p.Line(cx - hw, cy - hh, cx + hw, cy, ci);
+                p.Line(cx + hw, cy, cx - hw, cy + hh, ci);
+                right -= gw + z.space_lg() * s;
+            } else if (!r.detail.empty()) {
+                const float dw = std::ceil(p.TextW(r.detail, TypeRole::Caption));
+                p.Text(r.detail, TypeRole::Caption, D2D1::RectF(right - dw, item.top, right, item.bottom),
+                       r.enabled ? c.text3 : c.text_off, {TextAlign::Trailing, false, false});
+                right -= dw + z.space_lg() * s;
+            }
+            p.Text(r.label, sel ? TypeRole::Label : TypeRole::Body, D2D1::RectF(x, item.top, right, item.bottom), ink,
+                   {TextAlign::Leading, false, true});
         }
-        const bool sel = static_cast<int>(i) == selected;
-        D2D1_COLOR_F ink = !r.enabled ? c.text_off : r.danger ? c.danger : c.text;
-        D2D1_COLOR_F icon_ink = !r.enabled ? c.text_off : r.danger ? c.danger : c.text2;
-        if (sel) {
-            p.Fill(item, irad, c.accent_soft);
-            ink = icon_ink = c.accent_text;
-        }
-        p.Fill(item, irad, c.HoverLayer(ItemHover(static_cast<int>(i), lit)));
-        if (sel) {  // a short accent bar sets the current item apart from a hovered one
-            const float bh = z.icon() * s, bw = z.space_xxs() * s;
-            p.Fill(D2D1::RectF(item.left, Cy(item) - bh * 0.5f, item.left + bw, Cy(item) + bh * 0.5f), bw * 0.5f, c.accent);
-        }
-        float x = item.left + inset, right = item.right - inset;
-        if (icons_) {
-            if (r.icon != IconType::None) DrawIcon(canvas, t, r.icon, x + ic * 0.5f, Cy(item), ic, p.A(icon_ink));
-            x += ic + inset;
-        }
-        if (!r.children.empty()) {  // a chevron pointing right, glyph-wide
-            const float gw = z.glyph() * s, cx = right - gw * 0.5f, cy = Cy(item);
-            const float hw = gw * 0.2f, hh = gw * 0.4f;
-            const D2D1_COLOR_F ci = r.enabled ? c.text3 : c.text_off;
-            p.Line(cx - hw, cy - hh, cx + hw, cy, ci);
-            p.Line(cx + hw, cy, cx - hw, cy + hh, ci);
-            right -= gw + z.space_lg() * s;
-        } else if (!r.detail.empty()) {
-            const float dw = std::ceil(p.TextW(r.detail, TypeRole::Caption));
-            p.Text(r.detail, TypeRole::Caption, D2D1::RectF(right - dw, item.top, right, item.bottom),
-                   r.enabled ? c.text3 : c.text_off, {TextAlign::Trailing, false, false});
-            right -= dw + z.space_lg() * s;
-        }
-        p.Text(r.label, sel ? TypeRole::Label : TypeRole::Body, D2D1::RectF(x, item.top, right, item.bottom), ink,
-               {TextAlign::Leading, false, true});
     }
-    dc->PopAxisAlignedClip();
     if (child_ && child_->visible) child_->Draw(canvas, t, s);
 }
 
@@ -1672,7 +1672,6 @@ D2D1_SIZE_F TemplateFieldControl::Measure(const LayoutConstraints&, const Layout
 }
 
 void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -1726,31 +1725,30 @@ void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
     for (float& cx : caret_x_) cx += origin;
 
     const auto clip = D2D1::RectF(scroll > 0 ? left - 1 : r.left + 1, r.top, limit, r.bottom);
-    const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-    dc->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
-    for (const Run& seg : runs)
-        p.Text(text.substr(seg.from, seg.to - seg.from), TypeRole::Body,
-               D2D1::RectF(origin + seg.x, r.top, origin + seg.x + std::ceil(seg.w) + 1, r.bottom), c.text);
-    for (size_t k = 0; k < chips.size(); ++k) {
-        const std::wstring& label = tokens[chips[k].token].label;
-        auto box = chip_boxes_[k];
-        box.left += origin;
-        box.right += origin;
-        // What is moved out of the field isn't there for the mouse.
-        chip_boxes_[k] = D2D1::RectF((std::max)(box.left, left), box.top, (std::max)(left, (std::min)(box.right, limit)), box.bottom);
-        const bool sel = static_cast<int>(k) == selected_chip, hov = static_cast<int>(k) == hovered_chip;
-        // A soft pill: tint only, no outline, regular weight.
-        const float pr = (box.bottom - box.top) / 2;
-        p.Fill(box, pr, c.accent_soft);
-        p.Fill(box, pr, pressed && hov ? c.PressedLayer() : c.HoverLayer(ItemHover(static_cast<int>(k), hovered_chip)));
-        if (sel) p.Stroke(box, pr, c.accent_text, 1.5f);
-        p.Text(label, TypeRole::Body, box, c.accent_text, {TextAlign::Center});
+    {
+        const auto clipped = canvas.Clip(clip, Edge::Hard);
+        for (const Run& seg : runs)
+            p.Text(text.substr(seg.from, seg.to - seg.from), TypeRole::Body,
+                   D2D1::RectF(origin + seg.x, r.top, origin + seg.x + std::ceil(seg.w) + 1, r.bottom), c.text);
+        for (size_t k = 0; k < chips.size(); ++k) {
+            const std::wstring& label = tokens[chips[k].token].label;
+            auto box = chip_boxes_[k];
+            box.left += origin;
+            box.right += origin;
+            // What is moved out of the field isn't there for the mouse.
+            chip_boxes_[k] = D2D1::RectF((std::max)(box.left, left), box.top, (std::max)(left, (std::min)(box.right, limit)), box.bottom);
+            const bool sel = static_cast<int>(k) == selected_chip, hov = static_cast<int>(k) == hovered_chip;
+            // A soft pill: tint only, no outline, regular weight.
+            const float pr = (box.bottom - box.top) / 2;
+            p.Fill(box, pr, c.accent_soft);
+            p.Fill(box, pr, pressed && hov ? c.PressedLayer() : c.HoverLayer(ItemHover(static_cast<int>(k), hovered_chip)));
+            if (sel) p.Stroke(box, pr, c.accent_text, 1.5f);
+            p.Text(label, TypeRole::Body, box, c.accent_text, {TextAlign::Center});
+        }
+        if (focused && selected_chip < 0 && caret_ < caret_x_.size() && !std::isnan(caret_x_[caret_])) {
+            p.Bar(caret_x_[caret_], r, c.text);
+        }
     }
-    if (focused && selected_chip < 0 && caret_ < caret_x_.size() && !std::isnan(caret_x_[caret_])) {
-        p.Bar(caret_x_[caret_], r, c.text);
-    }
-    dc->PopAxisAlignedClip();
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), clip);
     if (text.empty()) p.Text(placeholder, TypeRole::Body, D2D1::RectF(left, r.top, limit, r.bottom), c.text3, {TextAlign::Leading, false, true});
     p.Text(suffix, TypeRole::Body, D2D1::RectF(limit, r.top, r.right - px, r.bottom), c.text3, {TextAlign::Trailing});
     if (focus_visible) p.Focus(r, rad);
@@ -2145,7 +2143,6 @@ int ColorPickerControl::IndexAt(D2D1_POINT_2F pt, float s) const {
 }
 
 void ColorPickerControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
@@ -2166,9 +2163,8 @@ void ColorPickerControl::Draw(Canvas& canvas, const Theme& t, float s) {
         p.Circle(cx, cy, d / 2, col);
         if (i < lead && lead_backdrop) {  // the left half: the colour this one comes from
             const Rgb b = RgbFromHex(*lead_backdrop);
-            dc->PushAxisAlignedClip(D2D1::RectF(cx - d / 2 - 1, cy - d / 2 - 1, cx, cy + d / 2 + 1), D2D1_ANTIALIAS_MODE_ALIASED);
+            const auto clipped = canvas.Clip(D2D1::RectF(cx - d / 2 - 1, cy - d / 2 - 1, cx, cy + d / 2 + 1), Edge::Hard);
             p.Circle(cx, cy, d / 2, D2D1::ColorF(b.r, b.g, b.b));
-            dc->PopAxisAlignedClip();
         }
         p.Ring(cx, cy, d / 2 - 0.5f * s, D2D1::ColorF(c.text.r, c.text.g, c.text.b, 0.12f), 1.0f);  // edge on near-panel colours
         if (custom_slot && !sel) {  // the custom slot reads as "make your own"
@@ -2363,14 +2359,11 @@ int ThemePickerControl::IndexAt(D2D1_POINT_2F pt) const {
 }
 
 void ThemePickerControl::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s, enabled ? 1.0f : 0.4f};
     const ColorRoles& c = t.color;
     const Sizes& z = t.size;
     const float rad = z.radius_control() * s, ring_gap = z.space_xxs() * s + 1 * s;
-    ComPtr<ID2D1Factory> factory;
-    dc->GetFactory(&factory);
     auto col = [](uint32_t hex) { return D2d(RgbFromHex(hex)); };
     // A miniature of a palette in `r`: its background, a card from the inner corner, two lines of text.
     auto mini = [&](const D2D1_RECT_F& r, const ombra::UiPaletteColors& pc) {
@@ -2386,30 +2379,29 @@ void ThemePickerControl::Draw(Canvas& canvas, const Theme& t, float s) {
         const D2D1_RECT_F& r = tile_rects_[i];
         const bool sel = static_cast<int>(i) == selected;
         const float hover = ItemHover(static_cast<int>(i), hovered_index);
-        ComPtr<ID2D1RoundedRectangleGeometry> clip;
-        if (factory) factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(r, rad, rad), &clip);
-        if (clip) dc->PushLayer(D2D1::LayerParameters1(r, clip.Get()), nullptr);
-        if (tile.kind == Kind::System) {
-            const ombra::UiPalette& light = ombra::kUiPalettes[1];
-            const ombra::UiPalette& dark = ombra::kUiPalettes[0];
-            const float mid = (r.left + r.right) / 2;
-            const D2D1_RECT_F lh = D2D1::RectF(r.left, r.top, mid, r.bottom), dh = D2D1::RectF(mid, r.top, r.right, r.bottom);
-            p.Fill(lh, 0, col(light.colors.background));
-            mini(lh, light.colors);
-            p.Fill(dh, 0, col(dark.colors.background));
-            mini(dh, dark.colors);
-        } else if (tile.kind == Kind::New) {  // reads as "make your own"
-            p.Fill(r, 0, c.raised);
-            const float a = z.glyph() * 0.4f * s, cx = (r.left + r.right) * 0.5f, cy = Cy(r);
-            p.Line(cx - a, cy, cx + a, cy, c.text2);
-            p.Line(cx, cy - a, cx, cy + a, c.text2);
-        } else {
-            const ombra::UiPaletteColors& pc = tile.colors;
-            p.Fill(r, 0, col(pc.background));
-            mini(r, pc);
-            if (!compact) p.Circle(r.right - 10 * s, r.bottom - 8 * s, 3.5f * s, c.accent);
+        {
+            const auto clipped = canvas.ClipRound(r, rad);
+            if (tile.kind == Kind::System) {
+                const ombra::UiPalette& light = ombra::kUiPalettes[1];
+                const ombra::UiPalette& dark = ombra::kUiPalettes[0];
+                const float mid = (r.left + r.right) / 2;
+                const D2D1_RECT_F lh = D2D1::RectF(r.left, r.top, mid, r.bottom), dh = D2D1::RectF(mid, r.top, r.right, r.bottom);
+                p.Fill(lh, 0, col(light.colors.background));
+                mini(lh, light.colors);
+                p.Fill(dh, 0, col(dark.colors.background));
+                mini(dh, dark.colors);
+            } else if (tile.kind == Kind::New) {  // reads as "make your own"
+                p.Fill(r, 0, c.raised);
+                const float a = z.glyph() * 0.4f * s, cx = (r.left + r.right) * 0.5f, cy = Cy(r);
+                p.Line(cx - a, cy, cx + a, cy, c.text2);
+                p.Line(cx, cy - a, cx, cy + a, c.text2);
+            } else {
+                const ombra::UiPaletteColors& pc = tile.colors;
+                p.Fill(r, 0, col(pc.background));
+                mini(r, pc);
+                if (!compact) p.Circle(r.right - 10 * s, r.bottom - 8 * s, 3.5f * s, c.accent);
+            }
         }
-        if (clip) dc->PopLayer();
         p.Stroke(r, rad, sel ? c.line_strong : Mix(c.line_strong, c.text2, 0.5f * hover));
         if (sel) {
             const D2D1_RECT_F o = D2D1::RectF(r.left - ring_gap, r.top - ring_gap, r.right + ring_gap, r.bottom + ring_gap);
