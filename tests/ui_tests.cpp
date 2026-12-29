@@ -7995,7 +7995,9 @@ TEST_CASE("clips: a save that ends after another clip was opened still updates t
     clips.OpenClipForTest(index_of(path));
     const double dur = clips.ClipDurationForTest(index_of(path));
     REQUIRE(dur > 2.5);
-    clips.SetTrimForTest(1.0, 2.0);
+    clips.EditForTest(1.0, 2.0, {});
+    CHECK(clips.EditedMarkForTest(index_of(path)));  // the grid says it is unsaved
+    CHECK_FALSE(clips.EditedMarkForTest(index_of(other)));
     const size_t before = clips.ClipCount();
     int pick = 0;
     bool grid = false, reload = false;
@@ -8020,6 +8022,7 @@ TEST_CASE("clips: a save that ends after another clip was opened still updates t
     CHECK(clips.ClipCount() == before + (pick ? 0 : 1));
     CHECK(clips.ClipDurationForTest(index_of(path)) == doctest::Approx(pick ? 1.0 : dur).epsilon(0.05));
     if (!pick) CHECK(clips.ClipDurationForTest(0) == doctest::Approx(1.0).epsilon(0.05));
+    CHECK_FALSE(clips.EditedMarkForTest(index_of(path)));  // saved
     clips.Leave();
 }
 

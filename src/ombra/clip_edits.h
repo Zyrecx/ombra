@@ -87,6 +87,8 @@ public:
     // `path`'s edit. None when the file's size isn't the one the edit was made on: Replace gives a
     // new file the original's name and times.
     std::optional<ClipEdit> Find(const std::wstring& path) const;
+    // Whether Find has one for `path` at `bytes`, without asking the disk.
+    bool Has(const std::wstring& path, uint64_t bytes) const;
     // These write the file when something changed.
     void Keep(const std::wstring& path, const ClipEdit& edit);
     void Drop(const std::wstring& path);

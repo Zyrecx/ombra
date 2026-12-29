@@ -854,6 +854,7 @@ void ClipsScreen::ApplyList(std::vector<ClipEntry> next) {
         if (follow < 0) CloseClip();
     }
     clips_ = std::move(next);
+    for (ClipEntry& c : clips_) MarkEdited(c);
     selected_ = follow;
     UpdatePlace();
 }
@@ -1091,6 +1092,7 @@ void ClipsScreen::StoreEdit() {
     const std::wstring& path = clips_[selected_].path;
     if (Edited()) edits_.Keep(path, edit_);
     else edits_.Drop(path);
+    MarkEdited(clips_[selected_]);
 }
 
 void ClipsScreen::ApplyEdit() {
@@ -1524,6 +1526,7 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
             edits_.Drop(d.src);
             if (src != clips_.end()) {
                 ClipEntry& c = *src;
+                c.edited = false;
                 WIN32_FILE_ATTRIBUTE_DATA attr{};
                 if (GetFileAttributesExW(d.src.c_str(), GetFileExInfoStandard, &attr)) {
                     c.bytes = (uint64_t{attr.nFileSizeHigh} << 32) | attr.nFileSizeLow;
@@ -1552,6 +1555,7 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
         last_save_ = d;
         // Saved, so no longer kept, unless it was changed while the save ran.
         if (edits_.Find(d.src) == d.edit) edits_.Drop(d.src);
+        if (src != clips_.end()) MarkEdited(*src);
         if (d.then_copy) CopyToClipboard(d.dst);
         else SetStatus(TrF(L"Saved {0} ({1})", {name, length}));
     }
@@ -2495,7 +2499,8 @@ void ClipsScreen::Draw(ID2D1DeviceContext* dc, const Theme& theme, float dpi_sca
             const float tx = r.left + tpad, my = thumb.bottom + z.space_sm() * s;
             const float lb = LineHeight(TypeRole::Label) * s;
             p.Text(TitleOf(clip), TypeRole::Label, D2D1::RectF(tx, my, r.right - tpad, my + lb), c.text, {TextAlign::Leading, false, true});
-            p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
+            const std::wstring edited = clip.edited ? std::wstring(Tr(L"Unsaved edits")) + L"  ·  " : std::wstring();
+            p.Text(edited + CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
                    D2D1::RectF(tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s), c.text3,
                    {TextAlign::Leading, false, true});
         }

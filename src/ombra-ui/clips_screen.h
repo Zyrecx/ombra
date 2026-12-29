@@ -80,6 +80,7 @@ struct ClipEntry {
     std::wstring game;         // the per-game folder, else the file name's leading words
     FILETIME     written{};
     uint64_t     bytes = 0;
+    bool         edited = false;       // it has an unsaved edit (MarkEdited)
     bool         info_loaded = false;
     double       duration_s = 0.0;
     std::vector<double> keyframes_s;
@@ -281,6 +282,7 @@ public:
     // As if addon_runs had answered `runs`.
     void SetAddonRunsForTest(std::vector<ClipAddonRun> runs) { ApplyRuns(std::move(runs), runs_ended_); }
     void SetAddonFailuresForTest(std::vector<ClipAddonFailure> failures) { addon_failures_ = std::move(failures); }
+    bool EditedMarkForTest(int i) const { return clips_[i].edited; }
     // What the open clip's column says of `addon`'s failed run on it; empty: nothing.
     std::wstring AddonFailureForTest(const std::string& addon) {
         SyncAddonRows();
@@ -346,6 +348,7 @@ private:
     void StoreEdit();       // or dropped from there when nothing is edited
     void ApplyEdit();       // edit_ as the player plays it
     void ReleaseSidebar(bool keep);
+    void MarkEdited(ClipEntry& clip) const { clip.edited = edits_.Has(clip.path, clip.bytes); }
     void LoadPlayer();      // the open clip into the player, with its edit
     void SetStartHere();
     void SetEndHere();

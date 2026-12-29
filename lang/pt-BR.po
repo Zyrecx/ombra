@@ -1576,6 +1576,10 @@ msgstr "Nenhum clipe ainda"
 msgid "Saved replays show up here."
 msgstr "Os replays salvos aparecem aqui."
 
+#: src/ombra-ui/clips_screen.cpp
+msgid "Unsaved edits"
+msgstr "Edições não salvas"
+
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
 msgid "{0}, {1} after cuts"

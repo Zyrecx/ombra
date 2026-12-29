@@ -277,6 +277,10 @@ std::optional<ClipEdit> ClipEdits::Find(const std::wstring& path) const {
     return std::nullopt;
 }
 
+bool ClipEdits::Has(const std::wstring& path, uint64_t bytes) const {
+    return std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.bytes == bytes && SamePath(e.path, path); });
+}
+
 void ClipEdits::Reload() {
     if (unread_) Load();
 }
