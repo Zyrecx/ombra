@@ -574,20 +574,18 @@ bool RowList::SetScroll(float y) {
 }
 
 void RowList::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
-    dc->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_ALIASED);
-    if (rows.empty()) {
-        const float pad = t.size.card_padding() * s;
-        p.Text(empty_text, TypeRole::Caption, D2D1::RectF(bounds.left + pad, bounds.top, bounds.right - pad, bounds.bottom),
-               t.color.text3, {TextAlign::Leading, true, false, true});
+    {
+        const auto clip = canvas.Clip(bounds, Edge::Hard);
+        if (rows.empty()) {
+            const float pad = t.size.card_padding() * s;
+            p.Text(empty_text, TypeRole::Caption, D2D1::RectF(bounds.left + pad, bounds.top, bounds.right - pad, bounds.bottom),
+                   t.color.text3, {TextAlign::Leading, true, false, true});
+        }
+        for (const auto& r : rows)
+            if (r && r->bounds.bottom > bounds.top && r->bounds.top < bounds.bottom) r->Draw(canvas, t, s);
     }
-    const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-    for (const auto& r : rows)
-        if (r && r->bounds.bottom > bounds.top && r->bounds.top < bounds.bottom) r->Draw(canvas, t, s);
-    if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), bounds);  // a row cut in half isn't hidden, one scrolled out is
-    dc->PopAxisAlignedClip();
     // Rows scrolled under the header: a hairline marks where they go.
     if (scroll_y > 0) p.Line(bounds.left, bounds.top + 0.5f * s, bounds.right, bounds.top + 0.5f * s, t.color.line, 1.0f);
     // In the rows' right padding, clear of their controls; bar_ (Arrange) takes presses there.
@@ -730,7 +728,6 @@ bool SentList::SetScroll(float y) {
 }
 
 void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
-    ID2D1DeviceContext* const dc = canvas.native();
     if (!visible) return;
     const Paint p{&canvas, t, s};
     const ColorRoles& c = t.color;
@@ -784,15 +781,13 @@ void SentList::Draw(Canvas& canvas, const Theme& t, float s) {
         p.Fill(box_, z.radius_control() * s, c.panel);
         p.Stroke(box_, z.radius_control() * s, c.line);
         const float inner_top = box_.top + box_pad_, inner_bottom = box_.bottom - box_pad_;
-        const D2D1_RECT_F clip = D2D1::RectF(box_.left + 1, inner_top, box_.right - 1, inner_bottom);
-        dc->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
-        const size_t probe_first = g_draw_probe ? g_draw_probe->texts.size() : 0;
-        const float ty = inner_top - text_scroll;
-        p.Text(open_text, TypeRole::Caption,
-               D2D1::RectF(box_.left + box_pad_, ty, box_.right - box_pad_ - z.space_sm() * s, ty + g_.text_h + 1), c.text2,
-               {TextAlign::Leading, true, false, false});
-        if (g_draw_probe) g_draw_probe->ClipSince(probe_first, canvas.Origin(), clip);
-        dc->PopAxisAlignedClip();
+        {
+            const auto clip = canvas.Clip(D2D1::RectF(box_.left + 1, inner_top, box_.right - 1, inner_bottom), Edge::Hard);
+            const float ty = inner_top - text_scroll;
+            p.Text(open_text, TypeRole::Caption,
+                   D2D1::RectF(box_.left + box_pad_, ty, box_.right - box_pad_ - z.space_sm() * s, ty + g_.text_h + 1), c.text2,
+                   {TextAlign::Leading, true, false, false});
+        }
         p.ScrollThumb(box_.right - box_pad_, inner_top, inner_bottom - inner_top, g_.text_h, text_scroll);
         p.Text(open_note, TypeRole::Caption, note_, c.text3, {TextAlign::Leading, false, true});
         copy->Draw(canvas, t, s);
