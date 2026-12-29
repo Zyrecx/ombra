@@ -110,4 +110,17 @@ private:
 
 std::wstring ClipEditsPath();  // empty without a data folder
 
+// The clip that was open when the user switched away from the overlay, for the next one to open it
+// again: clip-left.json in the data folder.
+struct LeftClip {
+    std::wstring path;
+    double       at_s = 0.0;  // the playhead
+    int          size = 0;    // ClipsScreen::SizeGoal
+};
+// Past this the overlay opens on Home as usual: long after, it is wanted for something else.
+constexpr uint64_t kLeftClipMs = 10 * 60 * 1000;
+void KeepLeftClip(const LeftClip& clip, uint64_t now_ms);  // any clock that outlives the process
+// Once: the file goes, whatever it says. None past kLeftClipMs or when the clip is gone.
+std::optional<LeftClip> TakeLeftClip(uint64_t now_ms);
+
 }  // namespace ombra

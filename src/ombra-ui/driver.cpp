@@ -89,6 +89,7 @@
 //     with a game running (none: no panels at all; away: one is on a display that is off; target: capture.target)
 //   fixture run GAME|"GAME"|- TARGET MODE [off]: the status Capture > Video reads (- = no game running)
 //   fixture export PCT: the open clip shows a frame-exact save at PCT%
+//   fixture leftclip keep|open: the user switches away with this clip open | the next overlay opens on Home
 //   fixture addonfail N ACTION ["REASON"]: add-on N of `fixture addonactions` failed on the first clip
 //   fixture addonrun N PCT|- ["TEXT"]: the grid's first N clips show add-on runs (the first at
 //                    PCT% with TEXT, the rest without progress)
@@ -610,6 +611,11 @@ private:
                     runs.push_back(std::move(r));
                 }
                 cs->SetAddonRunsForTest(std::move(runs));
+                return Settle();
+            }
+            if (arg(1) == "leftclip") {  // fixture leftclip keep|open
+                if (arg(2) == "keep") host_.KeepOpenClip();
+                else host_.ReopenLeftClip();
                 return Settle();
             }
             if (arg(1) == "addonfail") {  // fixture addonfail N ACTION ["REASON"]: add-on N's last run on the first clip failed

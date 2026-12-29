@@ -8023,6 +8023,83 @@ TEST_CASE("clips: a save that ends after another clip was opened still updates t
     clips.Leave();
 }
 
+TEST_CASE("clips: the clip the user switched away from opens again with its edit and file size") {
+    const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(sandbox.c_str(), nullptr);
+    const std::wstring path = sandbox + L"\\Left 2026-12-29 10-00-00.mp4";
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < fx.aus.size(); ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    DeleteFileW(ombra::ClipEditsPath().c_str());
+    FakeScreenHost host;
+    ombra::LeftClip left;
+    {
+        ClipsScreen clips(&host);
+        clips.Open(L"");
+        CHECK_FALSE(clips.Left());  // the grid is nothing to come back to
+        clips.Open(L"", path);
+        REQUIRE(clips.OpenPathForTest() == path);
+        clips.EditForTest(1.0, 2.0, {});
+        REQUIRE(clips.Left());
+        left = *clips.Left();
+        clips.Leave();
+    }
+    CHECK(left.path == path);
+    left.size = 1;
+    ClipsScreen clips(&host);
+    clips.Open(L"", left.path, left);
+    REQUIRE(clips.OpenPathForTest() == path);
+    CHECK(clips.EditNowForTest().in == 1.0);
+    CHECK(clips.Left()->size == 1);
+    clips.Open(L"", path);  // spent: opened any other way it starts as usual
+    CHECK(clips.Left()->size == 0);
+    clips.Leave();
+    DeleteFileW(path.c_str());
+}
+
+TEST_CASE("clips: the clip left open waits for the engine's answer when something is working on it") {
+    const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
+    CreateDirectoryW(sandbox.c_str(), nullptr);
+    const std::wstring path = sandbox + L"\\Busy 2026-12-29 10-00-00.mp4";
+    const ombra::test::H264Fixture& fx = ombra::test::StandardFixture();
+    std::vector<ombra::MuxAu> aus;
+    for (size_t i = 0; i < fx.aus.size(); ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+    struct LateHost : FakeScreenHost {
+        std::function<void(std::optional<JsonValue>)> answer;
+        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+            if (req.Find("type")->str == "addon_runs") answer = std::move(cb);
+        }
+    } host;
+    const ombra::ClipBusyLock lock(path);
+    ClipsScreen clips(&host);
+    clips.Open(L"", path, ombra::LeftClip{path, 1.5, 1});
+    CHECK(clips.OpenPathForTest().empty());
+    REQUIRE(host.answer);
+    JsonValue resp = JsonValue::MakeObject(), runs = JsonValue::MakeArray();
+    bool opens = false;
+    SUBCASE("an add-on: it opens where it was left") {
+        JsonValue r = JsonValue::MakeObject();
+        r.Set("addon", JsonValue::MakeStr("test.blur"));
+        r.Set("path", JsonValue::MakeStr(ombra::NarrowUtf8(path)));
+        runs.arr.push_back(std::move(r));
+        opens = true;
+    }
+    SUBCASE("a trim: the grid stays") {}
+    resp.Set("runs", std::move(runs));
+    std::exchange(host.answer, nullptr)(resp);
+    CHECK(clips.OpenPathForTest() == (opens ? path : L""));
+    if (opens) {
+        REQUIRE(clips.Left());
+        CHECK(clips.Left()->at_s == 1.5);  // no player here is ready: still where it goes on
+        CHECK(clips.Left()->size == 1);
+    }
+    CHECK(host.modal_count == 0);
+    clips.Leave();
+    DeleteFileW(path.c_str());
+}
+
 TEST_CASE("clips: an unsaved edit outlives the overlay, and a save, a replace or a new file ends it") {
     const std::wstring sandbox = ombra::Instance().data_dir + L"\\clips";
     CreateDirectoryW(sandbox.c_str(), nullptr);

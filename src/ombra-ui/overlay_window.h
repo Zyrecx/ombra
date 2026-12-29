@@ -49,6 +49,9 @@ public:
 
     // Shows the overlay window over the active monitor
     bool Show(PipeClient* client = nullptr, ActiveScreen first_screen = ActiveScreen::Home);
+    // The open clip kept as the user switches away, and opened again by the next Show on Home. Public for the driver.
+    void KeepOpenClip();
+    void ReopenLeftClip();
     std::vector<Control*> HeaderStopsForTest() { return HeaderStops(); }
     ActiveScreen ActiveScreenForTest() const { return active_screen_; }
 
@@ -209,6 +212,7 @@ private:
     void ShowPendingAutotuneModal();
     bool         crash_ask_shown_ = false;
     ActiveScreen first_screen_ = ActiveScreen::Home;
+    bool         config_known_ = false;  // the engine answered get_config
 
 public:
     // A crash from before setup was finished waits for the user's answer (crash.h UnansweredCrash):
@@ -448,6 +452,7 @@ private:
     // Left for the notification settings: what Back opens the HUD editor with.
     std::optional<HudScreen::Edits> hud_left_;
     std::wstring clip_left_;  // left for an add-on's setting: the clip Back opens again
+    std::optional<ombra::LeftClip> clip_resume_;  // for the next SwitchScreen(Clips): where clip_left_ goes on
     // The add-on whose page the HUD editor was opened from, to go back to; and one it is being opened for.
     std::string hud_from_;
     std::optional<std::pair<std::string, std::wstring>> hud_pick_;  // id, name

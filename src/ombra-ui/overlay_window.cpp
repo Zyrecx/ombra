@@ -1271,7 +1271,7 @@ void OverlayHost::SwitchScreen(ActiveScreen screen) {
     }
     const std::wstring clip = clip_left_;  // ActivateScreen forgets it
     ActivateScreen(screen);
-    if (screen == ActiveScreen::Clips && clips_screen_ && home_screen_) clips_screen_->Open(home_screen_->OutputFolder(), clip);
+    if (screen == ActiveScreen::Clips && clips_screen_ && home_screen_) clips_screen_->Open(home_screen_->OutputFolder(), clip, std::exchange(clip_resume_, std::nullopt));
     if (screen == ActiveScreen::Setup && setup_screen_) setup_screen_->Open(nullptr, nullptr);
 
     // Settings can change values (buffer.seconds, hotkeys, ...) that Home displays -- Home only
@@ -2922,6 +2922,11 @@ std::optional<OverlayHost::PendingModal> OverlayHost::BuildAutotuneModal(const s
     return modal;
 }
 
+static uint64_t UnixMs() {
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
+}
+
 // Schema, config, status and a latched autotune result from the engine, if connected. Show() and
 // StartHeadless() share it.
 void OverlayHost::LoadFromEngine() {
@@ -2929,10 +2934,15 @@ void OverlayHost::LoadFromEngine() {
 
     // Past the grace the overlay opens saying so, and this fills it in when the answers come.
     auto late = std::make_shared<bool>(false);
-    const bool answered = FetchWithGrace({"get_schema", "get_config", "get_status"}, [this, late](EngineReplies replies) {
+    const uint64_t screen = switch_generation_;
+    const bool answered = FetchWithGrace({"get_schema", "get_config", "get_status"}, [this, late, screen](EngineReplies replies) {
         ApplyEngineState(replies[0], replies[1], replies[2]);
         if (!*late) return;
         if (settings_screen_ && replies[0]) settings_screen_->FetchPreviewAsync();
+        if (config_known_) {
+            if (screen != switch_generation_) ombra::TakeLeftClip(UnixMs());  // the user went somewhere meanwhile
+            else ReopenLeftClip();
+        }
         ShowPendingAutotuneModal();
         ShowCrashAsk();
         RequestRepaint();
@@ -2990,6 +3000,7 @@ void OverlayHost::ApplyEngineState(const std::optional<ombra::JsonValue>& schema
     }
     if (config_resp) {
         if (const auto* cfg = config_resp->Find("config"); cfg) {
+            config_known_ = true;
             theme_.ApplyUiConfig([cfg](const char* key) { return cfg->Find(key); });
         }
     }
@@ -3016,6 +3027,19 @@ void OverlayHost::ApplyEngineState(const std::optional<ombra::JsonValue>& schema
 static OverlayHost* g_foreground_host = nullptr;
 // How long after the show a foreground change can still be the game's minimize handoff.
 constexpr ULONGLONG kRetakeWindowMs = 1000;
+
+void OverlayHost::KeepOpenClip() {
+    if (active_screen_ != ActiveScreen::Clips || !clips_screen_) return;
+    if (const auto left = clips_screen_->Left()) ombra::KeepLeftClip(*left, UnixMs());
+}
+
+void OverlayHost::ReopenLeftClip() {
+    const std::optional<ombra::LeftClip> left = ombra::TakeLeftClip(UnixMs());  // spent, wherever this one opens
+    if (!left || active_screen_ != ActiveScreen::Home || first_screen_ != ActiveScreen::Home) return;
+    clip_left_ = left->path;
+    clip_resume_ = left;
+    SwitchScreen(ActiveScreen::Clips);
+}
 
 bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     client_ = client;
@@ -3060,6 +3084,7 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     AttachUnattachedFetch();
     // Before the window shows, so a first run's setup doesn't start with a frame of Home.
     if (first_screen != ActiveScreen::Home) SwitchScreen(first_screen);
+    if (config_known_) ReopenLeftClip();  // else when it is: the save folder says which clips are listed
 
     ShowWindow(hwnd_, SW_SHOW);
     const bool took_foreground = TakeForeground();
@@ -3363,6 +3388,7 @@ void OverlayHost::DecideForegroundChanges() {
             ombra::Log::Info("OverlayHost: the user moved the foreground to %ls (pid %lu); closing",
                              c.what.c_str(), c.pid);
             prev_foreground_ = nullptr;
+            KeepOpenClip();
             CloseOverlay();
             return;
         }

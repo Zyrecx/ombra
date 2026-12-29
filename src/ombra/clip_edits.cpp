@@ -150,6 +150,52 @@ std::wstring ClipEditsPath() {
     return base.empty() ? std::wstring() : base + L"\\clip-edits.json";
 }
 
+static std::wstring LeftClipPath() {
+    const std::wstring& base = Instance().data_dir;
+    return base.empty() ? std::wstring() : base + L"\\clip-left.json";
+}
+
+void KeepLeftClip(const LeftClip& clip, uint64_t now_ms) {
+    const std::wstring path = LeftClipPath();
+    if (path.empty() || clip.path.empty()) return;
+    JsonValue o = JsonValue::MakeObject();
+    o.Set("path", JsonValue::MakeStr(NarrowUtf8(clip.path)));
+    o.Set("at", JsonValue::MakeNum(clip.at_s));
+    o.Set("size", JsonValue::MakeNum(clip.size));
+    o.Set("left_ms", JsonValue::MakeNum(static_cast<double>(now_ms)));
+    std::ofstream out(fs::path(path), std::ios::binary | std::ios::trunc);
+    out << WriteJsonCompactExact(o) << '\n';
+    if (!out) Log::Warn("clips: couldn't save %ls", path.c_str());
+}
+
+std::optional<LeftClip> TakeLeftClip(uint64_t now_ms) {
+    const std::wstring path = LeftClipPath();
+    if (path.empty()) return std::nullopt;
+    std::string text;
+    {
+        std::ifstream in(fs::path(path), std::ios::binary);
+        if (!in) return std::nullopt;
+        text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    if (!DeleteFileW(path.c_str())) return std::nullopt;  // it would come back every time
+    JsonValue root;
+    try {
+        root = ParseJson(text);
+    } catch (const std::string&) {
+        return std::nullopt;
+    }
+    const auto num = [&](const char* key) {
+        const JsonValue* v = root.Find(key);
+        return v && v->type == JsonValue::Type::Number && std::isfinite(v->num) ? v->num : -1.0;
+    };
+    const JsonValue* p = root.Find("path");
+    const double left = num("left_ms"), now = static_cast<double>(now_ms);
+    if (!p || p->type != JsonValue::Type::String || left < 0 || now < left || now - left > kLeftClipMs) return std::nullopt;
+    LeftClip clip{WideFromUtf8(p->str), (std::max)(0.0, num("at")), static_cast<int>(std::clamp(num("size"), 0.0, 2.0))};
+    if (!FileBytes(clip.path)) return std::nullopt;
+    return clip;
+}
+
 void ClipEdits::Load() {
     entries_.clear();
     unread_ = false;

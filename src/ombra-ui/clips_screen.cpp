@@ -373,16 +373,18 @@ std::vector<Control*> ClipsScreen::Buttons() {
 
 // ---- list ----------------------------------------------------------------------------------
 
-void ClipsScreen::Open(const std::wstring& root, const std::wstring& clip) {
+void ClipsScreen::Open(const std::wstring& root, const std::wstring& clip, std::optional<ombra::LeftClip> resume) {
     const ombra::InstancePaths& inst = ombra::Instance();
     root_ = inst.isolated ? inst.data_dir + L"\\clips" : root;
     reopen_ = clip;
+    resume_ = std::move(resume);
     selected_ = -1;
     scroll_y_ = 0.0f;
     edits_.Load();
     size_mb_.value = std::clamp(static_cast<double>(edits_.Size().mb), size_mb_.min, size_mb_.max);
     ApplyRuns({}, std::nullopt);  // nothing from an earlier visit; the answer below fills it
     addon_failures_.clear();
+    runs_known_ = false;
     runs_ended_.reset();
     runs_missed_ = 0;
     LoadList();
@@ -414,8 +416,10 @@ void ClipsScreen::RequestRuns() {
         runs_pending_ = false;
         const bool again = std::exchange(runs_again_, false);
         if (again) RequestRuns();
+        else runs_known_ = true;
         const ombra::JsonValue* arr = resp ? resp->Find("runs") : nullptr;
         if (!arr || arr->type != ombra::JsonValue::Type::Array) {
+            Reopen();
             // A missed answer keeps the tiles; an engine gone for good (closed, restarting) ran
             // its add-ons down with it, so a few in a row drop them.
             if (++runs_missed_ >= 3 && (!runs_.empty() || !starting_.empty())) {
@@ -462,6 +466,7 @@ void ClipsScreen::RequestRuns() {
         // This list knows of every start answered before it was asked for.
         if (!again) std::erase_if(starting_, [](const Starting& x) { return x.answered; });
         ApplyRuns(std::move(runs), ended);
+        Reopen();
         if (host_) host_->RequestRepaint();
     });
 }
@@ -697,9 +702,18 @@ void ClipsScreen::DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1
     }
 }
 
+std::optional<ombra::LeftClip> ClipsScreen::Left() const {
+    if (selected_ < 0) return std::nullopt;
+    const std::wstring& path = clips_[selected_].path;
+    // The size is a choice for one save: the one being made has used it.
+    const bool saving = export_.active && export_.src == path;
+    return ombra::LeftClip{path, player_ && PlayerReady() ? player_->Position() : left_at_, saving ? 0 : static_cast<int>(size_goal_)};
+}
+
 void ClipsScreen::Leave() {
     pointer_.reset();
     reopen_.clear();
+    resume_.reset();
     CloseClip();
     if (host_) host_->SetFrameTimer(false);
 }
@@ -790,15 +804,27 @@ void ClipsScreen::LoadList() {
             std::vector<std::wstring> paths;
             for (const auto& c : clips_) paths.push_back(c.path);
             LoadDetails(gen, std::move(paths));
-            const std::wstring again = std::exchange(reopen_, {});
-            for (size_t i = 0; !again.empty() && selected_ < 0 && i < clips_.size(); ++i)
-                if (_wcsicmp(clips_[i].path.c_str(), again.c_str()) == 0) {
-                    OpenClip(static_cast<int>(i));
-                    break;
-                }
+            Reopen();
             host_->RequestRepaint();
         });
     });
+}
+
+void ClipsScreen::Reopen() {
+    if (reopen_.empty() || loading_) return;
+    const auto it = std::find_if(clips_.begin(), clips_.end(), [&](const ClipEntry& c) { return _wcsicmp(c.path.c_str(), reopen_.c_str()) == 0; });
+    const bool wanted = selected_ < 0 && it != clips_.end();
+    // Busy with an add-on it opens, once that run is known. With anything else the grid stays, unasked.
+    if (wanted && !runs_known_ && !CanOpen(it->path)) return;
+    reopen_.clear();
+    const std::optional<ombra::LeftClip> resume = std::exchange(resume_, std::nullopt);
+    if (!wanted || !CanOpen(it->path)) return;
+    OpenClip(static_cast<int>(it - clips_.begin()));
+    if (!resume || selected_ < 0) return;
+    size_goal_ = static_cast<SizeGoal>(resume->size);
+    if (JoinRefused(edit_)) size_goal_ = SizeGoal::Full;
+    left_at_ = (std::min)(resume->at_s, clips_[selected_].duration_s);
+    if (player_) player_->Seek(left_at_);
 }
 
 // Keeps the chosen chip by its game, wherever it lands now; gone, the filter shows all.
@@ -974,6 +1000,7 @@ void ClipsScreen::OpenClip(int index) {
     status_.clear();
     drag_ = Drag::None;
     size_goal_ = SizeGoal::Full;  // a choice for one save, not an edit
+    left_at_ = 0.0;
     save_as_.selected = 0;
     marker_groups_.clear();
     marker_hover_ = -1;

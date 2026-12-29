@@ -124,7 +124,9 @@ public:
     ~ClipsScreen();
 
     // Entering the screen: lists `root` (output.root, expanded) again, back on the grid.
-    void Open(const std::wstring& root, const std::wstring& clip = {});  // `clip`: opened again once listed
+    // `clip`: opened again once listed, going on where `resume` left it.
+    void Open(const std::wstring& root, const std::wstring& clip = {}, std::optional<ombra::LeftClip> resume = {});
+    std::optional<ombra::LeftClip> Left() const;  // the open clip, as the user leaves it
     // Leaving it (another screen, or the overlay hiding): stops playback, unloads the clip.
     void Leave();
     // Before the overlay's D3D11 device goes away.
@@ -320,6 +322,10 @@ private:
     // The Add-ons submenu's list, asked on entering and after a run ends (a crash may turn one off).
     void RequestAddonActions();
     std::wstring reopen_;  // opened once the list is in
+    std::optional<ombra::LeftClip> resume_;  // where that one goes on
+    bool runs_known_ = false;   // the engine answered since Open, or didn't in time
+    double left_at_ = 0.0;      // where the open clip goes on, until its player is ready
+    void Reopen();              // reopen_, once the list is in and it can be told whether an add-on has the clip
     void StartAddonAction(const std::string& addon, const std::string& action, const std::wstring& path);
     void DrawRun(ID2D1DeviceContext* dc, const Theme& theme, const D2D1_RECT_F& thumb, const ClipAddonRun& run, size_t slot);
     void OpenClip(int index);

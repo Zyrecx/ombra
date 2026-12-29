@@ -118,6 +118,26 @@ TEST_CASE("clip edit: cuts are kept on disk; an edit from before cuts loads whol
     DeleteFileW(ClipEditsPath().c_str());
 }
 
+TEST_CASE("clip edit: the clip left open comes back once, for a while, while it exists") {
+    const std::wstring clip = TestOutputPath(L"left_\u00e9.bin");
+    std::ofstream(clip, std::ios::binary) << "1234";
+    constexpr uint64_t kNow = 1800000000000;
+    CHECK_FALSE(TakeLeftClip(kNow));
+    KeepLeftClip({clip, 12.345678901, 1}, kNow);
+    const auto left = TakeLeftClip(kNow + kLeftClipMs);
+    REQUIRE(left);
+    CHECK(left->path == clip);
+    CHECK(left->at_s == 12.345678901);
+    CHECK(left->size == 1);
+    CHECK_FALSE(TakeLeftClip(kNow));
+    KeepLeftClip({clip, 1.0, 0}, kNow);
+    CHECK_FALSE(TakeLeftClip(kNow + kLeftClipMs + 1));
+    CHECK_FALSE(TakeLeftClip(kNow));  // an old one goes too
+    KeepLeftClip({clip, 1.0, 0}, kNow);
+    DeleteFileW(clip.c_str());
+    CHECK_FALSE(TakeLeftClip(kNow));
+}
+
 TEST_CASE("clip edit: levels are kept apart from on and off, and compare by level") {
     ClipEdit e{0.0, 10.0, {true, false, true}};
     const ClipEdit whole = e;
