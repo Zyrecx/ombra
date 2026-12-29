@@ -149,22 +149,20 @@ void PanelBoard::Place(const Theme& t, const RECT& area, float s, const std::vec
 }
 
 void PanelBoard::Draw(Canvas& canvas, const Theme& t, float s, const StackWindow& w) {
-    ID2D1DeviceContext* const dc = canvas.native();
     const auto rect = [](const RECT& r) {
         return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right),
                            static_cast<float>(r.bottom));
     };
-    ComPtr<ID2D1PathGeometry> shape;
+    Path shape;
     if (w.attached) {
         std::vector<AttachedBand> bands;
         for (const StackWindow::Item& i : w.items)
             bands.push_back({static_cast<float>(i.rect.top), static_cast<float>(i.rect.bottom), panels_[i.panel].view->Surface(t, true)});
-        shape = DrawAttachedShape(dc, w.spot, rect(w.shape), ToastCard::EdgeRadius(t, s), bands);
-        if (!shape) return;
+        shape = DrawAttachedShape(canvas, w.spot, rect(w.shape), ToastCard::EdgeRadius(t, s), bands);
     }
     for (const StackWindow::Item& i : w.items) {
         const Panel& p = panels_[i.panel];
-        p.view->Draw(canvas, t, s * static_cast<float>(p.item.scale), rect(i.rect), shape.Get());
+        p.view->Draw(canvas, t, s * static_cast<float>(p.item.scale), rect(i.rect), w.attached ? &shape : nullptr);
     }
 }
 

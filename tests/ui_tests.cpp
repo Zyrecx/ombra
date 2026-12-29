@@ -3277,8 +3277,7 @@ TEST_CASE("panel view: attached panels keep their colours inside one rounded sha
     REQUIRE(h.ok);
     struct Shape {
         void Draw(Canvas& canvas, const Theme&, float) {
-            ID2D1DeviceContext* const dc = canvas.native();
-            DrawAttachedShape(dc, ToastSpot::TopLeft, D2D1::RectF(0, 0, 200, 100), 20,
+            DrawAttachedShape(canvas, ToastSpot::TopLeft, D2D1::RectF(0, 0, 200, 100), 20,
                               {{0, 50, D2D1::ColorF(1, 0, 0)}, {50, 100, D2D1::ColorF(0, 0, 1)}});
         }
     } shape;
@@ -3310,6 +3309,10 @@ TEST_CASE("panel view: a picture is whole in its place, a missing one leaves it 
     DrawPanel(h, *with);
     Near(h.Pixel(30, 10), 1, 0, 0);
     Near(h.Pixel(10, 10), 0, 0, 1);  // square, so not stretched to 60
+    HeadlessDraw other(300, 100);    // another graphics device, as after a lost one
+    REQUIRE(other.ok);
+    DrawPanel(other, *with);
+    Near(other.Pixel(30, 10), 1, 0, 0);
     const auto without = MakePanel(json);
     CHECK(DrawPanel(h, *without).width == 60);
     Near(h.Pixel(30, 10), 0, 0, 1);
@@ -3489,6 +3492,120 @@ TEST_CASE("canvas: a path fills its inside, an arc curving the way it was told")
     h.Draw(shape);
     Near(h.Pixel(20, 80), 1, 0, 0);
     CHECK(h.Pixel(70, 30).a == 0);
+}
+
+TEST_CASE("canvas: a path is filled only within a box, and cuts what is drawn inside it") {
+    HeadlessDraw h(100, 100);
+    REQUIRE(h.ok);
+    struct Shape {
+        bool clip = false;
+        void Draw(Canvas& canvas, const Theme& t, float) {
+            Path path;  // the lower left half of a square
+            path.Move({10, 10});
+            path.Line({90, 90});
+            path.Line({10, 90});
+            path.Close();
+            const Rect within{0, 50, 100, 70};
+            if (!clip) return canvas.FillPath(path, D2D1::ColorF(1, 0, 0), &within);
+            {
+                const auto cut = canvas.ClipPath(path, {10, 10, 90, 90});
+                canvas.Fill({0, 0, 100, 100}, 0, D2D1::ColorF(1, 0, 0));
+                canvas.Text(L"out", t.Font(TypeRole::Body), {92, 5, 100, 25}, D2D1::ColorF(1, 0, 0));
+            }
+            canvas.Fill({80, 0, 100, 20}, 0, D2D1::ColorF(0, 0, 1));
+        }
+    } shape;
+    h.Draw(shape);
+    Near(h.Pixel(20, 60), 1, 0, 0);
+    CHECK(h.Pixel(20, 45).a == 0);
+    CHECK(h.Pixel(20, 75).a == 0);
+    CHECK(h.Pixel(80, 60).a == 0);
+    shape.clip = true;
+    DrawProbe probe(h.theme.dwrite.Get());
+    g_draw_probe = &probe;
+    h.Draw(shape);
+    g_draw_probe = nullptr;
+    Near(h.Pixel(20, 45), 1, 0, 0);
+    CHECK(h.Pixel(80, 60).a == 0);
+    CHECK(h.Pixel(5, 95).a == 0);
+    Near(h.Pixel(90, 10), 0, 0, 1);  // over with its scope
+    REQUIRE(probe.texts.size() == 1);
+    CHECK(probe.texts[0].occluded);
+}
+
+TEST_CASE("canvas: a path's line is open, with round ends") {
+    HeadlessDraw h(100, 100);
+    REQUIRE(h.ok);
+    struct Bend {
+        void Draw(Canvas& canvas, const Theme&, float) {
+            Path path;
+            path.Move({20, 20});
+            path.Line({80, 20});
+            path.Line({80, 80});
+            canvas.StrokePath(path, D2D1::ColorF(1, 0, 0), 12);
+        }
+    } bend;
+    h.Draw(bend);
+    Near(h.Pixel(50, 20), 1, 0, 0);
+    Near(h.Pixel(80, 50), 1, 0, 0);
+    Near(h.Pixel(16, 20), 1, 0, 0);  // past the first point
+    CHECK(h.Pixel(14, 14).a == 0);
+    CHECK(h.Pixel(85, 14).a < 0.5f);  // the corner is round too
+    CHECK(h.Pixel(50, 50).a == 0);   // not closed, not filled
+}
+
+TEST_CASE("canvas: a fade takes what is in it as one picture") {
+    HeadlessDraw h(100, 100);
+    REQUIRE(h.ok);
+    struct Faded {
+        void Draw(Canvas& canvas, const Theme&, float) {
+            {
+                const auto half = canvas.Fade(0.5f);
+                canvas.Fill({0, 0, 60, 60}, 0, D2D1::ColorF(1, 0, 0));
+                canvas.Fill({20, 20, 80, 80}, 0, D2D1::ColorF(0, 0, 1));
+            }
+            canvas.Fill({90, 90, 100, 100}, 0, D2D1::ColorF(0, 0, 1));
+        }
+    } faded;
+    h.Draw(faded);
+    CHECK(h.Pixel(40, 40).a == doctest::Approx(0.5f).epsilon(0.02));
+    CHECK(h.Pixel(40, 40).r == 0);  // the red below doesn't show through
+    CHECK(h.Pixel(95, 95).a == 1);
+}
+
+TEST_CASE("canvas: a kept text measures itself, digits of one width, and is cut at its box") {
+    HeadlessDraw h(200, 60);
+    REQUIRE(h.ok);
+    const auto width = [&](const wchar_t* s) {
+        const auto text = h.theme.LayOut(s, L"", 400, 20, TextAlign::Leading);
+        REQUIRE(text);
+        return text->Measure();
+    };
+    CHECK(width(L"111").width_trailing == width(L"888").width_trailing);
+    CHECK(width(L"a  ").width_trailing > width(L"a  ").width);
+    CHECK(width(L"a").height > 20);
+    struct Kept {
+        std::unique_ptr<TextLayout> text;
+        bool                        cut = true;
+        void Draw(Canvas& canvas, const Theme&, float) { canvas.Text(*text, {10, 10}, D2D1::ColorF(1, 0, 0), cut); }
+    } kept{h.theme.LayOut(L"WWWWWWWWWWWW", L"", 700, 20, TextAlign::Leading)};
+    REQUIRE(kept.text);
+    const auto drawn = [&](int left, int top, int right, int bottom) {
+        h.Draw(kept);
+        int n = 0;
+        for (int y = top; y < bottom; ++y)
+            for (int x = left; x < right; ++x) n += h.Pixel(x, y).a > 0;
+        return n;
+    };
+    CHECK(drawn(150, 0, 200, 60) > 0);
+    kept.text->SetWidth(80);
+    CHECK(kept.text->Measure().width <= 80);
+    CHECK(drawn(10, 0, 90, 60) > 0);
+    CHECK(drawn(91, 0, 200, 60) == 0);  // ends in "..."
+    kept.text->SetHeight(12);
+    CHECK(drawn(0, 23, 200, 60) == 0);
+    kept.cut = false;
+    CHECK(drawn(0, 23, 200, 60) > 0);
 }
 
 TEST_CASE("canvas: a gradient runs from its first point to its last, inside round corners") {

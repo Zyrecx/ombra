@@ -1,6 +1,5 @@
 #include "ombra-ui/ui/panel_view.h"
 
-#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/util.h"
@@ -13,7 +12,6 @@ namespace ombra_ui {
 
 namespace {
 
-using Microsoft::WRL::ComPtr;
 using ombra::PanelColor;
 using ombra::PanelNode;
 using Type  = PanelNode::Type;
@@ -54,44 +52,12 @@ bool FillsWidth(const PanelNode& n) {
     });
 }
 
-ComPtr<IDWriteTextLayout> MakeText(const Theme& t, const PanelNode& n, const std::string& font, float s) {
-    IDWriteTextFormat* base = FormatOf(t.Font(TypeRole::Body));
-    if (!base || !t.dwrite) return nullptr;
-    // Ombra's own font unless a family is named; one this PC lacks falls back to a system font.
-    std::wstring                  family = ombra::WideFromUtf8(font);
-    ComPtr<IDWriteFontCollection> collection;
-    if (family.empty()) {
-        family.resize(base->GetFontFamilyNameLength());
-        base->GetFontFamilyName(family.data(), static_cast<UINT32>(family.size() + 1));
-        base->GetFontCollection(&collection);
-    }
-    ComPtr<IDWriteTextFormat> format;
-    if (FAILED(t.dwrite->CreateTextFormat(family.c_str(), collection.Get(), static_cast<DWRITE_FONT_WEIGHT>(n.weight),
-                                          DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, static_cast<float>(n.size) * s, L"",
-                                          &format)))
-        return nullptr;
-    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    format->SetTextAlignment(n.text_align == Align::kCenter ? DWRITE_TEXT_ALIGNMENT_CENTER
-                             : n.text_align == Align::kEnd  ? DWRITE_TEXT_ALIGNMENT_TRAILING
-                                                            : DWRITE_TEXT_ALIGNMENT_LEADING);
-    DWRITE_TRIMMING trimming{};
-    trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
-    ComPtr<IDWriteInlineObject> ellipsis;
-    if (SUCCEEDED(t.dwrite->CreateEllipsisTrimmingSign(format.Get(), &ellipsis))) format->SetTrimming(&trimming, ellipsis.Get());
-
-    const std::wstring text = ombra::WideFromUtf8(n.text);
-    const UINT32       len  = static_cast<UINT32>(text.size());
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(t.dwrite->CreateTextLayout(text.c_str(), len, format.Get(), 1.0e6f, 1.0e6f, &layout))) return nullptr;
-    // Digits of one width, so a number that changes doesn't shake.
-    ComPtr<IDWriteTypography> digits;
-    if (SUCCEEDED(t.dwrite->CreateTypography(&digits)) &&
-        SUCCEEDED(digits->AddFontFeature({DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1})))
-        layout->SetTypography(digits.Get(), {0, len});
-    return layout;
+std::unique_ptr<TextLayout> MakeText(const Theme& t, const PanelNode& n, const std::string& font, float s) {
+    const TextAlign align = n.text_align == Align::kCenter ? TextAlign::Center : n.text_align == Align::kEnd ? TextAlign::Trailing : TextAlign::Leading;
+    return t.LayOut(ombra::WideFromUtf8(n.text), ombra::WideFromUtf8(font), n.weight, static_cast<float>(n.size) * s, align);
 }
 
-void DrawGraph(ID2D1DeviceContext* dc, const paint::Paint& p, const PanelNode& n, const D2D1_RECT_F& r, const D2D1_COLOR_F& c, float s) {
+void DrawGraph(const paint::Paint& p, const PanelNode& n, const D2D1_RECT_F& r, const D2D1_COLOR_F& c, float s) {
     if (n.points.size() < 2) return;
     const auto [min, max] = std::minmax_element(n.points.begin(), n.points.end());
     const double low = n.low.value_or(*min), high = n.high.value_or(*max);
@@ -103,18 +69,10 @@ void DrawGraph(ID2D1DeviceContext* dc, const paint::Paint& p, const PanelNode& n
         return D2D1::Point2F(r.left + (r.right - r.left) * static_cast<float>(i) / static_cast<float>(n.points.size() - 1),
                              r.bottom - inset - (r.bottom - r.top - 2 * inset) * static_cast<float>(part));
     };
-    ComPtr<ID2D1Factory>      factory;
-    ComPtr<ID2D1PathGeometry> path;
-    ComPtr<ID2D1GeometrySink> sink;
-    dc->GetFactory(&factory);
-    if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) return;
-    sink->BeginFigure(at(0), D2D1_FIGURE_BEGIN_HOLLOW);
-    for (size_t i = 1; i < n.points.size(); ++i) sink->AddLine(at(i));
-    sink->EndFigure(D2D1_FIGURE_END_OPEN);
-    ComPtr<ID2D1StrokeStyle> round;
-    factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
-                                                           D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
-    if (SUCCEEDED(sink->Close())) dc->DrawGeometry(path.Get(), p.B(c).Get(), 1.5f * s, round.Get());
+    Path path;
+    path.Move(at(0));
+    for (size_t i = 1; i < n.points.size(); ++i) path.Line(at(i));
+    p.canvas->StrokePath(path, p.A(c), 1.5f * s);
 }
 
 }  // namespace
@@ -175,9 +133,8 @@ void PanelView::MeasureBox(Box& b, const Theme& t, float s) const {
         }
         case Type::kText: {
             b.text = MakeText(t, n, n.font.empty() ? layout_.font : n.font, s);
-            DWRITE_TEXT_METRICS m{};
-            if (b.text) b.text->GetMetrics(&m);
-            b.w = (std::max)(std::ceil(m.widthIncludingTrailingWhitespace), static_cast<float>(n.min_width) * s);
+            const TextMetrics m = b.text ? b.text->Measure() : TextMetrics{};
+            b.w = (std::max)(std::ceil(m.width_trailing), static_cast<float>(n.min_width) * s);
             if (n.max_width > 0) b.w = (std::min)(b.w, static_cast<float>(n.max_width) * s);
             b.h = std::ceil(m.height);
             b.min_w = static_cast<float>(n.min_width) * s;  // the rest ends in "..."
@@ -188,10 +145,9 @@ void PanelView::MeasureBox(Box& b, const Theme& t, float s) const {
             break;
         case Type::kButton: {
             const float icon = n.icon.empty() ? 0.0f : static_cast<float>(n.size) * s;
-            DWRITE_TEXT_METRICS m{};
             if (!n.text.empty()) b.text = MakeText(t, n, n.font.empty() ? layout_.font : n.font, s);
-            if (b.text) b.text->GetMetrics(&m);
-            const float text = std::ceil(m.widthIncludingTrailingWhitespace);
+            const TextMetrics m = b.text ? b.text->Measure() : TextMetrics{};
+            const float text = std::ceil(m.width_trailing);
             const float gap  = icon > 0 && text > 0 ? kButtonGapDip * s : 0.0f;
             // With text of the default size as tall as with an icon of its default size.
             b.h     = (std::max)({icon + 2 * kButtonPadDip * s, std::ceil(m.height) + 2 * kButtonTextPadYDip * s, kButtonDip * s});
@@ -258,8 +214,7 @@ float PanelView::Radius(const Theme& t, float s, const D2D1_RECT_F& card) const 
     return paint::Paint::Cap(card, static_cast<float>(layout_.radius.value_or(t.size.radius_panel())) * s);
 }
 
-void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, ID2D1Geometry* shape) {
-    ID2D1DeviceContext* const dc = canvas.native();
+void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, const Path* shape) {
     if (!root_.node) return;
     const paint::Paint p{&canvas, t, s};
     const float radius = static_cast<float>(layout_.radius.value_or(t.size.radius_panel())) * s;
@@ -277,20 +232,15 @@ void PanelView::Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F&
     const float corner = shape ? static_cast<float>(t.size.radius_panel()) * s : paint::Paint::Cap(card, radius);
     const bool  round  = corner > 0 && (pad < 0.3f * corner || root_.min_w + 2 * pad > card.right - card.left ||
                                       root_.h + 2 * pad > card.bottom - card.top);
-    ComPtr<ID2D1Geometry> cut = shape;
-    if (round && !cut) {
-        ComPtr<ID2D1Factory>                  factory;
-        ComPtr<ID2D1RoundedRectangleGeometry> rounded;
-        dc->GetFactory(&factory);
-        if (SUCCEEDED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(card, corner, corner), &rounded))) cut = rounded;
-    }
-    const bool layer = round && cut;
-    dc->PushAxisAlignedClip(card, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    if (layer) dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), cut.Get()), nullptr);
     Arrange(root_, s, Inside(t, s, card));
+    const auto inside = canvas.Clip(card, Edge::Smooth);
+    if (!round) return DrawBox(canvas, t, s, root_);
+    if (shape) {
+        const auto corners = canvas.ClipPath(*shape, card);
+        return DrawBox(canvas, t, s, root_);
+    }
+    const auto corners = canvas.ClipRound(card, corner);
     DrawBox(canvas, t, s, root_);
-    if (layer) dc->PopLayer();
-    dc->PopAxisAlignedClip();
 }
 
 void PanelView::Arrange(Box& b, float s, const D2D1_RECT_F& r) const {
@@ -334,7 +284,6 @@ static float CornerOf(const PanelNode& n, const Theme& t) {
 }
 
 void PanelView::DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b) const {
-    ID2D1DeviceContext* const dc = canvas.native();
     const PanelNode&   n = *b.node;
     const paint::Paint p{&canvas, t, s};
     const bool         over = n.enabled && pointed_ == n.button, down = over && down_;
@@ -349,32 +298,30 @@ void PanelView::DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b
     }
     if (!n.enabled) ink = t.color.text_off;
     const float icon = n.icon.empty() ? 0.0f : static_cast<float>(n.size) * s;
-    DWRITE_TEXT_METRICS m{};
-    if (b.text) {
-        b.text->SetMaxWidth(1.0e6f);  // as MeasureBox had it
-        b.text->GetMetrics(&m);
-    }
+    if (b.text) b.text->SetWidth(1.0e6f);  // as MeasureBox had it
+    const TextMetrics m = b.text ? b.text->Measure() : TextMetrics{};
     const float gap  = icon > 0 && m.width > 0 ? kButtonGapDip * s : 0.0f;
     const float room = (std::max)(0.0f, b.at.right - b.at.left - icon - gap - 2 * kButtonTextPadDip * s);
-    const float text = (std::min)(std::ceil(m.widthIncludingTrailingWhitespace), room);
-    if (b.text) b.text->SetMaxWidth(text);  // the rest ends in "..."
+    const float text = (std::min)(std::ceil(m.width_trailing), room);
+    if (b.text) b.text->SetWidth(text);  // the rest ends in "..."
     const float left = (b.at.left + b.at.right - icon - gap - text) / 2, middle = (b.at.top + b.at.bottom) / 2;
     if (icon > 0) DrawIcon(canvas, t, PanelIcon(n.icon), left + icon / 2, middle, icon, p.A(ink));
     if (!b.text) return;
     if (g_draw_probe) g_draw_probe->Note(canvas.Origin(), ombra::WideFromUtf8(n.text), b.at);
-    dc->DrawTextLayout(D2D1::Point2F(std::round(left + icon + gap), std::round(middle - std::ceil(m.height) / 2)), b.text.Get(), p.B(ink).Get(),
-                       D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    canvas.Text(*b.text, {std::round(left + icon + gap), std::round(middle - std::ceil(m.height) / 2)}, p.A(ink), false);
 }
 
 void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
-    ID2D1DeviceContext* const dc = canvas.native();
+    const double opacity = b.node->opacity;
+    if (opacity <= 0) return;  // it keeps its place
+    if (opacity >= 1) return DrawSolid(canvas, t, s, b);
+    const auto faded = canvas.Fade(static_cast<float>(opacity));
+    DrawSolid(canvas, t, s, b);
+}
+
+void PanelView::DrawSolid(Canvas& canvas, const Theme& t, float s, Box& b) const {
     const PanelNode&  n = *b.node;
     const D2D1_RECT_F r = b.at;
-    if (n.opacity <= 0) return;  // it keeps its place
-    // Together: parts that overlap must not show through each other.
-    const bool faded = n.opacity < 1;
-    if (faded) dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                                    D2D1::IdentityMatrix(), static_cast<float>(n.opacity)), nullptr);
     const paint::Paint p{&canvas, t, s};
     const float        w = (std::max)(0.0f, r.right - r.left), h = (std::max)(0.0f, r.bottom - r.top);
     switch (n.type) {
@@ -391,12 +338,11 @@ void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
             // Its place can be wider than it may be: a stretched one's, or with `grow`.
             const float most = n.max_width > 0 ? (std::min)(w, static_cast<float>(n.max_width) * s) : w;
             const float left = r.left + (n.text_align == Align::kCenter ? (w - most) / 2 : n.text_align == Align::kEnd ? w - most : 0.0f);
-            b.text->SetMaxWidth(most);
-            b.text->SetMaxHeight((std::max)(h, b.h));
+            b.text->SetWidth(most);
+            b.text->SetHeight((std::max)(h, b.h));
             if (g_draw_probe) g_draw_probe->Note(canvas.Origin(), ombra::WideFromUtf8(n.text), r);
             // Whole pixels, or small text blurs.
-            dc->DrawTextLayout(D2D1::Point2F(std::round(left), std::round(r.top + (h - b.h) / 2)), b.text.Get(),
-                               p.B(ColorOf(n.color, t, true)).Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            canvas.Text(*b.text, {std::round(left), std::round(r.top + (h - b.h) / 2)}, p.A(ColorOf(n.color, t, true)), true);
             break;
         }
         case Type::kIcon:
@@ -405,32 +351,17 @@ void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
             break;
         case Type::kPicture: {
             if (!b.picture || b.picture->bgra.empty()) break;
-            const FileIcon& f = *b.picture;
-            ComPtr<ID2D1Device> device;
-            dc->GetDevice(&device);
-            if (!b.bitmap || b.device != device) {
-                b.bitmap.Reset();
-                b.device = device;
-                dc->CreateBitmap(D2D1::SizeU(f.w, f.h), f.bgra.data(), f.w * 4,
-                                 D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-                                                         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
-                                 &b.bitmap);
-            }
-            ComPtr<ID2D1BitmapBrush1> brush;
-            if (b.bitmap)
-                dc->CreateBitmapBrush(b.bitmap.Get(),
-                                      D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
-                                                                   D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC),
-                                      &brush);
-            if (!brush) break;
             // Whole, in the middle of its place.
-            const float     fit  = (std::min)(w / static_cast<float>(f.w), h / static_cast<float>(f.h));
-            const float     pw   = static_cast<float>(f.w) * fit / 2, ph = static_cast<float>(f.h) * fit / 2;
-            const float     cx   = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-            brush->SetTransform(D2D1::Matrix3x2F::Scale(fit, fit) * D2D1::Matrix3x2F::Translation(cx - pw, cy - ph));
-            const auto  at     = D2D1::RectF(cx - pw, cy - ph, cx + pw, cy + ph);
-            const float radius = paint::Paint::Cap(at, CornerOf(n, t) * s);
-            dc->FillRoundedRectangle(D2D1::RoundedRect(at, radius, radius), brush.Get());
+            const Size  size{static_cast<float>(b.picture->w), static_cast<float>(b.picture->h)};
+            const float fit = (std::min)(w / size.width, h / size.height);
+            const float pw = size.width * fit / 2, ph = size.height * fit / 2;
+            const float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+            const Rect  at{cx - pw, cy - ph, cx + pw, cy + ph};
+            const auto  draw = [&] { return b.image && canvas.Draw(*b.image, at, paint::Paint::Cap(at, CornerOf(n, t) * s), 1, Scaling::Smooth); };
+            if (draw()) break;
+            // Not made yet, or its device is gone. `picture` keeps the pixels, so the image needn't.
+            b.image = Image::FromPixels(b.picture->w, b.picture->h, b.picture->bgra, false, false);
+            draw();
             break;
         }
         case Type::kBar: {
@@ -442,32 +373,18 @@ void PanelView::DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const {
             break;
         }
         case Type::kGraph:
-            DrawGraph(dc, p, n, r, ColorOf(n.color, t, false), s);
+            DrawGraph(p, n, r, ColorOf(n.color, t, false), s);
             break;
     }
-    if (faded) dc->PopLayer();
 }
 
-ComPtr<ID2D1PathGeometry> DrawAttachedShape(ID2D1DeviceContext* dc, ToastSpot spot, const D2D1_RECT_F& card, float radius,
-                                            const std::vector<AttachedBand>& bands) {
-    ComPtr<ID2D1Factory> factory;
-    dc->GetFactory(&factory);
-    ComPtr<ID2D1PathGeometry> path = GeometryOf(factory.Get(), AttachedToastPath(spot, card, radius));
-    if (!path) return nullptr;
+Path DrawAttachedShape(Canvas& canvas, ToastSpot spot, const Rect& card, float radius, const std::vector<AttachedBand>& bands) {
+    Path path = AttachedToastPath(spot, card, radius);
     for (const AttachedBand& band : bands) {
         // The fillets, beside the card and past its end, belong to the panel they touch.
-        const auto rect = D2D1::RectF(card.left - radius, band.top <= card.top ? card.top - radius : band.top, card.right + radius,
-                                      band.bottom >= card.bottom ? card.bottom + radius : band.bottom);
-        ComPtr<ID2D1RectangleGeometry> across;
-        ComPtr<ID2D1PathGeometry>      part;
-        ComPtr<ID2D1GeometrySink>      sink;
-        ComPtr<ID2D1SolidColorBrush>   brush;
-        if (FAILED(factory->CreateRectangleGeometry(rect, &across)) || FAILED(factory->CreatePathGeometry(&part)) ||
-            FAILED(part->Open(&sink)) ||
-            FAILED(path->CombineWithGeometry(across.Get(), D2D1_COMBINE_MODE_INTERSECT, nullptr, sink.Get())) || FAILED(sink->Close()) ||
-            FAILED(dc->CreateSolidColorBrush(band.color, &brush)))
-            continue;
-        dc->FillGeometry(part.Get(), brush.Get());
+        const Rect across{card.left - radius, band.top <= card.top ? card.top - radius : band.top, card.right + radius,
+                          band.bottom >= card.bottom ? card.bottom + radius : band.bottom};
+        canvas.FillPath(path, band.color, &across);
     }
     return path;
 }

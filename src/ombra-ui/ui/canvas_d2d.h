@@ -16,6 +16,10 @@ public:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
 };
 
+struct TextLayout::Native {
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+};
+
 inline IDWriteTextFormat* FormatOf(const TextFont* font) { return font ? font->format.Get() : nullptr; }
 
 // The outline as Direct2D's own. Null on failure.

@@ -221,6 +221,10 @@ struct Theme {
     // fonts aren't initialised.
     D2D1_SIZE_F MeasureText(const TextFont* font, const std::wstring& text, float max_w = 1.0e6f) const;
 
+    // One line that is drawn many times, `height` pixels high whatever the scale. Digits are of one width, so a
+    // number that changes doesn't shake. `family` empty: ui.font; one this PC lacks: a system font. Null on failure.
+    std::unique_ptr<TextLayout> LayOut(const std::wstring& text, std::wstring family, int weight, float height, TextAlign align) const;
+
     void ApplyAccent(AccentId id);
     // A ui.accent value: a preset name or "#rrggbb". Anything else leaves the accent alone.
     void ApplyAccentKey(const std::string& key);

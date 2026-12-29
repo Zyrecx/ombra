@@ -241,6 +241,37 @@ D2D1_SIZE_F Theme::MeasureText(const TextFont* font, const std::wstring& text, f
     return D2D1::SizeF(m.widthIncludingTrailingWhitespace, m.height);
 }
 
+std::unique_ptr<TextLayout> Theme::LayOut(const std::wstring& text, std::wstring family, int weight, float height, TextAlign align) const {
+    IDWriteTextFormat* const base = FormatOf(Font(TypeRole::Body));
+    if (!base || !dwrite) return nullptr;
+    ComPtr<IDWriteFontCollection> collection;
+    if (family.empty()) {
+        family.resize(base->GetFontFamilyNameLength());
+        base->GetFontFamilyName(family.data(), static_cast<UINT32>(family.size() + 1));
+        base->GetFontCollection(&collection);
+    }
+    ComPtr<IDWriteTextFormat> format;
+    if (FAILED(dwrite->CreateTextFormat(family.c_str(), collection.Get(), static_cast<DWRITE_FONT_WEIGHT>(weight), DWRITE_FONT_STYLE_NORMAL,
+                                        DWRITE_FONT_STRETCH_NORMAL, height, L"", &format)))
+        return nullptr;
+    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    format->SetTextAlignment(align == TextAlign::Center     ? DWRITE_TEXT_ALIGNMENT_CENTER
+                             : align == TextAlign::Trailing ? DWRITE_TEXT_ALIGNMENT_TRAILING
+                                                            : DWRITE_TEXT_ALIGNMENT_LEADING);
+    DWRITE_TRIMMING trimming{};
+    trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+    ComPtr<IDWriteInlineObject> ellipsis;
+    if (SUCCEEDED(dwrite->CreateEllipsisTrimmingSign(format.Get(), &ellipsis))) format->SetTrimming(&trimming, ellipsis.Get());
+
+    const UINT32 len = static_cast<UINT32>(text.size());
+    auto native = std::make_unique<TextLayout::Native>();
+    if (FAILED(dwrite->CreateTextLayout(text.c_str(), len, format.Get(), 1.0e6f, 1.0e6f, &native->layout))) return nullptr;
+    ComPtr<IDWriteTypography> digits;
+    if (SUCCEEDED(dwrite->CreateTypography(&digits)) && SUCCEEDED(digits->AddFontFeature({DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1})))
+        native->layout->SetTypography(digits.Get(), {0, len});
+    return std::make_unique<TextLayout>(std::move(native));
+}
+
 void Theme::ApplyAccentKey(const std::string& key) {
     if (uint32_t rgb = 0; ombra::ParseHexRgb(key, &rgb)) {
         accent_rgb = rgb;

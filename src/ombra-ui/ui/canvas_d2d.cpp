@@ -32,12 +32,24 @@ Canvas::Scope::Scope(Canvas& canvas, const Rect& r, Edge edge)
 }
 
 Canvas::Scope::Scope(Canvas& canvas, const Rect& r, float radius)
-    : canvas_(canvas), kind_(Kind::RoundClip), clip_(r), probe_first_(g_draw_probe ? g_draw_probe->texts.size() : 0) {
+    : canvas_(canvas), kind_(Kind::Layer), clip_(r), probe_first_(g_draw_probe ? g_draw_probe->texts.size() : 0) {
     ComPtr<ID2D1Factory> factory;
     canvas.dc_->GetFactory(&factory);
     ComPtr<ID2D1RoundedRectangleGeometry> shape;
     factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(r, radius, radius), &shape);
     canvas.dc_->PushLayer(D2D1::LayerParameters1(r, shape.Get()), nullptr);
+}
+
+Canvas::Scope::Scope(Canvas& canvas, const Path& path, const Rect& bounds)
+    : canvas_(canvas), kind_(Kind::Layer), clip_(bounds), probe_first_(g_draw_probe ? g_draw_probe->texts.size() : 0) {
+    ComPtr<ID2D1Factory> factory;
+    canvas.dc_->GetFactory(&factory);
+    canvas.dc_->PushLayer(D2D1::LayerParameters1(bounds, GeometryOf(factory.Get(), path).Get()), nullptr);
+}
+
+Canvas::Scope::Scope(Canvas& canvas, float opacity) : canvas_(canvas), kind_(Kind::Fade) {
+    canvas.dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                 D2D1::IdentityMatrix(), opacity), nullptr);
 }
 
 Canvas::Scope::Scope(Canvas& canvas, IDWriteRenderingParams* text)
@@ -49,11 +61,12 @@ Canvas::Scope::~Scope() {
     switch (kind_) {
         case Kind::Offset: canvas_.Move(at_); break;
         case Kind::Clip:
-        case Kind::RoundClip:
+        case Kind::Layer:
             if (kind_ == Kind::Clip) canvas_.dc_->PopAxisAlignedClip();
             else canvas_.dc_->PopLayer();
             if (g_draw_probe) g_draw_probe->ClipSince(probe_first_, canvas_.at_, clip_);
             break;
+        case Kind::Fade:   canvas_.dc_->PopLayer(); break;
         case Kind::Text:   canvas_.SetText(text_.Get()); break;
     }
 }
@@ -63,6 +76,10 @@ Canvas::Scope Canvas::Offset(float dx, float dy) { return Scope(*this, D2D1::Poi
 Canvas::Scope Canvas::Clip(const Rect& r, Edge edge) { return Scope(*this, r, edge); }
 
 Canvas::Scope Canvas::ClipRound(const Rect& r, float radius) { return Scope(*this, r, radius); }
+
+Canvas::Scope Canvas::ClipPath(const Path& path, const Rect& bounds) { return Scope(*this, path, bounds); }
+
+Canvas::Scope Canvas::Fade(float opacity) { return Scope(*this, opacity); }
 
 Canvas::Scope Canvas::TextSettings(IDWriteRenderingParams* text) { return Scope(*this, text); }
 
@@ -131,10 +148,30 @@ ComPtr<ID2D1PathGeometry> GeometryOf(ID2D1Factory* factory, const Path& path) {
     return SUCCEEDED(sink->Close()) ? geometry : nullptr;
 }
 
-void Canvas::FillPath(const Path& path, const Color& c) {
+void Canvas::FillPath(const Path& path, const Color& c, const Rect* within) {
     ComPtr<ID2D1Factory> factory;
     dc_->GetFactory(&factory);
-    if (const auto geometry = GeometryOf(factory.Get(), path)) dc_->FillGeometry(geometry.Get(), Brush(dc_, c).Get());
+    ComPtr<ID2D1PathGeometry> geometry = GeometryOf(factory.Get(), path);
+    if (geometry && within) {
+        ComPtr<ID2D1RectangleGeometry> across;
+        ComPtr<ID2D1PathGeometry>      part;
+        ComPtr<ID2D1GeometrySink>      sink;
+        if (FAILED(factory->CreateRectangleGeometry(*within, &across)) || FAILED(factory->CreatePathGeometry(&part)) ||
+            FAILED(part->Open(&sink)) ||
+            FAILED(geometry->CombineWithGeometry(across.Get(), D2D1_COMBINE_MODE_INTERSECT, nullptr, sink.Get())) || FAILED(sink->Close()))
+            return;
+        geometry = part;
+    }
+    if (geometry) dc_->FillGeometry(geometry.Get(), Brush(dc_, c).Get());
+}
+
+void Canvas::StrokePath(const Path& path, const Color& c, float w) {
+    ComPtr<ID2D1Factory> factory;
+    dc_->GetFactory(&factory);
+    ComPtr<ID2D1StrokeStyle> round;
+    factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                           D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
+    if (const auto geometry = GeometryOf(factory.Get(), path)) dc_->DrawGeometry(geometry.Get(), Brush(dc_, c).Get(), w, round.Get());
 }
 
 void Canvas::FillGradient(const Rect& r, float radius, Point from, Point to, std::span<const GradientStop> stops) {
@@ -206,6 +243,24 @@ void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, co
     const UINT32 n = static_cast<UINT32>(s.size());
     if (g_draw_probe) g_draw_probe->Record(at_, s, format, r);
     dc_->DrawTextW(s.c_str(), n, format, r, Brush(dc_, c).Get());
+}
+
+TextLayout::TextLayout(std::unique_ptr<Native> n) : n_(std::move(n)) {}
+TextLayout::~TextLayout() = default;
+
+void TextLayout::SetWidth(float w) { n_->layout->SetMaxWidth(w); }
+
+void TextLayout::SetHeight(float h) { n_->layout->SetMaxHeight(h); }
+
+TextMetrics TextLayout::Measure() const {
+    DWRITE_TEXT_METRICS m{};
+    n_->layout->GetMetrics(&m);
+    return {m.width, m.widthIncludingTrailingWhitespace, m.height};
+}
+
+void Canvas::Text(const TextLayout& text, Point at, const Color& c, bool cut) {
+    dc_->DrawTextLayout(at, text.n_->layout.Get(), Brush(dc_, c).Get(),
+                        cut ? D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP : D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
 
 static int g_shadow_renders = 0;

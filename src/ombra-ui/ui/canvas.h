@@ -75,6 +75,28 @@ struct GradientStop {
     Color color;
 };
 
+struct TextMetrics {
+    float width = 0, width_trailing = 0, height = 0;  // trailing: with the blanks at the end
+};
+
+// Text laid out once and drawn many times, in a box of its own (Theme::LayOut). Everything else is Canvas::Text.
+class TextLayout {
+public:
+    struct Native;
+    explicit TextLayout(std::unique_ptr<Native> n);
+    ~TextLayout();
+    TextLayout(const TextLayout&) = delete;
+    TextLayout& operator=(const TextLayout&) = delete;
+
+    void        SetWidth(float w);  // a longer line ends in "..."
+    void        SetHeight(float h);
+    TextMetrics Measure() const;
+
+private:
+    friend class Canvas;
+    std::unique_ptr<Native> n_;
+};
+
 // A blurred shadow, kept between frames by what casts it.
 class ShadowCache {
 public:
@@ -108,10 +130,12 @@ public:
 
     private:
         friend class Canvas;
-        enum class Kind { Offset, Clip, RoundClip, Text };
+        enum class Kind { Offset, Clip, Layer, Fade, Text };
         Scope(Canvas& canvas, Point to);
         Scope(Canvas& canvas, const Rect& r, Edge edge);
         Scope(Canvas& canvas, const Rect& r, float radius);
+        Scope(Canvas& canvas, const Path& path, const Rect& bounds);
+        Scope(Canvas& canvas, float opacity);
         Scope(Canvas& canvas, IDWriteRenderingParams* text);
         Canvas&                                        canvas_;
         Kind                                           kind_;
@@ -124,6 +148,8 @@ public:
     Scope Offset(float dx, float dy);                // moves the origin
     Scope Clip(const Rect& r, Edge edge);            // nothing is drawn outside `r`, and g_draw_probe knows
     Scope ClipRound(const Rect& r, float radius);    // the same with round corners, its edge blended
+    Scope ClipPath(const Path& path, const Rect& bounds);  // the same inside an outline that `bounds` holds
+    Scope Fade(float opacity);                       // all that is drawn, as one picture: parts that overlap don't show through
     Scope TextSettings(IDWriteRenderingParams* text);
 
     Point Origin() const { return at_; }             // the offsets, added up
@@ -132,7 +158,8 @@ public:
     // Dashes are 4 widths long, 3 apart.
     void Fill(const Rect& r, float radius, const Color& c);
     void FillEllipse(Point centre, float r, const Color& c);
-    void FillPath(const Path& path, const Color& c);
+    void FillPath(const Path& path, const Color& c, const Rect* within = nullptr);  // `within`: only the part inside it
+    void StrokePath(const Path& path, const Color& c, float w);                     // round ends and corners
     void FillGradient(const Rect& r, float radius, Point from, Point to, std::span<const GradientStop> stops);
     void Stroke(const Rect& r, float radius, const Color& c, float w, bool dashed = false);
     void StrokeEllipse(Point centre, float r, const Color& c, float w);
@@ -150,6 +177,8 @@ public:
     // Laid out in `r` by the font's options, not cut at its edges. g_draw_probe (ui/draw_probe.h) sees
     // this text; text drawn another way needs DrawProbe::Note. Nothing for a null font.
     void Text(const std::wstring& s, const TextFont* font, const Rect& r, const Color& c);
+    // Its box's corner at `at`; emoji in colour. `cut`: nothing outside the box. g_draw_probe needs a Note.
+    void Text(const TextLayout& text, Point at, const Color& c, bool cut);
 
     // For drawing that has no call here yet. Leave its transform, target and text settings alone.
     ID2D1DeviceContext* native() const { return dc_; }

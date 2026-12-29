@@ -9,8 +9,6 @@
 #include "ombra-ui/ui/theme.h"
 #include "ombra/panel_layout.h"
 
-#include <d2d1_1.h>
-
 #include <functional>
 #include <memory>
 #include <string>
@@ -37,7 +35,7 @@ public:
 
     // The card and what is in it. `shape`: only what is in it, kept inside the attached shape it is
     // part of (DrawAttachedShape's). Measure first.
-    void Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, ID2D1Geometry* shape = nullptr);
+    void Draw(Canvas& canvas, const Theme& t, float s, const D2D1_RECT_F& card, const Path* shape = nullptr);
 
     // The card's corners, unless it is part of an attached shape.
     float Radius(const Theme& t, float s, const D2D1_RECT_F& card) const;
@@ -60,10 +58,9 @@ private:
         const ombra::PanelNode*                  node = nullptr;
         float                                    w = 0, h = 0;  // its own size
         float                                    min_w = 0;     // no narrower than this, or it is drawn over its neighbour
-        Microsoft::WRL::ComPtr<IDWriteTextLayout> text;
+        std::unique_ptr<TextLayout>              text;
         std::shared_ptr<const FileIcon>          picture;
-        Microsoft::WRL::ComPtr<ID2D1Bitmap1>     bitmap;  // `picture`, built on the first Draw on `device`
-        Microsoft::WRL::ComPtr<ID2D1Device>      device;
+        std::shared_ptr<Image>                   image;  // `picture` on the graphics device, from the first Draw
         D2D1_RECT_F                              at{};     // its place, from Arrange
         std::vector<Box>                         children;
     };
@@ -72,6 +69,7 @@ private:
     D2D1_RECT_F Inside(const Theme& t, float s, const D2D1_RECT_F& card) const;
     void Arrange(Box& b, float s, const D2D1_RECT_F& r) const;
     void DrawBox(Canvas& canvas, const Theme& t, float s, Box& b) const;
+    void DrawSolid(Canvas& canvas, const Theme& t, float s, Box& b) const;  // without its opacity
     void DrawButton(Canvas& canvas, const Theme& t, float s, const Box& b) const;
 
     ombra::PanelLayout layout_;
@@ -87,9 +85,8 @@ struct AttachedBand {
     D2D1_COLOR_F color{};  // PanelView::Surface
 };
 // The one silhouette attached panels share, grown out of the edges `spot` touches, each in its own
-// colour; `card` without its fillets. The silhouette comes back, for PanelView::Draw; null: it couldn't be made.
-Microsoft::WRL::ComPtr<ID2D1PathGeometry> DrawAttachedShape(ID2D1DeviceContext* dc, ToastSpot spot, const D2D1_RECT_F& card,
-                                                            float radius, const std::vector<AttachedBand>& bands);
+// colour; `card` without its fillets. The silhouette comes back, for PanelView::Draw.
+Path DrawAttachedShape(Canvas& canvas, ToastSpot spot, const Rect& card, float radius, const std::vector<AttachedBand>& bands);
 
 // What a layout's icon name draws; None for a name kPanelIcons lacks.
 IconType PanelIcon(std::string_view name);
