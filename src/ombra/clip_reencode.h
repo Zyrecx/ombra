@@ -9,11 +9,15 @@
 // Runs in `ombra.exe export` (engine.cpp), never inside the resident engine or the overlay.
 #pragma once
 
+#include "ombra/clip_edits.h"
 #include "ombra/clip_file.h"
+#include "ombra/clip_save_plan.h"
+#include "ombra/clip_ranges.h"
 #include "ombra/encoder.h"
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +32,15 @@ struct ReencodeOptions {
     EncoderOptions encoder;
     uint32_t       keyframe_sec = 2;  // encode.keyframe_sec, so the output trims again on its own keyframes
     std::string    av1_unaligned = "pad";
+    // The part of the picture to keep, in the clip's pixels (FitCrop); off: all of it.
+    ClipCrop       crop;
+    // At most this many bytes, 0 for the source's own rate: a lower rate, a smaller picture where that
+    // looks better (PlanSmallFile), the audio as one track. Encoded again if a try comes out larger.
+    uint64_t       max_bytes = 0;
+    std::optional<VideoCodec> codec;  // instead of the source's
+    std::vector<float> gains;         // per audio track, 1 as recorded
+    // The range starts on a keyframe and only the audio changes: the video's frames are copied.
+    bool           copy_video = false;
     // False makes the decoder return system-memory frames, as one without DXVA for the clip does
     // (tests).
     bool           gpu_decode = true;
@@ -46,6 +59,13 @@ using ReencodeProgress = std::function<bool(uint32_t done, uint32_t total)>;
 // (a frame held since before it, as over a GPU hang, keeps only the rest of its time). The encoder
 // probes must have run in this process (ProbeEncoders) for AMD or Intel to be eligible. Never dies.
 TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double start_s, double end_s,
+                        const std::vector<bool>* keep_audio, const ReencodeOptions& options,
+                        const ReencodeProgress& progress = {});
+
+// The same for several parts of the clip (any order, CleanRanges), joined with no gap: one encode
+// over all of them, the audio decoded and joined to the sample (clip_audio_join.h). The result's
+// start and end are the first part's start and the last one's end. A frame pass takes one part.
+TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, std::vector<ClipRange> ranges,
                         const std::vector<bool>* keep_audio, const ReencodeOptions& options,
                         const ReencodeProgress& progress = {});
 

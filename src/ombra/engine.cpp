@@ -703,7 +703,8 @@ std::vector<ProcessEntry> SnapshotProcesses() {
     return out;
 }
 
-// `ombra.exe export SRC DST START END [--tracks 1,0,...]`: a frame-exact trim (clip_reencode.h),
+// `ombra.exe export SRC DST START END [--parts START:END,...] [--tracks 1,0,...]`: a frame-exact trim
+// (clip_reencode.h), of the parts named if there are any,
 // run by ombra-ui as a child so it outlives the overlay and a failure can't take the engine's
 // buffer with it. Takes no instance lock, tray or hotkeys. Reports on stdout, one line each,
 // flushed: "progress DONE TOTAL", then "done START END" or "error MESSAGE". Exit code 0 on success.
@@ -711,12 +712,14 @@ std::vector<ProcessEntry> SnapshotProcesses() {
 // so a toast says it (an isolated instance shows none, SpawnToastProcess).
 int RunExport(const Config& cfg, int argc, wchar_t** argv) {
     if (argc < 6) {
-        std::printf("error usage: export SRC DST START END [--tracks 1,0,...] [--replace] [--cancel HANDLE] [--overlay HANDLE] [--frame-pass HANDLE --frame-addon HANDLE --frame-fps N --output HANDLE [--frame-patient]]\n");
+        std::printf("error usage: export SRC DST START END [--parts START:END,...] [--tracks 1,0,...] [--gains 1.0,0.5,...] [--crop X,Y,W,H] [--max-bytes N] [--codec h264|av1] [--copy-video] [--replace] [--cancel HANDLE] [--overlay HANDLE] [--frame-pass HANDLE --frame-addon HANDLE --frame-fps N --output HANDLE [--frame-patient]]\n");
         return 2;
     }
     const std::wstring src = argv[2], dst = argv[3];
     const double start_s = _wtof(argv[4]), end_s = _wtof(argv[5]);
     std::vector<bool> tracks;
+    std::vector<ClipRange> parts{{start_s, end_s}};
+    ReencodeOptions options;
     bool replace = false;
     HANDLE cancel = nullptr;  // an inherited event: set means stop (closing the overlay doesn't)
     HANDLE overlay = nullptr;
@@ -731,6 +734,7 @@ int RunExport(const Config& cfg, int argc, wchar_t** argv) {
     for (int i = 6; i < argc; ++i) {
         const std::wstring arg = argv[i];
         if (arg == L"--replace") replace = true;
+        if (arg == L"--copy-video") options.copy_video = true;
         if (arg == L"--frame-patient") frame_patient = true;
         if (i + 1 >= argc) continue;
         if (arg == L"--frame-pass") {
@@ -744,6 +748,38 @@ int RunExport(const Config& cfg, int argc, wchar_t** argv) {
         } else if (arg == L"--tracks") {
             for (const wchar_t* p = argv[i + 1]; *p; ++p)
                 if (*p == L'0' || *p == L'1') tracks.push_back(*p == L'1');
+        } else if (arg == L"--gains") {
+            std::wistringstream list(argv[i + 1]);
+            for (std::wstring gain; std::getline(list, gain, L',');)
+                options.gains.push_back(std::clamp(static_cast<float>(_wtof(gain.c_str())), 0.0f, kMaxTrackGain));
+        } else if (arg == L"--crop") {
+            ClipCrop& c = options.crop;
+            if (swscanf_s(argv[i + 1], L"%u,%u,%u,%u", &c.x, &c.y, &c.w, &c.h) != 4 || !c.w || !c.h) {
+                std::printf("error --crop takes X,Y,W,H\n");
+                return 2;
+            }
+            c.shape = CropShape::Free;  // the overlay already gave it its shape
+        } else if (arg == L"--max-bytes") {
+            options.max_bytes = _wcstoui64(argv[i + 1], nullptr, 10);
+        } else if (arg == L"--codec") {
+            const std::wstring codec = argv[i + 1];
+            if (codec != L"h264" && codec != L"av1") {
+                std::printf("error --codec takes h264 or av1\n");
+                return 2;
+            }
+            options.codec = codec == L"av1" ? VideoCodec::AV1 : VideoCodec::H264;
+        } else if (arg == L"--parts") {
+            // Only these parts of START-END, joined: START:END,START:END...
+            parts.clear();
+            std::wistringstream list(argv[i + 1]);
+            for (std::wstring part; std::getline(list, part, L',');) {
+                const size_t colon = part.find(L':');
+                if (colon == std::wstring::npos) {
+                    std::printf("error --parts takes START:END,START:END...\n");
+                    return 2;
+                }
+                parts.push_back({(std::max)(start_s, _wtof(part.c_str())), (std::min)(end_s, _wtof(part.c_str() + colon + 1))});
+            }
         } else if (arg == L"--cancel") {
             cancel = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(_wcstoui64(argv[i + 1], nullptr, 10)));
         } else if (arg == L"--overlay") {
@@ -765,7 +801,6 @@ int RunExport(const Config& cfg, int argc, wchar_t** argv) {
     std::fflush(stdout);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ProbeEncoders(!crash_upload::RunMarkerPresent());  // as the engine: a crash proves it again
-    ReencodeOptions options;
     options.adapter = cfg.encode_adapter;
     options.encoder = EncoderOptionsFor(cfg);
     options.keyframe_sec = static_cast<uint32_t>(cfg.encode_keyframe_sec);
@@ -785,7 +820,7 @@ int RunExport(const Config& cfg, int argc, wchar_t** argv) {
     // A progress line every ~2% is plenty for a bar; the reader may be gone (overlay closed), so
     // write failures are ignored.
     uint32_t last_pct = 101;
-    const TrimResult r = ReencodeClip(src, dst, start_s, end_s, tracks.empty() ? nullptr : &tracks, options,
+    const TrimResult r = ReencodeClip(src, dst, parts, tracks.empty() ? nullptr : &tracks, options,
                                       [&](uint32_t done, uint32_t total) {
                                           const uint32_t pct = done * 50 / (std::max)(total, 1u);
                                           if (pct != last_pct || done == total) {

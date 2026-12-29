@@ -99,6 +99,14 @@ MuxMarkers MarkersForFile(const std::vector<Marker>& markers, const FileClock& c
 // `ms` is its frame's time rounded down. A tag this can't read (another version, malformed) gives
 // none.
 MuxMarkers CutFileMarkers(const std::string& json, double start_s, double end_s, uint32_t fps);
+// The same for several parts joined into one file, in order: each `[start_s, end_s)` plays from
+// `out_s`. A marker in a removed part goes with it.
+struct MarkerCut {
+    double start_s = 0.0;
+    double end_s   = 0.0;
+    double out_s   = 0.0;
+};
+MuxMarkers CutFileMarkers(const std::string& json, const std::vector<MarkerCut>& cuts, uint32_t fps);
 
 // The type's name as people read it ("Round start").
 const char* MarkerTypeTitle(MarkerType type);

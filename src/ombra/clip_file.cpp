@@ -515,8 +515,9 @@ bool CodecHeader(const Track& v, std::vector<uint8_t>& out, uint32_t& nal_len_si
 // skip_samples (an edit list), as a save does. False with `error` set on a read failure or a
 // track this writer can't cut.
 bool CutAudio(const File& f, const Movie& m, double start_s, double end_s, const std::vector<bool>* keep_audio,
-              std::vector<MuxAudioTrack>& audio, std::string& error) {
+              std::vector<MuxAudioTrack>& audio, std::string& error, std::vector<int64_t>* first_at = nullptr) {
     audio.clear();
+    if (first_at) first_at->clear();
     size_t audio_index = 0;
     for (const Track& t : m.tracks) {
         if (t.handler != "soun") continue;
@@ -559,19 +560,26 @@ bool CutAudio(const File& f, const Movie& m, double start_s, double end_s, const
             track.frames.push_back(std::move(frame));
         }
         audio.push_back(std::move(track));
+        if (first_at) first_at->push_back(static_cast<int64_t>(t.samples[a0].dts) - pos0);
     }
     return true;
+}
+
+// Whether an AudioSpecificConfig is AAC-LC, 48 kHz, stereo.
+bool IsLc48Stereo(const std::vector<uint8_t>& asc) {
+    return asc.size() >= 2 && (asc[0] >> 3) == 2 && (((asc[0] & 7) << 1) | (asc[1] >> 7)) == 3 &&
+           ((asc[1] >> 3) & 15) == 2;
 }
 
 }  // namespace
 
 bool ReadClipAudio(const std::wstring& src, double start_s, double end_s, const std::vector<bool>* keep_audio,
-                   std::vector<MuxAudioTrack>& out, std::string& error) {
+                   std::vector<MuxAudioTrack>& out, std::string& error, std::vector<int64_t>* first_at) {
     File f(src);
     Movie m;
     if (!f.Open()) { error = "could not open the file"; return false; }
     if (!ReadMovie(f, m, error)) return false;
-    return CutAudio(f, m, start_s, end_s, keep_audio, out, error);
+    return CutAudio(f, m, start_s, end_s, keep_audio, out, error, first_at);
 }
 
 bool ReadClipInfo(const std::wstring& path, ClipInfo& out, std::string* error) {
@@ -602,7 +610,9 @@ bool ReadClipInfo(const std::wstring& path, ClipInfo& out, std::string* error) {
         out.video_bytes += s.size;
     }
     for (const Track& t : m.tracks) {
-        if (t.handler == "soun") out.audio_track_names.push_back(t.name);
+        if (t.handler != "soun") continue;
+        out.audio_track_names.push_back(t.name);
+        out.audio_joinable.push_back(t.timescale == 48000 && IsLc48Stereo(t.config));
     }
     out.markers_json = std::move(m.markers_json);
     return true;
@@ -657,7 +667,7 @@ bool ParseMoovFormats(const uint8_t* moov, size_t size, MoovFormats& out, std::s
 }
 
 TrimResult TrimClip(const std::wstring& src, const std::wstring& dst, double start_s, double end_s,
-                    const std::vector<bool>* keep_audio) {
+                    const std::vector<bool>* keep_audio, const ClipAudioReader& read_audio) {
     TrimResult r;
     File f(src);
     Movie m;
@@ -727,7 +737,8 @@ TrimResult TrimClip(const std::wstring& src, const std::wstring& dst, double sta
     };
 
     std::vector<MuxAudioTrack> audio;
-    if (!CutAudio(f, m, r.start_s, r.end_s, keep_audio, audio, r.error)) return r;
+    if (!(read_audio ? read_audio(r.start_s, r.end_s, audio, r.error) : CutAudio(f, m, r.start_s, r.end_s, keep_audio, audio, r.error)))
+        return r;
 
     // Written beside the target and renamed into place: a write cut short (the overlay process
     // exiting, a full disk) never leaves an unplayable .mp4 the Clips grid would list.

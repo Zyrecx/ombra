@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,9 @@ struct ClipInfo {
     size_t              video_frames = 0;        // fewer than duration_s * fps where a frame is held
     std::vector<double> keyframes_s;             // presentation time of every sync sample
     std::vector<std::string> audio_track_names;  // hdlr names ("Desktop", "Mic")
+    // Per audio track: 48 kHz stereo AAC-LC, as every save's is. Another tool's clip may differ, and
+    // then its parts can't be joined (clip_audio_join.h).
+    std::vector<bool>   audio_joinable;
     // Presentation time of video media time 0 (the video edit list; 0 in every save). Media
     // Foundation ignores edit lists, so a decoded frame's presentation time is its sample time plus
     // this.
@@ -42,19 +46,24 @@ struct TrimResult {
     std::string error;
 };
 
+// The audio TrimClip would write for [start_s, end_s), for a writer that makes its own video
+// (ReencodeClip). `first_at`: per track, where its first frame starts, in samples from start_s:
+// negative by its lead-in, positive for a track that starts later. False with `error` set.
+bool ReadClipAudio(const std::wstring& src, double start_s, double end_s, const std::vector<bool>* keep_audio,
+                   std::vector<MuxAudioTrack>& out, std::string& error, std::vector<int64_t>* first_at = nullptr);
+
+// Makes the audio of [start_s, end_s). False with `error` set.
+using ClipAudioReader = std::function<bool(double start_s, double end_s, std::vector<MuxAudioTrack>& out, std::string& error)>;
+
 // Writes [start_s, end_s) of `src` to `dst` without re-encoding: video from the last keyframe at
 // or before start_s up to the first tick at or after end_s, every audio track cut to match (its
 // first frame's lead-in trimmed by an edit list, as a save does). Holds the kept samples in memory.
 // The source's markers come along, shifted to the output's start (CutFileMarkers).
 // `keep_audio`, if given, says per audio track (file order, as ClipInfo::audio_track_names) whether
 // it goes into the output; tracks past its end are kept.
-// The audio TrimClip would write for [start_s, end_s), for a writer that makes its own video
-// (ReencodeClip). False with `error` set.
-bool ReadClipAudio(const std::wstring& src, double start_s, double end_s, const std::vector<bool>* keep_audio,
-                   std::vector<MuxAudioTrack>& out, std::string& error);
-
+// `read_audio` makes the audio instead, for a save that changes it (JoinClipAudio).
 TrimResult TrimClip(const std::wstring& src, const std::wstring& dst, double start_s, double end_s,
-                    const std::vector<bool>* keep_audio = nullptr);
+                    const std::vector<bool>* keep_audio = nullptr, const ClipAudioReader& read_audio = {});
 
 // What a moov says its tracks are, samples or not: a recording's opening moov (Mp4FragmentedWriter)
 // has none, so ReadClipInfo can't read it, but it carries every format the finished file needs.

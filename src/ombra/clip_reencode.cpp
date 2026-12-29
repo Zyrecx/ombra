@@ -1,6 +1,7 @@
 #include "ombra/clip_reencode.h"
 
 #include "ombra/av1.h"
+#include "ombra/clip_audio_join.h"
 #include "ombra/config.h"
 #include "ombra/encode_target.h"
 #include "ombra/frame_pass.h"
@@ -53,15 +54,16 @@ public:
         return true;
     }
 
-    // Draws `subresource` of `tex` (NV12, the decoder's surface) into the output, the `src_w` x
-    // `src_h` top-left part of it scaled to the output size.
-    bool Convert(ID3D11Texture2D* tex, UINT subresource, uint32_t src_w, uint32_t src_h, std::string& error) {
+    // Draws the `src` part of `subresource` of `tex` (NV12, the decoder's surface) into the output,
+    // scaled to its size.
+    bool Convert(ID3D11Texture2D* tex, UINT subresource, RECT src, std::string& error) {
         D3D11_TEXTURE2D_DESC desc{};
         tex->GetDesc(&desc);
         if (!vp_ || desc.Width != in_w_ || desc.Height != in_h_) {
             if (!Build(desc.Width, desc.Height, error)) return false;
         }
-        const RECT src{0, 0, static_cast<LONG>((std::min)(src_w, in_w_)), static_cast<LONG>((std::min)(src_h, in_h_))};
+        src.right  = (std::min)(src.right, static_cast<LONG>(in_w_));
+        src.bottom = (std::min)(src.bottom, static_cast<LONG>(in_h_));
         vctx_->VideoProcessorSetStreamSourceRect(vp_.get(), 0, TRUE, &src);
 
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
@@ -146,6 +148,7 @@ public:
     Spill& operator=(const Spill&) = delete;
 
     bool Ok() const { return h_ != INVALID_HANDLE_VALUE; }
+    uint64_t Size() const { return end_; }
     bool Append(const uint8_t* data, size_t size) {
         DWORD wrote = 0;
         if (!WriteFile(h_, data, static_cast<DWORD>(size), &wrote, nullptr) || wrote != size) return false;
@@ -284,18 +287,32 @@ struct MfSession {
 TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double start_s, double end_s,
                         const std::vector<bool>* keep_audio, const ReencodeOptions& options,
                         const ReencodeProgress& progress) {
+    return ReencodeClip(src, dst, std::vector<ClipRange>{{start_s, end_s}}, keep_audio, options, progress);
+}
+
+namespace {
+
+// One encode. With `max_bytes`, `scale` is how much of the planned rate to use, and `over` comes back as the
+// size it reached (or was heading for) as a share of the most allowed, above 1 when it was given up.
+TrimResult EncodeRanges(const std::wstring& src, const std::wstring& dst, std::vector<ClipRange> ranges,
+                        const std::vector<bool>* keep_audio, const ReencodeOptions& options,
+                        const ReencodeProgress& progress, double scale, double& over) {
     TrimResult r;
+    over = 0.0;
     ClipInfo info;
     if (!ReadClipInfo(src, info, &r.error)) return r;
     const uint32_t fps = static_cast<uint32_t>(std::lround(info.fps));
     if (fps == 0 || info.duration_s <= 0.0) { r.error = "the clip has no frame rate"; return r; }
     const double clip_end = info.video_offset_s + info.duration_s;
-    end_s = (std::min)(end_s, clip_end);
     const double eps = 0.5 / fps;
-    if (end_s <= start_s + eps) { r.error = "nothing to keep"; return r; }
+    ranges = CleanRanges(std::move(ranges), clip_end, eps);
+    if (ranges.empty()) { r.error = "nothing to keep"; return r; }
+    AudioLevels levels{options.gains, options.max_bytes > 0};
+    if (!CanJoinClipAudio(info, ranges.size(), keep_audio, levels, r.error)) return r;
     // A frame pass hands back 0 or 1 frames per frame, so its rate is at most the source's.
     FramePass* const pass    = options.pass;
     const uint32_t   out_fps = pass ? pass->OutFps() : fps;
+    if (pass && ranges.size() > 1) { r.error = "a frame pass takes one part of a clip"; return r; }
     if (out_fps == 0 || out_fps > fps) { r.error = "the frame rate asked for is above the clip's"; return r; }
 
     // The GPU that encodes decodes too, so frames never cross adapters.
@@ -310,20 +327,30 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
 
     // The encoder first: no point decoding for one that won't open.
     const bool hardware = adapter->backend != EncoderBackend::X264;
-    const VideoCodec wanted = hardware ? info.codec : VideoCodec::H264;
+    const VideoCodec wanted = hardware ? options.codec.value_or(info.codec) : VideoCodec::H264;
     // The image, not the coded size: a padded source's extra rows would become picture.
-    const EncodePlan plan = PlanEncode({info.picture_width, info.picture_height}, wanted, adapter->av1_align_w, adapter->av1_align_h,
+    const ClipCrop crop = FitCrop(options.crop, info.picture_width, info.picture_height);
+    const RECT source = crop.On() ? RECT{static_cast<LONG>(crop.x), static_cast<LONG>(crop.y), static_cast<LONG>(crop.x + crop.w), static_cast<LONG>(crop.y + crop.h)}
+                                  : RECT{0, 0, static_cast<LONG>(info.picture_width), static_cast<LONG>(info.picture_height)};
+    VideoSize picture{static_cast<uint32_t>(source.right - source.left), static_cast<uint32_t>(source.bottom - source.top)};
+    uint32_t source_kbps = KeptKbps(info, picture.width, picture.height);
+    if (options.max_bytes) {
+        bool audible = false;
+        for (size_t t = 0; t < info.audio_track_names.size(); ++t) audible |= AudioKept(keep_audio, t);
+        const SmallFilePlan fit = PlanSmallClip(info, picture.width, picture.height, RangesLength(ranges), options.max_bytes, wanted, audible, scale);
+        if (!fit.fits) { r.error = "too long for that file size"; return r; }
+        picture         = {fit.width, fit.height};
+        levels.mix_kbps = fit.audio_kbps;
+        // Said in the source's codec, as the rate below is.
+        source_kbps = (std::max)(1u, static_cast<uint32_t>(BitrateForOpenedCodec(fit.video_kbps, wanted, info.codec)));
+    }
+    const EncodePlan plan = PlanEncode(picture, wanted, adapter->av1_align_w, adapter->av1_align_h,
                                        options.av1_unaligned);
     EncoderOptions opts = options.encoder;
     opts.codec = plan.codec;
-    opts.rate_control = "vbr";  // the source's bitrate, so the trim is about the size a copy would be
-    // Per frame, not per second: a frame held for seconds would make the rest look cheap. No more than
-    // a bit per pixel that way, or a clip of little but one held keyframe asks for hundreds of Mbps.
-    const double kbits     = static_cast<double>(info.video_bytes) * 8.0 / 1000.0;
-    const double per_frame = kbits * fps / static_cast<double>(info.video_frames);
-    const double most      = static_cast<double>(info.picture_width) * info.picture_height * fps / 1000.0;
-    const uint32_t source_kbps =
-        static_cast<uint32_t>((std::max)({1000.0, kbits / info.duration_s, (std::min)(per_frame, most)}));
+    // The source's bitrate, so the trim is about the size a copy would be. A size to stay under needs the
+    // rate held all along: vbr went 6% over, so it had to start again.
+    opts.rate_control = options.max_bytes ? "cbr" : "vbr";
     const uint32_t out_w = plan.size.width, out_h = plan.size.height;
 
     D3D11_TEXTURE2D_DESC td{};
@@ -357,7 +384,7 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
 
     Nv12ToBgra convert;
     if (!convert.Open(device.get(), context.get(), slot.get(), out_w, out_h, r.error)) return r;
-    const uint32_t total = static_cast<uint32_t>((std::max)(1LL, std::llround((end_s - start_s) * fps)));
+    const uint32_t total = static_cast<uint32_t>((std::max)(1LL, std::llround(RangesLength(ranges) * fps)));
     if (pass && !pass->Open(device.get(), out_w, out_h, fps, total, r.error)) return r;
 
     MfSession mf;
@@ -395,18 +422,6 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
     ReadOutputType(reader.get(), kVideo, frame_w, frame_h, frame_stride);
     Nv12Upload upload;
 
-    // From the keyframe at or before the start; the frames ahead of it are decoded and dropped.
-    double seek_s = info.video_offset_s;
-    for (double k : info.keyframes_s) if (k <= start_s + eps) seek_s = k;
-    if (seek_s > info.video_offset_s + eps) {
-        PROPVARIANT pos;
-        PropVariantInit(&pos);
-        pos.vt = VT_I8;
-        pos.hVal.QuadPart = std::llround((seek_s - info.video_offset_s) * 1e7);
-        hr = reader->SetCurrentPosition(GUID_NULL, pos);
-        if (FAILED(hr)) { r.error = Hr("SetCurrentPosition", hr); return r; }
-    }
-
     Spill spill(dst + L".part.video");
     if (!spill.Ok()) {
         const DWORD err = GetLastError();
@@ -415,11 +430,17 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
         return r;
     }
     std::vector<MuxVideoSample> samples;
-    double first_s = -1.0, last_s = 0.0;
+    // The part being written, the time of its first frame (below 0: none yet) and its first tick.
+    double   start_s = 0.0, end_s = 0.0;
+    double   first_s = -1.0, last_s = 0.0;
+    uint64_t base_tick = 0;
+    bool     last_range = true;
     double pass_first_s = 0.0;  // with a pass: the time of the frame its first output answered
     double out_end = 0.0;       // where the last frame stops showing
     uint64_t last_tick = 0;
     uint32_t pass_frames = 0;   // frames the pass was given
+    // What the video may take: the rest is the audio and the file's tables.
+    const double video_most = options.max_bytes ? static_cast<double>(options.max_bytes) - RangesLength(ranges) * (levels.mix_kbps * 1.03 + 4.0) * 125.0 : 0.0;
     // Encodes what the slot holds as the sample at `tick`.
     const auto encode = [&](uint64_t tick) {
         const IVideoEncoder::AccessUnit au = encoder->EncodeSlot(0, out_w, out_h, tick);
@@ -432,6 +453,13 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
         const bool appended = spill.Append(au.data, au.size);
         encoder->UnlockLast();
         if (!appended) { r.error = "could not write the scratch file (disk full?)"; return false; }
+        if (video_most > 0.0 && static_cast<double>(spill.Size()) > video_most) {
+            // Each part's ticks are rounded on their own, so the last can lie past `total`.
+            const double through = (std::clamp)(static_cast<double>(tick + 1) / total, 0.1, 1.0);
+            over = static_cast<double>(spill.Size()) / video_most / through;
+            r.error = "over the file size";
+            return false;
+        }
         samples.push_back({au.is_keyframe, tick});
         last_tick = tick;
         return true;
@@ -456,14 +484,14 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
         if (!on_gpu && !buffer) { r.error = "the decoder returned an empty frame"; return false; }
         if (first_s < 0.0) {
             first_s = t;
-            if (!on_gpu) Log::Info("reencode: the decoder returns system memory; uploading %ux%u frames", frame.w, frame.h);
+            if (!on_gpu && samples.empty()) Log::Info("reencode: the decoder returns system memory; uploading %ux%u frames", frame.w, frame.h);
         }
         // Not all of a held last frame: up to the first tick at or after the end.
         if (last) out_end = until = (std::min)(until, first_s + std::ceil((end_s - eps - first_s) * fps) / fps);
-        uint64_t tick = static_cast<uint64_t>((std::max)(0LL, std::llround((t - first_s) * fps)));
+        uint64_t tick = base_tick + static_cast<uint64_t>((std::max)(0LL, std::llround((t - first_s) * fps)));
         if (!pass && !samples.empty() && tick <= last_tick) tick = last_tick + 1;
         const uint64_t next_tick =
-            (std::max)(tick + 1, static_cast<uint64_t>((std::max)(0LL, std::llround((until - first_s) * fps))));
+            (std::max)(tick + 1, base_tick + static_cast<uint64_t>((std::max)(0LL, std::llround((until - first_s) * fps))));
         const auto fill_slot = [&] {
             mt->Enter();
             bool converted = true;
@@ -472,13 +500,13 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
                 tex.copy_from(upload.Texture());
                 sub = 0;
             }
-            if (converted) converted = convert.Convert(tex.get(), sub, info.picture_width, info.picture_height, r.error);
+            if (converted) converted = convert.Convert(tex.get(), sub, source, r.error);
             mt->Leave();
             return converted;
         };
         const auto report = [&](uint64_t ticks_done) {
             uint32_t done = static_cast<uint32_t>(ticks_done);
-            if (last && ticks_done == next_tick) done = (std::max)(done, total);
+            if (last && last_range && ticks_done == next_tick) done = (std::max)(done, total);
             if (!progress || progress(done, (std::max)(total, done))) return true;
             r.error = "cancelled";
             return false;
@@ -500,28 +528,49 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
         }
         return true;
     };
-    // The newest frame decoded: how long it shows is known only from the next one.
-    Decoded shown;
-    for (;;) {
-        DWORD flags = 0;
-        LONGLONG ts = 0;
-        com_ptr<IMFSample> sample;
-        hr = reader->ReadSample(kVideo, 0, nullptr, &flags, &ts, sample.put());
-        if (FAILED(hr)) { r.error = Hr("ReadSample", hr); return r; }
-        const bool ended = (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0;
-        if (!ended && (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))
-            ReadOutputType(reader.get(), kVideo, frame_w, frame_h, frame_stride);
-        if (!ended && !sample) continue;
-        const double t    = ended ? clip_end : static_cast<double>(ts) / 1e7 + info.video_offset_s;
-        const bool   last = ended || t >= end_s - eps;
-        if (shown.sample && shown.t >= start_s - eps) {
-            if (!take(shown, shown.t, t, last)) return r;
-        } else if (shown.sample && t > start_s + eps) {
-            // Held from before the start (over a GPU hang): it opens the output, from the start.
-            if (!take(shown, shown.t + std::round((start_s - shown.t) * fps) / fps, t, last)) return r;
+    std::vector<JoinSpan> written;  // the parts as they came out, on frame boundaries
+    for (size_t part_index = 0; part_index < ranges.size(); ++part_index) {
+        start_s    = ranges[part_index].start_s;
+        end_s      = ranges[part_index].end_s;
+        last_range = part_index + 1 == ranges.size();
+        first_s    = -1.0;
+        // From the keyframe at or before the start; the frames ahead of it are decoded and dropped.
+        double seek_s = info.video_offset_s;
+        for (double k : info.keyframes_s) if (k <= start_s + eps) seek_s = k;
+        if (part_index > 0 || seek_s > info.video_offset_s + eps) {
+            PROPVARIANT pos;
+            PropVariantInit(&pos);
+            pos.vt = VT_I8;
+            pos.hVal.QuadPart = std::llround((seek_s - info.video_offset_s) * 1e7);
+            hr = reader->SetCurrentPosition(GUID_NULL, pos);
+            if (FAILED(hr)) { r.error = Hr("SetCurrentPosition", hr); return r; }
         }
-        if (last) break;
-        shown = {std::move(sample), t, frame_w, frame_h, frame_stride};
+        // The newest frame decoded: how long it shows is known only from the next one.
+        Decoded shown;
+        for (;;) {
+            DWORD flags = 0;
+            LONGLONG ts = 0;
+            com_ptr<IMFSample> sample;
+            hr = reader->ReadSample(kVideo, 0, nullptr, &flags, &ts, sample.put());
+            if (FAILED(hr)) { r.error = Hr("ReadSample", hr); return r; }
+            const bool ended = (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0;
+            if (!ended && (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))
+                ReadOutputType(reader.get(), kVideo, frame_w, frame_h, frame_stride);
+            if (!ended && !sample) continue;
+            const double t    = ended ? clip_end : static_cast<double>(ts) / 1e7 + info.video_offset_s;
+            const bool   last = ended || t >= end_s - eps;
+            if (shown.sample && shown.t >= start_s - eps) {
+                if (!take(shown, shown.t, t, last)) return r;
+            } else if (shown.sample && t > start_s + eps) {
+                // Held from before the start (over a GPU hang): it opens the output, from the start.
+                if (!take(shown, shown.t + std::round((start_s - shown.t) * fps) / fps, t, last)) return r;
+            }
+            if (last) break;
+            shown = {std::move(sample), t, frame_w, frame_h, frame_stride};
+        }
+        if (first_s < 0.0) continue;  // not one frame of it
+        written.push_back({first_s, out_end, static_cast<double>(base_tick) / fps});
+        if (!pass) base_tick = (std::max)(last_tick + 1, base_tick + static_cast<uint64_t>((std::max)(0LL, std::llround((out_end - first_s) * fps))));
     }
     for (bool out = pass != nullptr; out;) {
         if (!pass->Flush(slot.get(), out, r.error)) return r;
@@ -532,13 +581,15 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
     if (pass) first_s = pass_first_s;
     // A pass's frames last 1 / its rate each: the audio follows them.
     if (pass) out_end = (std::min)(out_end, first_s + static_cast<double>(samples.size()) / out_fps);
-    r.start_s = first_s;
-    r.end_s = out_end;
-    const uint64_t end_tick = static_cast<uint64_t>((std::max)(0LL, std::llround((out_end - first_s) * out_fps)));
+    if (pass) written = {{first_s, out_end, 0.0}};
+    r.start_s = written.front().start_s;
+    r.end_s   = written.back().end_s;
+    const uint64_t end_tick =
+        pass ? static_cast<uint64_t>((std::max)(0LL, std::llround((out_end - first_s) * out_fps))) : base_tick;
     const uint32_t last_ticks = static_cast<uint32_t>((std::max)(uint64_t{1}, end_tick > last_tick ? end_tick - last_tick : 1));
 
     std::vector<MuxAudioTrack> audio;
-    if (!ReadClipAudio(src, r.start_s, r.end_s, keep_audio, audio, r.error)) return r;
+    if (!JoinClipAudio(src, written, keep_audio, levels, audio, r.error)) return r;
 
     const std::vector<uint8_t>& header = encoder->SequenceParams();
     uint32_t coded_w = out_w, coded_h = out_h;
@@ -546,8 +597,9 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
     auto read = [&](size_t i, std::vector<uint8_t>& annexb) { return spill.Read(i, annexb); };
     const std::wstring part = dst + L".part";
     // A marker's `ms` counts from the source's first frame, not its presentation time.
-    const MuxMarkers markers = CutFileMarkers(info.markers_json, r.start_s - info.video_offset_s,
-                                              r.end_s - info.video_offset_s, out_fps);
+    std::vector<MarkerCut> cuts;
+    for (const JoinSpan& w : written) cuts.push_back({w.start_s - info.video_offset_s, w.end_s - info.video_offset_s, w.out_s});
+    const MuxMarkers markers = CutFileMarkers(info.markers_json, cuts, out_fps);
     const MuxFile target = options.output ? MuxFile::Open(options.output) : MuxFile(part);
     if (!MuxWriteMp4(target, header, coded_w, coded_h, out_fps, samples, read, audio, encoder->Codec(), last_ticks,
                      MuxPicture{out_w, out_h}, markers)) {
@@ -555,16 +607,68 @@ TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, double
         r.error = "writing the trimmed clip failed (see the log)";
         return r;
     }
+    if (options.max_bytes && !options.output) {
+        WIN32_FILE_ATTRIBUTE_DATA file{};
+        if (GetFileAttributesExW(part.c_str(), GetFileExInfoStandard, &file))
+            over = static_cast<double>((uint64_t{file.nFileSizeHigh} << 32) | file.nFileSizeLow) / static_cast<double>(options.max_bytes);
+        if (over > 1.0) {
+            DeleteFileW(part.c_str());
+            r.error = "over the file size";
+            return r;
+        }
+    }
     if (!options.output &&
         !MoveFileExW(part.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         DeleteFileW(part.c_str());
         r.error = "could not rename the trimmed clip into place";
         return r;
     }
-    Log::Info("reencode: %zu frames %.3f-%.3f s, %s %s %ux%u at %u kbps", samples.size(), r.start_s, r.end_s,
+    Log::Info("reencode: %zu frames %.3f-%.3f s in %zu part(s), %s %s %ux%u at %u kbps", samples.size(), r.start_s, r.end_s, written.size(),
               BackendName(used),
               VideoCodecName(encoder->Codec()), coded_w, coded_h, kbps);
     r.ok = true;
+    return r;
+}
+
+}  // namespace
+
+TrimResult ReencodeClip(const std::wstring& src, const std::wstring& dst, std::vector<ClipRange> ranges,
+                        const std::vector<bool>* keep_audio, const ReencodeOptions& options,
+                        const ReencodeProgress& progress) {
+    if (options.copy_video && ranges.size() == 1 && !options.crop.On() && !options.codec) {
+        const AudioLevels levels{options.gains, options.max_bytes > 0};
+        const auto audio = [&](double start_s, double end_s, std::vector<MuxAudioTrack>& out, std::string& error) {
+            return JoinClipAudio(src, {{start_s, end_s, 0.0}}, keep_audio, levels, out, error);
+        };
+        TrimResult r = TrimClip(src, dst, ranges[0].start_s, ranges[0].end_s, keep_audio, audio);
+        if (!r.ok || !options.max_bytes) {
+            if (r.ok && progress) progress(1, 1);
+            return r;
+        }
+        WIN32_FILE_ATTRIBUTE_DATA file{};
+        if (GetFileAttributesExW(dst.c_str(), GetFileExInfoStandard, &file) && !file.nFileSizeHigh && file.nFileSizeLow <= options.max_bytes) {
+            if (progress) progress(1, 1);
+            return r;  // small enough as it is
+        }
+        DeleteFileW(dst.c_str());
+    }
+    double over = 0.0, scale = 1.0;
+    if (!options.max_bytes) return EncodeRanges(src, dst, std::move(ranges), keep_audio, options, progress, scale, over);
+    // An encoder may land above the rate it was asked for: again, lower by as much. The last frame's
+    // report waits until the size is known, for it says the file is as good as done.
+    uint32_t all = 1;
+    const auto held = [&](uint32_t done, uint32_t total) {
+        all = (std::max)(total, 1u);
+        return !progress || progress(all > 1 ? (std::min)(done, all - 1) : 0, all);
+    };
+    TrimResult r;
+    for (int tries = 0; tries < 4; ++tries) {
+        r = EncodeRanges(src, dst, ranges, keep_audio, options, held, scale, over);
+        if (r.ok || over <= 1.0) break;
+        Log::Info("reencode: %.0f%% of the size allowed at %.0f%% of the rate; again, lower", over * 100.0, scale * 100.0);
+        scale *= (std::clamp)(0.96 / over, 0.3, 0.92);
+    }
+    if (r.ok && progress) progress(all, all);
     return r;
 }
 

@@ -203,21 +203,26 @@ std::vector<FileMarker> ReadFileMarkers(const std::string& json) {
 }
 
 MuxMarkers CutFileMarkers(const std::string& json, double start_s, double end_s, uint32_t fps) {
+    return CutFileMarkers(json, {{start_s, end_s, 0.0}}, fps);
+}
+
+MuxMarkers CutFileMarkers(const std::string& json, const std::vector<MarkerCut>& cuts, uint32_t fps) {
     MuxMarkers out;
-    if (end_s <= start_s) return out;
     JsonValue root;
     const JsonValue* list = nullptr;
     if (!ParseMarkersTag(json, root, list)) return out;
 
     const double slack_ms = 500.0 / (fps ? fps : 1);
-    const double start_ms = start_s * 1000.0, length_ms = (end_s - start_s) * 1000.0;
     JsonValue kept = JsonValue::MakeArray();
     for (const JsonValue& item : list->arr) {
         const JsonValue* ms = item.Find("ms");
         if (!ms || ms->type != JsonValue::Type::Number) continue;
-        const double at = ms->num - start_ms;
-        if (at < -slack_ms || at >= length_ms - slack_ms) continue;
-        const uint64_t new_ms = static_cast<uint64_t>((std::max)(0LL, std::llround(at)));
+        const auto cut = std::find_if(cuts.begin(), cuts.end(), [&](const MarkerCut& c) {
+            return c.end_s > c.start_s && ms->num >= c.start_s * 1000.0 - slack_ms && ms->num < c.end_s * 1000.0 - slack_ms;
+        });
+        if (cut == cuts.end()) continue;
+        const double   at     = (std::max)(0.0, ms->num - cut->start_s * 1000.0) + cut->out_s * 1000.0;
+        const uint64_t new_ms = static_cast<uint64_t>(std::llround(at));
 
         // The chapter as MarkersForFile names it.
         out.chapters.push_back({new_ms, MarkerChapterTitle(MarkerFromTagItem(item))});

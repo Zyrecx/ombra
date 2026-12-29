@@ -14,6 +14,7 @@
 #include "support/test_env.h"
 
 #include "ombra/audio_tracks.h"
+#include "ombra/clip_audio_join.h"
 #include "ombra/clip_file.h"
 #include "ombra/clip_ops.h"
 #include "ombra/clip_reencode.h"
@@ -29,6 +30,7 @@
 #include <cmath>
 #include <cwctype>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <numbers>
 #include <vector>
@@ -42,9 +44,9 @@ constexpr double   kToneAt = 2.5;  // video time the Desktop track's tone starts
 
 // 4 s of fixture video (60 fps, keyframes at 0/1/2/3 s) with "Desktop" (a 1 kHz tone from 2.5 s)
 // and "Mic" (silence, ending `mic_until` s into the video if set, as a track whose source went idle
-// does). Video starts 0.3 s plus 7 samples into the audio timeline, off the AAC grid.
+// does), or `sound`(track, seconds into the video) on both. Video starts 0.3 s plus 7 samples into the audio timeline, off the AAC grid.
 std::wstring MakeSource(const std::wstring& name, VideoCodec codec, double mic_until = 0.0,
-                        const MuxMarkers& markers = {}) {
+                        const MuxMarkers& markers = {}, const std::function<double(int, double)>& sound = {}) {
     const int64_t freq = QpcFrequency();
     const int64_t origin = freq * 1000;
     auto frame_qpc = [&](uint64_t f) { return origin + static_cast<int64_t>(f) * freq / kRate; };
@@ -60,9 +62,14 @@ std::wstring MakeSource(const std::wstring& name, VideoCodec codec, double mic_u
             const uint64_t k = f + i;
             const double   s = k < tone_from ? 0.0 : 0.6 * std::sin(2.0 * std::numbers::pi * 1000.0 * double(k) / kRate);
             packet[i * 2] = packet[i * 2 + 1] = static_cast<int16_t>(std::lround(s * 32767.0));
+            if (!sound) continue;
+            const double at = (double(k) - double(video_start)) / kRate;
+            packet[i * 2] = packet[i * 2 + 1] = static_cast<int16_t>(std::lround(sound(0, at) * 32767.0));
+            silence[i * 2] = silence[i * 2 + 1] = static_cast<int16_t>(std::lround(sound(1, at) * 32767.0));
         }
         hub.Append(0, packet.data(), packet.size(), frame_qpc(f));
         hub.Append(1, silence.data(), silence.size(), frame_qpc(f));
+        hub.EncodeThrough(frame_qpc(f + 480));  // staging holds 4 s: the start would be overwritten
     }
     hub.EncodeThrough(frame_qpc(end));
     std::vector<MuxAudioTrack> audio = hub.Collect(frame_qpc(video_start), frame_qpc(video_start + 4 * kRate));
@@ -106,6 +113,39 @@ void CheckTrimmed(const std::wstring& file, double expect_duration, double tone_
     const auto onset = FirstFrameAbove(pcm, 0.05);
     REQUIRE(onset.has_value());
     CHECK(std::abs(double(*onset) - tone_at * kRate) <= 2.0);
+}
+
+// Sweeps, a different one per track: every moment sounds unlike any other, so a match gives its place.
+double Sweep(int track, double s) {
+    const double from = track ? 5000.0 : 400.0, slope = track ? -500.0 : 600.0;
+    return 0.4 * std::sin(2.0 * std::numbers::pi * (from * s + slope * s * s));
+}
+
+// How many samples later than `in_at` the sound at `out_at` of `out` was in `in`, over 30 ms.
+int SoundOffset(const Pcm& out, double out_at, const Pcm& in, double in_at) {
+    const int64_t o = std::llround(out_at * kRate), i = std::llround(in_at * kRate), n = kRate * 30 / 1000;
+    int    best     = 9999;
+    double best_err = 1e300;
+    for (int lag = -600; lag <= 600; ++lag) {
+        if (i + lag < 0 || i + lag + n > int64_t(in.Frames()) || o + n > int64_t(out.Frames())) continue;
+        double err = 0;
+        for (int64_t k = 0; k < n; ++k) {
+            const double d = double(out.samples[size_t(o + k) * 2]) - in.samples[size_t(i + lag + k) * 2];
+            err += d * d;
+        }
+        if (err < best_err) best_err = err, best = lag;
+    }
+    return best;
+}
+
+// 12 parts of 0.17-0.23 s, none starting on a keyframe, an AAC frame or (but by chance) a video frame.
+std::vector<ClipRange> TwelveParts() {
+    std::vector<ClipRange> parts;
+    for (int i = 0; i < 12; ++i) {
+        const double start = 0.0437 + i * 0.3217;
+        parts.push_back({start, start + 0.17 + (i % 4) * 0.02});
+    }
+    return parts;
 }
 
 }  // namespace
@@ -411,6 +451,149 @@ TEST_CASE("gpu: a re-encode of a clip that ends on a held frame stops inside it"
     ClipInfo info;
     REQUIRE(ReadClipInfo(dst, info));
     CHECK(info.duration_s == doctest::Approx(1.0));
+}
+
+TEST_CASE("clip file: joined audio is in place at every join and doesn't click") {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const auto write = [](const std::vector<MuxAudioTrack>& audio, size_t frames, const wchar_t* name) {
+        const H264Fixture& fx = StandardFixture();
+        std::vector<MuxAu> aus;
+        for (size_t i = 0; i < frames; ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+        const std::wstring path = TestOutputPath(std::wstring(L"clip_file\\") + name);
+        REQUIRE(MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus, audio, VideoCodec::H264));
+        return path;
+    };
+    std::vector<JoinSpan> spans;
+    double out_s = 0;
+    for (const ClipRange& p : TwelveParts()) {
+        spans.push_back({p.start_s, p.end_s, out_s});
+        out_s += p.end_s - p.start_s;
+    }
+    std::vector<MuxAudioTrack> audio;
+    std::string error;
+    SUBCASE("both tracks, to the sample") {
+        const std::wstring src = MakeSource(L"join_sweep.mp4", VideoCodec::H264, 0.0, {}, Sweep);
+        REQUIRE_MESSAGE(JoinClipAudio(src, spans, nullptr, {}, audio, error), error);
+        REQUIRE(audio.size() == 2);
+        CHECK(audio[0].name == "Desktop");
+        CHECK(audio[1].name == "Mic");
+        const std::wstring dst = write(audio, size_t(out_s * 60), L"join_sweep_out.mp4");
+        for (int t = 0; t < 2; ++t) {
+            const Pcm in = DecodeAudio(src, t), out = DecodeAudio(dst, t);
+            CHECK(out.Seconds() == doctest::Approx(out_s).epsilon(0.02));
+            for (const JoinSpan& s : spans) {
+                CAPTURE(t);
+                CAPTURE(s.out_s);
+                CHECK(std::abs(SoundOffset(out, s.out_s + 0.01, in, s.start_s + 0.01)) <= 2);
+                // And up to its end: nothing of the removed part, nothing missing.
+                CHECK(std::abs(SoundOffset(out, s.out_s + (s.end_s - s.start_s) - 0.04, in, s.end_s - 0.04)) <= 2);
+            }
+        }
+    }
+    SUBCASE("a tone cut mid-wave") {
+        const auto tone = [](int, double s) { return 0.6 * std::sin(2.0 * std::numbers::pi * 1000.0 * s); };
+        const std::wstring src = MakeSource(L"join_tone.mp4", VideoCodec::H264, 0.0, {}, tone);
+        REQUIRE_MESSAGE(JoinClipAudio(src, spans, nullptr, {}, audio, error), error);
+        const Pcm out = DecodeAudio(write(audio, size_t(out_s * 60), L"join_tone_out.mp4"), 0);
+        int step = 0;
+        for (size_t k = kRate / 20; k + 1 < size_t(out_s * kRate) - kRate / 20; ++k)
+            step = (std::max)(step, std::abs(out.samples[(k + 1) * 2] - out.samples[k * 2]));
+        CHECK(step / 32767.0 < 0.1);  // the tone's own steepest step is 0.078
+    }
+    SUBCASE("a track that ends early is silent from there, one switched off is left out") {
+        const std::wstring src = MakeSource(L"join_short.mp4", VideoCodec::H264, 1.0, {}, Sweep);
+        REQUIRE_MESSAGE(JoinClipAudio(src, spans, nullptr, {}, audio, error), error);
+        REQUIRE(audio.size() == 2);
+        CHECK(audio[0].frames.size() == audio[1].frames.size());
+        const std::vector<bool> keep{false, true};
+        REQUIRE_MESSAGE(JoinClipAudio(src, spans, &keep, {}, audio, error), error);
+        REQUIRE(audio.size() == 1);
+        CHECK(audio[0].name == "Mic");
+    }
+    SUBCASE("another tool's mono track is refused by name, unless it is switched off") {
+        const std::wstring src = MakeSource(L"join_mono_src.mp4", VideoCodec::H264);
+        REQUIRE(ReadClipAudio(src, 0.0, 4.0, nullptr, audio, error));
+        audio[1].asc = {0x11, 0x88};
+        const std::wstring mono = write(audio, 240, L"join_mono.mp4");
+        ClipInfo info;
+        REQUIRE(ReadClipInfo(mono, info));
+        CHECK(info.audio_joinable == std::vector<bool>{true, false});
+        CHECK_FALSE(CanJoinClipAudio(info, 2, nullptr, {}, error));
+        CHECK(error == "audio track \"Mic\" isn't 48 kHz stereo AAC");
+        const std::vector<bool> keep{true, false};
+        CHECK(CanJoinClipAudio(info, 2, &keep, {}, error));
+    }
+}
+
+TEST_CASE("clip file: several cuts' markers move to their part and a removed part's go with it") {
+    // Kept: 0.4-1.0 at 0 and 2.19-3.2 at 0.6. 2000 and 2183 are removed (2183 by over half a frame).
+    const MuxMarkers cut = CutFileMarkers(kSourceMarkers, {{0.4, 1.0, 0.0}, {2.2, 3.2, 0.6}}, 60);
+    REQUIRE(cut.chapters.size() == 3);
+    CHECK(cut.chapters[0].ms == 100);
+    CHECK(cut.chapters[1].ms == 600);
+    CHECK(cut.chapters[2].ms == 1400);
+}
+
+TEST_CASE("gpu: parts re-encode into one file, picture and sound together at every join" * doctest::test_suite("gpu")) {
+    SeedAmfCapsInProcess();
+    const std::wstring src = MakeSource(L"re_parts.mp4", VideoCodec::H264, 0.0, CutFileMarkers(kSourceMarkers, 0.0, 4.0, 60), Sweep);
+    const VideoBgra in = DecodeVideoBgra(src);
+    const Pcm       in_sound = DecodeAudio(src, 0);
+    for (const char* gpu : {"nvidia", "amd"}) {
+        const std::string gpu_name = gpu;
+        if (gpu_name == "amd" && !AmfUsable()) continue;
+        CAPTURE(gpu_name);
+        const std::wstring dst = TestOutputPath(L"clip_file\\re_parts_out.mp4");
+        ReencodeOptions opts;
+        opts.adapter = gpu;
+        uint32_t last_done = 0, last_total = 0;
+        const TrimResult r = ReencodeClip(src, dst, TwelveParts(), nullptr, opts, [&](uint32_t done, uint32_t total) {
+            CHECK(done >= last_done);
+            last_done  = done;
+            last_total = total;
+            return true;
+        });
+        REQUIRE_MESSAGE(r.ok, r.error);
+        CHECK(last_done == last_total);
+        const VideoBgra out = DecodeVideoBgra(dst);
+        const Pcm       sound = DecodeAudio(dst, 0);
+        size_t          at = 0;
+        for (const ClipRange& p : TwelveParts()) {
+            // The frames showing from the first one at or after each end (half a frame of slack).
+            const size_t first = size_t(std::ceil(p.start_s * 60 - 0.5)), end = size_t(std::ceil(p.end_s * 60 - 0.5));
+            CAPTURE(p.start_s);
+            REQUIRE(at + (end - first) <= out.FrameCount());
+            for (const auto& [o, i] : {std::pair{at, first}, std::pair{at + end - first - 1, end - 1}}) {
+                CHECK(FrameDistance(out, o, in, i) < FrameDistance(out, o, in, i + 1));
+                if (i) CHECK(FrameDistance(out, o, in, i) < FrameDistance(out, o, in, i - 1));
+            }
+            CHECK(std::abs(SoundOffset(sound, at / 60.0 + 0.01, in_sound, first / 60.0 + 0.01)) <= 2);
+            at += end - first;
+        }
+        CHECK(out.FrameCount() == at);
+        CHECK(DecodeErrors(dst).empty());
+        ClipInfo info;
+        REQUIRE(ReadClipInfo(dst, info));
+        CHECK(info.duration_s == doctest::Approx(at / 60.0));
+    }
+}
+
+TEST_CASE("gpu: parts that begin and end inside a held frame keep their length" * doctest::test_suite("gpu")) {
+    const std::wstring src = MakeGapSource(L"re_parts_gap.mp4");  // frame 59 held from 0.98 to 2.0 s
+    const std::wstring dst = TestOutputPath(L"clip_file\\re_parts_gap_out.mp4");
+    ReencodeOptions opts;
+    opts.adapter = "nvidia";
+    TrimResult r = ReencodeClip(src, dst, {{0.5, 1.2}, {1.5, 1.8}, {1.9, 2.5}}, nullptr, opts);
+    REQUIRE_MESSAGE(r.ok, r.error);
+    ClipInfo info;
+    REQUIRE(ReadClipInfo(dst, info));
+    CHECK(info.duration_s == doctest::Approx(1.6));
+    CHECK(ProbeVideoFrames(dst).count == 30 + 1 + 1 + 30);
+
+    DeleteFileW(dst.c_str());
+    r = ReencodeClip(src, dst, {{0.1, 0.4}, {0.6, 0.9}}, nullptr, opts, [](uint32_t done, uint32_t) { return done < 25; });
+    CHECK(r.error == "cancelled");
+    CHECK(GetFileAttributesW(dst.c_str()) == INVALID_FILE_ATTRIBUTES);
 }
 
 // Hands every frame straight back, and keeps the times it was given.
