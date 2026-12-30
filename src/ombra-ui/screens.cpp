@@ -5,6 +5,7 @@
 #include "ombra-ui/ui/disk_location.h"
 #include "ombra-ui/ui/notes_sheet.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra-ui/toast_window.h"
 #include "ombra/save_toast.h"
 #include "ombra/displays_down.h"
@@ -3639,11 +3640,10 @@ void SettingsScreen::BuildOutputPage() {
     if (const FieldSpec* spec = FindSpecIn(specs_, "output.filename")) {
         static constexpr char kDefault[] = "{game} {date} {time}{monitor_suffix}";  // config.h, save.cpp
 
-        SYSTEMTIME st;
-        GetLocalTime(&st);
+        const LocalTime now = LocalNow();
         wchar_t date[16], time[16];
-        swprintf_s(date, L"%04d-%02d-%02d", st.wYear, st.wMonth, st.wDay);  // as FormatFilename (reconfig.cpp)
-        swprintf_s(time, L"%02d-%02d-%02d", st.wHour, st.wMinute, st.wSecond);
+        swprintf(date, std::size(date), L"%04d-%02d-%02d", now.year, now.month, now.day);  // as FormatFilename (reconfig.cpp)
+        swprintf(time, std::size(time), L"%02d-%02d-%02d", now.hour, now.minute, now.second);
 
         auto field = std::make_shared<TemplateFieldControl>();
         field->id = spec->key;

@@ -1,7 +1,9 @@
 #include "ombra-ui/ui/widget.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra/i18n.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
@@ -151,28 +153,21 @@ std::wstring FormatMemory(double bytes) {
 
 // "Today 23:29", "Yesterday 21:17", "Oct 12 21:17", "Oct 12 2025" for another year; a translation
 // orders the parts ("12 Oct 21:17").
-std::wstring FormatWhen(const FILETIME& written, bool bare_today) {
-    FILETIME local_ft;
-    SYSTEMTIME t, now;
-    FileTimeToLocalFileTime(&written, &local_ft);
-    FileTimeToSystemTime(&local_ft, &t);
-    GetLocalTime(&now);
-    auto day_number = [](const SYSTEMTIME& st) {
-        FILETIME ft;
-        SYSTEMTIME d = st;
-        d.wHour = d.wMinute = d.wSecond = d.wMilliseconds = 0;
-        SystemTimeToFileTime(&d, &ft);
-        return ((uint64_t{ft.dwHighDateTime} << 32) | ft.dwLowDateTime) / (10'000'000ull * 86400);
+std::wstring FormatWhen(int64_t unix_seconds, bool bare_today) {
+    const LocalTime t = LocalAt(unix_seconds), now = LocalNow();
+    const auto day_number = [](const LocalTime& d) {
+        using namespace std::chrono;
+        return sys_days(year(d.year) / month(static_cast<unsigned>(d.month)) / day(static_cast<unsigned>(d.day))).time_since_epoch().count();
     };
     static const wchar_t* kMonths[] = {N_(L"Jan"), N_(L"Feb"), N_(L"Mar"), N_(L"Apr"), N_(L"May"), N_(L"Jun"),
                                        N_(L"Jul"), N_(L"Aug"), N_(L"Sep"), N_(L"Oct"), N_(L"Nov"), N_(L"Dec")};
-    const uint64_t days_ago = day_number(now) - day_number(t);
+    const auto days_ago = day_number(now) - day_number(t);
     wchar_t hm[16];
-    swprintf_s(hm, L"%02u:%02u", t.wHour, t.wMinute);
+    std::swprintf(hm, std::size(hm), L"%02d:%02d", t.hour, t.minute);
     if (days_ago == 0) return bare_today ? std::wstring(hm) : ombra::TrF(L"Today {0}", {hm});
     if (days_ago == 1) return ombra::TrF(L"Yesterday {0}", {hm});
-    const std::wstring month = ombra::Tr(kMonths[(t.wMonth + 11) % 12]), day = std::to_wstring(t.wDay);
-    const std::wstring tail = t.wYear == now.wYear ? std::wstring(hm) : std::to_wstring(t.wYear);
+    const std::wstring month = ombra::Tr(kMonths[(t.month + 11) % 12]), day = std::to_wstring(t.day);
+    const std::wstring tail = t.year == now.year ? std::wstring(hm) : std::to_wstring(t.year);
     // {0} short month, {1} day of the month, {2} time ("21:17") or year.
     return ombra::Fmt(ombra::TrC(L"date: month, day, time or year", L"{0} {1} {2}"), {month, day, tail});
 }
@@ -183,12 +178,6 @@ std::wstring FormatElapsed(double seconds) {
     if (t >= 3600) swprintf(buf, std::size(buf), L"%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
     else swprintf(buf, std::size(buf), L"%lld:%02lld", t / 60, t % 60);
     return buf;
-}
-
-std::wstring FormatWhen(int64_t unix_seconds, bool bare_today) {
-    const ULONGLONG ticks = static_cast<ULONGLONG>(unix_seconds) * 10000000ull + 116444736000000000ull;
-    FILETIME ft{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
-    return FormatWhen(ft, bare_today);
 }
 
 }  // namespace ombra_ui

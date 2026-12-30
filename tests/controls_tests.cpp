@@ -1,10 +1,15 @@
 // Controls (ui/controls.h): behaviour that doesn't need a device.
 #include <doctest/doctest.h>
 
+#include "ombra-ui/ui/characters.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/controls.h"
+#include "ombra-ui/ui/system.h"
 
 #include <windows.h>
+
+#include <cstdlib>
+#include <ctime>
 
 using namespace ombra_ui;
 
@@ -227,4 +232,31 @@ TEST_CASE("colour and position pickers: hit tests follow density and DPI") {
             }
         }
     }
+}
+
+TEST_CASE("text helpers: UTF-8 lengths and endings") {
+    CHECK(Utf8Bytes(L"a") == 1);
+    CHECK(Utf8Bytes(L"\u00e9") == 2);
+    CHECK(Utf8Bytes(L"\u20ac") == 3);
+    CHECK(Utf8Bytes(L"\U0001F600") == 4);
+    CHECK(EndsWithNoCase(L"Clip.MP4", L".mp4"));
+    CHECK(EndsWithNoCase(L"Clip", L""));
+    CHECK_FALSE(EndsWithNoCase(L"mp4", L".mp4"));
+    CHECK_FALSE(EndsWithNoCase(L"Clip.mp3", L".mp4"));
+}
+
+TEST_CASE("dates: today, yesterday and another year in local time") {
+    const int64_t   now = std::time(nullptr);
+    const LocalTime t   = LocalAt(now), clock = LocalNow();
+    CHECK(std::abs((t.hour * 60 + t.minute) - (clock.hour * 60 + clock.minute)) % (24 * 60 - 1) <= 1);
+    const std::wstring bare = FormatWhen(now, true), today = FormatWhen(now), yesterday = FormatWhen(now - 86400);
+    if (LocalNow().day == t.day) {  // not run across midnight
+        CHECK(bare.size() == 5);
+        CHECK(today == L"Today " + bare);
+        CHECK(yesterday.rfind(L"Yesterday ", 0) == 0);
+    }
+    const LocalTime old = LocalAt(1'000'000'000);  // 2001-09-09 01:46:40 UTC
+    CHECK(old.year == 2001);
+    CHECK(old.second == 40);
+    CHECK(FormatWhen(1'000'000'000) == (old.day == 9 ? L"Sep 9 2001" : L"Sep 8 2001"));
 }

@@ -1,0 +1,26 @@
+#pragma once
+
+// What the controls ask the operating system. One .cpp per platform: system_win.cpp here.
+
+#include <cstdint>
+
+namespace ombra_ui {
+
+// The modifiers held down right now (kMod*), from the keyboard. Handlers ask HeldMods (controls.h).
+unsigned SystemHeldMods();
+
+// How long the pointer rests on a menu row before its submenu opens; `fallback` if there is no such setting.
+int SystemMenuDelayMs(int fallback);
+
+// A letter or a digit in any script.
+bool IsLetterOrDigit(wchar_t c);
+
+struct LocalTime {
+    int year = 0, month = 1, day = 1;  // from 1
+    int hour = 0, minute = 0, second = 0;
+};
+LocalTime LocalNow();
+// At today's offset from UTC, also for a date on the other side of a clock change.
+LocalTime LocalAt(int64_t unix_seconds);
+
+}  // namespace ombra_ui

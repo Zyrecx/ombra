@@ -370,7 +370,7 @@ private:
     // delay: it is what lets the pointer cut a corner past other
     // rows on its way into the submenu.
     double child_due_ms_ = 0.0;
-    int show_delay_ms_ = 400; // SPI_GETMENUSHOWDELAY, read on Place
+    int show_delay_ms_ = 400; // the system's, read on Place
     Rect view_{};
     const Theme* theme_ = nullptr;
     float s_ = 1.0f;

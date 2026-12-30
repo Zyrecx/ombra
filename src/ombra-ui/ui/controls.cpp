@@ -2,17 +2,20 @@
 
 #include "ombra/brand.h"
 
+#include "ombra-ui/ui/characters.h"
 #include "ombra-ui/ui/color.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/layout.h"
 #include "ombra-ui/ui/motion.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra/hotkey_spec.h"
 #include "ombra/i18n.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
 #include <utility>
 
 namespace ombra_ui {
@@ -718,10 +721,8 @@ void MenuPopup::Place(const Rect& anchor, const Rect& view, const Theme& t, floa
     const Sizes& z = t.size;
     const float natural = MeasureRows(t, s);
     view_ = view;
-    if (std::any_of(rows_.begin(), rows_.end(), [](const MenuItem& r) { return !r.children.empty(); })) {
-        UINT delay = 400;
-        if (SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0)) show_delay_ms_ = static_cast<int>((std::min)(delay, 2000u));
-    }
+    if (std::any_of(rows_.begin(), rows_.end(), [](const MenuItem& r) { return !r.children.empty(); }))
+        show_delay_ms_ = (std::min)(SystemMenuDelayMs(show_delay_ms_), 2000);
     const float margin = z.space_md() * s, gap = z.space_xs() * s;
     const float y = tops_.back();
     float w = (std::max)(anchor.right - anchor.left, natural);
@@ -1078,7 +1079,7 @@ int SliderControl::Places() const {
 
 std::wstring SliderControl::Format(double v) const {
     wchar_t b[32];
-    swprintf_s(b, L"%.*f", Places(), v);
+    std::swprintf(b, std::size(b), L"%.*f", Places(), v);
     return b;
 }
 
@@ -1475,7 +1476,7 @@ bool TextFieldControl::OnKeyDown(unsigned vk) {
     if (!focused) return false;
     size_t c = Caret();
     // A surrogate pair (an emoji) is one character: never step into it or delete half.
-    const auto   pair   = [this](size_t i) { return i + 1 < text.size() && IS_SURROGATE_PAIR(text[i], text[i + 1]); };
+    const auto   pair   = [this](size_t i) { return i + 1 < text.size() && IsHalfPair(text[i], text[i + 1]); };
     const size_t before = c >= 2 && pair(c - 2) ? 2 : c > 0 ? 1 : 0;
     const size_t after  = pair(c) ? 2 : c < text.size() ? 1 : 0;
     switch (vk) {
@@ -1505,23 +1506,15 @@ bool TextFieldControl::OnKeyDown(unsigned vk) {
 }
 
 namespace {
-// Its length in UTF-8, half a surrogate pair counted as half of the pair's four.
-size_t Utf8Bytes(const std::wstring& s) {
-    size_t n = 0;
-    for (const wchar_t c : s) n += c < 0x80 ? 1 : c < 0x800 || IS_HIGH_SURROGATE(c) || IS_LOW_SURROGATE(c) ? 2 : 3;
-    return n;
-}
-
 // What a field takes of a pasted line: the characters it accepts, cut where it is full, never
 // through a surrogate pair. `has` is what the field already holds.
 std::wstring PastePart(const std::wstring& line, const std::function<bool(wchar_t)>& accept, const std::wstring& has,
                        size_t max_length, size_t max_bytes) {
-    const auto high = [](wchar_t c) { return c >= 0xD800 && c < 0xDC00; };
     size_t bytes = Utf8Bytes(has);
     std::wstring out;
     for (size_t i = 0; i < line.size(); ++i) {
-        const size_t n = high(line[i]) && i + 1 < line.size() ? 2 : 1;
-        bool ok = n == 2 || !high(line[i]);  // a lone half: the clipboard's text was cut there
+        const size_t n = IsHighHalf(line[i]) && i + 1 < line.size() ? 2 : 1;
+        bool ok = n == 2 || !IsHighHalf(line[i]);  // a lone half: the clipboard's text was cut there
         size_t add = 0;
         for (size_t k = i; k < i + n; ++k) {
             ok = ok && line[k] >= 0x20 && line[k] != 0x7f && (!accept || accept(line[k]));
@@ -1542,9 +1535,9 @@ std::wstring PastePart(const std::wstring& line, const std::function<bool(wchar_
 // The character a WM_CHAR completes: an emoji comes in two halves, and nothing is typed until both are
 // here. `half` keeps the first.
 static std::wstring TypedCharacter(wchar_t ch, wchar_t& half) {
-    const wchar_t first = std::exchange(half, IS_HIGH_SURROGATE(ch) ? ch : L'\0');
-    if (IS_HIGH_SURROGATE(ch) || (IS_LOW_SURROGATE(ch) && !first)) return {};
-    return IS_LOW_SURROGATE(ch) ? std::wstring{first, ch} : std::wstring(1, ch);
+    const wchar_t first = std::exchange(half, IsHighHalf(ch) ? ch : L'\0');
+    if (IsHighHalf(ch) || (IsLowHalf(ch) && !first)) return {};
+    return IsLowHalf(ch) ? std::wstring{first, ch} : std::wstring(1, ch);
 }
 
 bool TextFieldControl::Paste(const std::wstring& line) {
@@ -1606,8 +1599,8 @@ void TemplateFieldControl::InsertToken(int token) {
     std::wstring key = tokens[token].key;
     size_t       end = key.size();  // where the caret goes: before a space put after it
     if (spaced) {
-        bool before = caret_ > 0 && IsCharAlphaNumericW(text[caret_ - 1]);
-        bool after  = caret_ < text.size() && IsCharAlphaNumericW(text[caret_]);
+        bool before = caret_ > 0 && IsLetterOrDigit(text[caret_ - 1]);
+        bool after  = caret_ < text.size() && IsLetterOrDigit(text[caret_]);
         for (const Chip& ch : Chips()) {
             before |= ch.pos + ch.len == caret_;
             after |= ch.pos == caret_;
@@ -1632,9 +1625,7 @@ std::wstring TemplateFieldControl::Preview() const {
     }
     out += src.substr(at);
     // A typed suffix isn't doubled (save.cpp's WithContainerExtension).
-    if (!suffix.empty() && out.size() >= suffix.size() &&
-        _wcsicmp(out.c_str() + out.size() - suffix.size(), suffix.c_str()) == 0)
-        out.resize(out.size() - suffix.size());
+    if (EndsWithNoCase(out, suffix)) out.resize(out.size() - suffix.size());
     return out + suffix;
 }
 
@@ -1691,7 +1682,7 @@ void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
     size_t at = 0;
     auto run = [&](size_t from, size_t to) {
         for (size_t i = from; i <= to; ++i) {
-            if (i > from && i < to && IS_SURROGATE_PAIR(text[i - 1], text[i])) continue;  // no place inside an emoji
+            if (i > from && i < to && IsHalfPair(text[i - 1], text[i])) continue;  // no place inside an emoji
             caret_x_[i] = x + (i == from ? 0.0f : p.TextW(text.substr(from, i - from), TypeRole::Body));
         }
         if (to > from) {
@@ -1832,7 +1823,7 @@ bool TemplateFieldControl::OnKeyDown(unsigned vk) {
     selected_chip = -1;
     caret_ = (std::min)(caret_, text.size());
     // A surrogate pair (an emoji) is one character, as in TextFieldControl.
-    const auto   pair   = [this](size_t i) { return i + 1 < text.size() && IS_SURROGATE_PAIR(text[i], text[i + 1]); };
+    const auto   pair   = [this](size_t i) { return i + 1 < text.size() && IsHalfPair(text[i], text[i + 1]); };
     const size_t before = caret_ >= 2 && pair(caret_ - 2) ? 2 : 1, after = pair(caret_) ? 2 : 1;
     switch (vk) {
         case kKeyLeft:
@@ -1957,13 +1948,7 @@ std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end(
 }  // namespace
 
 unsigned HeldMods() {
-    if (g_held_mods_source) return g_held_mods_source();
-    unsigned mods = 0;
-    if (GetKeyState(VK_CONTROL) & 0x8000) mods |= kModCtrl;
-    if (GetKeyState(VK_MENU) & 0x8000)    mods |= kModAlt;
-    if (GetKeyState(VK_SHIFT) & 0x8000)   mods |= kModShift;
-    if ((GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000)) mods |= kModWin;
-    return mods;
+    return g_held_mods_source ? g_held_mods_source() : SystemHeldMods();
 }
 
 void SetHeldModsSourceForTest(unsigned (*source)()) { g_held_mods_source = source; }

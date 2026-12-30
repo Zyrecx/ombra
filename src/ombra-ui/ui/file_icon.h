@@ -8,8 +8,6 @@
 
 #include "ombra-ui/ui/canvas.h"
 
-#include <windows.h>
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -20,7 +18,7 @@ namespace ombra_ui {
 struct FileIcon {
     FileIcon() = default;
     // `bgra`: premultiplied, w*4 stride. Too short for its size: no icon.
-    FileIcon(std::wstring path, UINT w, UINT h, std::vector<uint8_t> bgra);
+    FileIcon(std::wstring path, unsigned w, unsigned h, std::vector<uint8_t> bgra);
 
     std::wstring           path;
     std::shared_ptr<Image> image;           // null = no icon (failure or none in the file)
@@ -32,6 +30,6 @@ struct FileIcon {
 float PictureLuminance(const std::vector<uint8_t>& bgra);
 
 // Needs COM initialised on the calling thread (WIC). `px` is the wanted edge in device pixels.
-FileIcon LoadFileIcon(const std::wstring& path, UINT px);
+FileIcon LoadFileIcon(const std::wstring& path, unsigned px);
 
 }  // namespace ombra_ui

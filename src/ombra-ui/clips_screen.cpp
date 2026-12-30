@@ -46,6 +46,10 @@ std::wstring FormatClipBytes(uint64_t bytes) {
 
 namespace {
 
+int64_t UnixSeconds(const FILETIME& t) {
+    return (static_cast<int64_t>(uint64_t{t.dwHighDateTime} << 32 | t.dwLowDateTime) - 116'444'736'000'000'000) / 10'000'000;
+}
+
 // "0:07.40": to the hundredth, so a frame step visibly moves it.
 std::wstring FormatPrecise(double seconds) {
     const double t = (std::max)(0.0, seconds);
@@ -2462,7 +2466,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
                 const float lb = LineHeight(TypeRole::Label) * s;
                 p.Text(TitleOf(clip), TypeRole::Label, Rect{tx, my, r.right - tpad, my + lb}, c.text, {TextAlign::Leading, false, true});
                 const std::wstring edited = clip.edited ? std::wstring(Tr(L"Unsaved edits")) + L"  ·  " : std::wstring();
-                p.Text(edited + CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
+                p.Text(edited + CaptionOf(clip, FormatWhen(UnixSeconds(clip.written)) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
                        Rect{tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s}, c.text3,
                        {TextAlign::Leading, false, true});
             }
@@ -2484,7 +2488,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     p.Text(TitleOf(clip), TypeRole::Label, title_r, c.text, {TextAlign::Leading, false, true});
     std::wstring length = FormatClipLength(clip.duration_s);
     if (Cut()) length = TrF(L"{0}, {1} after cuts", {length, FormatClipLength(ombra::RangesLength(Kept()))});
-    p.Text(CaptionOf(clip, FormatWhen(clip.written) + L"  ·  " + length + L"  ·  " + FormatClipBytes(clip.bytes) + L"  ·  " +
+    p.Text(CaptionOf(clip, FormatWhen(UnixSeconds(clip.written)) + L"  ·  " + length + L"  ·  " + FormatClipBytes(clip.bytes) + L"  ·  " +
                                std::filesystem::path(clip.path).filename().wstring()),
            TypeRole::Caption, Rect{title_r.left, title_r.bottom, title_r.right, title_r.bottom + LineHeight(TypeRole::Caption) * s},
            c.text3, {TextAlign::Leading, false, true});

@@ -1,0 +1,46 @@
+#include "ombra-ui/ui/system.h"
+
+#include "ombra-ui/ui/keys.h"
+
+#include <windows.h>
+
+namespace ombra_ui {
+
+static LocalTime FromSystemTime(const SYSTEMTIME& t) {
+    return {t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond};
+}
+
+unsigned SystemHeldMods() {
+    const auto down = [](int vk) { return (GetKeyState(vk) & 0x8000) != 0; };
+    unsigned mods = 0;
+    if (down(VK_CONTROL)) mods |= kModCtrl;
+    if (down(VK_MENU)) mods |= kModAlt;
+    if (down(VK_SHIFT)) mods |= kModShift;
+    if (down(VK_LWIN) || down(VK_RWIN)) mods |= kModWin;
+    return mods;
+}
+
+int SystemMenuDelayMs(int fallback) {
+    UINT delay = 0;
+    return SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0) ? static_cast<int>(delay < 60000 ? delay : 60000) : fallback;
+}
+
+bool IsLetterOrDigit(wchar_t c) { return IsCharAlphaNumericW(c) != 0; }
+
+LocalTime LocalNow() {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    return FromSystemTime(t);
+}
+
+LocalTime LocalAt(int64_t unix_seconds) {
+    const uint64_t ticks = static_cast<uint64_t>(unix_seconds) * 10'000'000ull + 116'444'736'000'000'000ull;
+    const FILETIME utc{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
+    FILETIME   local{};
+    SYSTEMTIME t{};
+    FileTimeToLocalFileTime(&utc, &local);
+    FileTimeToSystemTime(&local, &t);
+    return FromSystemTime(t);
+}
+
+}  // namespace ombra_ui
