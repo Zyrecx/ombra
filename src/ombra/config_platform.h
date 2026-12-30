@@ -9,9 +9,6 @@ namespace ombra::config_detail {
 // on Linux. One that isn't set stays as typed.
 std::wstring ExpandVariables(const std::wstring& path);
 
-// The same folder by name: Windows ignores case, Linux doesn't.
-bool SameFolderName(const std::wstring& a, const std::wstring& b);
-
 enum class ConfigRead { kRead, kMissing, kUnreadable };
 
 // The file's bytes. kUnreadable is not kMissing: nothing may be written over it then.

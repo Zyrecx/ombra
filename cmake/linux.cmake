@@ -14,7 +14,8 @@ find_package(Threads REQUIRED)
 
 add_library(ombra_common INTERFACE)
 target_compile_definitions(ombra_common INTERFACE _GNU_SOURCE _FILE_OFFSET_BITS=64)
-target_compile_options(ombra_common INTERFACE -Wall -Wextra)
+# A field left out of an initializer takes its default, on purpose.
+target_compile_options(ombra_common INTERFACE -Wall -Wextra -Wno-missing-field-initializers)
 target_include_directories(ombra_common INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
@@ -35,19 +36,34 @@ add_custom_target(ombra_build_info
 
 add_library(ombra_core STATIC
     src/ombra/addon_path.cpp
+    src/ombra/av1.cpp
+    src/ombra/clip_edits.cpp
+    src/ombra/clip_file.cpp
+    src/ombra/clip_ranges.cpp
+    src/ombra/clip_save_plan.cpp
     src/ombra/config.cpp
     src/ombra/config_linux.cpp
+    src/ombra/crash_linux.cpp
+    src/ombra/files_linux.cpp
     src/ombra/games.cpp
+    src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
     src/ombra/hud_layout.cpp
     src/ombra/i18n.cpp
     src/ombra/i18n_linux.cpp
     src/ombra/json.cpp
+    src/ombra/last_resort.cpp
     src/ombra/log.cpp
     src/ombra/log_linux.cpp
+    src/ombra/marker.cpp
+    src/ombra/mux.cpp
+    src/ombra/notice_log.cpp
+    src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
     src/ombra/paths.cpp
     src/ombra/paths_linux.cpp
+    src/ombra/sent_records.cpp
+    src/ombra/setup_plan.cpp
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
@@ -90,20 +106,28 @@ file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts" "${CMAKE_CURREN
 
 add_executable(ombra-tests
     tests/main_linux.cpp
+    tests/support/h264_fixture.cpp
     tests/support/test_env_linux.cpp
     tests/canvas_gsk_tests.cpp
+    tests/clip_ranges_tests.cpp
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
+    tests/files_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hud_layout_tests.cpp
     tests/i18n_linux_tests.cpp
     tests/i18n_tests.cpp
     tests/json_tests.cpp
     tests/log_tests.cpp
+    tests/marker_tests.cpp
+    tests/notice_log_tests.cpp
     tests/overlay_window_gtk_tests.cpp
     tests/panel_layout_tests.cpp
     tests/paths_linux_tests.cpp
+    tests/setup_tests.cpp
     tests/ui_linux_tests.cpp
     tests/window_target_tests.cpp)
 target_include_directories(ombra-tests PRIVATE tests)
+target_compile_definitions(ombra-tests PRIVATE
+    OMBRA_TEST_FIXTURE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(ombra-tests PRIVATE ombra_ui_core)

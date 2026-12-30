@@ -7,10 +7,10 @@
 #include "ombra/clip_edits.h"
 #include "ombra/clip_ranges.h"
 #include "ombra/clip_save_plan.h"
+#include "ombra/files.h"
 #include "ombra/paths.h"
 
-#include <windows.h>
-
+#include <filesystem>
 #include <fstream>
 
 namespace ombra::test {
@@ -94,7 +94,7 @@ TEST_CASE("clip edit: splitting changes nothing kept; removing a part does; the 
 
 TEST_CASE("clip edit: cuts are kept on disk; an edit from before cuts loads whole; bad cuts drop alone") {
     const std::wstring clip = TestOutputPath(L"edits_clip.bin");
-    std::ofstream(clip, std::ios::binary) << "1234";
+    std::ofstream(std::filesystem::path(clip), std::ios::binary) << "1234";
     ClipEdit e{0.0, 10.0, {true, false}};
     REQUIRE(e.SplitAt(1.0 / 3.0, 0.1));
     REQUIRE(e.SplitAt(7.0, 0.1));
@@ -110,17 +110,17 @@ TEST_CASE("clip edit: cuts are kept on disk; an edit from before cuts loads whol
     for (const char* cuts : {"", R"(,"splits":[5,3],"removed":[false,true,false])", R"(,"splits":[5],"removed":[true])",
                              R"(,"splits":["x"],"removed":[false,true])"}) {
         CAPTURE(cuts);
-        std::ofstream(ClipEditsPath(), std::ios::binary | std::ios::trunc)
+        std::ofstream(std::filesystem::path(ClipEditsPath()), std::ios::binary | std::ios::trunc)
             << R"({"edits":[{"path":")" << path << R"(","bytes":4,"in":1,"out":2,"tracks":[true])" << cuts << "}]}";
         again.Load();
         CHECK(again.Find(clip) == ClipEdit{1.0, 2.0, {true}});
     }
-    DeleteFileW(ClipEditsPath().c_str());
+    RemoveFile(ClipEditsPath());
 }
 
 TEST_CASE("clip edit: the clip left open comes back once, for a while, while it exists") {
     const std::wstring clip = TestOutputPath(L"left_\u00e9.bin");
-    std::ofstream(clip, std::ios::binary) << "1234";
+    std::ofstream(std::filesystem::path(clip), std::ios::binary) << "1234";
     constexpr uint64_t kNow = 1800000000000;
     CHECK_FALSE(TakeLeftClip(kNow));
     KeepLeftClip({clip, 12.345678901, 1}, kNow);
@@ -134,7 +134,7 @@ TEST_CASE("clip edit: the clip left open comes back once, for a while, while it 
     CHECK_FALSE(TakeLeftClip(kNow + kLeftClipMs + 1));
     CHECK_FALSE(TakeLeftClip(kNow));  // an old one goes too
     KeepLeftClip({clip, 1.0, 0}, kNow);
-    DeleteFileW(clip.c_str());
+    RemoveFile(clip);
     CHECK_FALSE(TakeLeftClip(kNow));
 }
 
@@ -183,7 +183,7 @@ TEST_CASE("clip edit: a crop stays in the picture, on even pixels and in its sha
 
 TEST_CASE("clip edit: levels and the crop are kept on disk; bad ones drop alone") {
     const std::wstring clip = TestOutputPath(L"edits_levels.bin");
-    std::ofstream(clip, std::ios::binary) << "1234";
+    std::ofstream(std::filesystem::path(clip), std::ios::binary) << "1234";
     ClipEdit e{0.0, 10.0, {true, true}};
     e.SetGain(1, 1.35f);
     e.crop = CropFor(CropShape::Vertical, 1920, 1080);
@@ -197,12 +197,12 @@ TEST_CASE("clip edit: levels and the crop are kept on disk; bad ones drop alone"
     for (wchar_t ch : clip) path += ch == L'\\' ? std::string("\\\\") : std::string(1, static_cast<char>(ch));
     for (const char* bad : {R"(,"gains":"x","crop":[1,2,3])", R"(,"gains":["x"],"crop":[9,0,0,200,200])", R"(,"crop":[1,-2,0,200,200])"}) {
         CAPTURE(bad);
-        std::ofstream(ClipEditsPath(), std::ios::binary | std::ios::trunc)
+        std::ofstream(std::filesystem::path(ClipEditsPath()), std::ios::binary | std::ios::trunc)
             << R"({"edits":[{"path":")" << path << R"(","bytes":4,"in":1,"out":2,"tracks":[true])" << bad << "}]}";
         again.Load();
         CHECK(again.Find(clip) == ClipEdit{1.0, 2.0, {true}});
     }
-    DeleteFileW(ClipEditsPath().c_str());
+    RemoveFile(ClipEditsPath());
 }
 
 TEST_CASE("clip edit: dragging the crop moves it whole, or the edges held, inside the picture") {
@@ -235,8 +235,8 @@ TEST_CASE("clip edit: dragging the crop moves it whole, or the edges held, insid
 }
 
 TEST_CASE("clip edit: the size and format last chosen are kept, also with no edits; bad ones are the default") {
-    const std::wstring path = ombra::Instance().data_dir + L"\\clip-edits.json";
-    DeleteFileW(path.c_str());
+    const std::wstring path = ClipEditsPath();
+    RemoveFile(path);
     ClipEdits edits;
     edits.Load();
     CHECK(edits.Size() == SizeChoice{});
@@ -244,10 +244,10 @@ TEST_CASE("clip edit: the size and format last chosen are kept, also with no edi
     ClipEdits again;
     again.Load();
     CHECK(again.Size() == SizeChoice{120, VideoCodec::AV1});
-    std::ofstream(path, std::ios::trunc) << R"({"size_mb":-3,"size_codec":"vp9"})";
+    std::ofstream(std::filesystem::path(path), std::ios::trunc) << R"({"size_mb":-3,"size_codec":"vp9"})";
     again.Load();
     CHECK(again.Size() == SizeChoice{});
-    DeleteFileW(path.c_str());
+    RemoveFile(path);
 }
 
 TEST_CASE("clip save plan: a size limit sets the rate, then the picture, and says when a clip is too long") {

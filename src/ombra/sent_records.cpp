@@ -1,12 +1,16 @@
 #include "ombra/sent_records.h"
 
+#include "ombra/config_platform.h"
+#include "ombra/files.h"
 #include "ombra/json.h"
 #include "ombra/paths.h"
-
-#include <windows.h>
+#include "ombra/util.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <string_view>
+
+namespace fs = std::filesystem;
 
 namespace ombra::sent_records {
 
@@ -146,32 +150,26 @@ Record Parse(const std::wstring& file_name, const std::string& text) {
     return r;
 }
 
-std::wstring Dir() { return Instance().data_dir + L"\\sent_reports"; }
+std::wstring Dir() { return JoinPath(Instance().data_dir, L"sent_reports"); }
 
 std::vector<Record> List() {
     std::vector<Record> out;
-    const std::wstring  dir = Dir();
-    WIN32_FIND_DATAW    fd{};
-    const HANDLE        h = FindFirstFileW((dir + L"\\*.txt").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return out;
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        const std::wstring path = dir + L"\\" + fd.cFileName;
-        const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (f == INVALID_HANDLE_VALUE) continue;
-        std::string text(std::min<size_t>(fd.nFileSizeLow, 8u * 1024 * 1024), '\0');
-        DWORD got = 0;
-        if (!text.empty() && !ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &got, nullptr)) got = 0;
-        CloseHandle(f);
-        text.resize(got);
-        Record r = Parse(fd.cFileName, text);
-        r.path = path;
-        const ULONGLONG ft = (static_cast<ULONGLONG>(fd.ftLastWriteTime.dwHighDateTime) << 32) | fd.ftLastWriteTime.dwLowDateTime;
-        r.written = static_cast<int64_t>((ft - 116444736000000000ull) / 10000000ull);
+    std::error_code     ec;
+    for (fs::directory_iterator at(fs::path(Dir()), ec), end; !ec && at != end; at.increment(ec)) {
+        // By its bytes: wstring() throws on a Linux name that isn't UTF-8.
+        const std::u8string bytes = at->path().filename().u8string();
+        const std::wstring  name = WideFromUtf8(std::string(bytes.begin(), bytes.end())), path = JoinPath(Dir(), name);
+        if (!LowerCase(name).ends_with(L".txt")) continue;
+        const std::optional<FileFacts> facts = LookAtFile(path);
+        if (!facts || facts->folder) continue;
+        // Another process may write or prune it meanwhile, which this reading doesn't stop. A stray big file isn't read.
+        std::string text;
+        if (facts->bytes <= 8u * 1024 * 1024 && config_detail::ReadWholeFile(path, text) != config_detail::ConfigRead::kRead) continue;
+        Record r  = Parse(name, text);
+        r.path    = path;
+        r.written = facts->written_ns / 1000000000;
         out.push_back(std::move(r));
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
+    }
     std::sort(out.begin(), out.end(), [](const Record& a, const Record& b) { return a.written > b.written; });
     return out;
 }

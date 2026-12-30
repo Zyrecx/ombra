@@ -6,7 +6,9 @@
 
 #include "ombra/crash.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <cstdio>
 
@@ -17,16 +19,20 @@ namespace ombra {
     crash::Fatal(what);
 }
 
+#ifdef _WIN32
 [[noreturn]] inline void die_hr(const char* what, HRESULT hr) {
     char buf[512];
     std::snprintf(buf, sizeof(buf), "%s  (hr=0x%08lX)", what, static_cast<unsigned long>(hr));
     die(buf);
 }
+#endif
 
 }  // namespace ombra
 
+#ifdef _WIN32
 #define OMBRA_HR(expr)                                                \
     do {                                                              \
         HRESULT hr_ = (expr);                                        \
         if (FAILED(hr_)) ::ombra::die_hr(#expr, hr_);                 \
     } while (0)
+#endif

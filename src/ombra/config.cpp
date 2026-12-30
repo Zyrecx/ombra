@@ -3,6 +3,7 @@
 
 #include "ombra/audio_track_sizes.h"
 #include "ombra/config_platform.h"
+#include "ombra/files.h"
 #include "ombra/games.h"
 #include "ombra/hud_layout.h"
 #include "ombra/hotkey_spec.h"
@@ -922,13 +923,13 @@ std::wstring ResolveOutputRoot(const std::string& output_root) {
     const std::wstring root = ExpandPathString(output_root.empty() ? "out" : output_root);
     const std::wstring default_root = ExpandPathString(Config{}.output_root);
     if (Instance().isolated) return RedirectDefaultRoot(root, default_root, JoinPath(Instance().data_dir, L"clips"));
-    if (!config_detail::SameFolderName(root, default_root)) return root;
+    if (!SamePath(root, default_root)) return root;
     return RedirectDefaultRoot(root, default_root, FallbackClipsDir());
 }
 
 std::wstring RedirectDefaultRoot(const std::wstring& root, const std::wstring& default_root,
                                  const std::wstring& replacement) {
-    return !replacement.empty() && config_detail::SameFolderName(root, default_root) ? replacement : root;
+    return !replacement.empty() && SamePath(root, default_root) ? replacement : root;
 }
 
 std::vector<AudioSourceSpec> ResolveAudioSources(const JsonValue& raw) {

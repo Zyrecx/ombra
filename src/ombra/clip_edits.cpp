@@ -1,11 +1,10 @@
 #include "ombra/clip_edits.h"
 
+#include "ombra/files.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <cmath>
@@ -23,12 +22,9 @@ namespace {
 // missing file may only be on a drive that isn't plugged in, so entries aren't dropped for that.
 constexpr size_t kMaxEdits = 200;
 
-bool SamePath(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
-
 std::optional<uint64_t> FileBytes(const std::wstring& path) {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return std::nullopt;
-    return (uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow;
+    const std::optional<FileFacts> facts = LookAtFile(path);
+    return facts ? std::optional(facts->bytes) : std::nullopt;
 }
 
 }  // namespace
@@ -147,12 +143,12 @@ bool ClipEdit::SetRemoved(size_t part, bool remove, double duration_s, double mi
 
 std::wstring ClipEditsPath() {
     const std::wstring& base = Instance().data_dir;
-    return base.empty() ? std::wstring() : base + L"\\clip-edits.json";
+    return base.empty() ? std::wstring() : JoinPath(base, L"clip-edits.json");
 }
 
 static std::wstring LeftClipPath() {
     const std::wstring& base = Instance().data_dir;
-    return base.empty() ? std::wstring() : base + L"\\clip-left.json";
+    return base.empty() ? std::wstring() : JoinPath(base, L"clip-left.json");
 }
 
 void KeepLeftClip(const LeftClip& clip, uint64_t now_ms) {
@@ -177,7 +173,7 @@ std::optional<LeftClip> TakeLeftClip(uint64_t now_ms) {
         if (!in) return std::nullopt;
         text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     }
-    if (!DeleteFileW(path.c_str())) return std::nullopt;  // it would come back every time
+    if (!RemoveFile(path)) return std::nullopt;  // it would come back every time
     JsonValue root;
     try {
         root = ParseJson(text);
@@ -203,7 +199,7 @@ void ClipEdits::Load() {
     if (path.empty()) return;
     std::ifstream in(fs::path(path), std::ios::binary);
     if (!in) {
-        unread_ = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;  // else none yet
+        unread_ = LookAtFile(path).has_value();  // else none yet
         if (unread_) Log::Warn("clips: couldn't open %ls", path.c_str());
         return;
     }
@@ -214,7 +210,7 @@ void ClipEdits::Load() {
     } catch (const std::string& e) {
         Log::Warn("clips: %ls is malformed (%s), starting over", path.c_str(), e.c_str());
         in.close();
-        MoveFileExW(path.c_str(), (path + L".bad").c_str(), MOVEFILE_REPLACE_EXISTING);
+        RenameOver(path, path + L".bad");
         return;
     }
     size_ = {};
@@ -367,9 +363,9 @@ void ClipEdits::Write() const {
     // Exact: a start rounded to six digits is off its frame, or off the keyframe it was put on.
     out << WriteJsonCompactExact(root) << '\n';
     out.close();
-    if (!out || !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (!out || !RenameOver(tmp, path)) {
         Log::Warn("clips: couldn't save %ls", path.c_str());
-        DeleteFileW(tmp.c_str());
+        RemoveFile(tmp);
     }
 }
 

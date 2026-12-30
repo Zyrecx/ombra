@@ -1,0 +1,174 @@
+// Files as both systems must give them (files.h), and the clip file code on top of them: a clip written, read
+// back and trimmed.
+#include <doctest/doctest.h>
+
+#include "support/h264_fixture.h"
+#include "support/test_env.h"
+
+#include "ombra/clip_file.h"
+#include "ombra/files.h"
+#include "ombra/last_resort.h"
+#include "ombra/mux.h"
+#include "ombra/paths.h"
+#include "ombra/sent_records.h"
+#include "ombra/util.h"
+
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+namespace ombra::test {
+
+namespace {
+
+using Mode    = DiskFile::Mode;
+using Problem = DiskFile::Problem;
+
+std::string BytesOf(const std::wstring& path) {
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void Put(const std::wstring& path, const std::string& bytes) {
+    EnsureParentDir(path);
+    std::ofstream(std::filesystem::path(path), std::ios::binary) << bytes;
+}
+
+}  // namespace
+
+TEST_CASE("files: what a file is, and what a missing one says") {
+    const std::wstring path = TestOutputPath(L"facts_\u00e9.bin");
+    CHECK_FALSE(LookAtFile(path));
+    Put(path, "12345");
+    const auto facts = LookAtFile(path);
+    REQUIRE(facts);
+    CHECK(facts->bytes == 5);
+    CHECK_FALSE(facts->folder);
+    CHECK(static_cast<double>(facts->written_ns / 1000000000) == doctest::Approx(static_cast<double>(std::time(nullptr))).epsilon(1e-7));
+    const auto folder = LookAtFile(TestRoot());
+    REQUIRE(folder);
+    CHECK(folder->folder);
+    CHECK(RemoveFile(path));
+    CHECK_FALSE(RemoveFile(path));
+    CHECK(LastFileError() != 0);
+
+    CHECK(SamePath(path, path));
+    CHECK_FALSE(SamePath(path, TestRoot()));
+}
+
+TEST_CASE("files: written, overwritten in the middle, cut and read back") {
+    const std::wstring path = TestOutputPath(L"disk_file.bin");
+    Put(path, "an older, longer file");
+    {
+        DiskFile f(path, Mode::kCreate);
+        REQUIRE(f.IsOpen());
+        CHECK(f.Size() == 0);
+        CHECK(f.Write("0123456789", 10));
+        CHECK(f.SeekTo(2));
+        CHECK(f.Write("ab", 2));
+        CHECK(f.CutTo(6));
+        CHECK(f.Write("end", 3));
+        CHECK(f.Sync());
+        CHECK(f.Size() == 9);
+    }
+    CHECK(BytesOf(path) == "01ab45end");
+    DiskFile f(path, Mode::kUpdate);
+    char     got[4] = {};
+    CHECK(f.ReadAt(2, got, 3));
+    CHECK(std::string(got) == "ab4");
+    CHECK_FALSE(f.ReadAt(7, got, 3));  // past the end
+}
+
+TEST_CASE("files: a file being written is in use for others, one being read isn't") {
+    const std::wstring path = TestOutputPath(L"in_use.bin");
+    CHECK(DiskFile(path, Mode::kRead).problem() == Problem::kMissing);
+    CHECK(DiskFile(TestOutputPath(L"no_such_folder") + kPathSeparator + L"x", Mode::kCreate).problem() == Problem::kMissing);
+    Put(path, "kept");
+    {
+        const DiskFile writer(path, Mode::kUpdate);
+        REQUIRE(writer.IsOpen());
+        CHECK(DiskFile(path, Mode::kRead).problem() == Problem::kInUse);
+        CHECK(DiskFile(path, Mode::kCreate).problem() == Problem::kInUse);
+        CHECK(DiskFile(path, Mode::kUpdate).problem() == Problem::kInUse);
+    }
+    CHECK(BytesOf(path) == "kept");
+    const DiskFile one(path, Mode::kRead), two(path, Mode::kRead);
+    CHECK(one.IsOpen());
+    CHECK(two.IsOpen());
+    CHECK(DiskFile(path, Mode::kUpdate).problem() == Problem::kInUse);
+}
+
+TEST_CASE("files: a rename takes the place of the file already there") {
+    const std::wstring from = TestOutputPath(L"rename_from.bin"), to = TestOutputPath(L"rename_to.bin");
+    for (const bool to_disk : {false, true}) {
+        CAPTURE(to_disk);
+        Put(from, "new");
+        Put(to, "old");
+        CHECK(RenameOver(from, to, to_disk));
+        CHECK(BytesOf(to) == "new");
+        CHECK_FALSE(LookAtFile(from));
+        CHECK_FALSE(RenameOver(from, to, to_disk));
+        CHECK(BytesOf(to) == "new");
+    }
+}
+
+TEST_CASE("last resort: a folder used once is listed once") {
+    const std::wstring dir = TestOutputPath(L"last_\u00e9");
+    RememberLastResortDir(dir);
+    RememberLastResortDir(dir);
+    size_t listed = 0;
+    for (const std::wstring& known : UsedLastResortDirs()) listed += known == dir;
+    CHECK(listed == 1);
+    CHECK(RefusalFromName(RefusalName(FolderRefusal::kReadOnly)) == FolderRefusal::kReadOnly);
+}
+
+TEST_CASE("sent records: the texts in the folder, nothing else in it") {
+    const std::wstring dir = JoinPath(Instance().data_dir, L"sent_reports");
+    const std::wstring text = JoinPath(dir, L"files-one.txt"), other = JoinPath(dir, L"files-other.bin"),
+                       folder = JoinPath(dir, L"files-folder.txt");
+    Put(text, "hello");
+    Put(other, "no");
+    std::filesystem::create_directories(std::filesystem::path(folder));
+    size_t texts = 0;
+    for (const sent_records::Record& r : sent_records::List()) {  // other tests leave theirs here
+        CHECK(r.path != other);
+        CHECK(r.path != folder);
+        if (r.path != text) continue;
+        ++texts;
+        CHECK(static_cast<double>(r.written) == doctest::Approx(static_cast<double>(std::time(nullptr))).epsilon(1e-7));
+    }
+    CHECK(texts == 1);
+    for (const std::wstring& path : {text, other, folder}) std::filesystem::remove(std::filesystem::path(path));
+}
+
+TEST_CASE("clip file: a clip written, read back and trimmed at its keyframe") {
+    const H264Fixture& fx = StandardFixture();
+    std::vector<MuxAu> aus;
+    for (size_t i = 0; i < fx.aus.size(); ++i) aus.push_back({fx.aus[i].annexb, fx.aus[i].idr, i});
+    const std::wstring clip = TestOutputPath(L"round_\u00e9.mp4"), cut = TestOutputPath(L"round_cut.mp4");
+    REQUIRE(MuxWriteMp4(clip, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+
+    ClipInfo    info;
+    std::string error;
+    REQUIRE_MESSAGE(ReadClipInfo(clip, info, &error), error);
+    CHECK(info.duration_s == doctest::Approx(4.0));
+
+    Put(cut, "what the trim replaces");
+    const TrimResult r = TrimClip(clip, cut, 1.5, 3.0);
+    REQUIRE_MESSAGE(r.ok, r.error);
+    CHECK(r.start_s == doctest::Approx(1.0));
+    CHECK(r.end_s == doctest::Approx(3.0));
+    REQUIRE(ReadClipInfo(cut, info, &error));
+    CHECK(info.duration_s == doctest::Approx(2.0));
+
+    {
+        const DiskFile writer(clip, Mode::kUpdate);
+        CHECK_FALSE(ReadClipInfo(clip, info, &error));
+    }
+    CHECK_FALSE(MuxWriteMp4(TestOutputPath(L"no_such_folder") + kPathSeparator + L"x.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
+}
+
+}  // namespace ombra::test

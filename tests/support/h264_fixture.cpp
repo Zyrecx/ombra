@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 
@@ -49,7 +50,7 @@ void AppendNal(std::vector<uint8_t>& out, const std::vector<uint8_t>& d, const N
 
 bool LoadH264Fixture(const std::wstring& path, uint32_t width, uint32_t height, uint32_t fps,
                      H264Fixture& out, std::string& error) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::path(path), std::ios::binary);
     if (!in) {
         error = "cannot open fixture";
         return false;

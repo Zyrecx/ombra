@@ -114,6 +114,7 @@ add_library(ombra_core STATIC
     src/ombra/version.cpp
     src/ombra/util.cpp
     src/ombra/util_win.cpp
+    src/ombra/files_win.cpp
     src/ombra/i18n.cpp
     src/ombra/i18n_win.cpp
     src/ombra/telemetry.cpp
@@ -177,6 +178,7 @@ add_library(ombra_core STATIC
     src/ombra/aac_encoder.cpp
     src/ombra/reconfig.cpp
     src/ombra/last_resort.cpp
+    src/ombra/last_resort_win.cpp
     src/ombra/notice_log.cpp
     src/ombra/save.cpp
     src/ombra/clip.cpp
@@ -387,6 +389,7 @@ add_executable(ombra-tests
     tests/marker_tests.cpp
     tests/clip_file_tests.cpp
     tests/clip_ranges_tests.cpp
+    tests/files_tests.cpp
     tests/json_tests.cpp
     tests/notice_log_tests.cpp
     tests/update_tests.cpp
@@ -469,6 +472,7 @@ add_executable(ombra-ui WIN32
     src/ombra/paths.cpp
     src/ombra/paths_win.cpp
     src/ombra/last_resort.cpp
+    src/ombra/last_resort_win.cpp
     src/ombra/notice_log.cpp
     src/ombra/log.cpp
     src/ombra/log_win.cpp
@@ -479,6 +483,7 @@ add_executable(ombra-ui WIN32
     src/ombra/zip_writer.cpp
     src/ombra/util.cpp
     src/ombra/util_win.cpp
+    src/ombra/files_win.cpp
     src/ombra/i18n.cpp
     src/ombra/i18n_win.cpp
     src/ombra/version.cpp

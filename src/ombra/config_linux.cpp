@@ -72,8 +72,6 @@ std::wstring ExpandVariables(const std::wstring& path) {
     return WideFromUtf8(out);
 }
 
-bool SameFolderName(const std::wstring& a, const std::wstring& b) { return a == b; }
-
 ConfigRead ReadWholeFile(const std::wstring& path, std::string& text) {
     const std::string narrow = NarrowUtf8(path);
     const int         fd     = open(narrow.c_str(), O_RDONLY | O_CLOEXEC);

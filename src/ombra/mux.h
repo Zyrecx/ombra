@@ -15,7 +15,7 @@
 namespace ombra {
 
 // Where a plain mux writes: a path it creates (and deletes again on failure), or a file someone
-// already opened for writing (a Win32 HANDLE with read and write access), which it fills from the
+// already opened for reading and writing (as DiskFile takes it, files.h), which it fills from the
 // start and empties again on failure; the caller keeps that handle.
 struct MuxFile {
     MuxFile(const std::wstring& p) : path(p) {}  // NOLINT(google-explicit-constructor): a path reads as one

@@ -22,8 +22,6 @@ std::wstring ExpandVariables(const std::wstring& path) {
     return n > 0 && n < MAX_PATH ? std::wstring(buf) : path;
 }
 
-bool SameFolderName(const std::wstring& a, const std::wstring& b) { return SameIgnoringCase(a, b); }
-
 ConfigRead ReadWholeFile(const std::wstring& path, std::string& text) {
     HANDLE file = INVALID_HANDLE_VALUE;
     for (int tries = 1;; ++tries) {

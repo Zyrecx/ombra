@@ -1,10 +1,9 @@
 #include "ombra/clip_file.h"
 
 #include "ombra/brand.h"
+#include "ombra/files.h"
 #include "ombra/marker.h"
 #include "ombra/mux.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <cmath>
@@ -17,39 +16,7 @@
 namespace ombra {
 namespace {
 
-// --- file and byte access --------------------------------------------------------------------
-
-class File {
-public:
-    explicit File(const std::wstring& path)
-        : h_(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                         OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)) {}
-    ~File() { if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_); }
-    File(const File&) = delete;
-    File& operator=(const File&) = delete;
-
-    bool Open() const { return h_ != INVALID_HANDLE_VALUE; }
-    uint64_t Size() const {
-        LARGE_INTEGER s{};
-        return GetFileSizeEx(h_, &s) ? static_cast<uint64_t>(s.QuadPart) : 0;
-    }
-    bool ReadAt(uint64_t offset, void* dst, size_t size) const {
-        uint8_t* out = static_cast<uint8_t*>(dst);
-        while (size > 0) {
-            OVERLAPPED ov{};
-            ov.Offset = static_cast<DWORD>(offset);
-            ov.OffsetHigh = static_cast<DWORD>(offset >> 32);
-            const DWORD want = static_cast<DWORD>((std::min)(size, size_t{1} << 30));
-            DWORD got = 0;
-            if (!ReadFile(h_, out, want, &got, &ov) || got == 0) return false;
-            out += got; offset += got; size -= got;
-        }
-        return true;
-    }
-
-private:
-    HANDLE h_;
-};
+// --- byte access -----------------------------------------------------------------------------
 
 // A bounds-checked view of one box's payload. Every read past the end returns 0 and marks the
 // view bad, so a truncated or hostile file fails the parse instead of reading out of bounds.
@@ -397,8 +364,8 @@ bool ParseTrak(Movie& m, Bytes trak) {
     return true;
 }
 
-bool ReadMovie(const File& f, Movie& m, std::string& error) {
-    const uint64_t file_size = f.Size();
+bool ReadMovie(const DiskFile& f, Movie& m, std::string& error) {
+    const uint64_t file_size = f.Size().value_or(0);
     m.file_size = file_size;
     uint64_t pos = 0;
     std::vector<uint8_t> moov;
@@ -514,7 +481,7 @@ bool CodecHeader(const Track& v, std::vector<uint8_t>& out, uint32_t& nal_len_si
 // Every kept audio track of `m` cut to [start_s, end_s): its first frame's lead-in becomes
 // skip_samples (an edit list), as a save does. False with `error` set on a read failure or a
 // track this writer can't cut.
-bool CutAudio(const File& f, const Movie& m, double start_s, double end_s, const std::vector<bool>* keep_audio,
+bool CutAudio(const DiskFile& f, const Movie& m, double start_s, double end_s, const std::vector<bool>* keep_audio,
               std::vector<MuxAudioTrack>& audio, std::string& error, std::vector<int64_t>* first_at = nullptr) {
     audio.clear();
     if (first_at) first_at->clear();
@@ -575,18 +542,18 @@ bool IsLc48Stereo(const std::vector<uint8_t>& asc) {
 
 bool ReadClipAudio(const std::wstring& src, double start_s, double end_s, const std::vector<bool>* keep_audio,
                    std::vector<MuxAudioTrack>& out, std::string& error, std::vector<int64_t>* first_at) {
-    File f(src);
+    const DiskFile f(src, DiskFile::Mode::kRead);
     Movie m;
-    if (!f.Open()) { error = "could not open the file"; return false; }
+    if (!f.IsOpen()) { error = "could not open the file"; return false; }
     if (!ReadMovie(f, m, error)) return false;
     return CutAudio(f, m, start_s, end_s, keep_audio, out, error, first_at);
 }
 
 bool ReadClipInfo(const std::wstring& path, ClipInfo& out, std::string* error) {
     std::string err;
-    File f(path);
+    const DiskFile f(path, DiskFile::Mode::kRead);
     Movie m;
-    if (!f.Open()) err = "could not open the file";
+    if (!f.IsOpen()) err = "could not open the file";
     else ReadMovie(f, m, err);
     if (!err.empty()) {
         if (error) *error = err;
@@ -669,9 +636,9 @@ bool ParseMoovFormats(const uint8_t* moov, size_t size, MoovFormats& out, std::s
 TrimResult TrimClip(const std::wstring& src, const std::wstring& dst, double start_s, double end_s,
                     const std::vector<bool>* keep_audio, const ClipAudioReader& read_audio) {
     TrimResult r;
-    File f(src);
+    const DiskFile f(src, DiskFile::Mode::kRead);
     Movie m;
-    if (!f.Open()) { r.error = "could not open the file"; return r; }
+    if (!f.IsOpen()) { r.error = "could not open the file"; return r; }
     if (!ReadMovie(f, m, r.error)) return r;
     const Track& v = *m.video;
     // MuxWriteMp4 writes timescale == fps, one tick per frame: the source must sit on a grid of a
@@ -749,12 +716,12 @@ TrimResult TrimClip(const std::wstring& src, const std::wstring& dst, double sta
     const MuxMarkers markers = CutFileMarkers(m.markers_json, r.start_s - v.TimeOf(0), r.end_s - v.TimeOf(0), fps);
     if (!MuxWriteMp4(part, codec_header, v.width, v.height, fps, samples, read, audio, codec, last_ticks, PictureOf(v),
                      markers)) {
-        DeleteFileW(part.c_str());
+        RemoveFile(part);
         if (r.error.empty()) r.error = "writing the trimmed clip failed (see the log)";
         return r;
     }
-    if (!MoveFileExW(part.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(part.c_str());
+    if (!RenameOver(part, dst, /*to_disk=*/true)) {
+        RemoveFile(part);
         r.error = "could not rename the trimmed clip into place";
         return r;
     }

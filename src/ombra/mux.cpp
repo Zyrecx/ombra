@@ -18,11 +18,10 @@
 
 #include "ombra/av1.h"
 #include "ombra/clip_file.h"
+#include "ombra/files.h"
 #include "ombra/hevc.h"
 #include "ombra/die.h"
 #include "ombra/log.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -1043,64 +1042,44 @@ void WriteMoov(ByteWriter& w, uint64_t creation_time, uint32_t width, uint32_t h
 // plus the file image) and spent its time growing and copying that vector.
 class Mp4FileSink {
 public:
-    explicit Mp4FileSink(const std::wstring& path) : path_(path) {
-        handle_ = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-        ok_ = handle_ != INVALID_HANDLE_VALUE;
+    explicit Mp4FileSink(const std::wstring& path) : path_(path), file_(path, DiskFile::Mode::kCreate) {
+        ok_ = file_.IsOpen();
         if (ok_) buf_.reserve(kBufferBytes);
     }
     // A file someone else opened and keeps (MuxFile::Open), emptied and written from the start;
     // emptied again instead of deleted on failure.
     struct Borrowed {};
-    Mp4FileSink(HANDLE handle, Borrowed) : handle_(handle), borrowed_(true) {
-        ok_ = handle_ && handle_ != INVALID_HANDLE_VALUE && SeekTo(0) && SetEndOfFile(handle_);
+    Mp4FileSink(void* handle, Borrowed) : file_(handle), borrowed_(true) {
+        ok_ = file_.IsOpen() && file_.CutTo(0);
         if (ok_) buf_.reserve(kBufferBytes);
     }
     static std::unique_ptr<Mp4FileSink> For(const MuxFile& file) {
-        return file.handle ? std::make_unique<Mp4FileSink>(static_cast<HANDLE>(file.handle), Borrowed{})
-                           : std::make_unique<Mp4FileSink>(file.path);
+        return file.handle ? std::make_unique<Mp4FileSink>(file.handle, Borrowed{}) : std::make_unique<Mp4FileSink>(file.path);
     }
     // An existing file, read and then appended to (Mp4FragmentedWriter::Recover): shared with no
     // one while it's open, kept whatever happens. Appending starts at its end.
     struct Existing {};
-    Mp4FileSink(const std::wstring& path, Existing) : path_(path), keep_(true) {
-        handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (handle_ == INVALID_HANDLE_VALUE) {
-            open_error_ = GetLastError();
-            return;
-        }
-        LARGE_INTEGER size{};
-        ok_ = GetFileSizeEx(handle_, &size) != 0 && SeekTo(static_cast<uint64_t>(size.QuadPart));
-        flushed_ = static_cast<uint64_t>(size.QuadPart);
+    Mp4FileSink(const std::wstring& path, Existing) : path_(path), file_(path, DiskFile::Mode::kUpdate), keep_(true) {
+        const std::optional<uint64_t> size = file_.IsOpen() ? file_.Size() : std::nullopt;
+        if (!size) return;  // not empty: Recover must say it failed, or no later start tries again
+        flushed_ = *size;
+        ok_      = file_.SeekTo(flushed_);
     }
-    DWORD OpenError() const { return open_error_; }
+    DiskFile::Problem OpenProblem() const { return file_.problem(); }
     // Reads written bytes: [pos, pos + n) within Pos(), nothing buffered. Moves the file pointer:
     // only before the next write, which Truncate puts back.
     bool ReadAt(uint64_t pos, void* dst, size_t n) {
         if (!ok_ || !buf_.empty() || pos > flushed_ || n > flushed_ - pos) return false;
-        uint8_t* out = static_cast<uint8_t*>(dst);
-        while (n > 0) {
-            OVERLAPPED ov{};
-            ov.Offset     = static_cast<DWORD>(pos);
-            ov.OffsetHigh = static_cast<DWORD>(pos >> 32);
-            const DWORD want = static_cast<DWORD>((std::min)(n, size_t{1} << 30));
-            DWORD       got  = 0;
-            if (!ReadFile(handle_, out, want, &got, &ov) || got == 0) return false;
-            out += got;
-            pos += got;
-            n -= got;
-        }
-        return true;
+        return file_.ReadAt(pos, dst, n);
     }
     ~Mp4FileSink() {
         if (borrowed_) {
-            if (!ok_ && !keep_ && SeekTo(0)) SetEndOfFile(handle_);
+            if (!ok_ && !keep_) file_.CutTo(0);
             return;
         }
-        const bool created = handle_ != INVALID_HANDLE_VALUE;
-        if (created) CloseHandle(handle_);
-        if (created && !ok_ && !keep_) DeleteFileW(path_.c_str());  // no half-written clip left behind
+        const bool created = file_.IsOpen();
+        file_.Close();
+        if (created && !ok_ && !keep_) RemoveFile(path_);  // no half-written clip left behind
     }
     Mp4FileSink(const Mp4FileSink&) = delete;
     Mp4FileSink& operator=(const Mp4FileSink&) = delete;
@@ -1125,9 +1104,9 @@ public:
     void Patch(uint64_t pos, const uint8_t* p, size_t n) {
         Flush();
         if (!ok_) return;
-        ok_ = SeekTo(pos);
+        ok_ = file_.SeekTo(pos);
         if (ok_) WriteRaw(p, n);
-        if (ok_) ok_ = SeekTo(flushed_);
+        if (ok_) ok_ = file_.SeekTo(flushed_);
     }
 
     // The file is deleted on destruction instead of kept.
@@ -1156,53 +1135,36 @@ public:
     // system crash loses none of them either.
     bool Sync() {
         Flush();
-        if (ok_ && !FlushFileBuffers(handle_)) ok_ = false;
+        if (ok_ && !file_.Sync()) ok_ = false;
         return ok_;
     }
 
     // Cuts the file back to `pos` (at most what was written) and appends from there.
     bool Truncate(uint64_t pos) {
-        if (handle_ == INVALID_HANDLE_VALUE || pos > Pos()) return false;
+        if (!file_.IsOpen() || pos > Pos()) return false;
         Flush();
         buf_.clear();
-        if (!SeekTo(pos) || !SetEndOfFile(handle_)) {
-            SeekTo(flushed_);  // still whole (another program has it mapped): appending goes on at its end
+        if (!file_.CutTo(pos)) {
+            file_.SeekTo(flushed_);  // still whole (another program has it mapped): appending goes on at its end
             return false;
         }
         flushed_ = pos;
         return true;
     }
     // Writes again after a failed one, once Truncate took what that left off the file.
-    void Retry() { ok_ = handle_ != INVALID_HANDLE_VALUE; }
+    void Retry() { ok_ = file_.IsOpen(); }
 
 private:
     static constexpr size_t kBufferBytes = 4u << 20;
-    void WriteRaw(const uint8_t* p, size_t n) {
-        while (ok_ && n > 0) {
-            const DWORD chunk = static_cast<DWORD>((std::min)(n, size_t{1} << 30));
-            DWORD       wrote = 0;
-            if (!WriteFile(handle_, p, chunk, &wrote, nullptr) || wrote == 0) {
-                ok_ = false;
-                return;
-            }
-            p += wrote;
-            n -= wrote;
-        }
-    }
-    bool SeekTo(uint64_t pos) {
-        LARGE_INTEGER li;
-        li.QuadPart = static_cast<LONGLONG>(pos);
-        return SetFilePointerEx(handle_, li, nullptr, FILE_BEGIN) != 0;
-    }
+    void WriteRaw(const uint8_t* p, size_t n) { ok_ = ok_ && file_.Write(p, n); }
 
     std::wstring         path_;
-    HANDLE               handle_ = INVALID_HANDLE_VALUE;
+    DiskFile             file_;
     bool                 ok_ = false;
     bool                 keep_ = false;
     bool                 borrowed_ = false;  // the handle is the caller's: never closed or deleted
     std::vector<uint8_t> buf_;
-    uint64_t             flushed_ = 0;  // bytes already handed to WriteFile
-    DWORD                open_error_ = 0;
+    uint64_t             flushed_ = 0;  // bytes already handed to the file
 };
 
 // WriteDescLen's single-byte lengths: esds wraps the ASC in ~23 bytes of fixed descriptors.
@@ -2077,9 +2039,9 @@ Mp4FragmentedWriter::Recovered Mp4FragmentedWriter::Recover(const std::wstring& 
 
     auto sink = std::make_unique<Mp4FileSink>(path, Mp4FileSink::Existing{});
     if (!sink->Ok()) {
-        const DWORD e = sink->OpenError();
-        if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) return result(Recovery::kMissing, "no file");
-        if (e == ERROR_SHARING_VIOLATION || e == ERROR_LOCK_VIOLATION) return result(Recovery::kInUse, "open elsewhere");
+        const DiskFile::Problem problem = sink->OpenProblem();
+        if (problem == DiskFile::Problem::kMissing) return result(Recovery::kMissing, "no file");
+        if (problem == DiskFile::Problem::kInUse) return result(Recovery::kInUse, "open elsewhere");
         return result(Recovery::kFailed, "can't open it");
     }
     Mp4FileSink&   f         = *sink;
@@ -2295,7 +2257,7 @@ Mp4FragmentedWriter::Recovered Mp4FragmentedWriter::Recover(const std::wstring& 
 
     if (timing[0].sample_sizes.empty()) {
         sink.reset();
-        if (!DeleteFileW(path.c_str())) return result(Recovery::kFailed, "no video, and can't delete it");
+        if (!RemoveFile(path)) return result(Recovery::kFailed, "no video, and can't delete it");
         return result(Recovery::kNoVideo, "no whole video fragment");
     }
 

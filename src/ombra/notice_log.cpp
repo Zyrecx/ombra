@@ -1,10 +1,9 @@
 #include "ombra/notice_log.h"
 #include "ombra/displays_down.h"
+#include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <ctime>
@@ -18,34 +17,19 @@ namespace ombra {
 
 std::wstring NoticesPath() {
     const std::wstring& base = Instance().data_dir;
-    return base.empty() ? std::wstring() : base + L"\\notices.json";
+    return base.empty() ? std::wstring() : JoinPath(base, L"notices.json");
 }
 
 namespace {
 
 // The file's lock across processes (the engine's threads and an export process), per instance.
-class NoticesLock {
+// One whose holder died leaves the file whole.
+class NoticesLock : public NamedLock {
 public:
-    NoticesLock() {
-        const std::wstring name = Instance().instance_mutex + L"-notices";
-        mutex_ = CreateMutexW(nullptr, FALSE, name.c_str());
-        if (!mutex_) return;
-        // Short: callers include the supervisor's watchdog. A holder only reads or writes ~4 KB.
-        const DWORD r = WaitForSingleObject(mutex_, 500);
-        held_ = r == WAIT_OBJECT_0 || r == WAIT_ABANDONED;  // abandoned: its holder died, the file is whole
-        if (!held_) Log::Warn("notices: the list's lock timed out");
+    // Short: callers include the supervisor's watchdog. A holder only reads or writes ~4 KB.
+    NoticesLock() : NamedLock(Instance().instance_mutex + L"-notices", 500) {
+        if (!held()) Log::Warn("notices: couldn't get the list's lock");
     }
-    ~NoticesLock() {
-        if (held_) ReleaseMutex(mutex_);
-        if (mutex_) CloseHandle(mutex_);
-    }
-    bool held() const { return held_; }
-    NoticesLock(const NoticesLock&) = delete;
-    NoticesLock& operator=(const NoticesLock&) = delete;
-
-private:
-    HANDLE mutex_ = nullptr;
-    bool   held_ = false;
 };
 
 struct NoticeFile {
@@ -66,7 +50,7 @@ NoticeFile ReadFileLocked(const std::wstring& path) {
         // far above a count of 20-entry lists), so an id the UI still shows never names a new entry.
         Log::Warn("notices: %ls is malformed (%s), starting over", path.c_str(), e.c_str());
         in.close();
-        MoveFileExW(path.c_str(), (path + L".bad").c_str(), MOVEFILE_REPLACE_EXISTING);
+        RenameOver(path, path + L".bad");
         f.next_id = static_cast<uint64_t>((std::max)(int64_t{1}, static_cast<int64_t>(std::time(nullptr))));
         return f;
     }
@@ -90,13 +74,13 @@ bool WriteFileLocked(const std::wstring& path, const NoticeFile& f) {
         out.close();
         if (!out) {
             Log::Warn("notices: couldn't write %ls", tmp.c_str());
-            DeleteFileW(tmp.c_str());
+            RemoveFile(tmp);
             return false;
         }
     }
-    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        Log::Warn("notices: couldn't save %ls (%lu)", path.c_str(), GetLastError());
-        DeleteFileW(tmp.c_str());
+    if (!RenameOver(tmp, path, /*to_disk=*/true)) {
+        Log::Warn("notices: couldn't save %ls (%d)", path.c_str(), LastFileError());
+        RemoveFile(tmp);
         return false;
     }
     return true;
