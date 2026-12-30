@@ -6,6 +6,7 @@
 #include "ombra-ui/toast_sounds.h"
 #include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/containers.h"
+#include "ombra-ui/ui/png.h"
 #include "ombra-ui/ui/theme.h"
 
 #include "ombra/config.h"
@@ -23,7 +24,6 @@
 #include <d2d1_1.h>
 #include <d2d1_1helper.h>
 #include <dcomp.h>
-#include <wincodec.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -215,51 +215,6 @@ void ApplyEventParams(const std::wstring& event, const ombra::NoticeParams& para
     }
 }
 
-// Copied from overlay_host.cpp's anonymous-namespace SaveBgraToPng --
-// see toast_window.h's header comment on why this is a copy rather than a shared extraction.
-bool SaveBgraToPng(IWICImagingFactory* wic, int width, int height, const uint8_t* bgra_data,
-                   size_t row_pitch, const std::wstring& out_path) {
-    if (!wic || !bgra_data) return false;
-
-    ComPtr<IWICStream> stream;
-    HRESULT hr = wic->CreateStream(&stream);
-    if (FAILED(hr)) return false;
-
-    hr = stream->InitializeFromFilename(out_path.c_str(), GENERIC_WRITE);
-    if (FAILED(hr)) return false;
-
-    ComPtr<IWICBitmapEncoder> encoder;
-    hr = wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder);
-    if (FAILED(hr)) return false;
-
-    hr = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache);
-    if (FAILED(hr)) return false;
-
-    ComPtr<IWICBitmapFrameEncode> frame;
-    hr = encoder->CreateNewFrame(&frame, nullptr);
-    if (FAILED(hr)) return false;
-
-    hr = frame->Initialize(nullptr);
-    if (FAILED(hr)) return false;
-
-    hr = frame->SetSize(width, height);
-    if (FAILED(hr)) return false;
-
-    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
-    hr = frame->SetPixelFormat(&format);
-    if (FAILED(hr)) return false;
-
-    const UINT total_bytes = static_cast<UINT>(row_pitch * height);
-    hr = frame->WritePixels(height, static_cast<UINT>(row_pitch), total_bytes, const_cast<BYTE*>(bgra_data));
-    if (FAILED(hr)) return false;
-
-    hr = frame->Commit();
-    if (FAILED(hr)) return false;
-
-    hr = encoder->Commit();
-    return SUCCEEDED(hr);
-}
-
 class ToastWindow {
 public:
     // Mirrors OverlayWindow's COM apartment: this process never constructs an OverlayHost (the --toast
@@ -267,14 +222,11 @@ public:
     // called CoInitializeEx yet -- ToastWindow owns that pairing itself.
     ToastWindow() {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                        IID_PPV_ARGS(&wic_factory_));
     }
     ~ToastWindow() {
         Close();
         // Release every COM interface before uninitializing the apartment (Release() after
         // CoUninitialize() is undefined behavior) -- same ordering as OverlayWindow's members.
-        wic_factory_.Reset();
         gfx_ = {};
         CoUninitialize();
     }
@@ -423,7 +375,6 @@ private:
     ComPtr<IDCompositionSurface> bar_surface_;
     ComPtr<IDCompositionRectangleClip> bar_clip_;
 
-    ComPtr<IWICImagingFactory>  wic_factory_;
 
     Theme theme_;
 };
@@ -653,7 +604,7 @@ bool ToastWindow::RenderOffscreenTest(int width, int height, const std::wstring&
 
     const uint8_t* pixels = static_cast<const uint8_t*>(mapped.pData);
     bool saved = true;
-    if (!out_png_path.empty() && wic_factory_) {
+    if (!out_png_path.empty()) {
         size_t slash = out_png_path.find_last_of(L"\\/");
         if (slash != std::wstring::npos) CreateDirectoryW(out_png_path.substr(0, slash).c_str(), nullptr);
         if (alpha) {
@@ -667,9 +618,9 @@ bool ToastWindow::RenderOffscreenTest(int width, int height, const std::wstring&
                     for (int c = 0; c < 3; ++c) d[c] = a ? static_cast<uint8_t>((std::min)(255, (s[c] * 255 + a / 2) / a)) : 0;
                     d[3] = static_cast<uint8_t>(a);
                 }
-            saved = SaveBgraToPng(wic_factory_.Get(), width, height, straight.data(), width * 4, out_png_path);
+            saved = WritePng(out_png_path, width, height, straight.data(), static_cast<size_t>(width) * 4);
         } else {
-            saved = SaveBgraToPng(wic_factory_.Get(), width, height, pixels, mapped.RowPitch, out_png_path);
+            saved = WritePng(out_png_path, width, height, pixels, mapped.RowPitch);
         }
     }
 

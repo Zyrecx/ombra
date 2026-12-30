@@ -2,6 +2,7 @@
 #include "ombra-ui/open_timing.h"
 #include "ombra-ui/popup_window.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/png.h"
 #include "ombra-ui/ui/system.h"
 #include "ombra/brand.h"
 #include "ombra/brand_mark.h"
@@ -17,7 +18,6 @@
 
 #include <dwmapi.h>
 #include <shellapi.h>
-#include <wincodec.h>
 
 #include <algorithm>
 #include <chrono>
@@ -26,8 +26,6 @@
 #include <cstdio>
 #include <ctime>
 #include <utility>
-
-#pragma comment(lib, "windowscodecs.lib")
 
 namespace ombra_ui {
 
@@ -39,44 +37,6 @@ std::wstring Utf8ToWideLocal(const std::string& s);
 
 // While a recording shows, get_status at most this often without an event (the space left).
 constexpr uint64_t kRecordingResyncMs = 15000;
-
-// Self-contained PNG decode for the thumbnail worker thread: its own WIC factory instance, so this can run on a
-// detached worker with no cross-thread COM object sharing at all. Mirrors ombra/screenshot.cpp's
-// ReadPngAsBgra shape, but that file isn't linked into ombra-ui, so this is its own small copy
-// rather than a shared call.
-bool DecodePngToBgraLocal(const std::wstring& path, UINT& out_w, UINT& out_h,
-                          std::vector<uint8_t>& out_bgra, HRESULT* out_hr = nullptr) {
-    HRESULT hr_sink = S_OK;
-    HRESULT& hr = out_hr ? *out_hr : hr_sink;
-    Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
-    if (FAILED(hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                     IID_PPV_ARGS(&factory)))) {
-        return false;
-    }
-    Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
-    if (FAILED(hr = factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
-                                                       WICDecodeMetadataCacheOnLoad, &decoder))) {
-        return false;
-    }
-    Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
-    if (FAILED(hr = decoder->GetFrame(0, &frame))) return false;
-    Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
-    if (FAILED(hr = factory->CreateFormatConverter(&converter))) return false;
-    if (FAILED(hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone,
-                                          nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
-        return false;
-    }
-    UINT w = 0, h = 0;
-    if (FAILED(hr = converter->GetSize(&w, &h))) return false;
-    if (w == 0 || h == 0) return false;
-    const UINT stride = w * 4;
-    out_bgra.resize(static_cast<size_t>(stride) * h);
-    if (FAILED(hr = converter->CopyPixels(nullptr, stride, static_cast<UINT>(out_bgra.size()), out_bgra.data())))
-        return false;
-    out_w = w;
-    out_h = h;
-    return true;
-}
 
 // Panel sizing: a percentage of the monitor's own pixel width replaces the fixed-DIP widths
 // (Home 860, Settings 1180), clamped
@@ -125,55 +85,7 @@ constexpr float kPlayerMaxWidthDip  = 1800.0f;
 // (32) + pill height (38 + 4*2) + a 24dip gap.
 constexpr float kContentMinTopDip = 32.0f + (38.0f + 4.0f * 2.0f) + 24.0f;
 
-bool SaveBgraToPng(int width, int height, const uint8_t* bgra_data, size_t row_pitch, const std::wstring& out_path) {
-    ComPtr<IWICImagingFactory> wic;
-    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
-    if (FAILED(hr)) return false;
-
-    ComPtr<IWICStream> stream;
-    hr = wic->CreateStream(&stream);
-    if (FAILED(hr)) return false;
-
-    hr = stream->InitializeFromFilename(out_path.c_str(), GENERIC_WRITE);
-    if (FAILED(hr)) return false;
-
-    ComPtr<IWICBitmapEncoder> encoder;
-    hr = wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder);
-    if (FAILED(hr)) return false;
-
-    hr = encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache);
-    if (FAILED(hr)) return false;
-
-    ComPtr<IWICBitmapFrameEncode> frame;
-    hr = encoder->CreateNewFrame(&frame, nullptr);
-    if (FAILED(hr)) return false;
-
-    hr = frame->Initialize(nullptr);
-    if (FAILED(hr)) return false;
-
-    hr = frame->SetSize(width, height);
-    if (FAILED(hr)) return false;
-
-    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
-    hr = frame->SetPixelFormat(&format);
-    if (FAILED(hr)) return false;
-
-    const UINT total_bytes = static_cast<UINT>(row_pitch * height);
-    hr = frame->WritePixels(height, static_cast<UINT>(row_pitch), total_bytes, const_cast<BYTE*>(bgra_data));
-    if (FAILED(hr)) return false;
-
-    hr = frame->Commit();
-    if (FAILED(hr)) return false;
-
-    hr = encoder->Commit();
-    return SUCCEEDED(hr);
-}
-
 }  // namespace
-
-bool DecodeThumbnailPng(const std::wstring& path, UINT& out_w, UINT& out_h, std::vector<uint8_t>& out_bgra) {
-    return DecodePngToBgraLocal(path, out_w, out_h, out_bgra);
-}
 
 // A connection of its own, open for as long as this lives: the engine shows the panels again when it
 // ends, also if this process dies. It carries the settings not saved yet, which end with it.
@@ -1369,7 +1281,7 @@ void OverlayHost::StartThumbnailWorker(
     monitor_thumb_worker_ = std::thread([post = window_.Poster(), devices = std::move(devices), make_request = std::move(make_request),
                                           on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("monitor-thumbs");
-        // DecodePngToBgraLocal's WIC CoCreateInstance needs an apartment on this thread. Without
+        // ReadPng needs an apartment on this thread. Without
         // one it works only while something else in the process holds an MTA (likely why previews
         // came and went, then stopped once ee4cec7 removed the popup worker that set one up).
         ombra::ComInit com;
@@ -1393,9 +1305,9 @@ void OverlayHost::StartThumbnailWorker(
                 const auto* path_v = resp->Find("path");
                 if (ok_v && ok_v->type == ombra::JsonValue::Type::Bool && ok_v->b &&
                     path_v && path_v->type == ombra::JsonValue::Type::String) {
-                    HRESULT hr = S_OK;
-                    ok = DecodePngToBgraLocal(Utf8ToWideLocal(path_v->str), w, h, bgra, &hr);
-                    if (!ok) ombra::Log::Warn("thumbnail %s: PNG decode failed hr=0x%08lX", device.c_str(), hr);
+                    std::string error;
+                    ok = ReadPng(Utf8ToWideLocal(path_v->str), w, h, bgra, &error);
+                    if (!ok) ombra::Log::Warn("thumbnail %s: PNG decode failed %s", device.c_str(), error.c_str());
                 }
             }
 
@@ -2985,7 +2897,7 @@ bool OverlayHost::RenderOffscreenTest(int width, int height, const std::wstring&
         if (slash != std::wstring::npos) {
             CreateDirectoryW(out_png_path.substr(0, slash).c_str(), nullptr);
         }
-        SaveBgraToPng(width, height, pixels.data(), row_pitch, out_png_path);
+        WritePng(out_png_path, width, height, pixels.data(), row_pitch);
     }
 
     return backdrop_ok && card_ok;

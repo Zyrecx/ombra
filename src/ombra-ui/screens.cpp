@@ -5,6 +5,7 @@
 #include "ombra-ui/ui/disk_location.h"
 #include "ombra-ui/ui/notes_sheet.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/png.h"
 #include "ombra-ui/ui/system.h"
 #include "ombra-ui/toast_window.h"
 #include "ombra/save_toast.h"
@@ -24,7 +25,6 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
@@ -5615,7 +5615,7 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildDisplaysCard(std::shared_ptr
     for (const auto& mr : monitor_rows_) {
         if (!mr.hidden && !monitor_thumb_cache_.count(mr.device)) {
             MonitorThumbCache& entry = monitor_thumb_cache_[mr.device];
-            DecodeThumbnailPng(ombra::MonitorThumbPath(mr.device), entry.w, entry.h, entry.bgra);
+            ReadPng(ombra::MonitorThumbPath(mr.device), entry.w, entry.h, entry.bgra);
         }
     }
     if (host_) {
@@ -5840,7 +5840,7 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildWindowCard() {
         const uint64_t h = window_list_[order[k]].hwnd;
         if (h != 0 && !window_thumb_cache_.count(h)) {
             MonitorThumbCache& entry = window_thumb_cache_[h];
-            DecodeThumbnailPng(ombra::WindowThumbPath(h), entry.w, entry.h, entry.bgra);
+            ReadPng(ombra::WindowThumbPath(h), entry.w, entry.h, entry.bgra);
         }
     }
     if (host_ && monitor_thumb_pending_.empty()) {
