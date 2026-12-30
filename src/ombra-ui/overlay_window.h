@@ -39,19 +39,59 @@ namespace ombra_ui {
 
 using Microsoft::WRL::ComPtr;
 
-// What the window tells its owner, on the UI thread. Any of these may close it.
-struct WindowEvents {
-    std::function<LRESULT(HWND, UINT, WPARAM, LPARAM)> message;  // each one the window has no use for itself
-    std::function<bool()> stays_open;  // asked when another app takes the foreground: true, and nothing is done about it
-    std::function<void()> user_left;   // the user switched to another app: close, without going back to the last one
-    std::function<void()> close;       // the overlay hotkey, or the foreground is lost for good
+// What the window tells its owner and asks it, on the UI thread. Points are physical pixels in the
+// window. Any On... may close it.
+class WindowEvents {
+public:
+    virtual bool OnKey(const KeyEvent& e) = 0;  // false: not ours, the system may act on it
+    virtual bool OnText(wchar_t ch) = 0;        // typed, apart from the keys; false as above
+    virtual void OnPaste(const std::wstring& text) = 0;
+    virtual void OnPointerMove(Point pt) = 0;
+    virtual void OnPointerDown(Point pt) = 0;
+    virtual void OnPointerUp(Point pt) = 0;
+    virtual void OnPointerCancel() = 0;          // the press gets no release
+    virtual void OnPointerLeave() = 0;           // only after a move that WantsPointerLeave
+    virtual void OnSecondaryDown(Point pt) = 0;  // its menu comes on the release, as OnContextMenu
+    virtual void OnContextMenu(std::optional<Point> pt) = 0;  // no point: from the keyboard
+    virtual void OnWheel(float notches) = 0;     // up is positive
+    virtual void OnFocusLost() = 0;
+    virtual void OnSystemThemeChanged() = 0;
+    virtual void OnStatusTimer() = 0;  // once a second
+    virtual void OnMeterTimer() = 0;   // while SetMeterTicks
+    virtual void OnFrameTick() = 0;    // while SetFrameTicks
+    virtual void OnPaint() = 0;        // the system wants the window drawn
+    virtual void OnPanelCards() = 0;   // the add-on panels' cards changed, while the window shows
+    virtual void OnEngineEvent(EngineEvent e) = 0;
+    virtual void OnUserLeft() = 0;  // the user switched to another app: close, without going back to the last one
+    virtual void OnClose() = 0;     // the overlay hotkey, or the foreground is lost for good
+
+    virtual bool RecordingShortcut() const = 0;  // every key is the shortcut's: none types or pastes
+    virtual bool WantsPointerLeave() const = 0;  // asked after each move
+    virtual bool StaysOpen() const = 0;  // asked when another app takes the foreground: true, and nothing is done about it
+
+protected:
+    ~WindowEvents() = default;
 };
 
-// The overlay's window on Windows, and its hold on the foreground. Lasts as long as its owner; the
-// window in it only from Create to Close.
+// Runs functions on the UI thread, from any thread. Holds the window by value, never the host, so a
+// worker may outlive both: once the window is gone, or without one, what it posts is dropped. So a
+// posted function may use the host (it only runs while the window lives), the worker itself may not.
+class WindowPoster {
+public:
+    WindowPoster() = default;
+    explicit WindowPoster(HWND hwnd) : hwnd_(hwnd) {}
+    bool Open() const { return hwnd_ && IsWindow(hwnd_); }
+    void operator()(std::function<void()> fn) const;
+
+private:
+    HWND hwnd_ = nullptr;
+};
+
+// The overlay's window on Windows: its input, timers and pointer, and its hold on the foreground.
+// Lasts as long as its owner; the window in it only from Create to Close.
 class OverlayWindow {
 public:
-    explicit OverlayWindow(WindowEvents events) : on_(std::move(events)) {}
+    explicit OverlayWindow(WindowEvents& owner);
     ~OverlayWindow() { Close(); }
     OverlayWindow(const OverlayWindow&) = delete;
     OverlayWindow& operator=(const OverlayWindow&) = delete;
@@ -69,6 +109,15 @@ public:
 
     HWND Hwnd() const { return hwnd_; }  // null while there is none
     HWND PreviousWindow() const { return prev_foreground_; }  // in front when the overlay opened
+    WindowPoster Poster() const { return WindowPoster(hwnd_); }
+    static constexpr UINT kEngineEventMessage = WM_APP + 13;  // for EngineEvents: comes back as OnEngineEvent
+
+    bool Pressed() const { return pressed_; }  // the left button went down here and hasn't come up
+    std::optional<Point> PointerOver() const;  // where the pointer is, if over this window
+    void SetPointer(CursorKind kind);
+    CursorKind Pointer() const { return pointer_; }
+    void SetMeterTicks(bool on);  // ends with the window
+    void SetFrameTicks(bool on);  // each vsync (frame_clock.h); ends with the window
     // One message through the window's own handler: another window's of ours, or the driver's.
     LRESULT Dispatch(UINT msg, WPARAM wp, LPARAM lp);
 
@@ -87,9 +136,14 @@ private:
     void DecideForegroundChanges();
     void NoteInput(UINT msg, WPARAM wp, LPARAM lp);
     void ReturnFromExternal();
+    void Created();
+    LRESULT Translate(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);  // into the owner's events
 
-    const WindowEvents on_;
+    WindowEvents& owner_;
     HWND hwnd_ = nullptr;
+    FrameClock frame_clock_;
+    bool pressed_ = false;
+    CursorKind pointer_ = CursorKind::Arrow;  // WM_SETCURSOR re-applies it, else Windows resets it to the class arrow
     HWND prev_foreground_ = nullptr;
     HWINEVENTHOOK foreground_hook_ = nullptr;  // EVENT_SYSTEM_FOREGROUND, ShowAndTake to Close
     // A game in exclusive fullscreen minimizes itself when the overlay takes the foreground, and
@@ -115,7 +169,7 @@ private:
     bool external_left_ = false;  // another app took the foreground since the overlay was lowered
 };
 
-class OverlayHost : public ScreenHost {
+class OverlayHost : public ScreenHost, private WindowEvents {
 public:
     OverlayHost();
     ~OverlayHost() override;
@@ -165,7 +219,7 @@ public:
     void RenderForDriver() { RenderFrame(); }
     void ForceRenderResultForTest(HRESULT hr) { forced_render_hr_ = hr; }
     HRESULT FrameResultForTest() const { return frame_hr_; }  // of the last frame drawn; a failed one never shows
-    bool MousePressedForTest() const { return mouse_pressed_; }
+    bool MousePressedForTest() const { return window_.Pressed(); }
     void ForegroundElsewhereForTest() { window_.NoteForegroundElsewhere(); }  // what the foreground hook sees
     // Driver fixtures: applies a get_status reply as the poll would, and stops the poll so the
     // fixture stays.
@@ -184,12 +238,12 @@ public:
                  const std::optional<std::pair<std::string, std::wstring>>& pick = std::nullopt);
     std::optional<bool> HudOnForTest() const { return hud_on_; }
     bool ModalOpen() const { return active_modal_ && active_modal_->visible; }
-    void PasteText(const std::wstring& text);  // into the field in use, if any
+    void OnPaste(const std::wstring& text) override;  // into the field in use, if any
     bool PopupOpen() const { return active_popup_ && active_popup_->visible; }
     bool Covered() const override { return PopupOpen() || (active_modal_ && active_modal_->visible); }
     // A clip fills the view: no header is drawn, and none of it can be reached.
     bool ClipFullScreen() const;
-    CursorKind CursorForTest() const { return cursor_; }
+    CursorKind CursorForTest() const { return window_.Pointer(); }
     float DpiScale() const { return dpi_scale_; }
 
     // ScreenHost implementation
@@ -263,25 +317,29 @@ public:
     ClipsScreen* GetClipsScreen() { return clips_screen_.get(); }
 
 private:
-    // Turns Windows' messages into the events below, which name nothing of Windows'.
-    LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-
-    // Points are physical pixels in this window. Any of these may close it.
-    bool OnKey(const KeyEvent& e);  // false: not ours, the system may act on it
-    bool OnText(wchar_t ch);        // typed, apart from the keys
-    void OnPointerMove(Point pt);
-    void OnPointerDown(Point pt);
-    void OnPointerUp(Point pt);
-    void OnPointerCancel();         // the press gets no release
-    void OnPointerLeave();
-    void OnSecondaryDown(Point pt);  // its menu comes on the release, as OnContextMenu
-    void OnWheel(float notches);     // up is positive
-    void OnFocusLost();
-    void OnSystemThemeChanged();
-    void OnStatusTimer();
-    void OnMeterTimer();
-    void OnFrameTick();
-    bool RecordingShortcut() const;  // a shortcut row takes every key
+    bool OnKey(const KeyEvent& e) override;
+    bool OnText(wchar_t ch) override;
+    void OnPointerMove(Point pt) override;
+    void OnPointerDown(Point pt) override;
+    void OnPointerUp(Point pt) override;
+    void OnPointerCancel() override;
+    void OnPointerLeave() override;
+    void OnSecondaryDown(Point pt) override;
+    void OnContextMenu(std::optional<Point> pt) override;
+    void OnWheel(float notches) override;
+    void OnFocusLost() override;
+    void OnSystemThemeChanged() override;
+    void OnStatusTimer() override;
+    void OnMeterTimer() override;
+    void OnFrameTick() override;
+    void OnPaint() override { RenderFrame(); }
+    void OnPanelCards() override;
+    void OnEngineEvent(EngineEvent e) override;
+    void OnUserLeft() override;
+    void OnClose() override { CloseOverlay(); }
+    bool RecordingShortcut() const override;
+    bool WantsPointerLeave() const override;
+    bool StaysOpen() const override;
 
     bool CreateHostWindow(const RECT& monitor_rect);
     bool CreateSwapchainAndDComp(int width, int height);
@@ -419,9 +477,7 @@ private:
     // still waiting at the end of RenderFrame (motion::TakeRunning). The clock runs while either
     // does; neither turns off the other's.
     FrameDemand             frame_demand_;
-    bool                    meter_timer_on_ = false;
     void                    UpdateFrameClock();
-    FrameClock              frame_clock_;
     std::thread             hotkey_suspend_worker_;
     std::mutex              hotkey_suspend_mutex_;
     std::condition_variable hotkey_suspend_cv_;
@@ -463,12 +519,9 @@ private:
                   std::function<void(int row, int child)> on_pick, std::function<void()> on_close);
     // `pt` in window pixels, or keyboard (Shift+F10, the menu key) for no point.
     // True when a menu opened.
-    bool OnContextMenu(std::optional<Point> pt);
+    bool OpenContextMenu(std::optional<Point> pt);
 
-    // Pointer shape for the spot under the mouse (UpdateCursor, after each mouse move); WM_SETCURSOR
-    // re-applies it so Windows doesn't reset it to the class arrow.
-    void UpdateCursor(Point pt);
-    CursorKind cursor_ = CursorKind::Arrow;
+    void UpdateCursor(Point pt);  // the pointer's shape for that spot, after each mouse move
 
     IconButtonControl& NavButton();  // gear on Home, back everywhere else
 
@@ -561,7 +614,6 @@ private:
     // The engine's state while the overlay is open: get_status when an event says something
     // changed (events_), Home and the header pills from its reply. Apps' recordings show as pills
     // on every screen; recording times count on locally between replies.
-    void OnEngineEvent(EngineEvent e);
     void OnStatusTick();
     void ApplyStatus(const ombra::JsonValue& status, uint64_t sent_ms);
     void RefreshPillTimes();
@@ -606,7 +658,6 @@ private:
     std::vector<RECT>        header_told_;  // to the panels (SetHeaderParts)
     void                     TellHeader();
     void                     DrawScrim(Canvas& canvas, float view_w, float view_h);
-    bool     mouse_pressed_ = false;  // the left button went down here and hasn't come up
     uint64_t home_refresh_generation_ = 0;
 };
 

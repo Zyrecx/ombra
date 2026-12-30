@@ -9197,7 +9197,7 @@ TEST_CASE("overlay: a paste types the clipboard's first line into the field in u
     screen->SetActiveSubTab(kLook);
     screen->OpenThemeGalleryForTest(true);
     host.RenderForDriver();
-    host.PasteText(L"nowhere to go");
+    host.OnPaste(L"nowhere to go");
     Control* rename = nullptr;
     for (Control* c : screen->KeyStopsForTest())
         if (c->id == "theme-rename") rename = c;
@@ -9205,8 +9205,8 @@ TEST_CASE("overlay: a paste types the clipboard's first line into the field in u
     rename->focused = true;
     host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, 0);  // still down: its guard isn't for a paste
     REQUIRE(host.PopupOpen());
-    host.PasteText(L" \r\n");
-    host.PasteText(L"\r\n  and yours \t\r\nsecond line");
+    host.OnPaste(L" \r\n");
+    host.OnPaste(L"\r\n  and yours \t\r\nsecond line");
     host.DispatchForDriver(WM_KEYDOWN, VK_RETURN, 0);
     const auto staged = screen->StagedValueForTest("ui.themes");
     REQUIRE(staged);
@@ -10336,6 +10336,18 @@ TEST_CASE("overlay: losing the mouse mid-press ends the press") {
     CHECK_FALSE(host.MousePressedForTest());
     host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, empty);
     host.DispatchForDriver(WM_LBUTTONUP, 0, empty);
+    CHECK_FALSE(host.MousePressedForTest());
+}
+
+TEST_CASE("overlay: a press the overlay closed under is over when it opens again") {
+    OverlayHost host;
+    REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
+    host.RenderForDriver();
+    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(5, 700));
+    REQUIRE(host.MousePressedForTest());
+    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    REQUIRE_FALSE(host.HeadlessOpen());
+    REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
     CHECK_FALSE(host.MousePressedForTest());
 }
 
