@@ -260,3 +260,10 @@ TEST_CASE("dates: today, yesterday and another year in local time") {
     CHECK(old.second == 40);
     CHECK(FormatWhen(1'000'000'000) == (old.day == 9 ? L"Sep 9 2001" : L"Sep 8 2001"));
 }
+
+TEST_CASE("text field: a paste drops half an emoji and keeps the rest") {
+    TextFieldControl f;
+    f.focused = true;
+    f.Paste(std::wstring{L'a', wchar_t(0xD83D), L'b', wchar_t(0xDE00), L'c', wchar_t(0xD83D), wchar_t(0xDE00), wchar_t(0xD83D)});
+    CHECK(f.text == std::wstring{L'a', L'b', L'c', wchar_t(0xD83D), wchar_t(0xDE00)});
+}

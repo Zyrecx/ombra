@@ -1513,8 +1513,8 @@ std::wstring PastePart(const std::wstring& line, const std::function<bool(wchar_
     size_t bytes = Utf8Bytes(has);
     std::wstring out;
     for (size_t i = 0; i < line.size(); ++i) {
-        const size_t n = IsHighHalf(line[i]) && i + 1 < line.size() ? 2 : 1;
-        bool ok = n == 2 || !IsHighHalf(line[i]);  // a lone half: the clipboard's text was cut there
+        const size_t n = i + 1 < line.size() && IsHalfPair(line[i], line[i + 1]) ? 2 : 1;
+        bool ok = n == 2 || !(IsHighHalf(line[i]) || IsLowHalf(line[i]));  // a lone half: the clipboard's text was cut there
         size_t add = 0;
         for (size_t k = i; k < i + n; ++k) {
             ok = ok && line[k] >= 0x20 && line[k] != 0x7f && (!accept || accept(line[k]));
