@@ -300,7 +300,15 @@ void OverlayHost::HoldPanels() {
     });
 }
 
-OverlayHost::OverlayHost() : frame_clock_(kWmFrameTick) {
+OverlayHost::OverlayHost()
+    : frame_clock_(kWmFrameTick),
+      window_({
+          .message    = [this](HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) { return HandleMessage(hwnd, msg, wp, lp); },
+          // Closing the first-run setup would throw away its picks; Esc leaves it open too.
+          .stays_open = [this] { return active_screen_ == ActiveScreen::Setup; },
+          .user_left  = [this] { KeepOpenClip(); CloseOverlay(); },
+          .close      = [this] { CloseOverlay(); },
+      }) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                      IID_PPV_ARGS(&wic_factory_));
@@ -532,42 +540,15 @@ bool OverlayHost::InitGraphics(HMONITOR mon) {
 }
 
 bool OverlayHost::CreateHostWindow(const RECT& monitor_rect) {
-    HINSTANCE inst = GetModuleHandleW(nullptr);
-
-    WNDCLASSEXW wc{};
-    wc.cbSize = sizeof(wc);
-    wc.style = CS_HREDRAW | CS_VREDRAW;
-    wc.lpfnWndProc = OverlayHost::WndProc;
-    wc.hInstance = inst;
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP_ICON));
-    wc.lpszClassName = kOverlayWindowClass;
-    RegisterClassExW(&wc);
-
-    const int x = monitor_rect.left;
-    const int y = monitor_rect.top;
-    const int w = monitor_rect.right - monitor_rect.left;
-    const int h = monitor_rect.bottom - monitor_rect.top;
-
-    DWORD ex_style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
-    DWORD style = WS_POPUP;
-
-    hwnd_ = CreateWindowExW(
-        ex_style, kOverlayWindowClass, L"" OMBRA_PRODUCT_NAME " Overlay", style,
-        x, y, w, h, nullptr, nullptr, inst, this);
-
-    if (!hwnd_) {
-        ombra::Log::Error("OverlayHost: CreateWindowExW failed (0x%08X)", GetLastError());
-        return false;
-    }
+    if (!window_.Create(monitor_rect)) return false;
 
     // Screens' live status (the Audio page's per-source tags). Dies with the window on hide.
-    SetTimer(hwnd_, kStatusTimerId, 1000, nullptr);
+    SetTimer(window_.Hwnd(), kStatusTimerId, 1000, nullptr);
     // Hide stopped the meters; a reopened Audio page starts them again without a rebuild.
     if (settings_screen_ && active_screen_ == ActiveScreen::Settings) settings_screen_->SyncMeters();
 
     bounds_ = monitor_rect;
-    dpi_ = static_cast<int>(GetDpiForWindow(hwnd_));
+    dpi_ = static_cast<int>(GetDpiForWindow(window_.Hwnd()));
     dpi_scale_ = static_cast<float>(dpi_) / 96.0f;
     theme_.SetFontScale(dpi_scale_);
     return true;
@@ -575,7 +556,7 @@ bool OverlayHost::CreateHostWindow(const RECT& monitor_rect) {
 
 bool OverlayHost::CreateSwapchainAndDComp(int width, int height) {
     Composed made;
-    if (!Compose(hwnd_, width, height, made)) return false;
+    if (!Compose(window_.Hwnd(), width, height, made)) return false;
     swapchain_         = std::move(made.swapchain);
     dcomp_target_      = std::move(made.target);
     dcomp_visual_      = std::move(made.visual);
@@ -704,8 +685,8 @@ bool OverlayHost::FetchWithGrace(std::vector<const char*> types, std::function<v
         return true;
     }
     fetch->abandoned = true;
-    fetch->post = WindowPoster(hwnd_);
-    if (!hwnd_) unattached_fetch_ = fetch;
+    fetch->post = WindowPoster(window_.Hwnd());
+    if (!window_.Hwnd()) unattached_fetch_ = fetch;
     return false;
 }
 
@@ -715,7 +696,7 @@ void OverlayHost::AttachUnattachedFetch() {
     const std::shared_ptr<EngineFetch> fetch = std::move(unattached_fetch_);
     unattached_fetch_ = nullptr;
     std::lock_guard<std::mutex> lock(fetch->mutex);
-    fetch->post = WindowPoster(hwnd_);
+    fetch->post = WindowPoster(window_.Hwnd());
     if (fetch->done) PostLateFetch(fetch);
 }
 
@@ -869,7 +850,7 @@ void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
 
 // After the header is drawn, while `boxes_` holds nothing else.
 void OverlayHost::TellHeader() {
-    if (headless_tex_ || !hwnd_) return;
+    if (headless_tex_ || !window_.Hwnd()) return;
     std::vector<RECT> parts;
     const auto        add = [&](const Rect& r) {
         parts.push_back({static_cast<LONG>(std::floor(r.left)), static_cast<LONG>(std::floor(r.top)), static_cast<LONG>(std::ceil(r.right)),
@@ -880,7 +861,7 @@ void OverlayHost::TellHeader() {
     if (std::equal(parts.begin(), parts.end(), header_told_.begin(), header_told_.end(),
                    [](const RECT& a, const RECT& b) { return EqualRect(&a, &b) != FALSE; }))
         return;
-    SetHeaderParts(hwnd_, parts);
+    SetHeaderParts(window_.Hwnd(), parts);
     header_told_ = std::move(parts);
     WakePanels();
 }
@@ -914,7 +895,7 @@ bool OverlayHost::HeaderMouseDown(Point pt) {
 }
 
 void OverlayHost::RefreshStatusNow() {
-    if (!client_ || !hwnd_ || status_frozen_) return;
+    if (!client_ || !window_.Hwnd() || status_frozen_) return;
     // One get_status at a time; a burst of events asks once more after it, not once each.
     if (status_in_flight_) {
         status_again_ = true;
@@ -928,7 +909,7 @@ void OverlayHost::RefreshStatusNow() {
     RequestAsync(std::move(req), 1000, [this, sent, gen = status_generation_](std::optional<ombra::JsonValue> resp) {
         if (gen != status_generation_) return;
         status_in_flight_ = false;
-        if (status_frozen_ || !hwnd_) return;
+        if (status_frozen_ || !window_.Hwnd()) return;
         if (resp) {
             if (home_screen_) home_screen_->UpdateState(&*resp, nullptr);
             if (settings_screen_) settings_screen_->ApplyEncoderStatus(*resp);
@@ -1095,7 +1076,7 @@ void OverlayHost::SendHudOn() {
     hud_tail_     = std::make_shared<RequestTail>();
     const bool on = hud_sent_ = hud_wanted_;
     RequestAsync(HudRequest(on), 3000, [this, on, gen = status_generation_](std::optional<ombra::JsonValue> set) {
-        if (gen != status_generation_ || !hwnd_) return;
+        if (gen != status_generation_ || !window_.Hwnd()) return;
         hud_sending_ = false;
         hud_settled_ms_ = GetTickCount64();
         const auto* ok = set ? set->Find("ok") : nullptr;
@@ -1247,7 +1228,7 @@ bool OverlayHost::SyncSideWindows() {
     const std::vector<ombra::ActiveDisplay> before = displays_;
     const size_t                            windows = side_windows_.size();
     bool                                    changed = false;
-    if (active_screen_ != ActiveScreen::Hud || !hwnd_) {
+    if (active_screen_ != ActiveScreen::Hud || !window_.Hwnd()) {
         side_windows_.clear();
         displays_.clear();
         return false;
@@ -1327,21 +1308,21 @@ LRESULT CALLBACK OverlayHost::SideWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
     const auto* side = reinterpret_cast<const SideWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     OverlayHost* host = side ? side->host : nullptr;
-    if (!host || !host->hwnd_) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (!host || !host->window_.Hwnd()) return DefWindowProcW(hwnd, msg, wp, lp);
     switch (msg) {
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_CLOSE:         return 0;
-        case WM_SETCURSOR:     return host->HandleMessage(host->hwnd_, msg, wp, lp);
+        case WM_SETCURSOR:     return host->window_.Dispatch(msg, wp, lp);
         case WM_MOUSEWHEEL:
-        case WM_CONTEXTMENU:   return host->HandleMessage(host->hwnd_, msg, wp, lp);  // in the screen's coordinates
+        case WM_CONTEXTMENU:   return host->window_.Dispatch(msg, wp, lp);  // in the screen's coordinates
         default: break;
     }
     if (msg < WM_MOUSEFIRST || msg > WM_MOUSELAST) return DefWindowProcW(hwnd, msg, wp, lp);
     // After the user went to another app and came back with a click here.
-    if (msg == WM_LBUTTONDOWN && GetForegroundWindow() != host->hwnd_) SetForegroundWindow(host->hwnd_);
+    if (msg == WM_LBUTTONDOWN && GetForegroundWindow() != host->window_.Hwnd()) SetForegroundWindow(host->window_.Hwnd());
     const int x = static_cast<short>(LOWORD(lp)) + side->bounds.left - host->bounds_.left;
     const int y = static_cast<short>(HIWORD(lp)) + side->bounds.top - host->bounds_.top;
-    return host->HandleMessage(host->hwnd_, msg, wp, MAKELPARAM(x, y));  // may close this window
+    return host->window_.Dispatch(msg, wp, MAKELPARAM(x, y));  // may close this window
 }
 
 HRESULT OverlayHost::DrawSideWindows() {
@@ -1378,7 +1359,7 @@ HudDisplays OverlayHost::ArrangedDisplays() const {
     out.on = displays_;
     // One in exclusive fullscreen minimized itself when the overlay opened.
     const HWND known = hud_screen_->GameWindow();
-    const HWND game  = !hud_screen_->InGame() ? nullptr : known && IsWindow(known) ? known : prev_foreground_;
+    const HWND game  = !hud_screen_->InGame() ? nullptr : known && IsWindow(known) ? known : window_.PreviousWindow();
     const HMONITOR on = game && IsWindow(game) ? MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST) : nullptr;
     const auto add = [&](const RECT& bounds, const std::string& device, float scale) {
         HudDisplay d{device, here(bounds), here(bounds), here(bounds), scale};
@@ -1579,7 +1560,7 @@ void OverlayHost::OpenNotifications() {
             patch.Set("encode.preset", ombra::JsonValue::MakeStr("auto"));
             req.Set("config", std::move(patch));
             RequestAsync(std::move(req), 3000, [this](std::optional<ombra::JsonValue> set) {
-                if (!hwnd_) return;
+                if (!window_.Hwnd()) return;
                 const auto* ok = set ? set->Find("ok") : nullptr;
                 if (!ok || ok->type != ombra::JsonValue::Type::Bool || !ok->b) {
                     ombra::Log::Warn("now: Use Auto was refused");
@@ -1655,7 +1636,7 @@ void OverlayHost::RequestWindowListAsync(std::function<void(std::vector<WindowEn
 
     const uint64_t generation = window_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
 
-    window_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
+    window_list_worker_ = std::thread([this, post = WindowPoster(window_.Hwnd()), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("window-list");
         std::vector<WindowEntry> windows;
 
@@ -1705,7 +1686,7 @@ void OverlayHost::RequestMonitorListAsync(std::function<void(std::vector<Monitor
     if (monitor_list_worker_.joinable()) monitor_list_worker_.detach();
 
 
-    monitor_list_worker_ = std::thread([post = WindowPoster(hwnd_), on_result = std::move(on_result)]() mutable {
+    monitor_list_worker_ = std::thread([post = WindowPoster(window_.Hwnd()), on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("monitor-list");
         std::vector<MonitorEntry> monitors;
 
@@ -1792,7 +1773,7 @@ void OverlayHost::StartThumbnailWorker(
     // comment on why: each thumbnail request opens its own standalone WGC session on the engine
     // side, and running several of those at once would contend for the same GPU the user may be
     // gaming on).
-    monitor_thumb_worker_ = std::thread([post = WindowPoster(hwnd_), devices = std::move(devices), make_request = std::move(make_request),
+    monitor_thumb_worker_ = std::thread([post = WindowPoster(window_.Hwnd()), devices = std::move(devices), make_request = std::move(make_request),
                                           on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("monitor-thumbs");
         // DecodePngToBgraLocal's WIC CoCreateInstance needs an apartment on this thread. Without
@@ -1839,7 +1820,7 @@ void OverlayHost::RequestProcessListAsync(std::function<void(std::vector<Process
 
     const uint64_t generation = process_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
 
-    process_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
+    process_list_worker_ = std::thread([this, post = WindowPoster(window_.Hwnd()), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("process-list");
         std::vector<ProcessEntry> processes;
 
@@ -1881,7 +1862,7 @@ void OverlayHost::RequestAudioSessionListAsync(
     const uint64_t generation =
         audio_session_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
 
-    audio_session_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
+    audio_session_list_worker_ = std::thread([this, post = WindowPoster(window_.Hwnd()), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("audio-sessions");
         std::vector<AudioSessionEntry> sessions;
 
@@ -1923,7 +1904,7 @@ void OverlayHost::RequestAudioDeviceListAsync(
     const uint64_t generation =
         audio_device_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
 
-    audio_device_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
+    audio_device_list_worker_ = std::thread([this, post = WindowPoster(window_.Hwnd()), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("audio-devices");
         std::vector<AudioDeviceEntry> devices;
 
@@ -2024,7 +2005,7 @@ void OverlayHost::RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
                                std::function<void(std::optional<ombra::JsonValue>)> on_result,
                                std::shared_ptr<RequestTail> tail) {
 
-    std::thread([post = WindowPoster(hwnd_), req = std::move(req), timeout_ms, on_result = std::move(on_result), tail = std::move(tail)]() mutable {
+    std::thread([post = WindowPoster(window_.Hwnd()), req = std::move(req), timeout_ms, on_result = std::move(on_result), tail = std::move(tail)]() mutable {
         ombra::Log::SetThreadName("engine-request");
         std::optional<ombra::JsonValue> resp;
 
@@ -2060,7 +2041,7 @@ void OverlayHost::RequestPreviewAsync(
     const ombra::JsonValue& config,
     std::function<void(std::optional<ombra::JsonValue>, std::optional<ombra::JsonValue>)> on_result) {
 
-    std::thread([post = WindowPoster(hwnd_), config, on_result = std::move(on_result)]() mutable {
+    std::thread([post = WindowPoster(window_.Hwnd()), config, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("config-preview");
         std::optional<ombra::JsonValue> preview_resp;
         std::optional<ombra::JsonValue> status_resp;
@@ -2087,8 +2068,8 @@ void OverlayHost::RequestPreviewAsync(
 
 void OverlayHost::RequestFileIconsAsync(std::vector<std::wstring> paths, UINT px,
                                         std::function<void(std::vector<FileIcon>)> on_result) {
-    if (!hwnd_) return;
-    std::thread([post = WindowPoster(hwnd_), px, paths = std::move(paths), on_result = std::move(on_result)]() mutable {
+    if (!window_.Hwnd()) return;
+    std::thread([post = WindowPoster(window_.Hwnd()), px, paths = std::move(paths), on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("file-icons");
         ombra::ComInit com;  // WIC on this thread, never the UI thread's factory
         std::vector<FileIcon> icons;
@@ -2110,7 +2091,7 @@ void OverlayHost::RunAsync(std::function<void()> work) {
     }).detach();
 }
 
-ScreenHost::UiPost OverlayHost::UiPoster() { return WindowPoster(hwnd_); }
+ScreenHost::UiPost OverlayHost::UiPoster() { return WindowPoster(window_.Hwnd()); }
 
 ID3D11Device* OverlayHost::VideoDevice() {
     return video_device_ ? d3d_device_.Get() : nullptr;
@@ -2118,9 +2099,9 @@ ID3D11Device* OverlayHost::VideoDevice() {
 
 void OverlayHost::SetMeterTimer(bool on) {
     meter_timer_on_ = on;
-    if (!hwnd_) return;  // set when the window is made
-    if (on) SetTimer(hwnd_, kMeterTimerId, kMeterTimerMs, nullptr);
-    else KillTimer(hwnd_, kMeterTimerId);
+    if (!window_.Hwnd()) return;  // set when the window is made
+    if (on) SetTimer(window_.Hwnd(), kMeterTimerId, kMeterTimerMs, nullptr);
+    else KillTimer(window_.Hwnd(), kMeterTimerId);
 }
 
 void OverlayHost::SetFrameTimer(bool on) {
@@ -2130,16 +2111,16 @@ void OverlayHost::SetFrameTimer(bool on) {
 }
 
 void OverlayHost::RefreshHiddenCursor() {
-    if (!hwnd_ || headless_tex_ || !clips_screen_ || active_screen_ != ActiveScreen::Clips ||
+    if (!window_.Hwnd() || headless_tex_ || !clips_screen_ || active_screen_ != ActiveScreen::Clips ||
         clips_screen_->PointerHidden() == (cursor_ == CursorKind::Hidden))
         return;
     POINT at{};
-    if (GetCursorPos(&at) && WindowFromPoint(at) == hwnd_ && ScreenToClient(hwnd_, &at))
+    if (GetCursorPos(&at) && WindowFromPoint(at) == window_.Hwnd() && ScreenToClient(window_.Hwnd(), &at))
         UpdateCursor(Point{static_cast<float>(at.x), static_cast<float>(at.y)});
 }
 
 void OverlayHost::UpdateFrameClock() {
-    if (frame_demand_.Running() && hwnd_) frame_clock_.Start(hwnd_);
+    if (frame_demand_.Running() && window_.Hwnd()) frame_clock_.Start(window_.Hwnd());
     else frame_clock_.Stop();
 }
 
@@ -2187,25 +2168,7 @@ void OverlayHost::CloseOverlay() {
 }
 
 void OverlayHost::OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) {
-    if (!hwnd_) {
-        open();
-        return;
-    }
-    on_external_return_ = std::move(on_return);
-    external_left_ = false;
-    SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    if (open()) return;
-    // Nothing opened, so nothing will take the foreground to come back from: topmost again now.
-    on_external_return_ = nullptr;
-    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-}
-
-void OverlayHost::ReturnFromExternalWindow() {
-    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    external_left_ = false;
-    const std::function<void()> fn = std::move(on_external_return_);
-    on_external_return_ = nullptr;
-    if (fn) fn();
+    window_.OpenExternal(open, std::move(on_return));
 }
 
 PipeClient& OverlayHost::GetPipeClient() {
@@ -2832,11 +2795,6 @@ void OverlayHost::ApplyEngineState(const std::optional<ombra::JsonValue>& schema
     }
 }
 
-// The shown overlay, for OnForegroundChanged (a WINEVENTPROC carries no user data). UI thread only.
-static OverlayHost* g_foreground_host = nullptr;
-// How long after the show a foreground change can still be the game's minimize handoff.
-constexpr ULONGLONG kRetakeWindowMs = 1000;
-
 void OverlayHost::KeepOpenClip() {
     if (active_screen_ != ActiveScreen::Clips || !clips_screen_) return;
     if (const auto left = clips_screen_->Left()) ombra::KeepLeftClip(*left, UnixMs());
@@ -2853,18 +2811,7 @@ void OverlayHost::ReopenLeftClip() {
 bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     client_ = client;
     first_screen_ = first_screen;
-    prev_foreground_ = GetForegroundWindow();
-
-    HMONITOR mon = nullptr;
-    if (prev_foreground_ && IsWindow(prev_foreground_) &&
-        prev_foreground_ != GetDesktopWindow() && prev_foreground_ != GetShellWindow()) {
-        mon = MonitorFromWindow(prev_foreground_, MONITOR_DEFAULTTONEAREST);
-    } else {
-        POINT pt;
-        GetCursorPos(&pt);
-        mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
-    }
-
+    const HMONITOR mon = window_.PickMonitor();
     if (!InitGraphics(mon)) return false;
 
     MONITORINFO mi{};
@@ -2883,9 +2830,9 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     }
     OpenTiming::Mark("swapchain");
     // Before the first status: its kConnected asks once more, so a change in between isn't missed.
-    if (client_) events_.Start(hwnd_, kWmEngineEvent);
+    if (client_) events_.Start(window_.Hwnd(), kWmEngineEvent);
     // After the window exists, still hidden: the engine state builds Settings' pages, whose list
-    // fetches (displays, windows, audio, thumbnails) post their replies to hwnd_. Loaded before it,
+    // fetches (displays, windows, audio, thumbnails) post their replies to it. Loaded before it,
     // they posted to nothing and stayed pending: Displays read "Loading displays…" for good.
     LoadFromEngine();
     OpenTiming::Mark("state");
@@ -2895,8 +2842,157 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     if (first_screen != ActiveScreen::Home) SwitchScreen(first_screen);
     if (config_known_) ReopenLeftClip();  // else when it is: the save folder says which clips are listed
 
+    const OverlayWindow::Foreground foreground = window_.ShowAndTake();
+
+    ShowPendingAutotuneModal();
+    ShowCrashAsk();
+    OpenTiming::Mark("foreground");
+
+    RenderFrame();
+    WakePanels();  // the foreground may not have come
+    OpenTiming::Mark("drawn");
+    ombra::Log::Info("OverlayHost: overlay shown on monitor (%d,%d - %dx%d), foreground %s",
+                     mi.rcMonitor.left, mi.rcMonitor.top, width, height,
+                     foreground == OverlayWindow::Foreground::Taken       ? "taken"
+                     : foreground == OverlayWindow::Foreground::TakenBack ? "taken back from the minimized game"
+                                                                          : "NOT taken");
+    ombra::Log::Info("OverlayHost: opened, ms since start: %s", OpenTiming::Summary().c_str());
+    return true;
+}
+
+void OverlayHost::Hide() {
+    if (settings_screen_) settings_screen_->CancelShortcutRecording();
+    if (settings_screen_) settings_screen_->StopMeters();
+    if (setup_screen_) setup_screen_->CancelShortcutRecording();
+    if (clips_screen_) clips_screen_->Leave();
+    cursor_ = CursorKind::Arrow;
+    if (hud_screen_) hud_screen_->Close();
+    hud_left_.reset();
+    clip_left_.clear();
+    hud_from_.clear();
+    panels_hold_.reset();
+    panel_pointer_.Leave();
+    ClearHeaderFocus();  // the controls outlive the window: the next open starts without a ring
+    ClearScreenFocus();
+    // Replies still in flight are dropped with the window; the next open starts clean.
+    events_.Stop();
+    if (hud_sending_ && hud_wanted_ != hud_sent_) {  // the last click still waits its turn
+        std::unique_lock<std::mutex> lock(hud_tail_->mutex);
+        if (!hud_tail_->answered) {
+            hud_tail_->then = HudRequest(hud_wanted_);
+        } else {
+            lock.unlock();
+            SendHudOn();
+        }
+    }
+    HideHud();
+    ++status_generation_;
+    hud_sending_ = false;
+    hud_settled_ms_ = 0;
+    status_in_flight_ = false;
+    status_again_ = false;
+    rec_pills_.SetEntries({});
+    pill_elapsed_.clear();
+    if (home_screen_) home_screen_->OnOverlayHidden();
+    if (window_.Hwnd()) {
+        ombra::Log::Info("OverlayHost: dismissing and destroying overlay window");
+        window_.HandBack();
+        CleanupWindowResources();
+        WakePanels();  // the foreground went back before the window did
+    }
+}
+
+void OverlayHost::CleanupWindowResources() {
+    frame_demand_ = {};
+    UpdateFrameClock();
+    if (d2d_context_) d2d_context_->SetTarget(nullptr);
+    side_windows_.clear();
+    d2d_target_bitmap_.Reset();
+    if (dcomp_target_) dcomp_target_->SetRoot(nullptr);
+    dcomp_visual_.Reset();
+    dcomp_target_.Reset();
+    swapchain_.Reset();
+
+    if (window_.Hwnd()) SetHeaderParts(window_.Hwnd(), {});
+    header_told_.clear();
+    window_.Close();
+}
+
+void OverlayHost::RunModalLoop() {
+    MSG msg;
+    while (IsVisible() && GetMessageW(&msg, nullptr, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The window: created on show, destroyed on hide, and the foreground it takes and gives back
+// ---------------------------------------------------------------------------------------------
+
+// The shown overlay, for OnForegroundChanged (a WINEVENTPROC carries no user data). UI thread only.
+static OverlayWindow* g_foreground_window = nullptr;
+// How long after the show a foreground change can still be the game's minimize handoff.
+constexpr ULONGLONG kRetakeWindowMs = 1000;
+
+HMONITOR OverlayWindow::PickMonitor() {
+    prev_foreground_ = GetForegroundWindow();
+    if (prev_foreground_ && IsWindow(prev_foreground_) &&
+        prev_foreground_ != GetDesktopWindow() && prev_foreground_ != GetShellWindow())
+        return MonitorFromWindow(prev_foreground_, MONITOR_DEFAULTTONEAREST);
+    POINT pt{};
+    GetCursorPos(&pt);
+    return MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+}
+
+bool OverlayWindow::Create(const RECT& monitor_rect) {
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = OverlayWindow::WndProc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP_ICON));
+    wc.lpszClassName = kOverlayWindowClass;
+    RegisterClassExW(&wc);
+
+    const int x = monitor_rect.left;
+    const int y = monitor_rect.top;
+    const int w = monitor_rect.right - monitor_rect.left;
+    const int h = monitor_rect.bottom - monitor_rect.top;
+
+    DWORD ex_style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    DWORD style = WS_POPUP;
+
+    hwnd_ = CreateWindowExW(
+        ex_style, kOverlayWindowClass, L"" OMBRA_PRODUCT_NAME " Overlay", style,
+        x, y, w, h, nullptr, nullptr, inst, this);
+
+    if (!hwnd_) {
+        ombra::Log::Error("OverlayHost: CreateWindowExW failed (0x%08X)", GetLastError());
+        return false;
+    }
+    return true;
+}
+
+bool OverlayWindow::CreateHeadless() {
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = OverlayWindow::WndProc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"OmbraDriverHost";
+    RegisterClassExW(&wc);
+    hwnd_ = CreateWindowExW(0, wc.lpszClassName, L"" OMBRA_PRODUCT_NAME " driver", 0, 0, 0, 0, 0, HWND_MESSAGE,
+                            nullptr, inst, this);
+    return hwnd_ != nullptr;
+}
+
+OverlayWindow::Foreground OverlayWindow::ShowAndTake() {
     ShowWindow(hwnd_, SW_SHOW);
-    const bool took_foreground = TakeForeground();
+    const bool took = TakeForeground();
 
     // Closes the overlay when the user moves the foreground elsewhere (OnForegroundChanged). Not
     // WM_ACTIVATEAPP: after TakeForeground's attach, Alt+Tab moves the foreground without ever
@@ -2909,36 +3005,23 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     pending_foreground_.clear();
     switch_key_down_ = has_switch_key_ = has_own_input_ = false;
     foreground_retakes_ = 0;
-    g_foreground_host = this;
+    g_foreground_window = this;
     if (foreground_hook_) UnhookWinEvent(foreground_hook_);
     foreground_hook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
-                                       &OverlayHost::OnForegroundChanged, 0, 0,
+                                       &OverlayWindow::OnForegroundChanged, 0, 0,
                                        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     if (!foreground_hook_) ombra::Log::Warn("OverlayHost: SetWinEventHook failed (%lu)", GetLastError());
+    if (took) return Foreground::Taken;
     // The game can minimize, and Windows activate the next window, before the hook above exists:
     // the overlay would sit there without the keyboard. That is the one take-back.
-    bool took_back = false;
-    if (!took_foreground && prev_foreground_ && IsWindow(prev_foreground_) &&
-        IsIconic(prev_foreground_)) {
+    if (prev_foreground_ && IsWindow(prev_foreground_) && IsIconic(prev_foreground_)) {
         first_foreground_change_ = false;
-        took_back = TakeForeground();
+        if (TakeForeground()) return Foreground::TakenBack;
     }
-
-    ShowPendingAutotuneModal();
-    ShowCrashAsk();
-    OpenTiming::Mark("foreground");
-
-    RenderFrame();
-    WakePanels();  // the foreground may not have come
-    OpenTiming::Mark("drawn");
-    ombra::Log::Info("OverlayHost: overlay shown on monitor (%d,%d - %dx%d), foreground %s",
-                     mi.rcMonitor.left, mi.rcMonitor.top, width, height,
-                     took_foreground ? "taken" : took_back ? "taken back from the minimized game" : "NOT taken");
-    ombra::Log::Info("OverlayHost: opened, ms since start: %s", OpenTiming::Summary().c_str());
-    return true;
+    return Foreground::NotTaken;
 }
 
-bool OverlayHost::TakeForeground() {
+bool OverlayWindow::TakeForeground() {
     // Plain first, when the engine's grant stands: the attach below leaves the two threads'
     // activation shared, and a game in exclusive fullscreen that minimizes meanwhile can hand it
     // to the next app's thread, leaving no foreground window at all (keys reached nothing until a
@@ -2976,95 +3059,55 @@ bool OverlayHost::TakeForeground() {
     return GetForegroundWindow() == hwnd_;
 }
 
-void OverlayHost::Hide() {
-    if (settings_screen_) settings_screen_->CancelShortcutRecording();
-    if (settings_screen_) settings_screen_->StopMeters();
-    if (setup_screen_) setup_screen_->CancelShortcutRecording();
-    if (clips_screen_) clips_screen_->Leave();
-    cursor_ = CursorKind::Arrow;
-    if (hud_screen_) hud_screen_->Close();
-    hud_left_.reset();
-    clip_left_.clear();
-    hud_from_.clear();
-    panels_hold_.reset();
-    panel_pointer_.Leave();
-    ClearHeaderFocus();  // the controls outlive the window: the next open starts without a ring
-    ClearScreenFocus();
-    on_external_return_ = nullptr;  // the next window is created topmost anyway
-    external_left_ = false;
-    // Replies still in flight are dropped with the window; the next open starts clean.
-    events_.Stop();
-    if (hud_sending_ && hud_wanted_ != hud_sent_) {  // the last click still waits its turn
-        std::unique_lock<std::mutex> lock(hud_tail_->mutex);
-        if (!hud_tail_->answered) {
-            hud_tail_->then = HudRequest(hud_wanted_);
-        } else {
-            lock.unlock();
-            SendHudOn();
-        }
-    }
-    HideHud();
-    ++status_generation_;
-    hud_sending_ = false;
-    hud_settled_ms_ = 0;
-    status_in_flight_ = false;
-    status_again_ = false;
-    rec_pills_.SetEntries({});
-    pill_elapsed_.clear();
-    if (home_screen_) home_screen_->OnOverlayHidden();
-    if (hwnd_) {
-        ombra::Log::Info("OverlayHost: dismissing and destroying overlay window");
-        // Handed back while this window still holds the foreground: once it's destroyed, Windows
-        // refuses this process unless the close came from its own input (Esc, not the hotkey).
-        // The change this makes is no other app's: OnForegroundChanged stops listening first.
-        if (g_foreground_host == this) g_foreground_host = nullptr;
-        if (prev_foreground_ && IsWindow(prev_foreground_)) {
-            // A game in exclusive fullscreen minimized itself when the overlay opened; the
-            // foreground alone doesn't restore it. Async: a hung game can't block this close.
-            const bool restore = IsIconic(prev_foreground_);
-            if (restore) ShowWindowAsync(prev_foreground_, SW_RESTORE);
-            const bool handed = SetForegroundWindow(prev_foreground_);
-            ombra::Log::Info("OverlayHost: foreground back to the previous window (%s%s)",
-                             handed ? "done" : "refused", restore ? ", restored from minimized" : "");
-            prev_foreground_ = nullptr;
-        }
-        CleanupWindowResources();
-        WakePanels();  // the foreground went back before the window did
-    }
+void OverlayWindow::HandBack() {
+    // Handed back while this window still holds the foreground: once it's destroyed, Windows
+    // refuses this process unless the close came from its own input (Esc, not the hotkey).
+    // The change this makes is no other app's: OnForegroundChanged stops listening first.
+    if (g_foreground_window == this) g_foreground_window = nullptr;
+    on_external_return_ = nullptr;  // closing: nothing to come back to
+    if (!prev_foreground_ || !IsWindow(prev_foreground_)) return;
+    // A game in exclusive fullscreen minimized itself when the overlay opened; the
+    // foreground alone doesn't restore it. Async: a hung game can't block this close.
+    const bool restore = IsIconic(prev_foreground_);
+    if (restore) ShowWindowAsync(prev_foreground_, SW_RESTORE);
+    const bool handed = SetForegroundWindow(prev_foreground_);
+    ombra::Log::Info("OverlayHost: foreground back to the previous window (%s%s)",
+                     handed ? "done" : "refused", restore ? ", restored from minimized" : "");
+    prev_foreground_ = nullptr;
 }
 
-void OverlayHost::CleanupWindowResources() {
-    frame_demand_ = {};
-    UpdateFrameClock();
-    if (d2d_context_) d2d_context_->SetTarget(nullptr);
-    side_windows_.clear();
-    d2d_target_bitmap_.Reset();
-    if (dcomp_target_) dcomp_target_->SetRoot(nullptr);
-    dcomp_visual_.Reset();
-    dcomp_target_.Reset();
-    swapchain_.Reset();
-
+void OverlayWindow::Close() {
     if (foreground_hook_) {
         UnhookWinEvent(foreground_hook_);
         foreground_hook_ = nullptr;
     }
-    if (g_foreground_host == this) g_foreground_host = nullptr;
-
-    if (hwnd_) {
-        HWND h = hwnd_;
-        hwnd_ = nullptr;
-        SetHeaderParts(h, {});
-        header_told_.clear();
-        DestroyWindow(h);
-    }
+    if (g_foreground_window == this) g_foreground_window = nullptr;
+    on_external_return_ = nullptr;  // the next window is created topmost anyway
+    external_left_ = false;
+    // Null first: what DestroyWindow sends is no longer the owner's.
+    if (HWND h = std::exchange(hwnd_, nullptr)) DestroyWindow(h);
 }
 
-void OverlayHost::RunModalLoop() {
-    MSG msg;
-    while (IsVisible() && GetMessageW(&msg, nullptr, 0, 0)) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+void OverlayWindow::OpenExternal(const std::function<bool()>& open, std::function<void()> on_return) {
+    if (!hwnd_) {
+        open();
+        return;
     }
+    on_external_return_ = std::move(on_return);
+    external_left_ = false;
+    SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (open()) return;
+    // Nothing opened, so nothing will take the foreground to come back from: topmost again now.
+    on_external_return_ = nullptr;
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void OverlayWindow::ReturnFromExternal() {
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    external_left_ = false;
+    const std::function<void()> fn = std::move(on_external_return_);
+    on_external_return_ = nullptr;
+    if (fn) fn();
 }
 
 // How recent an Alt/Win key in the overlay, or input elsewhere, must be to count as the user's.
@@ -3093,7 +3136,7 @@ bool UserMovedForeground(const ForegroundChange& c) {
     return age >= -50 && age <= static_cast<int32_t>(kUserSwitchMs);
 }
 
-void OverlayHost::NoteInput(UINT msg, WPARAM wp, LPARAM lp) {
+void OverlayWindow::NoteInput(UINT msg, WPARAM wp, LPARAM lp) {
     const bool key = msg >= WM_KEYFIRST && msg <= WM_KEYLAST;
     if (!key && !(msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST)) return;
     const DWORD at = static_cast<DWORD>(GetMessageTime());
@@ -3117,16 +3160,15 @@ void OverlayHost::NoteInput(UINT msg, WPARAM wp, LPARAM lp) {
 // taskbar, a click on another monitor) closes the overlay as Esc does, without handing the
 // foreground back: the user chose where to go, and left open this topmost window would cover it.
 // An app taking it on its own (a launcher starting, a client raising itself) is taken back: the
-// user didn't ask to leave. The first-run setup stays, as it does on Esc: closing it would throw
-// away its picks. Out-of-context events reach this thread through its message loop, so one queued
-// before the unhook can still arrive: hence the host checks. Decided on a timer, which Windows
+// user didn't ask to leave. While the owner says stays_open, neither happens. Out-of-context events reach this thread through its message loop, so one queued
+// before the unhook can still arrive: hence the checks. Decided on a timer, which Windows
 // delivers after queued input, so the input times are current and the game's minimize has settled.
-void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD,
+void CALLBACK OverlayWindow::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD,
                                                DWORD event_ms) {
-    OverlayHost* host = g_foreground_host;
-    if (!host || !host->hwnd_ || !hwnd || hwnd == host->hwnd_) return;
-    host->NoteForegroundElsewhere();
-    if (host->active_screen_ == ActiveScreen::Setup) return;
+    OverlayWindow* self = g_foreground_window;
+    if (!self || !self->hwnd_ || !hwnd || hwnd == self->hwnd_) return;
+    self->NoteForegroundElsewhere();
+    if (self->on_.stays_open()) return;
     wchar_t cls[64] = {};
     GetClassNameW(hwnd, cls, static_cast<int>(std::size(cls)));
     DWORD pid = 0;
@@ -3144,11 +3186,11 @@ void CALLBACK OverlayHost::OnForegroundChanged(HWINEVENTHOOK, DWORD, HWND hwnd, 
     }
     // Armed once per batch: SetTimer again would restart it, and an app raising itself over and
     // over would keep pushing the decision back.
-    if (host->pending_foreground_.empty()) SetTimer(host->hwnd_, kForegroundTimerId, USER_TIMER_MINIMUM, nullptr);
-    host->pending_foreground_.push_back({pid, event_ms, std::move(what)});
+    if (self->pending_foreground_.empty()) SetTimer(self->hwnd_, kForegroundTimerId, USER_TIMER_MINIMUM, nullptr);
+    self->pending_foreground_.push_back({pid, event_ms, std::move(what)});
 }
 
-void OverlayHost::DecideForegroundChanges() {
+void OverlayWindow::DecideForegroundChanges() {
     KillTimer(hwnd_, kForegroundTimerId);
     std::vector<PendingForeground> changes;
     changes.swap(pending_foreground_);
@@ -3177,9 +3219,9 @@ void OverlayHost::DecideForegroundChanges() {
                 ombra::Log::Info("OverlayHost: foreground taken back");
                 continue;
             }
-            // Windows picked that app, not the user: Hide still restores the game.
+            // Windows picked that app, not the user: HandBack still restores the game.
             ombra::Log::Info("OverlayHost: couldn't take the foreground back; closing");
-            CloseOverlay();
+            on_.close();
             return;
         }
         ForegroundChange fc;
@@ -3196,8 +3238,7 @@ void OverlayHost::DecideForegroundChanges() {
             ombra::Log::Info("OverlayHost: the user moved the foreground to %ls (pid %lu); closing",
                              c.what.c_str(), c.pid);
             prev_foreground_ = nullptr;
-            KeepOpenClip();
-            CloseOverlay();
+            on_.user_left();
             return;
         }
         if (foreground_retakes_ >= kMaxForegroundRetakes) {
@@ -3212,21 +3253,49 @@ void OverlayHost::DecideForegroundChanges() {
     }
 }
 
-LRESULT CALLBACK OverlayHost::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    OverlayHost* host = nullptr;
-    if (msg == WM_NCCREATE) {
-        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
-        host = reinterpret_cast<OverlayHost*>(cs->lpCreateParams);
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(host));
-    } else {
-        host = reinterpret_cast<OverlayHost*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-    }
-
-    if (host) {
-        return host->HandleMessage(hwnd, msg, wp, lp);
-    }
-    return DefWindowProcW(hwnd, msg, wp, lp);
+LRESULT CALLBACK OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCCREATE)
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+    auto* self = reinterpret_cast<OverlayWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    // Not the owner's while CreateWindowExW or DestroyWindow runs.
+    if (!self || self->hwnd_ != hwnd) return DefWindowProcW(hwnd, msg, wp, lp);
+    return self->Dispatch(msg, wp, lp);
 }
+
+LRESULT OverlayWindow::Dispatch(UINT msg, WPARAM wp, LPARAM lp) {
+    if (!hwnd_) return 0;
+    NoteInput(msg, wp, lp);  // for UserMovedForeground, before any handler below returns early
+    // Back from the window OpenExternal made room for. Input counts as well as activation:
+    // after TakeForeground's attach, activation messages may not come.
+    if (on_external_return_ && external_left_ &&
+        ((msg == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN ||
+         msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)) {
+        ReturnFromExternal();
+        if (!hwnd_) return 0;
+    }
+    switch (msg) {
+        case WM_TIMER:
+            if (wp != kForegroundTimerId) break;
+            DecideForegroundChanges();
+            return 0;
+
+        case WM_CLOSE:
+            // The engine's overlay hotkey on an open overlay (Tray::ToggleOverlay). Through the owner,
+            // as Esc: DefWindowProc's DestroyWindow skipped it, so the foreground stayed wherever
+            // Windows put it instead of returning to the game.
+            ombra::Log::Info("OverlayHost: closed by the overlay hotkey");
+            on_.close();
+            return 0;
+
+        case WM_DESTROY:
+            hwnd_ = nullptr;
+            return 0;
+
+        default: break;
+    }
+    return on_.message(hwnd_, msg, wp, lp);
+}
+
 namespace {
 // Empty when it holds no text, or another app has it open.
 std::wstring ClipboardText(HWND owner) {
@@ -3621,17 +3690,10 @@ void OverlayHost::OnFrameTick() {
 }
 
 LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    NoteInput(msg, wp, lp);  // for UserMovedForeground, before any handler below returns early
     if (msg == PanelCardsMessage()) {
         if (IsWindowVisible(hwnd) && CardsToPress() != bright_) RenderFrame();
         return 0;
     }
-    // Back from the window OpenExternalWindow made room for. Input counts as well as activation:
-    // after TakeForeground's attach, activation messages may not come.
-    if (on_external_return_ && external_left_ &&
-        ((msg == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN ||
-         msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
-        ReturnFromExternalWindow();
     // Signed: a captured drag, or another display's window (SideWndProc), can be left of this one or above it.
     const auto point = [lp] {
         return Point{static_cast<float>(static_cast<short>(LOWORD(lp))), static_cast<float>(static_cast<short>(HIWORD(lp)))};
@@ -3661,7 +3723,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CHAR:
             if (RecordingShortcut()) return 0;
             if (wp == 0x16) {  // Ctrl+V, on any layout
-                if (!(lp & (1 << 30))) PasteText(ClipboardText(hwnd_));
+                if (!(lp & (1 << 30))) PasteText(ClipboardText(window_.Hwnd()));
                 return 0;
             }
             if (OnText(static_cast<wchar_t>(wp))) return 0;
@@ -3673,7 +3735,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_CAPTURECHANGED:
             // Alt+Tab or a system dialog took the mouse mid-press, so the release would go elsewhere.
-            if (mouse_pressed_ && reinterpret_cast<HWND>(lp) != hwnd_) {
+            if (mouse_pressed_ && reinterpret_cast<HWND>(lp) != window_.Hwnd()) {
                 mouse_pressed_ = false;
                 OnPointerCancel();
             }
@@ -3696,7 +3758,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_LBUTTONDOWN:
             mouse_pressed_ = true;
-            SetCapture(hwnd_);
+            SetCapture(window_.Hwnd());
             OnPointerDown(point());
             return 0;
 
@@ -3709,7 +3771,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT p{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
             std::optional<Point> at;
             if (p.x != -1 || p.y != -1) {
-                ScreenToClient(hwnd_, &p);
+                ScreenToClient(window_.Hwnd(), &p);
                 at = Point{static_cast<float>(p.x), static_cast<float>(p.y)};
             }
             if (OnContextMenu(at)) RenderFrame();
@@ -3741,7 +3803,6 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             break;
 
         case WM_TIMER:
-            if (wp == kForegroundTimerId) DecideForegroundChanges();
             if (wp == kStatusTimerId) OnStatusTimer();
             if (wp == kMeterTimerId) OnMeterTimer();
             return 0;
@@ -3750,24 +3811,12 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             OnPointerLeave();
             return 0;
 
-        case WM_CLOSE:
-            // The engine's overlay hotkey on an open overlay (Tray::ToggleOverlay). Through Hide,
-            // as Esc: DefWindowProc's DestroyWindow skipped it, so the foreground stayed wherever
-            // Windows put it instead of returning to the game.
-            ombra::Log::Info("OverlayHost: closed by the overlay hotkey");
-            CloseOverlay();
-            return 0;
-
-        case WM_DESTROY:
-            hwnd_ = nullptr;
-            return 0;
-
         default:
             if (msg == kWmFrameTick) {
                 frame_clock_.TickHandled();
                 // Disabled under a folder picker, whose own loop is running: its keys are the dialog's.
-                if (IsWindowEnabled(hwnd_)) frame_clock_.RunOtherMessages();
-                if (!hwnd_) return 0;  // one of them closed the overlay
+                if (IsWindowEnabled(window_.Hwnd())) frame_clock_.RunOtherMessages();
+                if (!window_.Hwnd()) return 0;  // one of them closed the overlay
                 OnFrameTick();
                 return 0;
             }
@@ -3819,18 +3868,9 @@ bool OverlayHost::StartHeadless(int width, int height, float dpi_scale, PipeClie
 
     // Message-only: never shown, can't take focus or the foreground. It exists so the async
     // workers' replies and the status timer reach HandleMessage as they do live.
-    if (!hwnd_) {
-        HINSTANCE inst = GetModuleHandleW(nullptr);
-        WNDCLASSEXW wc{};
-        wc.cbSize = sizeof(wc);
-        wc.lpfnWndProc = OverlayHost::WndProc;
-        wc.hInstance = inst;
-        wc.lpszClassName = L"OmbraDriverHost";
-        RegisterClassExW(&wc);
-        hwnd_ = CreateWindowExW(0, wc.lpszClassName, L"" OMBRA_PRODUCT_NAME " driver", 0, 0, 0, 0, 0, HWND_MESSAGE,
-                                nullptr, inst, this);
-        if (!hwnd_) return false;
-        SetTimer(hwnd_, kStatusTimerId, 1000, nullptr);
+    if (!window_.Hwnd()) {
+        if (!window_.CreateHeadless()) return false;
+        SetTimer(window_.Hwnd(), kStatusTimerId, 1000, nullptr);
         if (settings_screen_ && active_screen_ == ActiveScreen::Settings) settings_screen_->SyncMeters();
     }
 
@@ -3840,7 +3880,7 @@ bool OverlayHost::StartHeadless(int width, int height, float dpi_scale, PipeClie
     theme_.SetFontScale(dpi_scale_);
 
     if (client_ && client_->Connected()) {
-        events_.Start(hwnd_, kWmEngineEvent);  // a real engine (--drive --engine), as live
+        events_.Start(window_.Hwnd(), kWmEngineEvent);  // a real engine (--drive --engine), as live
         LoadFromEngine();
         if (settings_screen_) settings_screen_->FetchPreviewAsync();
         ShowPendingAutotuneModal();
@@ -3857,7 +3897,7 @@ bool OverlayHost::StartHeadless(int width, int height, float dpi_scale, PipeClie
 }
 
 void OverlayHost::DispatchForDriver(UINT msg, WPARAM wp, LPARAM lp) {
-    if (hwnd_) HandleMessage(hwnd_, msg, wp, lp);
+    window_.Dispatch(msg, wp, lp);
 }
 
 bool OverlayHost::ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height, bool second) {

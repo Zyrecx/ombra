@@ -39,6 +39,82 @@ namespace ombra_ui {
 
 using Microsoft::WRL::ComPtr;
 
+// What the window tells its owner, on the UI thread. Any of these may close it.
+struct WindowEvents {
+    std::function<LRESULT(HWND, UINT, WPARAM, LPARAM)> message;  // each one the window has no use for itself
+    std::function<bool()> stays_open;  // asked when another app takes the foreground: true, and nothing is done about it
+    std::function<void()> user_left;   // the user switched to another app: close, without going back to the last one
+    std::function<void()> close;       // the overlay hotkey, or the foreground is lost for good
+};
+
+// The overlay's window on Windows, and its hold on the foreground. Lasts as long as its owner; the
+// window in it only from Create to Close.
+class OverlayWindow {
+public:
+    explicit OverlayWindow(WindowEvents events) : on_(std::move(events)) {}
+    ~OverlayWindow() { Close(); }
+    OverlayWindow(const OverlayWindow&) = delete;
+    OverlayWindow& operator=(const OverlayWindow&) = delete;
+
+    // The display to open on. Remembers the window in front now, which HandBack returns to.
+    HMONITOR PickMonitor();
+    bool Create(const RECT& monitor_rect);  // not shown yet
+    // Message-only: never shown, can't take focus or the foreground (--drive, the tests).
+    bool CreateHeadless();
+    enum class Foreground { NotTaken, Taken, TakenBack };  // TakenBack: from what a minimizing game left it to
+    Foreground ShowAndTake();
+    // Before Close, while this window still holds the foreground. Does nothing once the user has left.
+    void HandBack();
+    void Close();
+
+    HWND Hwnd() const { return hwnd_; }  // null while there is none
+    HWND PreviousWindow() const { return prev_foreground_; }  // in front when the overlay opened
+    // One message through the window's own handler: another window's of ours, or the driver's.
+    LRESULT Dispatch(UINT msg, WPARAM wp, LPARAM lp);
+
+    // Makes room for the window `open` brings up; `on_return` runs once, when the user is back.
+    void OpenExternal(const std::function<bool()>& open, std::function<void()> on_return);
+    void NoteForegroundElsewhere() {
+        if (on_external_return_) external_left_ = true;
+    }
+
+private:
+    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static void CALLBACK OnForegroundChanged(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG id_object,
+                                             LONG id_child, DWORD thread, DWORD time_ms);
+    // Makes this the foreground window (attaching to the current one's input); true if it is.
+    bool TakeForeground();
+    void DecideForegroundChanges();
+    void NoteInput(UINT msg, WPARAM wp, LPARAM lp);
+    void ReturnFromExternal();
+
+    const WindowEvents on_;
+    HWND hwnd_ = nullptr;
+    HWND prev_foreground_ = nullptr;
+    HWINEVENTHOOK foreground_hook_ = nullptr;  // EVENT_SYSTEM_FOREGROUND, ShowAndTake to Close
+    // A game in exclusive fullscreen minimizes itself when the overlay takes the foreground, and
+    // Windows activates the next window: the first change after the show, with prev_foreground_ now
+    // minimized, is taken back once instead of closing (DecideForegroundChanges).
+    bool first_foreground_change_ = false;
+    ULONGLONG shown_at_ms_ = 0;  // GetTickCount64 at the show, for that take-back's time limit
+    // Foreground changes waiting for kForegroundTimerId, which runs after queued input so the
+    // input times below are current when UserMovedForeground reads them.
+    struct PendingForeground {
+        DWORD pid;
+        DWORD event_ms;
+        std::wstring what;  // class and exe, for the log
+    };
+    std::vector<PendingForeground> pending_foreground_;
+    bool switch_key_down_ = false;  // an Alt/Win press reached this window, its release hasn't
+    bool has_switch_key_ = false;
+    DWORD switch_key_ms_ = 0;
+    bool has_own_input_ = false;
+    DWORD own_input_ms_ = 0;
+    int foreground_retakes_ = 0;  // apps' steals taken back since the show (capped: kMaxForegroundRetakes)
+    std::function<void()> on_external_return_;
+    bool external_left_ = false;  // another app took the foreground since the overlay was lowered
+};
+
 class OverlayHost : public ScreenHost {
 public:
     OverlayHost();
@@ -59,7 +135,7 @@ public:
     // Hides and destroys the overlay window, restoring previous foreground window
     void Hide();
 
-    bool IsVisible() const { return hwnd_ != nullptr && IsWindowVisible(hwnd_); }
+    bool IsVisible() const { return window_.Hwnd() && IsWindowVisible(window_.Hwnd()); }
 
     // Headless test render: renders 1 frame to an offscreen D2D target and optionally writes PNG
     bool RenderOffscreenTest(int width, int height, const std::wstring& out_png_path,
@@ -90,12 +166,12 @@ public:
     void ForceRenderResultForTest(HRESULT hr) { forced_render_hr_ = hr; }
     HRESULT FrameResultForTest() const { return frame_hr_; }  // of the last frame drawn; a failed one never shows
     bool MousePressedForTest() const { return mouse_pressed_; }
-    void ForegroundElsewhereForTest() { NoteForegroundElsewhere(); }  // what the foreground hook sees
+    void ForegroundElsewhereForTest() { window_.NoteForegroundElsewhere(); }  // what the foreground hook sees
     // Driver fixtures: applies a get_status reply as the poll would, and stops the poll so the
     // fixture stays.
     void ApplyStatusForTest(const ombra::JsonValue& status);
     const RecordingPillsControl& RecordingPillsForTest() const { return rec_pills_; }
-    bool HeadlessOpen() const { return hwnd_ != nullptr; }  // false once Esc/close hid it
+    bool HeadlessOpen() const { return window_.Hwnd() != nullptr; }  // false once Esc/close hid it
     ActiveScreen ActiveScreenForDriver() const { return active_screen_; }
     SetupScreen* GetSetupScreen() { return setup_screen_.get(); }
     Rect HeaderButtonBounds(bool close) const;  // gear (Home) / back (Settings), or close
@@ -118,7 +194,7 @@ public:
 
     // ScreenHost implementation
     void RequestRepaint() override;
-    HWND OwnerWindow() const override { return hwnd_; }
+    HWND OwnerWindow() const override { return window_.Hwnd(); }
     void OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) override;
     void SwitchScreen(ActiveScreen screen) override;
     void OpenNotificationSettings() override;
@@ -187,9 +263,6 @@ public:
     ClipsScreen* GetClipsScreen() { return clips_screen_.get(); }
 
 private:
-    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    static void CALLBACK OnForegroundChanged(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG id_object,
-                                             LONG id_child, DWORD thread, DWORD time_ms);
     // Turns Windows' messages into the events below, which name nothing of Windows'.
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -364,41 +437,8 @@ private:
     // ordering hazard this leaves (two writes to the same config key resolving out of order) is
     // guarded on the caller's side, screens.h's set_config_seq_by_key_.
 
-    HWND hwnd_ = nullptr;
-    HWND prev_foreground_ = nullptr;
-    // EVENT_SYSTEM_FOREGROUND while the overlay is shown (Show to CleanupWindowResources).
-    HWINEVENTHOOK foreground_hook_ = nullptr;
-    // A game in exclusive fullscreen minimizes itself when the overlay takes the foreground, and
-    // Windows activates the next window: the first change after Show, with prev_foreground_ now
-    // minimized, is taken back once instead of closing (OnForegroundChanged).
-    bool first_foreground_change_ = false;
-    ULONGLONG shown_at_ms_ = 0;  // GetTickCount64 at Show, for that take-back's time limit
-    // Foreground changes waiting for kForegroundTimerId, which runs after queued input so the
-    // input times below are current when UserMovedForeground reads them.
-    struct PendingForeground {
-        DWORD pid;
-        DWORD event_ms;
-        std::wstring what;  // class and exe, for the log
-    };
-    std::vector<PendingForeground> pending_foreground_;
-    void DecideForegroundChanges();
-    void NoteInput(UINT msg, WPARAM wp, LPARAM lp);
+    OverlayWindow window_;
     bool space_used_ = false;  // the Space that is down pressed a control: its characters type nothing
-    bool switch_key_down_ = false;  // an Alt/Win press reached this window, its release hasn't
-    bool has_switch_key_ = false;
-    DWORD switch_key_ms_ = 0;
-    bool has_own_input_ = false;
-    DWORD own_input_ms_ = 0;
-    int foreground_retakes_ = 0;  // apps' steals taken back since Show (capped: kMaxForegroundRetakes)
-    // OpenExternalWindow: runs when the user is back, once another app had the foreground.
-    std::function<void()> on_external_return_;
-    bool external_left_ = false;  // another app took the foreground since the overlay was lowered
-    void ReturnFromExternalWindow();
-    void NoteForegroundElsewhere() {
-        if (on_external_return_) external_left_ = true;
-    }
-    // Makes hwnd_ the foreground window (attaching to the current one's input); true if it is.
-    bool TakeForeground();
     RECT bounds_{};
     int dpi_ = 96;
     float dpi_scale_ = 1.0f;
