@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <clocale>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <sstream>
+#include <system_error>
 
 namespace ombra {
 
@@ -242,7 +245,16 @@ private:
             while (std::isdigit(static_cast<unsigned char>(Peek()))) ++pos_;
         }
         if (pos_ == start) Fail("expected a value");
-        return JsonValue::MakeNum(std::strtod(s_.c_str() + start, nullptr));
+        // Not strtod alone: it stops at the point where the process's locale writes a comma, as GTK's does.
+        double value = 0;
+        if (std::from_chars(s_.data() + start, s_.data() + pos_, value).ec == std::errc::result_out_of_range) {
+            // Infinite or 0: from_chars doesn't say which, strtod does once the point is the locale's.
+            std::string text = s_.substr(start, pos_ - start);
+            if (const size_t point = text.find('.'); point != std::string::npos)
+                text.replace(point, 1, std::localeconv()->decimal_point);
+            value = std::strtod(text.c_str(), nullptr);
+        }
+        return JsonValue::MakeNum(value);
     }
 };
 

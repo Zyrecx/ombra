@@ -8,6 +8,7 @@
 
 #include "ombra/json.h"
 
+#include <clocale>
 #include <sstream>
 #include <string>
 
@@ -140,6 +141,22 @@ TEST_CASE("json: the ASCII writer escapes non-ASCII and control characters, and 
     JsonValue bad = JsonValue::MakeObject();
     bad.Set("s", JsonValue::MakeStr("a\xFFz\xC3"));
     CHECK(WriteJsonCompactAscii(bad) == "{\"s\":\"a\\ufffdz\\ufffd\"}");
+}
+
+TEST_CASE("json: numbers keep their fraction under a locale that writes a comma") {
+    const std::string before = setlocale(LC_NUMERIC, nullptr);
+    bool              comma  = false;
+    for (const char* name : {"de-DE", "de_DE.UTF-8", "de_AT.UTF-8", "ru_RU.UTF-8", "fr_FR.UTF-8"})
+        comma = comma || setlocale(LC_NUMERIC, name);
+    const JsonValue   v       = ParseJson("[1.5, -2.25e-1, 1.5e999, 1.5e-999]");
+    const std::string written = WriteJsonCompact(v.arr[0]);
+    setlocale(LC_NUMERIC, before.c_str());
+    if (!comma) MESSAGE("no locale with a comma is installed here: only the point was tested");
+    CHECK(v.arr[0].num == 1.5);
+    CHECK(v.arr[1].num == -0.225);
+    CHECK(v.arr[2].num > 1e308);  // too large: infinite, for the range checks to refuse
+    CHECK(v.arr[3].num == 0.0);
+    CHECK(written == "1.5");
 }
 
 }  // namespace ombra::test
