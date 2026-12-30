@@ -25,6 +25,8 @@ int SystemMenuDelayMs(int fallback) {
     return SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0) ? static_cast<int>(delay < 60000 ? delay : 60000) : fallback;
 }
 
+uint64_t UptimeMs() { return GetTickCount64(); }
+
 bool IsLetterOrDigit(wchar_t c) { return IsCharAlphaNumericW(c) != 0; }
 
 LocalTime LocalNow() {

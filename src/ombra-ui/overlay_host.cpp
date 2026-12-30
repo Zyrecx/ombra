@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 #include <utility>
 
 namespace ombra_ui {
@@ -527,7 +528,7 @@ void OverlayHost::RefreshStatusNow() {
     }
     status_in_flight_ = true;
     status_again_ = false;
-    const uint64_t sent = status_asked_ms_ = GetTickCount64();
+    const uint64_t sent = status_asked_ms_ = UptimeMs();
     ombra::JsonValue req = ombra::JsonValue::MakeObject();
     req.Set("type", ombra::JsonValue::MakeStr("get_status"));
     RequestAsync(std::move(req), 1000, [this, sent, gen = status_generation_](std::optional<ombra::JsonValue> resp) {
@@ -581,13 +582,13 @@ void OverlayHost::OnStatusTick() {
     RequestRepaint();
     // The space left depends on the disk, which other programs fill too: checked now and then,
     // and each second until the engine first knows it.
-    if ((mine && home_screen_->SpaceUnknown()) || GetTickCount64() - status_asked_ms_ >= kRecordingResyncMs)
+    if ((mine && home_screen_->SpaceUnknown()) || UptimeMs() - status_asked_ms_ >= kRecordingResyncMs)
         RefreshStatusNow();
 }
 
 void OverlayHost::ApplyStatusForTest(const ombra::JsonValue& status) {
     status_frozen_ = true;
-    ApplyStatus(status, GetTickCount64());
+    ApplyStatus(status, UptimeMs());
 }
 
 void OverlayHost::ApplyStatus(const ombra::JsonValue& status, uint64_t sent_ms) {
@@ -599,7 +600,7 @@ void OverlayHost::ApplyStatus(const ombra::JsonValue& status, uint64_t sent_ms) 
         }));
     std::vector<RecordingPillsControl::Entry> entries;
     decltype(pill_elapsed_) elapsed;
-    const double now = static_cast<double>(GetTickCount64());
+    const double now = static_cast<double>(UptimeMs());
     if (const auto* apps = status.Find("app_recordings"); apps && apps->type == ombra::JsonValue::Type::Array) {
         for (const auto& a : apps->arr) {
             const auto* id = a.Find("recording");
@@ -702,7 +703,7 @@ void OverlayHost::SendHudOn() {
     RequestAsync(HudRequest(on), 3000, [this, on, gen = status_generation_](std::optional<ombra::JsonValue> set) {
         if (gen != status_generation_ || !window_.Hwnd()) return;
         hud_sending_ = false;
-        hud_settled_ms_ = GetTickCount64();
+        hud_settled_ms_ = UptimeMs();
         const auto* ok = set ? set->Find("ok") : nullptr;
         const bool done = ok && ok->type == ombra::JsonValue::Type::Bool && ok->b;
         if (done && settings_screen_) settings_screen_->AdoptSavedValue("ui.panels", ombra::JsonValue::MakeBool(on));
@@ -720,7 +721,7 @@ void OverlayHost::SendHudOn() {
 void OverlayHost::RefreshPillTimes() {
     // Entries are replaced only by ApplyStatus, which keeps pill_elapsed_ in the same order.
     std::vector<RecordingPillsControl::Entry> entries = rec_pills_.Entries();
-    const double now = static_cast<double>(GetTickCount64());
+    const double now = static_cast<double>(UptimeMs());
     bool changed = false;
     for (size_t i = 0; i < entries.size() && i < pill_elapsed_.size(); ++i) {
         std::wstring t = FormatElapsed(pill_elapsed_[i].second.Seconds(now));
@@ -797,7 +798,7 @@ void OverlayHost::SwitchScreen(ActiveScreen screen) {
         });
         ombra::JsonValue status_req = ombra::JsonValue::MakeObject();
         status_req.Set("type", ombra::JsonValue::MakeStr("get_status"));
-        RequestAsync(std::move(status_req), 3000, [this, home_gen, sent = GetTickCount64()](std::optional<ombra::JsonValue> resp) {
+        RequestAsync(std::move(status_req), 3000, [this, home_gen, sent = UptimeMs()](std::optional<ombra::JsonValue> resp) {
             if (home_gen != home_refresh_generation_ || !home_screen_) return;
             if (resp) {
                 home_screen_->UpdateState(&*resp, nullptr);
@@ -1068,11 +1069,13 @@ void OverlayHost::OpenNotifications() {
 }
 
 uint64_t OverlayHost::NoticesStamp() const {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    const std::wstring path = ombra::NoticesPath();
-    if (path.empty() || !GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return 0;
-    const uint64_t t = (uint64_t{a.ftLastWriteTime.dwHighDateTime} << 32) | a.ftLastWriteTime.dwLowDateTime;
-    return t ^ (uint64_t{a.nFileSizeLow} << 1) ^ 1;  // never 0 for a file that exists
+    const std::filesystem::path path = ombra::NoticesPath();
+    std::error_code ec;
+    const auto written = std::filesystem::last_write_time(path, ec);
+    if (ec) return 0;
+    const uintmax_t size = std::filesystem::file_size(path, ec);
+    if (ec) return 0;
+    return static_cast<uint64_t>(written.time_since_epoch().count()) ^ (uint64_t{size} << 1) ^ 1;  // never 0 for a file that exists
 }
 
 void OverlayHost::LoadNotices() {
@@ -1089,8 +1092,8 @@ void OverlayHost::LoadNotices() {
             // A week-old fallback folder may be gone; opening it would raise the shell's error box.
             // Only a folder: "open" on a file would run it.
             if (item.action == NoticeAction::OpenFolder) {
-                const DWORD a = GetFileAttributesW(item.folder.c_str());
-                if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) item.action = NoticeAction::None;
+                std::error_code ec;
+                if (!std::filesystem::is_directory(item.folder, ec)) item.action = NoticeAction::None;
             }
             items.push_back(std::move(item));
         }
@@ -2200,9 +2203,8 @@ void OverlayHost::ShowCrashAsk() {
     // Nowhere to send it (a build without a key; an isolated instance's test key is the child's
     // business). Setup finished with sharing off: that answer covers it.
     if (!*ombra::SentryDsn() && !ombra::Instance().isolated) return;
-    if (ombra::SetupCompleted() &&
-        GetFileAttributesW((ombra::crash::CrashesDir() + L"\\sharing_on").c_str()) == INVALID_FILE_ATTRIBUTES)
-        return;
+    std::error_code ec;
+    if (ombra::SetupCompleted() && !std::filesystem::exists(ombra::crash::CrashesDir() + L"\\sharing_on", ec)) return;
     const std::wstring base = ombra::crash::UnansweredCrash();
     if (base.empty()) return;
     crash_ask_shown_ = true;

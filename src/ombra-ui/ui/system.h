@@ -12,6 +12,9 @@ unsigned SystemHeldMods();
 // How long the pointer rests on a menu row before its submenu opens; `fallback` if there is no such setting.
 int SystemMenuDelayMs(int fallback);
 
+// Milliseconds since the PC started, for comparing two moments.
+uint64_t UptimeMs();
+
 // A letter or a digit in any script.
 bool IsLetterOrDigit(wchar_t c);
 
