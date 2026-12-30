@@ -1006,8 +1006,7 @@ void ClipsScreen::OpenClip(int index) {
     step_frame_ = -1;
     track_names_.clear();
     for (const auto& n : info.audio_track_names) {  // hdlr names are UTF-8
-        std::wstring w(n.size(), L'\0');
-        w.resize(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, n.data(), static_cast<int>(n.size()), w.data(), static_cast<int>(w.size()))));
+        std::wstring w = ombra::WideFromUtf8(n);
         track_names_.push_back(w.empty() ? N_(L"Audio") : w);
     }
     if (info_ok && c.duration_s <= 0.0) {  // opened before its details came

@@ -165,14 +165,6 @@ std::string Narrow(const std::wstring& w) {
     return out;
 }
 
-std::wstring Widen(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), n);
-    return out;
-}
-
 std::wstring Lower(std::wstring s) {
     for (auto& c : s) c = static_cast<wchar_t>(std::towlower(c));
     return s;
@@ -458,7 +450,7 @@ private:
         const auto anchor = Target(row);
         if (!anchor) return std::nullopt;
         bool exact = false;
-        const std::wstring needle = Widen(Unquote(text));
+        const std::wstring needle = ombra::WideFromUtf8(Unquote(text));
         const float y = Center(anchor->rect).y;
         const DrawnText* best = nullptr;
         float best_dy = 36.0f * opt_.dpi;
@@ -480,7 +472,7 @@ private:
             return TargetInRow(spec.substr(0, in + 1), spec.substr(in + 5));
         if (spec.size() >= 2 && spec[0] == '"') {
             const size_t close = spec.find('"', 1);
-            const std::wstring needle = Widen(spec.substr(1, close - 1));
+            const std::wstring needle = ombra::WideFromUtf8(spec.substr(1, close - 1));
             int nth = 0;
             if (close + 1 < spec.size() && spec[close + 1] == '#') nth = std::atoi(spec.c_str() + close + 2);
             bool exact = false;
@@ -897,7 +889,7 @@ private:
                 host_.DispatchForDriver(WM_KEYDOWN, VK_END, 0);
                 for (int i = 0; i < 512; ++i) host_.DispatchForDriver(WM_KEYDOWN, VK_BACK, 0);
             }
-            const std::wstring text = Widen(arg(1).size() >= 2 ? arg(1).substr(1, arg(1).size() - 2) : arg(1));
+            const std::wstring text = ombra::WideFromUtf8(arg(1).size() >= 2 ? arg(1).substr(1, arg(1).size() - 2) : arg(1));
             for (wchar_t ch : text) host_.DispatchForDriver(WM_CHAR, ch, 0);
             return Settle();
         }
@@ -931,7 +923,7 @@ private:
         if (c == "expect" || c == "expect-not") {
             Frame();
             bool exact = false;
-            const std::wstring needle = Widen(arg(1).substr(1, arg(1).size() - 2));
+            const std::wstring needle = ombra::WideFromUtf8(arg(1).substr(1, arg(1).size() - 2));
             const bool found = !FindText(needle, &exact).empty();
             if (found == (c == "expect")) std::printf("  ok\n");
             else Fail(found ? "text is on screen" : "text not on screen");
@@ -1036,7 +1028,7 @@ private:
         // A rail label or a prefix of it; "monitors" is Capture's old name.
         int idx = -1;
         if (!which.empty() && std::isdigit(static_cast<unsigned char>(which[0]))) idx = std::atoi(which.c_str());
-        else idx = SettingsRailByName(Widen(which == "monitors" ? std::string("capture") : which));
+        else idx = SettingsRailByName(ombra::WideFromUtf8(which == "monitors" ? std::string("capture") : which));
         if (idx < 0 || idx >= kRailCount) return Fail("rail: capture|replay|games|appearance|shortcuts|advanced|add-ons or 0-6");
         host_.SwitchScreen(ActiveScreen::Settings);
         if (auto* s = host_.GetSettingsScreen()) s->SetActiveRail(idx);
@@ -1057,7 +1049,7 @@ private:
                 const ombra::JsonValue cfg = ombra::ParseJson(text);
                 const ombra::JsonValue* out = cfg.Find("output");
                 const ombra::JsonValue* r = out ? out->Find("root") : nullptr;
-                if (r && r->type == ombra::JsonValue::Type::String) root = Widen(r->str);
+                if (r && r->type == ombra::JsonValue::Type::String) root = ombra::WideFromUtf8(r->str);
             } catch (const std::string&) {
             }
         }
@@ -1308,7 +1300,7 @@ private:
     void RecordStart(const std::string& dir, const std::string& fps) {
         if (rec_) return Fail("already recording");
         if (dir.empty()) return Fail("record DIR [FPS]");
-        rec_dir_ = Widen(Unquote(dir));
+        rec_dir_ = ombra::WideFromUtf8(Unquote(dir));
         rec_fps_ = fps.empty() ? 60 : (std::clamp)(std::atoi(fps.c_str()), 1, 240);
         std::error_code ec;
         std::filesystem::remove_all(std::filesystem::path(rec_dir_) / L"frames", ec);
@@ -1643,7 +1635,7 @@ private:
     void SeedClip(const std::string& src_s, const std::string& game_s, const std::string& start_s, const std::string& len_s,
                   const std::string& age_s) {
         namespace fs = std::filesystem;
-        const std::wstring src = Widen(Unquote(src_s)), game = Widen(Unquote(game_s));
+        const std::wstring src = ombra::WideFromUtf8(Unquote(src_s)), game = ombra::WideFromUtf8(Unquote(game_s));
         if (src.empty() || game.empty()) return Fail("seedclip SRC GAME [START LEN] [AGE]");
         double age_s_total = 0;
         for (size_t i = 0; i < age_s.size();) {
@@ -1679,7 +1671,7 @@ private:
     }
 
     void WaitFor(const std::string& spec, int ms) {
-        const std::wstring needle = Widen(spec.size() >= 2 ? spec.substr(1, spec.size() - 2) : spec);
+        const std::wstring needle = ombra::WideFromUtf8(spec.size() >= 2 ? spec.substr(1, spec.size() - 2) : spec);
         const auto start = std::chrono::steady_clock::now();
         for (;;) {
             Pump(50);
@@ -1791,7 +1783,7 @@ private:
 
     void DumpText(const std::string& filter) {
         Frame();
-        const std::wstring f = Lower(Widen(filter.size() >= 2 && filter[0] == '"' ? filter.substr(1, filter.size() - 2) : filter));
+        const std::wstring f = Lower(ombra::WideFromUtf8(filter.size() >= 2 && filter[0] == '"' ? filter.substr(1, filter.size() - 2) : filter));
         for (const DrawnText& t : probe_->texts) {
             if (!InView(t.rect) || Trim(t.text).empty()) continue;
             if (!f.empty() && Lower(t.text).find(f) == std::wstring::npos) continue;
@@ -1890,7 +1882,7 @@ private:
         ComPtr<IWICBitmapFrameDecode> frame;
         ComPtr<IWICBitmapScaler> scaler;
         ComPtr<IWICFormatConverter> conv;
-        const std::wstring path = Widen(what[0] == '"' ? what.substr(1, what.size() - 2) : what);
+        const std::wstring path = ombra::WideFromUtf8(what[0] == '"' ? what.substr(1, what.size() - 2) : what);
         if (!wic || FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec)) ||
             FAILED(dec->GetFrame(0, &frame)))
             return false;
@@ -1977,7 +1969,7 @@ private:
         std::error_code directory_error;
         std::filesystem::create_directories(opt_.out_dir, directory_error);
         if (directory_error) return Fail("cannot create output directory");
-        const std::wstring path = opt_.out_dir + L"\\" + Widen(name) + L".png";
+        const std::wstring path = opt_.out_dir + L"\\" + ombra::WideFromUtf8(name) + L".png";
         const int cw = x1 - x0, ch = y1 - y0;
         const UINT ow = (std::max)(1u, static_cast<UINT>(cw * scale)), oh = (std::max)(1u, static_cast<UINT>(ch * scale));
         IWICImagingFactory* wic = Wic();

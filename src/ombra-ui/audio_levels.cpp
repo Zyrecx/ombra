@@ -1,5 +1,7 @@
 #include "ombra-ui/audio_levels.h"
 
+#include "ombra/util.h"
+
 #include <windows.h>
 #include <audiopolicy.h>
 #include <endpointvolume.h>
@@ -19,14 +21,6 @@ namespace {
 LevelReaderFactory& Factory() {
     static LevelReaderFactory f;
     return f;
-}
-
-std::wstring Wide(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
 }
 
 std::wstring ExeName(DWORD pid) {
@@ -71,7 +65,7 @@ public:
                 if (ep.meter) ep.meter->GetPeakValue(&peak);
             } else {
                 if (ep.scanned_ms != last_scan_ms_) ScanSessions(ep);  // once per endpoint per rescan
-                if (const auto it = ep.apps.find(Lower(Wide(t.app))); it != ep.apps.end())
+                if (const auto it = ep.apps.find(Lower(ombra::WideFromUtf8(t.app))); it != ep.apps.end())
                     for (const auto& m : it->second) {
                         float p = 0.0f;
                         if (SUCCEEDED(m->GetPeakValue(&p))) peak = std::max(peak, p);
@@ -100,7 +94,7 @@ private:
         if (ep.device && !(follows_default && now - ep.opened_ms >= 1000)) return ep;
         winrt::com_ptr<IMMDevice> device;
         // A pinned device that's gone reads the default, as the engine records it (OpenStream).
-        if (!follows_default) enumerator_->GetDevice(Wide(t.device).c_str(), device.put());
+        if (!follows_default) enumerator_->GetDevice(ombra::WideFromUtf8(t.device).c_str(), device.put());
         if (!device) enumerator_->GetDefaultAudioEndpoint(t.input ? eCapture : eRender, eConsole, device.put());
         ep.opened_ms = now;
         if (ep.device && device && SameDevice(ep.device.get(), device.get())) return ep;

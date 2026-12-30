@@ -26,6 +26,7 @@
 #include "ombra/log.h"
 #include "ombra/version.h"
 #include "ombra/paths.h"
+#include "ombra/util.h"
 #include "ombra/protocol.h"
 
 #include <windows.h>
@@ -58,15 +59,6 @@ std::string NarrowUtf8(const std::wstring& w) {
     if (n <= 0) return {};
     std::string out(static_cast<size_t>(n - 1), '\0');
     WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, out.data(), n, nullptr, nullptr);
-    return out;
-}
-
-std::wstring WideFromUtf8(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-    if (n <= 0) return {};
-    std::wstring out(static_cast<size_t>(n - 1), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, out.data(), n);
     return out;
 }
 
@@ -1223,7 +1215,7 @@ int RunUi() {
     if (!EnsureEngineRunningAndConnect(client, &fatal_reason)) {
         std::wstring msg = L"Could not start or connect to the " OMBRA_PRODUCT_NAME " engine.";
         if (!fatal_reason.empty()) {
-            msg = L"The " OMBRA_PRODUCT_NAME " engine rejected the connection: " + WideFromUtf8(fatal_reason);
+            msg = L"The " OMBRA_PRODUCT_NAME " engine rejected the connection: " + ombra::WideFromUtf8(fatal_reason);
         } else {
             msg += L" See the log for details.";
         }

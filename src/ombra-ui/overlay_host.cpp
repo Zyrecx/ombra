@@ -31,10 +31,6 @@ namespace ombra_ui {
 
 namespace {
 
-// Defined further down this file (BuildAutotuneModal's helpers); forward-declared here so
-// RequestWindowListAsync's worker-thread lambda (needs it well before that point) can use it too.
-std::wstring Utf8ToWideLocal(const std::string& s);
-
 // While a recording shows, get_status at most this often without an event (the space left).
 constexpr uint64_t kRecordingResyncMs = 15000;
 
@@ -621,8 +617,8 @@ void OverlayHost::ApplyStatus(const ombra::JsonValue& status, uint64_t sent_ms) 
             if (!id || id->type != ombra::JsonValue::Type::Number) continue;
             RecordingPillsControl::Entry e;
             e.id = static_cast<uint64_t>(id->num);
-            if (const auto* v = a.Find("app"); v && v->type == ombra::JsonValue::Type::String) e.name = Utf8ToWideLocal(v->str);
-            if (const auto* v = a.Find("exe"); v && v->type == ombra::JsonValue::Type::String) e.exe = Utf8ToWideLocal(v->str);
+            if (const auto* v = a.Find("app"); v && v->type == ombra::JsonValue::Type::String) e.name = ombra::WideFromUtf8(v->str);
+            if (const auto* v = a.Find("exe"); v && v->type == ombra::JsonValue::Type::String) e.exe = ombra::WideFromUtf8(v->str);
             const auto* secs = a.Find("seconds");
             LiveElapsed live;
             for (const auto& [pid, prev] : pill_elapsed_)
@@ -1158,12 +1154,12 @@ void OverlayHost::RequestWindowListAsync(std::function<void(std::vector<WindowEn
                         if (!title_v || title_v->type != ombra::JsonValue::Type::String || title_v->str.empty())
                             continue;
                         WindowEntry entry;
-                        entry.title = Utf8ToWideLocal(title_v->str);
+                        entry.title = ombra::WideFromUtf8(title_v->str);
                         if (const auto* proc_v = w.Find("process"); proc_v && proc_v->type == ombra::JsonValue::Type::String) {
                             entry.process = proc_v->str;
                         }
                         if (const auto* path_v = w.Find("image_path"); path_v && path_v->type == ombra::JsonValue::Type::String) {
-                            entry.image_path = Utf8ToWideLocal(path_v->str);
+                            entry.image_path = ombra::WideFromUtf8(path_v->str);
                         }
                         auto flag = [&](const char* key) {
                             const auto* v = w.Find(key);
@@ -1306,7 +1302,7 @@ void OverlayHost::StartThumbnailWorker(
                 if (ok_v && ok_v->type == ombra::JsonValue::Type::Bool && ok_v->b &&
                     path_v && path_v->type == ombra::JsonValue::Type::String) {
                     std::string error;
-                    ok = ReadPng(Utf8ToWideLocal(path_v->str), w, h, bgra, &error);
+                    ok = ReadPng(ombra::WideFromUtf8(path_v->str), w, h, bgra, &error);
                     if (!ok) ombra::Log::Warn("thumbnail %s: PNG decode failed %s", device.c_str(), error.c_str());
                 }
             }
@@ -2090,17 +2086,6 @@ void OverlayHost::RenderFrame() {
     }
 }
 
-namespace {
-std::wstring Utf8ToWideLocal(const std::string& s) {
-    if (s.empty()) return L"";
-    const int req = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    if (req <= 0) return L"";
-    std::wstring out(static_cast<size_t>(req), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), req);
-    return out;
-}
-}  // namespace
-
 // Builds the modal that surfaces one completed/failed engine.autotune run (see AutotuneContext in
 // main.cpp): shows the measured numbers and, if any, the one preset recommendation, and only ever
 // applies it on an explicit Confirm click, routed through the normal set_config/ApplySettingChange
@@ -2127,7 +2112,7 @@ std::optional<OverlayHost::PendingModal> OverlayHost::BuildAutotuneModal(const s
                 reason = r->str;
             }
         }
-        modal.message = ombra::TrF(L"The benchmark didn't complete: {0}", {Utf8ToWideLocal(reason)});
+        modal.message = ombra::TrF(L"The benchmark didn't complete: {0}", {ombra::WideFromUtf8(reason)});
         // Info-only acknowledgment: one button. ack() is the only thing that resets
         // AutotuneContext::state back to Idle engine-side (main.cpp); a dismissal that skipped it
         // would latch this stale result forever -- every future run's compare_exchange_strong(Idle,
@@ -2148,7 +2133,7 @@ std::optional<OverlayHost::PendingModal> OverlayHost::BuildAutotuneModal(const s
 
     if (aborted) {
         modal.title = ombra::Tr(L"Auto-Tune Aborted");
-        modal.message = ombra::TrF(L"The benchmark was interrupted: {0}", {Utf8ToWideLocal(reason)});
+        modal.message = ombra::TrF(L"The benchmark was interrupted: {0}", {ombra::WideFromUtf8(reason)});
         modal.buttons = {N_(L"OK"), L""};  // info-only, see the failed-result branch above
         modal.on_confirm = ack;
         return modal;
@@ -2157,7 +2142,7 @@ std::optional<OverlayHost::PendingModal> OverlayHost::BuildAutotuneModal(const s
     const std::wstring lat = ombra::FormatDecimal(lat_p99, 1);
     if (recommended.empty()) {
         modal.title = ombra::Tr(L"Auto-Tune Complete");
-        modal.message = ombra::TrF(L"Measured end-to-end latency p99 {0} ms.\n\n{1}", {lat, Utf8ToWideLocal(reason)});
+        modal.message = ombra::TrF(L"Measured end-to-end latency p99 {0} ms.\n\n{1}", {lat, ombra::WideFromUtf8(reason)});
         modal.buttons = {N_(L"OK"), L""};  // info-only, see the failed-result branch above
         modal.on_confirm = ack;
         return modal;
@@ -2165,7 +2150,7 @@ std::optional<OverlayHost::PendingModal> OverlayHost::BuildAutotuneModal(const s
 
     modal.title = ombra::Tr(L"Auto-Tune Complete");
     modal.message = ombra::TrF(L"Measured end-to-end latency p99 {0} ms.\n\n{1}\n\nApply encoder preset {2}?",
-                               {lat, Utf8ToWideLocal(reason), Utf8ToWideLocal(recommended)});
+                               {lat, ombra::WideFromUtf8(reason), ombra::WideFromUtf8(recommended)});
     modal.on_confirm = [this, ack, recommended]() {
         ombra::JsonValue req = ombra::JsonValue::MakeObject();
         req.Set("type", ombra::JsonValue::MakeStr("set_config"));

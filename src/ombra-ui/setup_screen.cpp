@@ -7,6 +7,7 @@
 #include "ombra/i18n.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
+#include "ombra/util.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -68,14 +69,6 @@ void NoteFirstRunShown() {
 }
 
 namespace {
-
-std::wstring Wide(const std::string& s) {
-    if (s.empty()) return L"";
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
-    return out;
-}
 
 std::string Narrow(const std::wstring& s) {
     if (s.empty()) return "";
@@ -242,7 +235,7 @@ ButtonControl& SetupScreen::Button(const std::string& name, const std::wstring& 
 KeyCaptureControl& SetupScreen::KeyField(const std::string& name, std::string* spec, const std::string* other) {
     auto& c = Get<KeyCaptureControl>(name);
     c.can_clear = false;  // nothing here says Backspace would; Settings does
-    if (!c.Recording()) c.spec = Wide(*spec);
+    if (!c.Recording()) c.spec = ombra::WideFromUtf8(*spec);
     const paint::Paint measure{canvas_, *theme_, s_};
     c.width_dip = c.Recording() ? 88.0f
                 : c.spec.empty() ? measure.TextW(Tr(L"Not set"), TypeRole::Body) / s_ + 2 * theme_->size.space_sm()
@@ -253,7 +246,7 @@ KeyCaptureControl& SetupScreen::KeyField(const std::string& name, std::string* s
         if (ombra::ParseHotkeySpec(*other, theirs) && theirs == want) return Tr(L"already used by the other shortcut.");
         for (const char* key : {"hotkeys.toggle_buffer", "hotkeys.toggle_record", "hotkeys.bookmark", "hotkeys.screenshot"}) {
             const std::string taken = StrOf(&ui_config_, key, "");
-            if (ombra::ParseHotkeySpec(taken, theirs) && theirs == want) return TrF(L"{0} is already a shortcut in Settings.", {Wide(taken)});
+            if (ombra::ParseHotkeySpec(taken, theirs) && theirs == want) return TrF(L"{0} is already a shortcut in Settings.", {ombra::WideFromUtf8(taken)});
         }
         return L"";
     };
@@ -310,7 +303,7 @@ void SetupScreen::Open(const JsonValue* status, const JsonValue* config) {
                 if (BoolOf(&g, "driver_too_old", false)) continue;  // can't record: nothing to recommend
                 GpuInfo info;
                 info.vendor = StrOf(&g, "vendor", "");
-                info.name = Wide(StrOf(&g, "name", ""));
+                info.name = ombra::WideFromUtf8(StrOf(&g, "name", ""));
                 info.av1 = BoolOf(&g, "av1", false);
                 if (const JsonValue* a = g.Find("av1_align_w"); a && a->type == JsonValue::Type::Number) info.align_w = static_cast<uint32_t>((std::max)(1.0, a->num));
                 if (const JsonValue* a = g.Find("av1_align_h"); a && a->type == JsonValue::Type::Number) info.align_h = static_cast<uint32_t>((std::max)(1.0, a->num));
@@ -319,7 +312,7 @@ void SetupScreen::Open(const JsonValue* status, const JsonValue* config) {
                 gpus_.push_back(std::move(info));
             }
         }
-        display_owner_ = Wide(StrOf(status, "gpu_display_owner", ""));
+        display_owner_ = ombra::WideFromUtf8(StrOf(status, "gpu_display_owner", ""));
         if (const JsonValue* v = status->Find("sys_mem_total_mb"); v && v->type == JsonValue::Type::Number) ram_gb_ = v->num / 1024.0;
     }
     if (ram_gb_ <= 0.0) {
@@ -375,7 +368,7 @@ void SetupScreen::CheckFolderAsync(bool keep_shown) {
         if (resp && BoolOf(&*resp, "ok", false)) {
             folder_.writable = BoolOf(&*resp, "writable", true);
             folder_.reason = StrOf(&*resp, "reason", "blocked");
-            folder_.instead = Wide(StrOf(&*resp, "instead", ""));
+            folder_.instead = ombra::WideFromUtf8(StrOf(&*resp, "instead", ""));
             folder_.instead_known = !BoolOf(&*resp, "instead_unchecked", false);
             const JsonValue* code = resp->Find("error_code");
             folder_.cfa = !folder_.writable && StrOf(&*resp, "controlled_folder_access", "") == "block" && code &&
@@ -430,7 +423,7 @@ void SetupScreen::Finish() {
         const std::string err = resp ? StrOf(&*resp, "error", "") : "";
         ombra::Log::Warn("setup: set_config failed: %s", err.empty() ? "no answer" : err.c_str());
         // The engine's own errors stay English, like the pipe API.
-        host_->ShowModal(Tr(L"Couldn't apply the setup"), resp ? Wide(err) : Tr(L"The engine didn't answer."),
+        host_->ShowModal(Tr(L"Couldn't apply the setup"), resp ? ombra::WideFromUtf8(err) : Tr(L"The engine didn't answer."),
                          false, nullptr);
     });
 }
@@ -1109,7 +1102,7 @@ void SetupScreen::DrawClips() {
     if (disk) {
         const float py = ty + 2 * th + 8 + 8;
         auto& ring = Get<PathControl>("ring");
-        ring.path = Wide(plan_.file_path);
+        ring.path = ombra::WideFromUtf8(plan_.file_path);
         ring.width_dip = tw;
         ring.on_browse = [this] {
             const std::wstring picked = PickFolderDialog(host_->OwnerWindow(), L"");

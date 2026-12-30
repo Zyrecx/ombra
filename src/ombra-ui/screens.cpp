@@ -38,15 +38,6 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-std::wstring Utf8ToWide(const std::string& utf8) {
-    if (utf8.empty()) return L"";
-    const int req = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
-    if (req <= 0) return L"";
-    std::wstring out(static_cast<size_t>(req), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), req);
-    return out;
-}
-
 std::function<void(const std::wstring&)> g_native_window_sink;
 
 // Vista+ folder picker, owned by the overlay so it stacks above the topmost overlay window (the
@@ -229,7 +220,7 @@ std::wstring OptionLabelFor(const std::string& key, const std::string& value) {
     for (const auto& o : kOptionLabels) {
         if (key == o.key && value == o.value) return ombra::Tr(o.label);
     }
-    return Utf8ToWide(value);
+    return ombra::WideFromUtf8(value);
 }
 
 // Every implemented setting, by key: Custom is drawn by its page's builder (screens.h: Build*Page),
@@ -428,7 +419,7 @@ void ProcessListToDropdownOptions(const std::vector<ProcessEntry>& processes, bo
         if (p.name.empty()) continue;
         options_utf8->push_back(p.name);
         const bool use_display = prefer_display_name && !p.display_name.empty();
-        options_w->push_back(Utf8ToWide(use_display ? p.display_name : p.name));
+        options_w->push_back(ombra::WideFromUtf8(use_display ? p.display_name : p.name));
     }
 }
 
@@ -697,7 +688,7 @@ void HomeScreen::OnRecordClick() {
         } else if (host_) {
             const auto* err = ok ? resp->Find("error") : nullptr;
             host_->ShowModal(ombra::Tr(stop ? L"Recording didn't stop" : L"Recording didn't start"),
-                             err && err->type == ombra::JsonValue::Type::String ? Utf8ToWide(err->str)
+                             err && err->type == ombra::JsonValue::Type::String ? ombra::WideFromUtf8(err->str)
                                                                                : std::wstring(ombra::Tr(L"The engine didn't answer.")),
                              false, nullptr, nullptr, ModalButtons{N_(L"OK"), L""});
         }
@@ -798,7 +789,7 @@ void HomeScreen::UpdateState(const ombra::JsonValue* status_resp, const ombra::J
         const auto* status_target = status_resp->Find("target");
         status_target_ = status_target && status_target->type == ombra::JsonValue::Type::String ? status_target->str : std::string();
         const auto* game = status_resp->Find("current_game");  // null while no game runs
-        running_game_ = game && game->type == ombra::JsonValue::Type::String ? Utf8ToWide(game->str) : std::wstring();
+        running_game_ = game && game->type == ombra::JsonValue::Type::String ? ombra::WideFromUtf8(game->str) : std::wstring();
         exclusive_ = ParseExclusiveView(*status_resp);
         outage_ = false;
         some_down_ = {};
@@ -827,7 +818,7 @@ void HomeScreen::UpdateState(const ombra::JsonValue* status_resp, const ombra::J
             // cross adapters to get there.
             std::wstring enc_info = ombra::Tr(L"None");
             if (const auto* b = status_resp->Find("encoder_backend"); b && b->type == ombra::JsonValue::Type::String)
-                enc_info = b->str == "x264" ? L"CPU (x264)" : Utf8ToWide(b->str);
+                enc_info = b->str == "x264" ? L"CPU (x264)" : ombra::WideFromUtf8(b->str);
             if (const auto* topo = status_resp->Find("gpu_topology"); topo && topo->type == ombra::JsonValue::Type::String) {
                 if (topo->str == "T5") enc_info = ombra::Tr(L"None");
                 else if (topo->str == "T2" || topo->str == "T3") enc_info = ombra::TrF(L"{0} (cross-GPU)", {enc_info});
@@ -857,11 +848,11 @@ void HomeScreen::UpdateState(const ombra::JsonValue* status_resp, const ombra::J
                                            L"Press {0} to save the last {1} seconds", {L"{0}", secs});
             }
             if (const auto* v = cfg->Find("hotkeys.save_replay"); v && v->type == ombra::JsonValue::Type::String) {
-                hint_keys_ = Utf8ToWide(v->str);
+                hint_keys_ = ombra::WideFromUtf8(v->str);
                 if (hint_keys_.empty()) hint_suffix_ = ombra::Tr(L"Saving a clip has no shortcut. Set one in Settings.");
             }
             if (const auto* v = cfg->Find("hotkeys.toggle_record"); v && v->type == ombra::JsonValue::Type::String) {
-                record_card_.stop_keys = Utf8ToWide(v->str);
+                record_card_.stop_keys = ombra::WideFromUtf8(v->str);
             }
             // The last pick, which the Record hotkey follows too. Not once picked here: each request
             // has its own connection, so this config may predate that pick's write.
@@ -870,14 +861,14 @@ void HomeScreen::UpdateState(const ombra::JsonValue* status_resp, const ombra::J
                 record_from_ = v->b ? 1 : 0;
             }
             if (const auto* v = cfg->Find("hotkeys.toggle_buffer"); v && v->type == ombra::JsonValue::Type::String) {
-                replay_card_.foot_keys = Utf8ToWide(v->str);
+                replay_card_.foot_keys = ombra::WideFromUtf8(v->str);
             }
             if (const auto* v = cfg->Find("output.root"); v && v->type == ombra::JsonValue::Type::String) {
                 output_folder_str_ = ombra::ResolveOutputRoot(v->str);
                 clips_card_.detail = FormatShortPath(output_folder_str_);
             }
             if (const auto* v = cfg->Find("capture.target_window"); v && v->type == ombra::JsonValue::Type::String) {
-                window_name_ = Utf8ToWide(v->str);
+                window_name_ = ombra::WideFromUtf8(v->str);
             }
             // Several displays are just counted. One is named, which takes the monitor list: an
             // empty capture.monitors means the primary (ResolveCaptureMonitors).
@@ -893,7 +884,7 @@ void HomeScreen::UpdateState(const ombra::JsonValue* status_resp, const ombra::J
                     if (gen != display_label_generation_) return;
                     for (const auto& m : monitors) {
                         if (m.device != device && !(device == "primary" && m.primary)) continue;
-                        display_label_ = Utf8ToWide(m.label.empty() ? m.device : m.label);
+                        display_label_ = ombra::WideFromUtf8(m.label.empty() ? m.device : m.label);
                         RefreshReplayDetail();
                         if (host_) host_->RequestRepaint();
                         return;
@@ -948,7 +939,7 @@ std::wstring HomeScreen::UpdateHeadline() const {
     if (!exclusive_.game.empty())
         return exclusive_.fixed ? ombra::TrF(L"Restart {0} to record it", {exclusive_.game})
                                 : ombra::TrF(L"{0} can't be recorded in this fullscreen mode", {exclusive_.game});
-    const std::wstring name = L"" OMBRA_PRODUCT_NAME " " + Utf8ToWide(update_.latest);
+    const std::wstring name = L"" OMBRA_PRODUCT_NAME " " + ombra::WideFromUtf8(update_.latest);
     return HomeUpdateOffer(update_) == UpdateOffer::Install ? ombra::TrF(L"{0} is ready", {name})
                                                             : ombra::TrF(L"{0} is out", {name});
 }
@@ -1077,7 +1068,7 @@ ExclusiveView ParseExclusiveView(const ombra::JsonValue& status) {
     // Switched off with no recording running, there's nothing to fix.
     const auto* mine = status.Find("my_recording");
     if (!yes(status, "enabled") && !(mine && mine->type == T::Object)) return out;
-    out.game   = Utf8ToWide(str(*e, "game"));
+    out.game   = ombra::WideFromUtf8(str(*e, "game"));
     out.exe    = str(*e, "exe");
     out.flag   = str(*e, "flag");
     out.fixed  = yes(*e, "fixed");
@@ -1088,7 +1079,7 @@ ExclusiveView ParseExclusiveView(const ombra::JsonValue& status) {
 void HomeScreen::OpenExclusiveSheet(bool manual) {
     if (!host_ || exclusive_.game.empty()) return;
     using K = NoteBlock::Kind;
-    const std::wstring path = Utf8ToWide(exclusive_.exe);
+    const std::wstring path = ombra::WideFromUtf8(exclusive_.exe);
     const std::wstring exe  = path.substr(path.find_last_of(L'\\') + 1);
     auto sheet = std::make_unique<NotesSheet>();
     sheet->title    = ombra::TrF(L"{0} can't be recorded right now", {exclusive_.game});
@@ -1162,16 +1153,16 @@ void ShowWhatsNew(ScreenHost* host, const UpdateView& update, bool seeded, std::
     if (offer == UpdateOffer::None) return;
     auto sheet = std::make_unique<NotesSheet>();
     sheet->title = ombra::Tr(L"What's new");
-    const std::wstring current = Utf8ToWide(update.current);
+    const std::wstring current = ombra::WideFromUtf8(update.current);
     const size_t n = update.notes.size();
     if (!current.empty())
         sheet->subtitle = n == 1 ? ombra::TrF(L"You have {0}. One release since.", {current})
                           : n > 1 ? ombra::TrF(L"You have {0}. {1} releases since.", {current, std::to_wstring(n)})
                                   : ombra::TrF(L"You have {0}.", {current});
     for (const UpdateView::Note& note : update.notes)
-        sheet->sections.push_back({L"" OMBRA_PRODUCT_NAME " " + Utf8ToWide(note.version), ParseReleaseNotes(note.body)});
+        sheet->sections.push_back({L"" OMBRA_PRODUCT_NAME " " + ombra::WideFromUtf8(note.version), ParseReleaseNotes(note.body)});
     if (sheet->sections.empty())
-        sheet->sections.push_back({L"" OMBRA_PRODUCT_NAME " " + Utf8ToWide(update.latest), {}});
+        sheet->sections.push_back({L"" OMBRA_PRODUCT_NAME " " + ombra::WideFromUtf8(update.latest), {}});
     if (update.notes_more) sheet->after = ombra::Tr(L"Notes for earlier releases are on the release page.");
     if (offer == UpdateOffer::Install) {
         sheet->confirm_text = L"Update now";
@@ -1188,7 +1179,7 @@ void ShowWhatsNew(ScreenHost* host, const UpdateView& update, bool seeded, std::
         sheet->confirm_text = L"Download";
         sheet->cancel_text = N_(L"Later");
         sheet->foot = ombra::Tr(L"Opens the download page in your browser.");
-        sheet->on_confirm = [host, url = Utf8ToWide(update.page_url)]() {
+        sheet->on_confirm = [host, url = ombra::WideFromUtf8(update.page_url)]() {
             host->CloseOverlay();  // the browser takes the foreground
             if (!NativeWindowBlocked(L"the browser at " + url))
                 ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -1640,7 +1631,7 @@ void SettingsScreen::ApplyRunStatus(const ombra::JsonValue& status) {
         const auto* v = status.Find(key);
         return (v && v->type == ombra::JsonValue::Type::String) ? v->str : std::string();
     };
-    running_game_ = Utf8ToWide(str("current_game"));
+    running_game_ = ombra::WideFromUtf8(str("current_game"));
     run_target_ = str("target");
     run_mode_ = str("mode");
     const auto* on = status.Find("enabled");
@@ -2591,7 +2582,7 @@ std::shared_ptr<SelectControl> SettingsScreen::MakeLanguageSelect() {
     const std::vector<std::string> available = ombra::AvailableLanguages();
     auto name_of = [](const std::string& code) -> std::wstring {
         const ombra::Language* l = ombra::FindLanguage(code);
-        return l ? std::wstring(l->native_name) : Utf8ToWide(code);
+        return l ? std::wstring(l->native_name) : ombra::WideFromUtf8(code);
     };
     FieldSpec shown = *spec;
     shown.presets = {"auto"};
@@ -3075,11 +3066,11 @@ void SettingsScreen::BuildAppearanceLayoutPage() {
         picker->tooltip = ombra::Tr(L"Click an edge or the middle to place the panel");
         picker->max_width_dip = std::clamp(picture_room, kPictureMinDip, 280.0f);
         for (const auto& opt : spec->enum_options) {
-            picker->options.push_back(Utf8ToWide(opt));
+            picker->options.push_back(ombra::WideFromUtf8(opt));
             if (opt == position) picker->selected = static_cast<int>(picker->options.size()) - 1;
         }
         picker->attached = str_of("ui.panel_attach", "floating") == "attached";
-        picker->rail_position = Utf8ToWide(str_of("ui.rail_position", "left"));
+        picker->rail_position = ombra::WideFromUtf8(str_of("ui.rail_position", "left"));
         picker->screen_frame = frame_on;
         const FieldSpec s = *spec;
         picker->on_change = [this, s](int idx) {
@@ -3132,7 +3123,7 @@ void SettingsScreen::BuildAppearanceLayoutPage() {
     if (const FieldSpec* s = FindSpec("ui.screen_frame")) frame->actions.push_back(MakeSwitch(*s));
     if (frame_on) {
         auto prefixed = [](const wchar_t* format) -> ChoiceLabel {
-            return [format](const std::string& v) { return ombra::TrF(format, {Utf8ToWide(v)}); };
+            return [format](const std::string& v) { return ombra::TrF(format, {ombra::WideFromUtf8(v)}); };
         };
         auto row = std::make_shared<SettingRow>();
         row->title = ombra::Tr(L"Shape");
@@ -3241,7 +3232,7 @@ void SettingsScreen::BuildAppearanceNotificationsPage() {
                                         MakeSwitch(*s)));
         if (const FieldSpec* s = FindSpec("ui.toast_duration"))
             AddRow(*card, AppearanceRow(L"Duration", L"How long a popup stays once it has its result.",
-                                        MakeSegmented(*s, [](const std::string& v) { return ombra::TrF(L"{0} s", {Utf8ToWide(v)}); })));
+                                        MakeSegmented(*s, [](const std::string& v) { return ombra::TrF(L"{0} s", {ombra::WideFromUtf8(v)}); })));
         if (const FieldSpec* s = FindSpec("ui.toast_in_captures"))
             AddRow(*card, AppearanceRow(L"Show in recordings and streams",
                                         L"OBS, Discord and " OMBRA_PRODUCT_NAME "'s recordings see popups. A saved clip never shows its own.",
@@ -3262,7 +3253,7 @@ const FieldSpec* FindSpecIn(const std::vector<FieldSpec>& specs, const std::stri
 // "NVIDIA GeForce RTX 5060 Laptop GPU" -> "RTX 5060 Laptop GPU", "AMD Radeon 780M Graphics" ->
 // "Radeon 780M": the vendor is already on the tile's encoder line.
 std::wstring ShortGpuName(const std::string& name) {
-    std::wstring w = Utf8ToWide(name);
+    std::wstring w = ombra::WideFromUtf8(name);
     // Intel's names carry trademark marks: "Intel(R) Iris(R) Xe Graphics", "Intel(R) Arc(TM) A770 Graphics".
     for (const wchar_t* mark : {L"(R)", L"(TM)"})
         for (size_t at; (at = w.find(mark)) != std::wstring::npos;) w.erase(at, wcslen(mark));
@@ -3450,7 +3441,7 @@ void SettingsScreen::BuildReplayQualityPage() {
             else if (preview_display_fps_ > 0)
                 help = ombra::TrF(L"Your display runs at {0} Hz", {std::to_wstring(preview_display_fps_)});
             auto sel = MakeSelect(*spec, [key = spec->key](const std::string& v) {
-                return v == "0" ? OptionLabelFor(key, v) : ombra::TrF(L"{0} fps", {Utf8ToWide(v)});
+                return v == "0" ? OptionLabelFor(key, v) : ombra::TrF(L"{0} fps", {ombra::WideFromUtf8(v)});
             });
             sel->width_dip = kSelectDip;
             card->rows.push_back(row_of(L"Framerate", help, {sel}));
@@ -3508,7 +3499,7 @@ void SettingsScreen::BuildReplayQualityPage() {
             if (recording_on_cpu_ || (gpu && gpu->vendor == "cpu")) {
                 where = ombra::Tr(L"The CPU (x264)");
             } else if (gpu) {
-                where = ShortGpuName(gpu->name) + L" (" + Utf8ToWide(gpu->backend) + L")";
+                where = ShortGpuName(gpu->name) + L" (" + ombra::WideFromUtf8(gpu->backend) + L")";
                 if (!display_owner_gpu_.empty())
                     where += ombra::Tr(gpu->name == display_owner_gpu_ ? L", which drives this display"
                                                                        : L", not the GPU driving this display");
@@ -3538,7 +3529,7 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
     std::wstring file;
     if (const auto* v = EffectiveConfigValue(spec->key); v && v->type == ombra::JsonValue::Type::String && !v->str.empty()) {
         wchar_t expanded[MAX_PATH];
-        const std::wstring raw = Utf8ToWide(v->str);
+        const std::wstring raw = ombra::WideFromUtf8(v->str);
         file = ExpandEnvironmentStringsW(raw.c_str(), expanded, MAX_PATH) ? expanded : raw;
     }
     DiskLocation loc;
@@ -3590,7 +3581,7 @@ void SettingsScreen::BuildOutputPage() {
     sec.name = L"Output";
     auto str_of = [&](const char* key) -> std::wstring {
         const auto* v = EffectiveConfigValue(key);
-        return v && v->type == ombra::JsonValue::Type::String ? Utf8ToWide(v->str) : std::wstring();
+        return v && v->type == ombra::JsonValue::Type::String ? ombra::WideFromUtf8(v->str) : std::wstring();
     };
     auto row_of = [](const wchar_t* title, std::wstring help, std::vector<std::shared_ptr<Widget>> controls) {
         auto row = std::make_shared<SettingRow>();
@@ -3651,7 +3642,7 @@ void SettingsScreen::BuildOutputPage() {
                          {L"{time}", ombra::Tr(L"Time"), time}, {L"{monitor_suffix}", ombra::Tr(L"Monitor"), L""}};
         field->text = str_of(spec->key.c_str());
         field->suffix = L".mp4";
-        field->fallback = Utf8ToWide(kDefault);  // the engine names an empty pattern this way
+        field->fallback = ombra::WideFromUtf8(kDefault);  // the engine names an empty pattern this way
         // Characters Windows rejects in a file name never get typed (the engine replaces them too).
         field->accept_char = [](wchar_t c) { return !wcschr(L"<>:\"/\\|?*", c); };
         field->width_dip = 420.0f;
@@ -3828,7 +3819,7 @@ void SettingsScreen::ApplyGamesReply(const ombra::JsonValue* resp) {
     if (games_failed_) return;  // keep whatever an earlier reply gave
     auto str = [](const ombra::JsonValue& o, const char* k) {
         const auto* v = o.Find(k);
-        return (v && v->type == ombra::JsonValue::Type::String) ? Utf8ToWide(v->str) : std::wstring();
+        return (v && v->type == ombra::JsonValue::Type::String) ? ombra::WideFromUtf8(v->str) : std::wstring();
     };
     games_detected_.clear();
     if (const auto* arr = resp->Find("games"); arr && arr->type == ombra::JsonValue::Type::Array) {
@@ -4009,9 +4000,9 @@ void SettingsScreen::OpenAddGamePicker(const Rect& anchor) {
             if (ombra::ClassifyImage(merged, w.image_path) != ombra::GameVerdict::Unknown) continue;  // answered
             std::wstring name;
             if (auto it = process_display_names_.find(w.process); it != process_display_names_.end() && !it->second.empty())
-                name = Utf8ToWide(it->second);
-            if (name.empty()) name = w.title.empty() ? Utf8ToWide(w.process) : w.title;
-            const std::wstring file = Utf8ToWide(w.process);
+                name = ombra::WideFromUtf8(it->second);
+            if (name.empty()) name = w.title.empty() ? ombra::WideFromUtf8(w.process) : w.title;
+            const std::wstring file = ombra::WideFromUtf8(w.process);
             choices.push_back({name + L"  (" + file + L")", name, w.image_path, file});
         }
         // Two programs with the same exe name say where each lives.
@@ -4311,8 +4302,8 @@ void SettingsScreen::BuildAdvancedEncoderPage() {
                 continue;
             }
             tile->title = ShortGpuName(g.name);
-            tile->detail = g.drives_display ? ombra::TrF(L"{0} · drives the display", {Utf8ToWide(g.backend)})
-                                            : Utf8ToWide(g.backend);
+            tile->detail = g.drives_display ? ombra::TrF(L"{0} · drives the display", {ombra::WideFromUtf8(g.backend)})
+                                            : ombra::WideFromUtf8(g.backend);
             if (g.driver_too_old) {
                 // Pale but still selectable: a saved pick stays visible, and the next probe after a
                 // driver update lists it as usual.
@@ -4508,7 +4499,7 @@ void SettingsScreen::BuildAdvancedEncoderPage() {
 // Auto-Tune runs on confirm, not on Save: it isn't a value, it's a one-shot benchmark.
 void SettingsScreen::ConfirmAutotune(const FieldSpec& spec) {
     if (!host_) return;
-    host_->ShowModal(ombra::Tr(Utf8ToWide(spec.display_name)),
+    host_->ShowModal(ombra::Tr(ombra::WideFromUtf8(spec.display_name)),
         ombra::Tr(L"This closes this panel and draws a small window on the desktop for a few "
                   L"seconds to benchmark latency. Make sure no games are currently fullscreen "
                   L"in the foreground. Results appear here the next time you open Settings."),
@@ -4583,7 +4574,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
         if (st == "ready") {
             button(L"Install now", [this]() { SendUpdateCommand("update_install"); });
         } else if (st == "available" && !update_.page_url.empty()) {
-            button(L"Release notes", [this, url = Utf8ToWide(update_.page_url)]() {
+            button(L"Release notes", [this, url = ombra::WideFromUtf8(update_.page_url)]() {
                 if (host_) host_->CloseOverlay();  // the browser takes the foreground
                 if (!NativeWindowBlocked(L"the browser at " + url))
                     ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -4593,7 +4584,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
             button(busy ? L"Checking\u2026" : L"Check now", [this]() { SendUpdateCommand("update_check"); },
                    !busy && !st.empty() && st != "unreachable");
         const std::wstring version = update_.current.empty() ? std::wstring(L"" OMBRA_PRODUCT_NAME)
-                                                             : L"" OMBRA_PRODUCT_NAME " " + Utf8ToWide(update_.current);
+                                                             : L"" OMBRA_PRODUCT_NAME " " + ombra::WideFromUtf8(update_.current);
         auto status = row_of(version.c_str(), is_error ? std::wstring() : line, std::move(buttons));
         if (is_error) {
             status->note = line;
@@ -4681,7 +4672,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
                           L"3 days of logs and tracking files, crash reports, settings and system info, user name and "
                           L"paths removed.",
                           buttons);
-        const std::wstring ref = Utf8ToWide(send_id_.substr(0, 8));
+        const std::wstring ref = ombra::WideFromUtf8(send_id_.substr(0, 8));
         switch (send_state_) {
             case SendState::Sent:
                 row->note = ombra::TrF(L"Sent as {0}. Open an issue to say what went wrong.", {ref});
@@ -4761,7 +4752,7 @@ void SettingsScreen::ExportLogs() {
         else ombra::Log::Error("diagnostics bundle  not written: %s", r.error.c_str());
         post([this, path, r] {
             logs_busy_ = false;
-            logs_status_ = r.ok ? L"" : ombra::TrF(L"Couldn't save the logs: {0}", {Utf8ToWide(r.error)});
+            logs_status_ = r.ok ? L"" : ombra::TrF(L"Couldn't save the logs: {0}", {ombra::WideFromUtf8(r.error)});
             if (r.ok) {
                 // Explorer takes the foreground; the overlay goes first, as Open folder does.
                 if (host_) host_->CloseOverlay();
@@ -4783,7 +4774,7 @@ void SettingsScreen::SendLogs() {
     host_->RequestRepaint();
     host_->RunAsync([this, id = send_id_, post = host_->UiPoster()] {
         const std::wstring zip = ombra::Instance().data_dir + L"\\" + ombra::crash::kSendLogsZipPrefix +
-                                 Utf8ToWide(id.substr(0, 8)) + L".zip";
+                                 ombra::WideFromUtf8(id.substr(0, 8)) + L".zip";
         SendState result = SendState::Unreadable;
         const ombra::BundleResult b = ombra::WriteDiagnosticsBundle(zip);
         if (!b.ok) {
@@ -4794,7 +4785,7 @@ void SettingsScreen::SendLogs() {
             const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
             std::wstring exe(self, n);
             exe = exe.substr(0, exe.find_last_of(L"\\/") + 1) + L"" OMBRA_ENGINE_EXE;
-            std::wstring cmd = L"\"" + exe + L"\" send-logs \"" + zip + L"\" " + Utf8ToWide(id);
+            std::wstring cmd = L"\"" + exe + L"\" send-logs \"" + zip + L"\" " + ombra::WideFromUtf8(id);
             STARTUPINFOW si{};
             si.cb = sizeof(si);
             PROCESS_INFORMATION pi{};
@@ -4836,7 +4827,7 @@ void SettingsScreen::SendLogs() {
 
 void SettingsScreen::OpenBugReport() {
     if (!host_) return;
-    const std::wstring url = Utf8ToWide(ombra::BugReportUrl(ombra::MachineInfo(), send_id_));
+    const std::wstring url = ombra::WideFromUtf8(ombra::BugReportUrl(ombra::MachineInfo(), send_id_));
     // The browser takes the foreground; the overlay goes first, as Open folder does.
     host_->CloseOverlay();
     if (!NativeWindowBlocked(L"the browser at " + url)) ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -4879,10 +4870,10 @@ std::wstring FailedReason(const std::string& result) {
     if (result.rfind("HTTP ", 0) == 0) {
         const int code = std::atoi(result.c_str() + 5);
         if (code == 429) return ombra::Tr(L"too many reports, tried again later");
-        if (code >= 500) return ombra::TrF(L"server error ({0})", {Utf8ToWide(result)});
-        if (code >= 400) return ombra::TrF(L"refused ({0})", {Utf8ToWide(result)});
+        if (code >= 500) return ombra::TrF(L"server error ({0})", {ombra::WideFromUtf8(result)});
+        if (code >= 400) return ombra::TrF(L"refused ({0})", {ombra::WideFromUtf8(result)});
     }
-    return Utf8ToWide(result);
+    return ombra::WideFromUtf8(result);
 }
 
 std::wstring SizeText(size_t bytes) {
@@ -4910,7 +4901,7 @@ std::string ReadWhole(const std::wstring& path) {
 // The record as Notepad would show it: UTF-8 to wide, CRLF line ends.
 std::wstring RecordText(const std::string& utf8) {
     std::wstring out;
-    for (wchar_t ch : Utf8ToWide(utf8)) {
+    for (wchar_t ch : ombra::WideFromUtf8(utf8)) {
         if (ch == L'\r') continue;
         if (ch == L'\n') out += L'\r';
         out += ch;
@@ -4924,8 +4915,8 @@ SentList::Item SentItem(const ombra::sent_records::Record& r) {
     using ombra::sent_records::Kind;
     using ombra::sent_records::Status;
     SentList::Item it;
-    std::wstring summary = Utf8ToWide(r.summary);
-    const std::wstring day = Utf8ToWide(r.day);
+    std::wstring summary = ombra::WideFromUtf8(r.summary);
+    const std::wstring day = ombra::WideFromUtf8(r.day);
     switch (r.kind) {
         case Kind::Crash:        it.icon = IconType::Bug;      it.title = ombra::Tr(L"Crash report"); break;
         case Kind::Error:        it.icon = IconType::Alert;    it.title = ombra::Tr(L"Error report"); break;
@@ -4974,7 +4965,7 @@ std::wstring SentPreview(const std::string& text, size_t max_lines, size_t max_b
     while (!head.empty() && (head.back() == '\n' || head.back() == '\r')) head.pop_back();
     if (cut) *cut = end < text.size() && text.find_first_not_of("\r\n", end) != std::string::npos;
     std::wstring out;
-    for (wchar_t ch : Utf8ToWide(head))
+    for (wchar_t ch : ombra::WideFromUtf8(head))
         if (ch != L'\r') out += ch;
     return out;
 }
@@ -5260,7 +5251,7 @@ void SettingsScreen::BuildShortcutsPage() {
         const std::string spec_now = effective_str(d.key);
         if (key == "hotkeys.overlay" && spec_now.empty())
             refs.detail = ombra::Tr(L"Without a shortcut, open it from the tray icon");
-        refs.default_spec = Utf8ToWide(kDefaults.*d.field);
+        refs.default_spec = ombra::WideFromUtf8(kDefaults.*d.field);
 
         auto row = std::make_shared<SettingRow>();
         row->title = ombra::Tr(d.title);
@@ -5288,7 +5279,7 @@ void SettingsScreen::BuildShortcutsPage() {
 
         auto capture = std::make_shared<KeyCaptureControl>();
         capture->id = key;
-        capture->spec = Utf8ToWide(spec_now);
+        capture->spec = ombra::WideFromUtf8(spec_now);
         capture->validate = [this, key](const std::wstring& candidate) -> std::wstring {
             ombra::HotkeyCombo want;
             if (!ombra::ParseHotkeySpec(WideToUtf8(candidate), want)) return ombra::Tr(L"" OMBRA_PRODUCT_NAME " can't bind that key.");
@@ -5561,7 +5552,7 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildDisplaysCard(std::shared_ptr
                     for (const auto& m : monitors) {
                         MonitorRow mr;
                         mr.device = m.device;
-                        mr.label = Utf8ToWide(m.label.empty() ? m.device : m.label);
+                        mr.label = ombra::WideFromUtf8(m.label.empty() ? m.device : m.label);
                         if (m.width > 0 && m.height > 0) {
                             mr.resolution = std::to_wstring(m.width) + L" × " + std::to_wstring(m.height);
                         }
@@ -5774,19 +5765,19 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildWindowCard() {
     };
     // Mirrors the engine's ResolveWindowByMatch (capture.cpp): case-insensitive substring of the
     // title, then of the process image name; the first window in enumeration order wins.
-    const std::wstring want = lower(Utf8ToWide(saved));
+    const std::wstring want = lower(ombra::WideFromUtf8(saved));
     auto matches = [&](const WindowEntry& w) {
         if (want.empty()) return false;
         return lower(w.title).find(want) != std::wstring::npos ||
-               lower(Utf8ToWide(w.process)).find(want) != std::wstring::npos;
+               lower(ombra::WideFromUtf8(w.process)).find(want) != std::wstring::npos;
     };
     auto app_name = [this](const std::string& process) -> std::wstring {
         if (const auto it = process_display_names_.find(process); it != process_display_names_.end() && !it->second.empty()) {
-            return Utf8ToWide(it->second);
+            return ombra::WideFromUtf8(it->second);
         }
         std::string base = process;
         if (base.size() > 4 && _stricmp(base.c_str() + base.size() - 4, ".exe") == 0) base.resize(base.size() - 4);
-        return Utf8ToWide(base);
+        return ombra::WideFromUtf8(base);
     };
 
     int match_index = -1;
@@ -5929,10 +5920,10 @@ void SettingsScreen::SeedWindowsForSnapshot(int count, const char* saved) {
         const auto& a = kApps[i % std::size(kApps)];
         WindowEntry w;
         w.process = a[0];
-        w.title = Utf8ToWide(a[1]);
+        w.title = ombra::WideFromUtf8(a[1]);
         w.hwnd = 0x1000 + static_cast<uint64_t>(i);
         // A game (controller icon), two the list says aren't (no action), the rest unknown ("Mark as game").
-        w.image_path = L"C:\\Apps\\" + Utf8ToWide(a[0]);
+        w.image_path = L"C:\\Apps\\" + ombra::WideFromUtf8(a[0]);
         w.is_game = i == 0;
         w.not_game = i == 1 || i == 5;
         window_list_.push_back(w);
@@ -6187,7 +6178,7 @@ UpdateOffer HomeUpdateOffer(const UpdateView& u) {
 
 std::wstring UpdateStatusLine(const UpdateView& u, bool auto_install, int64_t now_unix, bool* is_error) {
     *is_error = false;
-    const std::wstring latest = Utf8ToWide(u.latest);
+    const std::wstring latest = ombra::WideFromUtf8(u.latest);
     const auto up_to_date = [&]() -> std::wstring {
         if (u.last_check_unix <= 0) return ombra::Tr(L"Up to date");
         const int64_t ago = (std::max<int64_t>)(0, now_unix - u.last_check_unix);
@@ -6225,14 +6216,14 @@ std::wstring UpdateStatusLine(const UpdateView& u, bool auto_install, int64_t no
         if (u.kind == "portable") return TrF(L"{0} is out. Download it from the release page.", {latest});
         if (!u.error.empty()) {
             *is_error = true;
-            return TrF(L"{0} is out, but the download failed: {1}", {latest, Utf8ToWide(u.error)});
+            return TrF(L"{0} is out, but the download failed: {1}", {latest, ombra::WideFromUtf8(u.error)});
         }
         return TrF(L"{0} is out.", {latest});
     }
     if (s == "failed") {
         if (u.error == "no release is published yet") return Tr(L"No release is published yet.");
         *is_error = true;
-        return TrF(L"Couldn't check for updates: {0}", {Utf8ToWide(u.error)});
+        return TrF(L"Couldn't check for updates: {0}", {ombra::WideFromUtf8(u.error)});
     }
     return Tr(L"Not checked yet.");  // idle: the first check runs a few minutes after start
 }
@@ -6360,7 +6351,7 @@ void SettingsScreen::BuildAudioPage() {
     };
     auto display_name = [&](const std::string& exe) {
         const auto it = process_display_names_.find(exe);
-        return Utf8ToWide(it != process_display_names_.end() && !it->second.empty() ? it->second : exe);
+        return ombra::WideFromUtf8(it != process_display_names_.end() && !it->second.empty() ? it->second : exe);
     };
     // A track card says what the saved file calls the track (AudioTrackName); a row what the source is.
     auto track_name = [&](const ombra::JsonValue& s) {
@@ -6369,14 +6360,14 @@ void SettingsScreen::BuildAudioPage() {
         spec.mode = str_field(s, "mode");
         spec.target = str_field(s, "target");
         spec.name = str_field(s, "name");
-        return ombra::Tr(Utf8ToWide(ombra::AudioTrackName(spec)));
+        return ombra::Tr(ombra::WideFromUtf8(ombra::AudioTrackName(spec)));
     };
     auto row_title = [&](const ombra::JsonValue& s) -> std::wstring {
         if (str_field(s, "kind") == "input") return ombra::Tr(L"Microphone");
         if (str_field(s, "id") == primary_id) return ombra::Tr(L"Desktop");
         const std::string t = str_field(s, "target");
         if (const auto it = process_display_names_.find(t); it != process_display_names_.end() && !it->second.empty())
-            return Utf8ToWide(it->second);
+            return ombra::WideFromUtf8(it->second);
         return track_name(s);
     };
     const bool desktop_excluding = [&] {
@@ -6641,7 +6632,7 @@ void SettingsScreen::BuildAudioPage() {
                     const bool follows_default = cur.empty() || cur == "default";
                     for (size_t di = 0; di < devices.size(); ++di) {
                         const auto& d = devices[di];
-                        sel->options.push_back((d.is_default ? ombra::Tr(L"Default: ") : L"") + Utf8ToWide(d.name));
+                        sel->options.push_back((d.is_default ? ombra::Tr(L"Default: ") : L"") + ombra::WideFromUtf8(d.name));
                         if (d.id == cur || (follows_default && d.is_default)) sel->selected = static_cast<int>(di);
                     }
                     sel->tooltip = sel->options[static_cast<size_t>(sel->selected)];
@@ -6758,7 +6749,7 @@ void SettingsScreen::BuildAudioPage() {
             const std::string id = "live:" + exe;
             auto row = std::make_shared<SettingRow>();
             row->title = display_name(exe);
-            row->help = Utf8ToWide(exe);
+            row->help = ombra::WideFromUtf8(exe);
             row->grip = true;
             row->lifted = dragging_audio_ && drag_audio_id_ == id;
             row->on_grip = [this, id] { StartAudioDrag(id); };
@@ -6813,7 +6804,7 @@ void SettingsScreen::BuildAudioPage() {
             auto row = std::make_shared<SettingRow>();
             row->title = ombra::Tr(L"Bitrate");
             row->help = ombra::Tr(L"Kbps, per track.");
-            row->controls = {MakeSegmented(*spec, [](const std::string& v) { return Utf8ToWide(v); })};
+            row->controls = {MakeSegmented(*spec, [](const std::string& v) { return ombra::WideFromUtf8(v); })};
             card->rows.push_back(row);
         }
         sec.AddRow(card);
@@ -7095,7 +7086,7 @@ void SettingsScreen::SaveAll() {
                     if (error.empty()) {
                         save_error_ = ombra::Tr(L"The engine refused these settings.");
                     } else {
-                        save_error_ = Utf8ToWide(error);
+                        save_error_ = ombra::WideFromUtf8(error);
                         save_error_[0] = static_cast<wchar_t>(towupper(save_error_[0]));
                     }
                 } else {
