@@ -15,6 +15,7 @@
 #include "ombra-ui/screens.h"
 #include "ombra-ui/panel_window.h"
 #include "ombra-ui/toast_window.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra-ui/ui/widget.h"
 #include "ombra-ui/driver.h"
 
@@ -1087,6 +1088,7 @@ int RunUi() {
     if (drive || (argv && argc > 1 && (std::wstring(argv[1]) == L"--gallery" || std::wstring(argv[1]) == L"--snapshots")))
     {
         ombra_ui::SetSystemThemeLightProbe([] { return false; });
+        ombra_ui::HoldFreeBytes(uint64_t{500} << 30);
     }
 #ifdef OMBRA_GALLERY_INC
     if (argv && argc > 1 && std::wstring(argv[1]) == L"--gallery") {

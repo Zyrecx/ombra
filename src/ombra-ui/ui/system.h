@@ -3,6 +3,8 @@
 // What the controls ask the operating system. One .cpp per platform: system_win.cpp here.
 
 #include <cstdint>
+#include <optional>
+#include <string>
 
 namespace ombra_ui {
 
@@ -14,6 +16,12 @@ int SystemMenuDelayMs(int fallback);
 
 // Milliseconds since the PC started, for comparing two moments.
 uint64_t UptimeMs();
+
+// Free space for this user where `folder` is or would be: `folder` becomes the nearest one that exists.
+// Nothing when there is none, as on an unplugged drive.
+std::optional<uint64_t> FreeBytesNear(std::wstring& folder);
+// Answers `bytes` for every folder that has an answer, so pictures of a page don't change with the disk.
+void HoldFreeBytes(uint64_t bytes);
 
 // A letter or a digit in any script.
 bool IsLetterOrDigit(wchar_t c);

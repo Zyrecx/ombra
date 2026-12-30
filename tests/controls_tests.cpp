@@ -1,4 +1,5 @@
 // Controls (ui/controls.h): behaviour that doesn't need a device.
+#include <filesystem>
 #include <doctest/doctest.h>
 
 #include "ombra-ui/ui/characters.h"
@@ -260,6 +261,19 @@ TEST_CASE("dates: today, yesterday and another year in local time") {
     CHECK(old.year == 2001);
     CHECK(old.second == 40);
     CHECK(FormatWhen(1'000'000'000) == (old.day == 9 ? L"Sep 9 2001" : L"Sep 8 2001"));
+}
+
+TEST_CASE("free space: asked of the nearest folder that exists, and held for pictures") {
+    const std::wstring here = std::filesystem::temp_directory_path().parent_path().wstring();
+    std::wstring folder = here + L"\\ombra-no-such-folder\\deeper";
+    const auto real = FreeBytesNear(folder);
+    REQUIRE(real);
+    CHECK(folder == here);
+    HoldFreeBytes(12345);
+    CHECK(FreeBytesNear(folder) == 12345u);
+    std::wstring nowhere = L"no-such-folder";
+    CHECK_FALSE(FreeBytesNear(nowhere));
+    HoldFreeBytes(0);
 }
 
 TEST_CASE("text field: a paste drops half an emoji and keeps the rest") {

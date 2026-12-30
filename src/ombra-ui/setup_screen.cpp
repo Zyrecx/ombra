@@ -2,6 +2,7 @@
 
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra/brand.h"
 #include "ombra/hotkey_spec.h"
 #include "ombra/i18n.h"
@@ -106,13 +107,9 @@ std::wstring ShortGpuName(std::wstring name) {
 
 std::wstring FreeOn(const std::wstring& path) {
     std::wstring probe = path;
-    ULARGE_INTEGER avail{};
-    while (!probe.empty() && !GetDiskFreeSpaceExW(probe.c_str(), &avail, nullptr, nullptr)) {
-        const size_t up = probe.find_last_of(L"\\/");
-        probe = up == std::wstring::npos ? L"" : probe.substr(0, up);
-    }
-    if (probe.empty()) return L"";
-    return TrF(L"{0} free on {1}", {FormatMemory(static_cast<double>(avail.QuadPart)), path.substr(0, 2)});
+    const auto free = FreeBytesNear(probe);
+    if (!free) return L"";
+    return TrF(L"{0} free on {1}", {FormatMemory(static_cast<double>(*free)), path.substr(0, 2)});
 }
 
 // True for a spinning disk. Needs no admin rights: a zero-access handle may ask this.

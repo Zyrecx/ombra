@@ -3545,13 +3545,8 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
 
     // Free space on the volume the folder will be on: ask the nearest folder that exists.
     std::wstring probe = loc.folder;
-    ULARGE_INTEGER avail{};
-    while (!probe.empty() && !GetDiskFreeSpaceExW(probe.c_str(), &avail, nullptr, nullptr)) {
-        const size_t up = probe.find_last_of(L"\\/");
-        probe = up == std::wstring::npos ? L"" : probe.substr(0, up);
-    }
-    if (!probe.empty()) {
-        loc.free_bytes = static_cast<double>(avail.QuadPart);
+    if (const auto free = FreeBytesNear(probe)) {
+        loc.free_bytes = static_cast<double>(*free);
         wchar_t volume[MAX_PATH];
         if (GetVolumePathNameW(probe.c_str(), volume, MAX_PATH)) {
             loc.drive = volume;

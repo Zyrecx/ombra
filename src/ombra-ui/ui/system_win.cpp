@@ -27,6 +27,20 @@ int SystemMenuDelayMs(int fallback) {
 
 uint64_t UptimeMs() { return GetTickCount64(); }
 
+static uint64_t g_held_free_bytes = 0;  // 0: the disk's own
+
+void HoldFreeBytes(uint64_t bytes) { g_held_free_bytes = bytes; }
+
+std::optional<uint64_t> FreeBytesNear(std::wstring& folder) {
+    ULARGE_INTEGER avail{};
+    while (!folder.empty() && !GetDiskFreeSpaceExW(folder.c_str(), &avail, nullptr, nullptr)) {
+        const size_t up = folder.find_last_of(L"\\/");
+        folder.resize(up == std::wstring::npos ? 0 : up);
+    }
+    if (folder.empty()) return std::nullopt;
+    return g_held_free_bytes ? g_held_free_bytes : avail.QuadPart;
+}
+
 bool IsLetterOrDigit(wchar_t c) { return IsCharAlphaNumericW(c) != 0; }
 
 LocalTime LocalNow() {
