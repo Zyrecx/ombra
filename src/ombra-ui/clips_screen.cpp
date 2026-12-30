@@ -1742,33 +1742,7 @@ bool ClipsScreen::ReplaceWithTrim(const std::wstring& src, const std::wstring& t
 }
 
 void ClipsScreen::CopyToClipboard(const std::wstring& path) {
-    if (NativeWindowBlocked(L"clipboard: " + path)) {
-        SetStatus(Tr(L"Copied"));
-        return;
-    }
-    // CF_HDROP: the file itself, which Discord, Explorer and chat apps paste as an attachment.
-    const size_t chars = path.size() + 2;  // double-null-terminated list of one
-    HGLOBAL drop = GlobalAlloc(GHND, sizeof(DROPFILES) + chars * sizeof(wchar_t));
-    HGLOBAL effect = GlobalAlloc(GHND, sizeof(DWORD));
-    bool ok = false;
-    if (drop && effect) {
-        auto* df = static_cast<DROPFILES*>(GlobalLock(drop));
-        df->pFiles = sizeof(DROPFILES);
-        df->fWide = TRUE;
-        memcpy(reinterpret_cast<uint8_t*>(df) + sizeof(DROPFILES), path.c_str(), path.size() * sizeof(wchar_t));
-        GlobalUnlock(drop);
-        *static_cast<DWORD*>(GlobalLock(effect)) = DROPEFFECT_COPY;
-        GlobalUnlock(effect);
-        if (OpenClipboard(host_ ? host_->OwnerWindow() : nullptr)) {
-            EmptyClipboard();
-            ok = SetClipboardData(CF_HDROP, drop) != nullptr;
-            if (ok) drop = nullptr;  // the clipboard owns it now
-            if (SetClipboardData(RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT), effect)) effect = nullptr;
-            CloseClipboard();
-        }
-    }
-    if (drop) GlobalFree(drop);
-    if (effect) GlobalFree(effect);
+    const bool ok = CopyFileToClipboard(path, host_ ? host_->OwnerWindow() : nullptr);
     SetStatus(ok ? TrF(L"Copied {0}: paste it into Discord or a folder", {std::filesystem::path(path).filename().wstring()})
                  : std::wstring(Tr(L"Couldn't copy to the clipboard")));
 }

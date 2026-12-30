@@ -5,6 +5,9 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <cstdint>
+#include <cstring>
+
 namespace ombra_ui {
 
 namespace desktop_detail {
@@ -22,6 +25,51 @@ void OpenWebPage(const std::wstring& url) { ShellExecuteW(nullptr, L"open", url.
 
 void OpenTextFile(const std::wstring& path) {
     ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+}
+
+bool CopyFileToClipboard(const std::wstring& path, void* owner) {
+    // CF_HDROP: the file itself, which Discord, Explorer and chat apps paste as an attachment.
+    const size_t chars = path.size() + 2;  // double-null-terminated list of one
+    HGLOBAL drop = GlobalAlloc(GHND, sizeof(DROPFILES) + chars * sizeof(wchar_t));
+    HGLOBAL effect = GlobalAlloc(GHND, sizeof(DWORD));
+    bool ok = false;
+    if (drop && effect) {
+        auto* df = static_cast<DROPFILES*>(GlobalLock(drop));
+        df->pFiles = sizeof(DROPFILES);
+        df->fWide = TRUE;
+        memcpy(reinterpret_cast<uint8_t*>(df) + sizeof(DROPFILES), path.c_str(), path.size() * sizeof(wchar_t));
+        GlobalUnlock(drop);
+        *static_cast<DWORD*>(GlobalLock(effect)) = DROPEFFECT_COPY;
+        GlobalUnlock(effect);
+        if (OpenClipboard(static_cast<HWND>(owner))) {
+            EmptyClipboard();
+            ok = SetClipboardData(CF_HDROP, drop) != nullptr;
+            if (ok) drop = nullptr;  // the clipboard owns it now
+            if (SetClipboardData(RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT), effect)) effect = nullptr;
+            CloseClipboard();
+        }
+    }
+    if (drop) GlobalFree(drop);
+    if (effect) GlobalFree(effect);
+    return ok;
+}
+
+bool CopyTextToClipboard(const std::wstring& text, void* owner) {
+    bool ok = false;
+    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
+        memcpy(GlobalLock(mem), text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(mem);
+        if (OpenClipboard(static_cast<HWND>(owner))) {
+            EmptyClipboard();
+            if (SetClipboardData(CF_UNICODETEXT, mem)) {
+                mem = nullptr;  // the clipboard owns it now
+                ok = true;
+            }
+            CloseClipboard();
+        }
+        if (mem) GlobalFree(mem);
+    }
+    return ok;
 }
 
 }  // namespace desktop_detail

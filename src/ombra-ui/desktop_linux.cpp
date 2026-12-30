@@ -17,6 +17,11 @@ namespace {
 
 int g_unanswered = 0;  // requests other programs haven't answered yet
 
+GdkClipboard* Clipboard() {
+    GdkDisplay* const display = gdk_display_get_default();
+    return display ? gdk_display_get_clipboard(display) : nullptr;
+}
+
 std::string UriOf(const std::wstring& path) {
     GFile* const      file = g_file_new_for_path(NarrowUtf8(path).c_str());
     char* const       uri  = g_file_get_uri(file);
@@ -123,10 +128,38 @@ void OpenTextFile(const std::wstring& path) {
     g_object_unref(editor);
 }
 
+bool CopyFileToClipboard(const std::wstring& path, void*) {
+    GdkClipboard* const clipboard = Clipboard();
+    if (!clipboard) return false;
+    // As a list of files, which GTK offers in the usual ways, and as some file managers (Thunar, Nemo) ask for it.
+    GFile*             file  = g_file_new_for_path(NarrowUtf8(path).c_str());
+    GdkFileList* const files = gdk_file_list_new_from_array(&file, 1);
+    const std::string  gnome = "copy\n" + UriOf(path);
+    GBytes* const      bytes = g_bytes_new(gnome.data(), gnome.size());
+    GdkContentProvider* both[] = {gdk_content_provider_new_typed(GDK_TYPE_FILE_LIST, files),
+                                  gdk_content_provider_new_for_bytes("x-special/gnome-copied-files", bytes)};
+    GdkContentProvider* const offer = gdk_content_provider_new_union(both, 2);  // takes both
+    const bool                ok    = gdk_clipboard_set_content(clipboard, offer);
+    g_object_unref(offer);
+    g_bytes_unref(bytes);
+    g_boxed_free(GDK_TYPE_FILE_LIST, files);
+    g_object_unref(file);
+    return ok;
+}
+
+bool CopyTextToClipboard(const std::wstring& text, void*) {
+    GdkClipboard* const clipboard = Clipboard();
+    if (clipboard) gdk_clipboard_set_text(clipboard, NarrowUtf8(text).c_str());
+    return clipboard != nullptr;
+}
+
 }  // namespace desktop_detail
 
 void FinishDesktopRequests() {
-    while (g_unanswered > 0) g_main_context_iteration(nullptr, TRUE);
+    GdkClipboard* const clipboard = Clipboard();
+    // It ends by being told that another program copied, so nothing here polls.
+    while (g_unanswered > 0 || (clipboard && gdk_clipboard_is_local(clipboard) && gdk_clipboard_get_content(clipboard)))
+        g_main_context_iteration(nullptr, TRUE);
 }
 
 }  // namespace ombra_ui

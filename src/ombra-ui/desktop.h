@@ -1,4 +1,4 @@
-// What the overlay asks of the desktop around it: the file manager, the browser.
+// What the overlay asks of the desktop around it: the file manager, the browser, the clipboard.
 // desktop_win.cpp and desktop_linux.cpp each answer it. For the UI thread. Another program comes to the
 // front, so the caller closes the overlay, before or after.
 #pragma once
@@ -21,7 +21,12 @@ void OpenFolder(const std::wstring& dir);
 void OpenWebPage(const std::wstring& url);
 void OpenTextFile(const std::wstring& path);  // in the text editor, whatever its extension opens with
 
-// For the end of the program, once its window is closed: returns when the above has reached the desktop.
+// False: the clipboard couldn't be had. `owner`: the overlay's HWND; unused on Linux.
+bool CopyFileToClipboard(const std::wstring& path, void* owner);  // the file itself, to paste as an attachment
+bool CopyTextToClipboard(const std::wstring& text, void* owner);
+
+// For the end of the program, once its window is closed: returns when the above has reached the desktop. On
+// Linux what was copied is served by this program, so that is when something else is copied.
 void FinishDesktopRequests();
 
 }  // namespace ombra_ui

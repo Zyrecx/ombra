@@ -9,5 +9,7 @@ void ShowFileInFolder(const std::wstring& path);
 void OpenFolder(const std::wstring& dir);
 void OpenWebPage(const std::wstring& url);
 void OpenTextFile(const std::wstring& path);
+bool CopyFileToClipboard(const std::wstring& path, void* owner);
+bool CopyTextToClipboard(const std::wstring& text, void* owner);
 
 }  // namespace ombra_ui::desktop_detail

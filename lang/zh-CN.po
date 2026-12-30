@@ -1458,10 +1458,6 @@ msgstr "已保存 {0}（{1}）"
 msgid "Couldn't start the trim"
 msgstr "无法开始裁剪"
 
-#: src/ombra-ui/clips_screen.cpp
-msgid "Copied"
-msgstr "已复制"
-
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
 msgid "Copied {0}: paste it into Discord or a folder"
@@ -5154,3 +5150,6 @@ msgstr "昨天 {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{0} {1} {2}"
+
+#~ msgid "Copied"
+#~ msgstr "已复制"

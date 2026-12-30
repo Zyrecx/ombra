@@ -31,4 +31,12 @@ void OpenTextFile(const std::wstring& path) {
     if (!NativeWindowBlocked(L"Notepad with " + path)) desktop_detail::OpenTextFile(path);
 }
 
+bool CopyFileToClipboard(const std::wstring& path, void* owner) {
+    return NativeWindowBlocked(L"clipboard: " + path) || desktop_detail::CopyFileToClipboard(path, owner);
+}
+
+bool CopyTextToClipboard(const std::wstring& text, void* owner) {
+    return NativeWindowBlocked(L"clipboard: text") || desktop_detail::CopyTextToClipboard(text, owner);
+}
+
 }  // namespace ombra_ui

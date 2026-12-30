@@ -5022,24 +5022,7 @@ void SettingsScreen::ToggleSentRecord(int index) {
 void SettingsScreen::CopySentRecord() {
     const auto it = std::find_if(sent_.begin(), sent_.end(), [&](const auto& r) { return r.file_name == sent_open_; });
     if (it == sent_.end()) return;
-    bool ok = NativeWindowBlocked(L"clipboard: " + it->path);
-    if (!ok) {
-        const std::wstring text = RecordText(ReadWhole(it->path));
-        if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (text.size() + 1) * sizeof(wchar_t))) {
-            memcpy(GlobalLock(mem), text.c_str(), (text.size() + 1) * sizeof(wchar_t));
-            GlobalUnlock(mem);
-            if (OpenClipboard(host_ ? host_->OwnerWindow() : nullptr)) {
-                EmptyClipboard();
-                if (SetClipboardData(CF_UNICODETEXT, mem)) {
-                    mem = nullptr;  // the clipboard owns it now
-                    ok = true;
-                }
-                CloseClipboard();
-            }
-            if (mem) GlobalFree(mem);
-        }
-    }
-    sent_copied_ = ok;
+    sent_copied_ = CopyTextToClipboard(RecordText(ReadWhole(it->path)), host_ ? host_->OwnerWindow() : nullptr);
     RebuildGroupRows(current_dpi_scale_);
     if (host_) host_->RequestRepaint();
 }

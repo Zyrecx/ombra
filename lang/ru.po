@@ -1486,10 +1486,6 @@ msgstr "Сохранено: {0} ({1})"
 msgid "Couldn't start the trim"
 msgstr "Не удалось начать обрезку"
 
-#: src/ombra-ui/clips_screen.cpp
-msgid "Copied"
-msgstr "Скопировано"
-
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
 msgid "Copied {0}: paste it into Discord or a folder"
@@ -5206,3 +5202,6 @@ msgstr "Вчера {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
+
+#~ msgid "Copied"
+#~ msgstr "Скопировано"
