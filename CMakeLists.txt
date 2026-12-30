@@ -284,6 +284,8 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/clips_sidebar.cpp
     src/ombra-ui/desktop.cpp
     src/ombra-ui/desktop_win.cpp
+    src/ombra-ui/drives.cpp
+    src/ombra-ui/drives_win.cpp
     src/ombra-ui/setup_screen.cpp
     src/ombra-ui/clip_player.cpp
     src/ombra-ui/mix_source.cpp
@@ -398,6 +400,7 @@ add_executable(ombra-tests
     tests/clip_export_tests.cpp
     tests/clip_pictures_tests.cpp
     tests/desktop_tests.cpp
+    tests/drives_tests.cpp
     tests/clip_ranges_tests.cpp
     tests/files_tests.cpp
     tests/json_tests.cpp

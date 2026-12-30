@@ -87,6 +87,8 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/clip_pictures_linux.cpp
     src/ombra-ui/desktop.cpp
     src/ombra-ui/desktop_linux.cpp
+    src/ombra-ui/drives.cpp
+    src/ombra-ui/drives_linux.cpp
     src/ombra-ui/overlay_window_gtk.cpp
     src/ombra-ui/strip_thumbs.cpp
     src/ombra-ui/ui/attached_panel.cpp
@@ -131,6 +133,8 @@ add_executable(ombra-tests
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
     tests/desktop_tests.cpp
+    tests/drives_linux_tests.cpp
+    tests/drives_tests.cpp
     tests/files_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hud_layout_tests.cpp

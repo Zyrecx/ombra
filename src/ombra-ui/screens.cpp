@@ -2,6 +2,7 @@
 
 #include "ombra-ui/addon_settings.h"
 #include "ombra-ui/desktop.h"
+#include "ombra-ui/drives.h"
 #include "ombra/brand.h"
 #include "ombra-ui/ui/disk_location.h"
 #include "ombra-ui/ui/notes_sheet.h"
@@ -3483,9 +3484,7 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
     static constexpr wchar_t kRingFile[] = L"ring.dat";
     std::wstring file;
     if (const auto* v = EffectiveConfigValue(spec->key); v && v->type == ombra::JsonValue::Type::String && !v->str.empty()) {
-        wchar_t expanded[MAX_PATH];
-        const std::wstring raw = ombra::WideFromUtf8(v->str);
-        file = ExpandEnvironmentStringsW(raw.c_str(), expanded, MAX_PATH) ? expanded : raw;
+        file = ombra::ExpandPathString(v->str);
     }
     DiskLocation loc;
     loc.is_default = file.empty();
@@ -3497,11 +3496,7 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
     std::wstring probe = loc.folder;
     if (const auto free = FreeBytesNear(probe)) {
         loc.free_bytes = static_cast<double>(*free);
-        wchar_t volume[MAX_PATH];
-        if (GetVolumePathNameW(probe.c_str(), volume, MAX_PATH)) {
-            loc.drive = volume;
-            while (!loc.drive.empty() && (loc.drive.back() == L'\\' || loc.drive.back() == L'/')) loc.drive.pop_back();
-        }
+        loc.drive = DriveName(probe);
     }
     if (const auto existing = ombra::LookAtFile(file)) loc.reusable_bytes = static_cast<double>(existing->bytes);
     // The preview answers for the staged config (this row only shows with file storage staged); the

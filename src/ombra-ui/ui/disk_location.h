@@ -13,7 +13,7 @@ namespace ombra_ui {
 struct DiskLocation {
     std::wstring folder;             // the folder shown, the default one when buffer.file_path is empty
     bool         is_default = false; // folder is the default (buffer.file_path empty)
-    std::wstring drive;              // "C:", or a share's root, for the caption
+    std::wstring drive;              // DriveName's, for the caption; may be empty
     double       free_bytes = -1.0;  // free on that drive for this user; < 0 unknown
     double       file_bytes = -1.0;  // the buffer file once allocated (staged config); < 0 unknown
     double       reusable_bytes = 0.0;  // an existing buffer file there, replaced on the next start

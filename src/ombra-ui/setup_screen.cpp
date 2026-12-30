@@ -1,6 +1,7 @@
 #include "ombra-ui/setup_screen.h"
 
 #include "ombra-ui/desktop.h"
+#include "ombra-ui/drives.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra-ui/ui/system.h"
@@ -14,7 +15,6 @@
 
 #include <windows.h>
 #include <shellapi.h>
-#include <winioctl.h>
 
 #include <algorithm>
 #include <cmath>
@@ -102,60 +102,6 @@ std::wstring ShortGpuName(std::wstring name) {
         if (name.size() > n && name.compare(name.size() - n, n, suffix) == 0) { name.resize(name.size() - n); break; }
     }
     return name;
-}
-
-std::wstring FreeOn(const std::wstring& path) {
-    std::wstring probe = path;
-    const auto free = FreeBytesNear(probe);
-    if (!free) return L"";
-    return TrF(L"{0} free on {1}", {FormatMemory(static_cast<double>(*free)), path.substr(0, 2)});
-}
-
-// True for a spinning disk. Needs no admin rights: a zero-access handle may ask this.
-bool DriveIsHdd(wchar_t letter) {
-    const wchar_t path[] = {L'\\', L'\\', L'.', L'\\', letter, L':', 0};
-    HANDLE h = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    STORAGE_PROPERTY_QUERY query{};
-    query.PropertyId = StorageDeviceSeekPenaltyProperty;
-    query.QueryType = PropertyStandardQuery;
-    DEVICE_SEEK_PENALTY_DESCRIPTOR seek{};
-    DWORD got = 0;
-    const BOOL ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query), &seek, sizeof(seek), &got, nullptr);
-    CloseHandle(h);
-    return ok && seek.IncursSeekPenalty;
-}
-
-// Where a disk replay should live without asking: a hard drive with room, else the drive with the
-// most free space, in an Ombra folder at its root (the engine creates it). `why` says which.
-std::wstring SuggestRingFile(int64_t needed, std::wstring* why) {
-    wchar_t best = 0, best_hdd = 0;
-    ULONGLONG best_free = 0, best_hdd_free = 0;
-    int drives = 0, hdds = 0;
-    const DWORD mask = GetLogicalDrives();
-    for (wchar_t c = L'C'; c <= L'Z'; ++c) {
-        if (!(mask & (1u << (c - L'A')))) continue;
-        const wchar_t root[] = {c, L':', L'\\', 0};
-        if (GetDriveTypeW(root) != DRIVE_FIXED) continue;
-        ULARGE_INTEGER avail{};
-        if (!GetDiskFreeSpaceExW(root, &avail, nullptr, nullptr)) continue;
-        ++drives;
-        if (avail.QuadPart > best_free) { best_free = avail.QuadPart; best = c; }
-        if (DriveIsHdd(c)) {
-            ++hdds;
-            if (avail.QuadPart > best_hdd_free && avail.QuadPart > static_cast<ULONGLONG>(needed) * 2) {
-                best_hdd_free = avail.QuadPart;
-                best_hdd = c;
-            }
-        }
-    }
-    const wchar_t pick = best_hdd ? best_hdd : best;
-    if (!pick) return L"";
-    if (why) *why = best_hdd ? Tr(L"A hard drive, with the most room.")
-                  : hdds == 0 && drives > 1 ? Tr(L"Most free space. All your drives are SSDs.")
-                  : hdds == 0 ? Tr(L"Your only drive, an SSD.")
-                  : Tr(L"Most free space.");
-    return std::wstring(1, pick) + L":\\" OMBRA_PRODUCT_NAME L"\\ring.dat";
 }
 
 }  // namespace
@@ -341,7 +287,7 @@ void SetupScreen::Open(const JsonValue* status, const JsonValue* config) {
     }
     Recommend(true);
     output_root_shown_ = ombra::ResolveOutputRoot(output_root_raw_);
-    output_free_ = FreeOn(output_root_shown_);
+    output_free_ = FreeSpaceText(output_root_shown_);
     CheckFolderAsync();
 }
 
@@ -391,7 +337,7 @@ void SetupScreen::SetFactsForTest(const ombra::SetupFacts& facts, std::vector<Gp
 void SetupScreen::SetStorage(const std::string& storage) {
     plan_.storage = storage;
     if (storage == "file" && plan_.file_path.empty()) {
-        plan_.file_path = Narrow(SuggestRingFile(ombra::SetupDiskFileBytes(plan_, facts_), &disk_note_));
+        plan_.file_path = Narrow(SuggestRingFile(ListDrives(), ombra::SetupDiskFileBytes(plan_, facts_), &disk_note_));
     }
 }
 
@@ -1068,7 +1014,7 @@ void SetupScreen::DrawClips() {
         PickFolder(output_root_shown_, host_->OwnerWindow(), [this](const std::wstring& picked) {
             output_root_shown_ = picked;
             plan_.output_root = Narrow(picked);
-            output_free_ = FreeOn(picked);
+            output_free_ = FreeSpaceText(picked);
             CheckFolderAsync(true);
             host_->RequestRepaint();
         });
