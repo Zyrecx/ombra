@@ -160,7 +160,7 @@ std::vector<FieldSpec> ParseSchema(const ombra::JsonValue& schema_obj);
 bool FieldFormFor(const std::string& key, FieldForm* form);
 
 // Decodes a preview PNG the engine wrote (paths.h's MonitorThumbPath/WindowThumbPath) to BGRA.
-// Needs COM initialized on the calling thread. Defined in overlay_window.cpp.
+// Needs COM initialized on the calling thread. Defined in overlay_host.cpp.
 bool DecodeThumbnailPng(const std::wstring& path, UINT& out_w, UINT& out_h, std::vector<uint8_t>& out_bgra);
 
 // One list_windows entry, kept past the request itself -- `hwnd` is a

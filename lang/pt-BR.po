@@ -715,7 +715,7 @@ msgstr "Não foi possível instalar dessa pasta"
 
 #: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 msgid "OK"
 msgstr "OK"
@@ -1791,7 +1791,7 @@ msgid "No room here"
 msgstr "Sem espaço aqui"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Arrange your HUD"
 msgstr "Organizar seu HUD"
 
@@ -1826,7 +1826,7 @@ msgstr "Abrir configurações"
 
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/notifications_panel.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
 msgid "Notifications"
@@ -2022,7 +2022,7 @@ msgid "Take off the screen"
 msgstr "Tirar da tela"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Leave without saving?"
 msgstr "Sair sem salvar?"
 
@@ -2035,12 +2035,12 @@ msgid "Your changes to the layout will be lost."
 msgstr "Suas alterações no layout serão perdidas."
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Leave"
 msgstr "Sair"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Keep editing"
 msgstr "Continuar editando"
 
@@ -2170,86 +2170,86 @@ msgstr "Anteriores"
 msgid "Nothing earlier"
 msgstr "Nada anterior"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Your changes to your HUD will be lost."
 msgstr "As alterações no seu HUD serão perdidas."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Turn add-on panels off"
 msgstr "Desativar painéis de complementos"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Turn add-on panels on"
 msgstr "Ativar painéis de complementos"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Stop {0}'s recording?"
 msgstr "Parar a gravação de {0}?"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "{0} started it and is told you stopped it."
 msgstr "{0} a iniciou e será avisado de que você a parou."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Stop"
 msgstr "Parar"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Keep recording"
 msgstr "Continuar gravando"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Your HUD can't be arranged right now"
 msgstr "Não dá para organizar seu HUD agora"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The saved layout couldn't be read. Ombra's log says why."
 msgstr "Não foi possível ler o layout salvo. O log do Ombra diz o motivo."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Ombra didn't answer. Try again in a moment."
 msgstr "O Ombra não respondeu. Tente de novo em instantes."
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "{0} has nothing to arrange right now"
 msgstr "{0} não tem nada para organizar agora"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Try again while it shows something over a game."
 msgstr "Tente de novo enquanto ele mostrar algo sobre um jogo."
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "It isn't showing anything in {0}. Try again once it does."
 msgstr "Ele não está mostrando nada em {0}. Tente de novo quando mostrar."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Failed"
 msgstr "Falha no ajuste automático"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The benchmark didn't complete: {0}"
 msgstr "O teste de desempenho não terminou: {0}"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Aborted"
 msgstr "Ajuste automático interrompido"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The benchmark was interrupted: {0}"
 msgstr "O teste de desempenho foi interrompido: {0}"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Complete"
 msgstr "Ajuste automático concluído"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid ""
 "Measured end-to-end latency p99 {0} ms.\n"
 "\n"
@@ -2260,7 +2260,7 @@ msgstr ""
 "{1}"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid ""
 "Measured end-to-end latency p99 {0} ms.\n"
 "\n"
@@ -2274,28 +2274,28 @@ msgstr ""
 "\n"
 "Aplicar a predefinição de codificador {2}?"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Apply"
 msgstr "Aplicar"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Not now"
 msgstr "Agora não"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Ombra crashed"
 msgstr "O Ombra travou"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Windows version and GPUs, and a memory snapshot that may hold personal details."
 msgstr "Ele travou antes de terminar a configuração. Enviar o relatório de erro ao desenvolvedor? Ele contém o erro, sua versão do Windows e suas GPUs, e uma cópia da memória que pode conter dados pessoais."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Send"
 msgstr "Enviar"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Don't send"
 msgstr "Não enviar"
 

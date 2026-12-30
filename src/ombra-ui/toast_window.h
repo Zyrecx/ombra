@@ -70,7 +70,7 @@ ToastStand StandToast(const std::vector<RECT>& panels, ToastSpot spot, bool atta
 DWORD ToastInPlaceOf(const RECT& panel);
 
 // Headless verification: renders one frame of the toast card (fully opaque, mid-hold) to an
-// offscreen D3D11 texture and saves it as a PNG, exactly like overlay_window.h's RunOverlayTest —
+// offscreen D3D11 texture and saves it as a PNG, exactly like overlay_host.h's RunOverlayTest —
 // no window is ever created or shown. Used by --toasttest so the visual can be reviewed from a PNG
 // instead of ever putting a live popup on screen during automated verification.
 // `compact`: ui.toast_style compact; `seconds` > 0 titles a save_ok as a clip of that length.

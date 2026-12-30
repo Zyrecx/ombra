@@ -729,7 +729,7 @@ msgstr "Не удалось установить из этой папки"
 
 #: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 msgid "OK"
 msgstr "ОК"
@@ -1807,7 +1807,7 @@ msgid "No room here"
 msgstr "Здесь нет места"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Arrange your HUD"
 msgstr "Настроить расположение HUD"
 
@@ -1842,7 +1842,7 @@ msgstr "Открыть настройки"
 
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/notifications_panel.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
 msgid "Notifications"
@@ -2038,7 +2038,7 @@ msgid "Take off the screen"
 msgstr "Убрать с экрана"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Leave without saving?"
 msgstr "Выйти без сохранения?"
 
@@ -2051,12 +2051,12 @@ msgid "Your changes to the layout will be lost."
 msgstr "Изменения расположения будут потеряны."
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Leave"
 msgstr "Выйти"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Keep editing"
 msgstr "Продолжить"
 
@@ -2186,86 +2186,86 @@ msgstr "Ранее"
 msgid "Nothing earlier"
 msgstr "Ранее ничего не было"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Your changes to your HUD will be lost."
 msgstr "Изменения вашего HUD будут потеряны."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Turn add-on panels off"
 msgstr "Выключить панели дополнений"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Turn add-on panels on"
 msgstr "Включить панели дополнений"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Stop {0}'s recording?"
 msgstr "Остановить запись {0}?"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "{0} started it and is told you stopped it."
 msgstr "Запись начало приложение {0}, ему сообщат об остановке."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Stop"
 msgstr "Остановить"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Keep recording"
 msgstr "Продолжить запись"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Your HUD can't be arranged right now"
 msgstr "Сейчас нельзя изменить расположение HUD"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The saved layout couldn't be read. Ombra's log says why."
 msgstr "Не удалось прочитать сохранённое расположение. Причина указана в журнале Ombra."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Ombra didn't answer. Try again in a moment."
 msgstr "Ombra не отвечает. Попробуйте чуть позже."
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "{0} has nothing to arrange right now"
 msgstr "{0}: сейчас нечего располагать"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Try again while it shows something over a game."
 msgstr "Попробуйте снова, когда дополнение что-то показывает поверх игры."
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "It isn't showing anything in {0}. Try again once it does."
 msgstr "В {0} сейчас ничего не показывается. Попробуйте снова, когда что-то появится."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Failed"
 msgstr "Автонастройка не удалась"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The benchmark didn't complete: {0}"
 msgstr "Тест не завершился: {0}"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Aborted"
 msgstr "Автонастройка прервана"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The benchmark was interrupted: {0}"
 msgstr "Тест прерван: {0}"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Complete"
 msgstr "Автонастройка завершена"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid ""
 "Measured end-to-end latency p99 {0} ms.\n"
 "\n"
@@ -2276,7 +2276,7 @@ msgstr ""
 "{1}"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid ""
 "Measured end-to-end latency p99 {0} ms.\n"
 "\n"
@@ -2290,28 +2290,28 @@ msgstr ""
 "\n"
 "Применить пресет кодировщика {2}?"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Apply"
 msgstr "Применить"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Not now"
 msgstr "Не сейчас"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Ombra crashed"
 msgstr "Сбой Ombra"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Windows version and GPUs, and a memory snapshot that may hold personal details."
 msgstr "Сбой случился до завершения настройки. Отправить отчёт разработчику? В нём ошибка, версия Windows, видеокарты и снимок памяти, где могут быть личные данные."
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Send"
 msgstr "Отправить"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Don't send"
 msgstr "Не отправлять"
 

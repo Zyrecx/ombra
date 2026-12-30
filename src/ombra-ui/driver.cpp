@@ -113,7 +113,7 @@
 // and unknown commands fail the run. A snap reports bounds issues; use lint as an explicit gate.
 // Text under a popup or clipped out by a scroll view (a card scrolled under the Save bar) is
 // "hidden": `text` marks it, and find-by-text, overflow and overlap checks skip it.
-#include "ombra-ui/overlay_window.h"
+#include "ombra-ui/overlay_host.h"
 #include "ombra/brand.h"
 #include "ombra-ui/hud_screen.h"
 #include "ombra-ui/pipe_client.h"

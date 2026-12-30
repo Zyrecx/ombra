@@ -4520,7 +4520,7 @@ void SettingsScreen::ConfirmAutotune(const FieldSpec& spec) {
         // and topmost); without this, the benchmark silently aborted on its very
         // first frame (aborted_focus, frames=0)
         // with nothing visible on screen at all. CloseOverlay() also restores
-        // prev_foreground_ (Hide(), overlay_window.cpp), which is what actually frees
+        // the last foreground window (OverlayWindow::HandBack), which is what actually frees
         // the foreground slot capturebench's window needs.
         if (host_) host_->CloseOverlay();
         ApplySettingChange(spec, ombra::JsonValue::MakeStr("run"));

@@ -254,7 +254,7 @@ set_target_properties(ombra-cli PROPERTIES OUTPUT_NAME ombra SUFFIX .com PDB_NAM
 
 # --- ui core: screens/widgets/pipe client, shared by ombra-ui and ombra-tests's headless UI tests -
 # Split out so tests/ui_tests.cpp can link screens.cpp + widget.cpp + a fake PipeClient without
-# pulling in main.cpp's wWinMain or overlay_window.cpp's concrete ScreenHost. paths/log/json/config
+# pulling in main.cpp's wWinMain or overlay_host.cpp's concrete ScreenHost. paths/log/json/config
 # are NOT re-listed here (ombra-ui gets them below, ombra-tests gets them from ombra_core already)
 # to avoid duplicate symbols when ombra-tests links both ombra_core and ombra_ui_core.
 add_library(ombra_ui_core STATIC
@@ -272,6 +272,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/cut_player.cpp
     src/ombra-ui/strip_thumbs.cpp
     src/ombra-ui/frame_clock.cpp
+    src/ombra-ui/overlay_host.cpp
     src/ombra-ui/overlay_window.cpp
     src/ombra-ui/hud_edit.cpp
     src/ombra-ui/hud_screen.cpp

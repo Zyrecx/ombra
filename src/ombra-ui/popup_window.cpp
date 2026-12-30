@@ -1,4 +1,4 @@
-// PopupGraphics::Init is a near-duplicate of OverlayHost::InitGraphics (overlay_window.cpp): the same
+// PopupGraphics::Init is a near-duplicate of OverlayWindow::InitGraphics (overlay_window.cpp): the same
 // device sequence and WARP fallback. A fix to one (a device-loss path, say) likely belongs in both.
 #include "ombra-ui/popup_window.h"
 

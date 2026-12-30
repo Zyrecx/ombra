@@ -14,7 +14,7 @@
 #include "ombra-ui/hud_screen.h"
 #include "ombra-ui/clips_screen.h"
 #include "ombra-ui/marker_icon.h"
-#include "ombra-ui/overlay_window.h"
+#include "ombra-ui/overlay_host.h"
 #include "ombra-ui/panel_window.h"
 #include "ombra-ui/screens.h"
 #include "ombra-ui/setup_screen.h"

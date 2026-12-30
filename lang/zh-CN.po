@@ -701,7 +701,7 @@ msgstr "无法从该文件夹安装"
 
 #: src/ombra-ui/addons_page.cpp
 #: src/ombra-ui/clips_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 msgid "OK"
 msgstr "确定"
@@ -1775,7 +1775,7 @@ msgid "No room here"
 msgstr "此处放不下"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Arrange your HUD"
 msgstr "调整 HUD 布局"
 
@@ -1810,7 +1810,7 @@ msgstr "打开设置"
 
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/notifications_panel.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
 msgid "Notifications"
@@ -2006,7 +2006,7 @@ msgid "Take off the screen"
 msgstr "从屏幕上移除"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Leave without saving?"
 msgstr "不保存就离开？"
 
@@ -2019,12 +2019,12 @@ msgid "Your changes to the layout will be lost."
 msgstr "对布局的更改将丢失。"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Leave"
 msgstr "离开"
 
 #: src/ombra-ui/hud_screen.cpp
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Keep editing"
 msgstr "继续编辑"
 
@@ -2154,86 +2154,86 @@ msgstr "更早"
 msgid "Nothing earlier"
 msgstr "没有更早的记录"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Your changes to your HUD will be lost."
 msgstr "你对 HUD 的更改将会丢失。"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Turn add-on panels off"
 msgstr "关闭插件面板"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Turn add-on panels on"
 msgstr "开启插件面板"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Stop {0}'s recording?"
 msgstr "停止 {0} 的录制？"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "{0} started it and is told you stopped it."
 msgstr "录制由 {0} 发起，它会收到你已停止的通知。"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Stop"
 msgstr "停止"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Keep recording"
 msgstr "继续录制"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Your HUD can't be arranged right now"
 msgstr "暂时无法调整 HUD 布局"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The saved layout couldn't be read. Ombra's log says why."
 msgstr "无法读取已保存的布局。原因见 Ombra 的日志。"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Ombra didn't answer. Try again in a moment."
 msgstr "Ombra 没有响应，请稍后再试。"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "{0} has nothing to arrange right now"
 msgstr "{0} 目前没有可调整的内容"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Try again while it shows something over a game."
 msgstr "请在它于游戏上显示内容时再试。"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "It isn't showing anything in {0}. Try again once it does."
 msgstr "它目前没有在 {0} 中显示任何内容。请在它显示后再试。"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Failed"
 msgstr "自动调优失败"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The benchmark didn't complete: {0}"
 msgstr "基准测试未完成：{0}"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Aborted"
 msgstr "自动调优已中止"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "The benchmark was interrupted: {0}"
 msgstr "基准测试被中断：{0}"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Auto-Tune Complete"
 msgstr "自动调优完成"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid ""
 "Measured end-to-end latency p99 {0} ms.\n"
 "\n"
@@ -2244,7 +2244,7 @@ msgstr ""
 "{1}"
 
 #. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid ""
 "Measured end-to-end latency p99 {0} ms.\n"
 "\n"
@@ -2258,28 +2258,28 @@ msgstr ""
 "\n"
 "应用编码器预设 {2}？"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Apply"
 msgstr "应用"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 #: src/ombra-ui/screens.cpp
 msgid "Not now"
 msgstr "暂不"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Ombra crashed"
 msgstr "Ombra 崩溃了"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Windows version and GPUs, and a memory snapshot that may hold personal details."
 msgstr "Ombra 在完成初始设置前崩溃了。是否将崩溃报告发送给开发者？报告包含错误信息、你的 Windows 版本和显卡，以及可能包含个人信息的内存快照。"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Send"
 msgstr "发送"
 
-#: src/ombra-ui/overlay_window.cpp
+#: src/ombra-ui/overlay_host.cpp
 msgid "Don't send"
 msgstr "不发送"
 

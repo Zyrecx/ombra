@@ -1,5 +1,5 @@
 // The brand mark ("eclipse": a glowing ring on a near-black disc), the one renderer behind the
-// tray icon (tray.cpp) and the overlay's header (overlay_window.cpp). Replacing the mark means
+// tray icon (tray.cpp) and the overlay's header (overlay_host.cpp). Replacing the mark means
 // replacing RenderBrandMark. Header-only: ombra_core and ombra_ui_core both use it and
 // ombra-tests links both.
 //

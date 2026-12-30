@@ -215,7 +215,7 @@ void ApplyEventParams(const std::wstring& event, const ombra::NoticeParams& para
     }
 }
 
-// Copied from overlay_window.cpp's anonymous-namespace SaveBgraToPng --
+// Copied from overlay_host.cpp's anonymous-namespace SaveBgraToPng --
 // see toast_window.h's header comment on why this is a copy rather than a shared extraction.
 bool SaveBgraToPng(IWICImagingFactory* wic, int width, int height, const uint8_t* bgra_data,
                    size_t row_pitch, const std::wstring& out_path) {
@@ -262,7 +262,7 @@ bool SaveBgraToPng(IWICImagingFactory* wic, int width, int height, const uint8_t
 
 class ToastWindow {
 public:
-    // Mirrors OverlayHost's ctor/dtor: this process never constructs an OverlayHost (the --toast
+    // Mirrors OverlayWindow's COM apartment: this process never constructs an OverlayHost (the --toast
     // argv branch returns before RunUi() ever gets there), so nothing else in the process has
     // called CoInitializeEx yet -- ToastWindow owns that pairing itself.
     ToastWindow() {
@@ -273,7 +273,7 @@ public:
     ~ToastWindow() {
         Close();
         // Release every COM interface before uninitializing the apartment (Release() after
-        // CoUninitialize() is undefined behavior) -- same ordering as OverlayHost's destructor.
+        // CoUninitialize() is undefined behavior) -- same ordering as OverlayWindow's members.
         wic_factory_.Reset();
         gfx_ = {};
         CoUninitialize();

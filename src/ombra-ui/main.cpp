@@ -9,7 +9,7 @@
 //                             first-run-marker logic against a real running ombra.exe,
 //                             asserts against ground truth, prints PASS/FAIL, no window shown.
 #include "ombra-ui/open_timing.h"
-#include "ombra-ui/overlay_window.h"
+#include "ombra-ui/overlay_host.h"
 #include "ombra/brand.h"
 #include "ombra-ui/pipe_client.h"
 #include "ombra-ui/screens.h"
