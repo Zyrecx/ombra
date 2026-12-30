@@ -1,6 +1,6 @@
 #pragma once
 
-// What the controls ask the operating system. One .cpp per platform: system_win.cpp here.
+// What the controls ask the operating system. One .cpp per platform: system_win.cpp, system_linux.cpp.
 
 #include <cstdint>
 #include <optional>
@@ -13,6 +13,9 @@ unsigned SystemHeldMods();
 
 // How long the pointer rests on a menu row before its submenu opens; `fallback` if there is no such setting.
 int SystemMenuDelayMs(int fallback);
+
+// Whether the user asked the system for light programs.
+bool SystemThemeIsLight();
 
 // Milliseconds since the PC started, for comparing two moments.
 uint64_t UptimeMs();

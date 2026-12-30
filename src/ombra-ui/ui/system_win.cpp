@@ -1,6 +1,7 @@
 #include "ombra-ui/ui/system.h"
 
 #include "ombra-ui/ui/keys.h"
+#include "ombra/util.h"
 
 #include <windows.h>
 
@@ -24,6 +25,8 @@ int SystemMenuDelayMs(int fallback) {
     UINT delay = 0;
     return SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0) ? static_cast<int>(delay < 60000 ? delay : 60000) : fallback;
 }
+
+bool SystemThemeIsLight() { return ombra::WindowsAppsUseLightTheme(); }
 
 uint64_t UptimeMs() { return GetTickCount64(); }
 

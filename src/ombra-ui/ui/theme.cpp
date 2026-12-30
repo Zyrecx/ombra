@@ -5,8 +5,7 @@
 #include "ombra/log.h"
 #include "ombra/util.h"
 #include "ombra-ui/ui/color.h"
-
-#include <windows.h>
+#include "ombra-ui/ui/system.h"
 
 namespace ombra_ui {
 
@@ -282,10 +281,10 @@ ScreenFrameColor ScreenFrameColorFromKey(const std::string& key) {
 }
 
 namespace {
-bool (*g_system_theme_light)() = &ombra::WindowsAppsUseLightTheme;
+bool (*g_system_theme_light)() = &SystemThemeIsLight;
 }  // namespace
 
-void SetSystemThemeLightProbe(bool (*probe)()) { g_system_theme_light = probe ? probe : &ombra::WindowsAppsUseLightTheme; }
+void SetSystemThemeLightProbe(bool (*probe)()) { g_system_theme_light = probe ? probe : &SystemThemeIsLight; }
 
 ThemeMode ThemeModeFromKey(const std::string& key) {
     if (key == "system") return g_system_theme_light() ? ThemeMode::Light : ThemeMode::Dark;
