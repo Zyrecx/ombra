@@ -12,6 +12,7 @@ namespace ombra_ui {
 
 using ombra::Log;
 using ombra::NarrowUtf8;
+using ombra::WideFromUtf8;
 
 namespace {
 
@@ -92,6 +93,54 @@ void AskFileManager(const char* method, const std::string& uri, const std::strin
     g_object_unref(bus);
 }
 
+struct FolderAsk {
+    GtkWindow*                               window;  // the overlay; null without one, or once it has closed
+    std::function<void(const std::wstring&)> picked;
+    GCancellable*                            cancel = g_cancellable_new();
+    gulong                                   closed = 0;
+};
+
+void OverlayClosed(GtkWidget*, gpointer p) {
+    auto* const ask = static_cast<FolderAsk*>(p);
+    ask->window     = nullptr;
+    ask->picked     = nullptr;
+    g_cancellable_cancel(ask->cancel);  // closes the dialog; FolderAnswered still comes
+}
+
+void FolderAnswered(GObject* dialog, GAsyncResult* result, gpointer p) {
+    const std::unique_ptr<FolderAsk> ask(static_cast<FolderAsk*>(p));
+    GError*                          error  = nullptr;
+    GFile*                           folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(dialog), result, &error);
+    --g_unanswered;
+    g_object_unref(ask->cancel);
+    if (error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+        !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_CANCELLED))
+        Log::Warn("desktop: no folder dialog: %s", error->message);
+    g_clear_error(&error);
+    if (ask->window) {
+        g_signal_handler_disconnect(ask->window, ask->closed);
+        gtk_window_present(ask->window);
+    }
+    const char* const path = folder ? g_file_peek_path(folder) : nullptr;
+    if (folder && !path) Log::Warn("desktop: the folder chosen isn't on this computer");
+    // Ombra keeps paths as text: any other name would come back as a different folder.
+    const bool text = path && g_utf8_validate(path, -1, nullptr);
+    if (path && !text) Log::Warn("desktop: the name of the folder chosen isn't valid UTF-8");
+    if (text && ask->picked) ask->picked(WideFromUtf8(path));
+    g_clear_object(&folder);
+}
+
+// `path`, or the folder above it that exists; null for "". Unref it.
+GFile* NearestFolder(const std::wstring& path) {
+    GFile* at = path.empty() ? nullptr : g_file_new_for_path(NarrowUtf8(path).c_str());
+    while (at && g_file_query_file_type(at, G_FILE_QUERY_INFO_NONE, nullptr) != G_FILE_TYPE_DIRECTORY) {
+        GFile* const above = g_file_get_parent(at);
+        g_object_unref(at);
+        at = above;
+    }
+    return at;
+}
+
 }  // namespace
 
 namespace desktop_detail {
@@ -151,6 +200,22 @@ bool CopyTextToClipboard(const std::wstring& text, void*) {
     GdkClipboard* const clipboard = Clipboard();
     if (clipboard) gdk_clipboard_set_text(clipboard, NarrowUtf8(text).c_str());
     return clipboard != nullptr;
+}
+
+void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked) {
+    auto* const          ask    = new FolderAsk{owner ? GTK_WINDOW(owner) : nullptr, std::move(picked)};
+    GtkFileDialog* const dialog = gtk_file_dialog_new();
+    if (GFile* const start = NearestFolder(initial)) {
+        gtk_file_dialog_set_initial_folder(dialog, start);
+        g_object_unref(start);
+    }
+    ++g_unanswered;
+    // Without a parent: a layer-shell window can't be one.
+    gtk_file_dialog_select_folder(dialog, nullptr, ask->cancel, &FolderAnswered, ask);
+    g_object_unref(dialog);
+    if (!ask->window) return;
+    ask->closed = g_signal_connect(ask->window, "destroy", G_CALLBACK(&OverlayClosed), ask);
+    gtk_widget_set_visible(GTK_WIDGET(ask->window), FALSE);
 }
 
 }  // namespace desktop_detail

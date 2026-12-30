@@ -308,6 +308,8 @@ struct OverlayWindow::Glue {
         if (gtk_window_is_active(w.window_)) w.SyncText();
         else w.KeyboardLeft();
     }
+    // Hidden for a folder dialog: the release of what is pressed never comes.
+    static void Unmapped(GtkWidget*, gpointer p) { Of(p).KeyboardLeft(); }
     static void ThemeChanged(GObject*, GParamSpec*, gpointer p) { Of(p).owner_.OnSystemThemeChanged(); }
     static gboolean CloseRequest(GtkWindow*, gpointer p) {
         Of(p).owner_.OnClose();
@@ -403,6 +405,7 @@ bool OverlayWindow::Create() {
     gtk_widget_add_controller(view_, scroll);
 
     g_signal_connect(window_, "notify::is-active", G_CALLBACK(&Glue::ActiveChanged), this);
+    g_signal_connect(window_, "unmap", G_CALLBACK(&Glue::Unmapped), this);
     g_signal_connect(window_, "close-request", G_CALLBACK(&Glue::CloseRequest), this);
     g_signal_connect(gtk_widget_get_settings(view_), "notify::gtk-interface-color-scheme", G_CALLBACK(&Glue::ThemeChanged), this);
     Created();
@@ -424,7 +427,7 @@ void OverlayWindow::Created() {
 }
 
 void OverlayWindow::Show(Keyboard keyboard) {
-    if (!window_ || Visible()) return;
+    if (!window_ || std::exchange(shown_, true)) return;
     gtk_layer_set_keyboard_mode(window_, keyboard == Keyboard::Exclusive ? GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE
                                                                         : GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
     gtk_widget_realize(GTK_WIDGET(window_));
@@ -443,7 +446,7 @@ void OverlayWindow::Close() {
     g_source_remove(std::exchange(status_timer_, 0));
     held_.clear();
     SetHeldMods(0);
-    text_ = pressed_ = secondary_down_ = tell_leave_ = false;
+    shown_ = text_ = pressed_ = secondary_down_ = tell_leave_ = false;
     finger_ = nullptr;
     pointer_at_.reset();
     pointer_ = CursorKind::Arrow;
@@ -578,6 +581,7 @@ void OverlayWindow::KeyboardLeft() {
     held_.clear();
     SetHeldMods(0);
     secondary_down_ = false;
+    finger_ = nullptr;
     SyncText();
     if (here.Open() && std::exchange(pressed_, false)) owner_.OnPointerCancel();
     if (here.Open()) owner_.OnFocusLost();

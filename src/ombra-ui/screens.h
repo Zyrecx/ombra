@@ -40,9 +40,6 @@ enum class ActiveScreen {
     Hud  // arranging the add-ons' panels (hud_screen.h)
 };
 
-// The folder picker, owned by `owner` so it stacks above the overlay. "" on cancel or when blocked.
-std::wstring PickFolderDialog(HWND owner, const std::wstring& initial);
-
 // diagnostics.sharing's values in slider order, their labels, and what each sends;
 // Settings and the first-run setup draw the same slider and words.
 inline constexpr const char* kSharingKeys[] = {"off", "errors", "usage"};
@@ -1096,6 +1093,7 @@ private:
     // Install from a folder: the folder picker, then addon_install_offer; the offer opens the
     // access card, whose Install sends addon_install and Cancel addon_install_drop.
     void PickAddonFolder();
+    void OfferAddonFolder(const std::wstring& folder);
     void InstallAddonOffer();
     void DropAddonOffer();
     void OrphanLinkLookup();

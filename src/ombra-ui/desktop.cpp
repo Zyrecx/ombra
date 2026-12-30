@@ -39,4 +39,8 @@ bool CopyTextToClipboard(const std::wstring& text, void* owner) {
     return NativeWindowBlocked(L"clipboard: text") || desktop_detail::CopyTextToClipboard(text, owner);
 }
 
+void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked) {
+    if (!NativeWindowBlocked(L"folder picker")) desktop_detail::PickFolder(initial, owner, std::move(picked));
+}
+
 }  // namespace ombra_ui

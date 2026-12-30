@@ -1065,12 +1065,13 @@ void SetupScreen::DrawClips() {
     folder.path = output_root_shown_;
     folder.width_dip = line_x - 16 - path_x;
     folder.on_browse = [this] {
-        const std::wstring picked = PickFolderDialog(host_->OwnerWindow(), output_root_shown_);
-        if (picked.empty()) return;
-        output_root_shown_ = picked;
-        plan_.output_root = Narrow(picked);
-        output_free_ = FreeOn(picked);
-        CheckFolderAsync(true);
+        PickFolder(output_root_shown_, host_->OwnerWindow(), [this](const std::wstring& picked) {
+            output_root_shown_ = picked;
+            plan_.output_root = Narrow(picked);
+            output_free_ = FreeOn(picked);
+            CheckFolderAsync(true);
+            host_->RequestRepaint();
+        });
     };
     PutMid(folder, path_x, top, kFolderRowH);
     {
@@ -1101,10 +1102,11 @@ void SetupScreen::DrawClips() {
         ring.path = ombra::WideFromUtf8(plan_.file_path);
         ring.width_dip = tw;
         ring.on_browse = [this] {
-            const std::wstring picked = PickFolderDialog(host_->OwnerWindow(), L"");
-            if (picked.empty()) return;
-            plan_.file_path = Narrow(ombra::JoinPath(picked, L"ring.dat"));
-            disk_note_.clear();
+            PickFolder(L"", host_->OwnerWindow(), [this](const std::wstring& picked) {
+                plan_.file_path = Narrow(ombra::JoinPath(picked, L"ring.dat"));
+                disk_note_.clear();
+                host_->RequestRepaint();
+            });
         };
         PutMid(ring, 24 + 16, py, 32);
         p.Text(disk_note_, TypeRole::Caption, R(24 + 16, py + 34, tw, 16), c.text2, one_line);

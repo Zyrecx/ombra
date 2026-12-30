@@ -48,11 +48,12 @@ public:
     bool Create();  // not shown yet; false: no desktop, or one without layer-shell
     // Never shown, needs no desktop (--drive, the tests). ReadFrame also works after Close. Again: only a new size.
     bool CreateHeadless(int width, int height, float scale = 1);
-    void Show(Keyboard keyboard = Keyboard::Exclusive);  // its size comes later, as OnResized
+    void Show(Keyboard keyboard = Keyboard::Exclusive);  // once per Create; its size comes later, as OnResized
     void Close();
     bool Open() const { return window_ || headless_; }
     bool Visible() const { return window_ && gtk_widget_get_visible(GTK_WIDGET(window_)); }
     bool Headless() const { return headless_; }
+    GtkWindow* Window() const { return window_; }  // for PickFolder (desktop.h)
     void Run();  // handles events until the window is closed, also from inside one
 
     int   Width() const { return width_; }  // physical pixels; 0 until the first OnResized
@@ -95,6 +96,7 @@ private:
     float          scale_ = 1;
     guint          status_timer_ = 0, meter_timer_ = 0, frame_tick_ = 0;
     bool           headless_ = false;
+    bool           shown_ = false;           // Show was called; stays while a folder dialog hides the window
     bool           text_ = false;            // the input method is on
     bool           pressed_ = false;
     bool           secondary_down_ = false;  // its release opens the menu

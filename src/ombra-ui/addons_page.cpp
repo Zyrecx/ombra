@@ -8,6 +8,7 @@
 // addon_switches_ and go as addon_set_enabled on Save.
 
 #include "ombra-ui/addon_settings.h"
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/screens.h"
 
 #include "ombra/brand.h"
@@ -438,8 +439,11 @@ void SettingsScreen::ApplyAddonOfferReply(const JsonValue* resp) {
 
 void SettingsScreen::PickAddonFolder() {
     if (!host_ || addon_offer_busy_) return;
-    const std::wstring folder = PickFolderDialog(host_->OwnerWindow(), L"");
-    if (folder.empty()) return;  // cancelled, or --drive
+    PickFolder(L"", host_->OwnerWindow(), [this](const std::wstring& folder) { OfferAddonFolder(folder); });
+}
+
+void SettingsScreen::OfferAddonFolder(const std::wstring& folder) {
+    if (!host_ || addon_offer_busy_) return;
     CancelCatalogFetch();  // one install at a time: a folder picked now replaces a download
     DropAddonOffer();
     addon_folder_error_.clear();

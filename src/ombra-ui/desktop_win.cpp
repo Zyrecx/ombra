@@ -4,11 +4,14 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <wrl/client.h>
 
 #include <cstdint>
 #include <cstring>
 
 namespace ombra_ui {
+
+using Microsoft::WRL::ComPtr;
 
 namespace desktop_detail {
 
@@ -70,6 +73,30 @@ bool CopyTextToClipboard(const std::wstring& text, void* owner) {
         if (mem) GlobalFree(mem);
     }
     return ok;
+}
+
+// Owned by the overlay so it stacks above the topmost overlay window. COM is already initialised on the UI
+// thread (OverlayWindow).
+void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked) {
+    ComPtr<IFileOpenDialog> dlg;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return;
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    if (!initial.empty()) {
+        ComPtr<IShellItem> start;
+        if (SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(), nullptr, IID_PPV_ARGS(&start)))) {
+            dlg->SetFolder(start.Get());
+        }
+    }
+    if (FAILED(dlg->Show(static_cast<HWND>(owner)))) return;
+    ComPtr<IShellItem> item;
+    if (FAILED(dlg->GetResult(&item))) return;
+    PWSTR raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw))) return;
+    const std::wstring folder = raw;
+    CoTaskMemFree(raw);
+    if (!folder.empty()) picked(folder);
 }
 
 }  // namespace desktop_detail

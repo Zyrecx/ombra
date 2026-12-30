@@ -26,8 +26,6 @@
 
 #include <windows.h>
 #include <shellapi.h>
-#include <shlobj.h>
-#include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -38,35 +36,7 @@
 
 namespace ombra_ui {
 
-using Microsoft::WRL::ComPtr;
-
 namespace {
-
-// Vista+ folder picker, owned by the overlay so it stacks above the topmost overlay window (the
-// old unowned SHBrowseForFolderW opened behind it). Returns "" on cancel/failure. COM is already
-// initialised on the UI thread (OverlayWindow).
-std::wstring PickFolder(HWND owner, const std::wstring& initial) {
-    if (NativeWindowBlocked(L"folder picker")) return L"";
-    ComPtr<IFileOpenDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return L"";
-    DWORD opts = 0;
-    dlg->GetOptions(&opts);
-    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-    if (!initial.empty()) {
-        ComPtr<IShellItem> start;
-        if (SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(), nullptr, IID_PPV_ARGS(&start)))) {
-            dlg->SetFolder(start.Get());
-        }
-    }
-    if (FAILED(dlg->Show(owner))) return L"";
-    ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item))) return L"";
-    PWSTR raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw))) return L"";
-    std::wstring out = raw;
-    CoTaskMemFree(raw);
-    return out;
-}
 
 // AudioSourceSpec::gain_db's range on the Audio page's stepper: enough to quiet a loud app or lift a
 // quiet one; past +12 the group's fixed headroom scale (audio_tracks.h) would clip.
@@ -3510,7 +3480,7 @@ void SettingsScreen::BuildReplayQualityPage() {
 std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void()>* on_browse) {
     const FieldSpec* spec = FindSpecIn(specs_, "buffer.file_path");
     if (!spec) return std::nullopt;
-    static constexpr wchar_t kRingFile[] = L"\\ring.dat";
+    static constexpr wchar_t kRingFile[] = L"ring.dat";
     std::wstring file;
     if (const auto* v = EffectiveConfigValue(spec->key); v && v->type == ombra::JsonValue::Type::String && !v->str.empty()) {
         wchar_t expanded[MAX_PATH];
@@ -3519,7 +3489,7 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
     }
     DiskLocation loc;
     loc.is_default = file.empty();
-    if (file.empty()) file = ombra::Instance().data_dir + kRingFile;  // what the engine derives (reconfig.cpp)
+    if (file.empty()) file = ombra::JoinPath(ombra::Instance().data_dir, kRingFile);  // what the engine derives (reconfig.cpp)
     const size_t slash = file.find_last_of(L"\\/");
     loc.folder = slash == std::wstring::npos ? file : file.substr(0, slash);
 
@@ -3544,11 +3514,9 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
 
     const FieldSpec s = *spec;
     if (on_browse) *on_browse = [this, s, folder = loc.folder]() {
-        std::wstring picked = PickFolder(host_ ? host_->OwnerWindow() : nullptr, folder);
-        if (picked.empty()) return;
-        ApplySettingChange(s, ombra::JsonValue::MakeStr(WideToUtf8(picked + kRingFile)));
-        RebuildGroupRows(current_dpi_scale_);
-        if (host_) host_->RequestRepaint();
+        PickFolder(folder, host_ ? host_->OwnerWindow() : nullptr, [this, s](const std::wstring& picked) {
+            ApplySettingChange(s, ombra::JsonValue::MakeStr(WideToUtf8(ombra::JoinPath(picked, kRingFile))));
+        });
     };
     return loc;
 }
@@ -3585,8 +3553,9 @@ void SettingsScreen::BuildOutputPage() {
             path->width_dip = 280.0f;
             const FieldSpec s = *spec;
             path->on_browse = [this, s, root]() {
-                std::wstring picked = PickFolder(host_ ? host_->OwnerWindow() : nullptr, root);
-                if (!picked.empty()) ApplySettingChange(s, ombra::JsonValue::MakeStr(WideToUtf8(picked)));
+                PickFolder(root, host_ ? host_->OwnerWindow() : nullptr, [this, s](const std::wstring& picked) {
+                    ApplySettingChange(s, ombra::JsonValue::MakeStr(WideToUtf8(picked)));
+                });
             };
             controls_by_key_[spec->key] = path;
             card->rows.push_back(row_of(L"Folder", L"Where a save puts its clip.", {path}));
@@ -3999,11 +3968,13 @@ void SettingsScreen::OpenAddGamePicker(const Rect& anchor) {
             ombra::GameEntry e;
             e.source = ombra::GameSource::User;
             if (i == 0) {
-                const std::wstring folder = PickFolder(host_ ? host_->OwnerWindow() : nullptr, L"");
-                if (folder.empty()) return;
-                e.path = folder;
-                e.name = folder.substr(folder.find_last_of(L"\\/") + 1);
-                if (e.name.empty()) e.name = folder;
+                PickFolder(L"", host_ ? host_->OwnerWindow() : nullptr, [this, e](const std::wstring& folder) mutable {
+                    e.path = folder;
+                    e.name = folder.substr(folder.find_last_of(L"\\/") + 1);
+                    if (e.name.empty()) e.name = folder;
+                    StageGameDecision(e, true);
+                });
+                return;
             } else if (i > 0 && static_cast<size_t>(i) <= choices.size()) {
                 e.path = choices[i - 1].path;
                 e.name = choices[i - 1].name;
@@ -7079,8 +7050,6 @@ void SettingsScreen::SaveAll() {
         do_save();
     }
 }
-
-std::wstring PickFolderDialog(HWND owner, const std::wstring& initial) { return PickFolder(owner, initial); }
 
 void SettingsScreen::SyncUiTheme() {
     if (!host_) return;

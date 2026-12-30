@@ -1,6 +1,6 @@
-// What the overlay asks of the desktop around it: the file manager, the browser, the clipboard.
-// desktop_win.cpp and desktop_linux.cpp each answer it. For the UI thread. Another program comes to the
-// front, so the caller closes the overlay, before or after.
+// What the overlay asks of the desktop around it: the file manager, the browser, the clipboard, a folder.
+// desktop_win.cpp and desktop_linux.cpp each answer it. For the UI thread. What opens
+// another program brings it to the front, so the caller closes the overlay, before or after.
 #pragma once
 
 #include <functional>
@@ -24,6 +24,12 @@ void OpenTextFile(const std::wstring& path);  // in the text editor, whatever it
 // False: the clipboard couldn't be had. `owner`: the overlay's HWND; unused on Linux.
 bool CopyFileToClipboard(const std::wstring& path, void* owner);  // the file itself, to paste as an attachment
 bool CopyTextToClipboard(const std::wstring& text, void* owner);
+
+// The system's folder dialog, starting in `initial` ("": wherever it likes) and in front of the overlay. `picked`
+// gets the folder the user chose, and isn't called when they chose none. Windows: before this returns. Linux:
+// later, and not if the overlay has closed by then, which also closes the dialog; `owner` is its GtkWindow,
+// hidden while the dialog is open because nothing else can be in front of it.
+void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked);
 
 // For the end of the program, once its window is closed: returns when the above has reached the desktop. On
 // Linux what was copied is served by this program, so that is when something else is copied.
