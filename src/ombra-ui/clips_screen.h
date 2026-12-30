@@ -8,6 +8,7 @@
 // own clips folder, whatever output.root says.
 
 #include "ombra-ui/ui/canvas.h"
+#include "ombra-ui/clip_export.h"
 #include "ombra-ui/cut_player.h"
 #include "ombra/clip_edits.h"
 #include "ombra/clip_file.h"
@@ -572,7 +573,7 @@ private:
         bool         replace = false;
         uint32_t     done = 0, total = 0;
         std::wstring src, dst;
-        HANDLE       cancel = nullptr;   // inherited by the child; set = stop
+        std::unique_ptr<ClipExportControl> control;
         uint64_t     id = 0;             // a finished export's replies are dropped if this moved on
     } export_;
     uint64_t     export_ids_ = 0;

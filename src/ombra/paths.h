@@ -62,6 +62,9 @@ std::wstring ThumbsDir();
 std::wstring MonitorThumbPath(const std::string& device);
 std::wstring WindowThumbPath(uint64_t hwnd);
 
+// `name` in the folder this program runs from, whether or not it is there. Empty if that can't be told.
+std::wstring ProgramBeside(const std::wstring& name);
+
 #ifdef __linux__
 // A file that comes with the program ("lang/de.po"): beside it, or in ../share/ombra. Empty if there is none.
 std::string ProgramFile(const std::string& name);

@@ -80,6 +80,14 @@ std::wstring FallbackClipsDir() {
     return dir;
 }
 
+std::wstring ProgramBeside(const std::wstring& name) {
+    std::wstring path(MAX_PATH, L'\0');
+    DWORD        n = 0;
+    while ((n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()))) == path.size()) path.resize(path.size() * 2);
+    path.resize(n);
+    return n ? path.substr(0, path.find_last_of(L'\\') + 1) + name : std::wstring();
+}
+
 namespace paths_detail {
 
 std::wstring HomeOverride() {

@@ -104,6 +104,12 @@ std::wstring FallbackClipsDir() {
     return videos.empty() ? std::wstring() : WideFromUtf8(videos + "/" OMBRA_PRODUCT_NAME);
 }
 
+std::wstring ProgramBeside(const std::wstring& name) {
+    std::error_code             ec;
+    const std::filesystem::path program = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::wstring() : WideFromUtf8(program.parent_path().string() + "/" + NarrowUtf8(name));
+}
+
 std::string ProgramFile(const std::string& name) {
     std::error_code             ec;
     const std::filesystem::path program = std::filesystem::read_symlink("/proc/self/exe", ec);

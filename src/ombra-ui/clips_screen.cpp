@@ -1425,7 +1425,7 @@ void ClipsScreen::SaveTrimmed(SaveMode mode) {
             ombra::ClipInfo check;  // never trade the original for a file that doesn't read back
             std::string err;
             if (!ombra::ReadClipInfo(d.dst, check, &err) || check.duration_s <= 0.0) {
-                DeleteFileW(d.dst.c_str());
+                ombra::RemoveFile(d.dst);
                 d.r.ok = false;
                 d.r.error = "the trimmed file doesn't read back: " + err;
             }
@@ -1514,167 +1514,79 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
     }
 }
 
-// `ombra.exe export` beside this exe, its stdout read on a worker: progress lines while it runs,
-// then "done START END OUTCOME" or "error MESSAGE" (engine.cpp RunExport). It is windowless and
-// runs in the same OMBRA_HOME, so --drive exercises it for real; it inherits only its stdout pipe
-// and the cancel event. When the overlay closes the child carries on: the reader just dies with
-// this process, and a reopened overlay finds the source busy (ombra::ClipBusy).
+// `ombra export` beside this program (clip_export.h). It is windowless and runs in the same OMBRA_HOME, so
+// --drive exercises it for real. When the overlay closes it carries on, and a reopened overlay finds the
+// source busy (ombra::ClipBusy).
 void ClipsScreen::StartExport(const SaveDone& d) {
-    wchar_t self[MAX_PATH];
-    const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
-    std::wstring exe(self, n);
-    exe = exe.substr(0, exe.find_last_of(L"\\/") + 1) + L"" OMBRA_ENGINE_EXE;
-
-    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-    HANDLE rd = nullptr, wr = nullptr;
-    HANDLE cancel = CreateEventW(&sa, TRUE, FALSE, nullptr);
-    // This process, so the child can tell the overlay closed and toast the result itself.
-    HANDLE self_proc = OpenProcess(SYNCHRONIZE, TRUE, GetCurrentProcessId());
-    if (!cancel || !self_proc || !CreatePipe(&rd, &wr, &sa, 0)) {
-        if (cancel) CloseHandle(cancel);
-        if (self_proc) CloseHandle(self_proc);
-        SetStatus(Tr(L"Couldn't start the trim"));
-        return;
-    }
-    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-
-    std::wstring tracks;
-    for (bool on : d.edit.tracks) tracks += on ? L'1' : L'0';
-    wchar_t times[96];
     if (d.ranges.empty()) return;
-    const double start_s = d.ranges.front().start_s, end_s = Cut() ? d.ranges.back().end_s : 1e9;  // uncut: to the end
-    swprintf_s(times, L" %.6f %.6f", start_s, end_s);
-    std::wstring parts;
-    if (d.ranges.size() > 1) {
-        for (const ombra::ClipRange& r : d.ranges) {
-            wchar_t part[64];
-            swprintf_s(part, L"%ls%.6f:%.6f", parts.empty() ? L" --parts " : L",", r.start_s, r.end_s);
-            parts += part;
-        }
-    }
-    std::wstring cmd = L"\"" + exe + L"\" export \"" + d.src + L"\" \"" + d.dst + L"\"" + times + L" --cancel " +
-                       std::to_wstring(reinterpret_cast<uintptr_t>(cancel)) + L" --overlay " +
-                       std::to_wstring(reinterpret_cast<uintptr_t>(self_proc));
-    cmd += parts;
-    if (!tracks.empty()) cmd += L" --tracks " + tracks;
-    if (d.edit.LevelsChanged()) {
-        for (size_t i = 0; i < d.edit.tracks.size(); ++i) {
-            wchar_t gain[32];
-            swprintf_s(gain, L"%ls%.2f", i ? L"," : L" --gains ", d.edit.Gain(i));
-            cmd += gain;
-        }
-    }
-    if (const ombra::ClipCrop& c = d.edit.crop; Cropped()) {
-        wchar_t crop[64];
-        swprintf_s(crop, L" --crop %u,%u,%u,%u", c.x, c.y, c.w, c.h);
-        cmd += crop;
-    }
-    if (d.max_bytes) cmd += L" --max-bytes " + std::to_wstring(d.max_bytes);
-    if (d.codec) cmd += *d.codec == ombra::VideoCodec::AV1 ? L" --codec av1" : L" --codec h264";
-    if (!NeedsReencode()) cmd += L" --copy-video";
-    if (d.replace) cmd += L" --replace";
+    ClipExportJob job;
+    job.src = d.src;
+    job.dst = d.dst;
+    job.parts = d.ranges;
+    job.to_end = !Cut();
+    job.tracks = d.edit.tracks;
+    if (d.edit.LevelsChanged())
+        for (size_t i = 0; i < d.edit.tracks.size(); ++i) job.gains.push_back(d.edit.Gain(i));
+    if (Cropped()) job.crop = d.edit.crop;
+    job.max_bytes = d.max_bytes;
+    job.codec = d.codec;
+    job.copy_video = !NeedsReencode();
+    job.replace = d.replace;
 
-    SIZE_T attr_size = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
-    std::vector<uint8_t> attr_buf(attr_size);
-    auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());
-    HANDLE inherit[3] = {wr, cancel, self_proc};
-    bool ok = InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size) &&
-              UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit), nullptr, nullptr);
-    STARTUPINFOEXW si{};
-    si.StartupInfo.cb = sizeof(si);
-    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdOutput = wr;
-    si.StartupInfo.hStdError = wr;
-    si.lpAttributeList = attrs;
-    PROCESS_INFORMATION pi{};
     // Replace: the player must not hold the original open when the child recycles it.
     if (d.replace) CloseFiles();
-    ok = ok && CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE,
-                              EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr,
-                              nullptr, &si.StartupInfo, &pi);
-    DeleteProcThreadAttributeList(attrs);
-    CloseHandle(wr);
-    CloseHandle(self_proc);
-    if (!ok) {
-        ombra::Log::Warn("clips: could not start %ls (%lu)", exe.c_str(), GetLastError());
-        CloseHandle(rd);
-        CloseHandle(cancel);
+    const std::wstring program = ombra::ProgramBeside(L"" OMBRA_ENGINE_EXE);
+    ClipExportStart start = StartClipExport(program, ExportArguments(job));
+    if (!start.control) {
+        ombra::Log::Warn("clips: could not start %ls: %s", program.c_str(), start.error.c_str());
         if (d.replace) LoadPlayer();
         SetStatus(Tr(L"Couldn't start the trim"));
         return;
     }
-    CloseHandle(pi.hThread);
-    ombra::Log::Info("clips: export %ls %.3f-%.3f s, %zu part(s)%s", d.src.c_str(), start_s, end_s, d.ranges.size(), d.replace ? " (replace)" : "");
+    ombra::Log::Info("clips: export %ls %.3f-%.3f s, %zu part(s)%s", d.src.c_str(), d.ranges.front().start_s,
+                     d.ranges.back().end_s, d.ranges.size(), d.replace ? " (replace)" : "");
 
     export_ = {};
     export_.active = true;
     export_.replace = d.replace;
     export_.src = d.src;
     export_.dst = d.dst;
-    export_.cancel = cancel;
+    export_.control = std::move(start.control);
     export_.id = ++export_ids_;
     const uint64_t id = export_.id;
-    host_->RunAsync([this, d = SaveDone(d), id, rd, process = pi.hProcess, post = host_->UiPoster()]() mutable {
-        std::string pending, line;
-        char buf[512];
-        DWORD got = 0;
-        bool finished = false;
-        while (ReadFile(rd, buf, sizeof(buf), &got, nullptr) && got > 0) {
-            pending.append(buf, got);
-            size_t nl;
-            while ((nl = pending.find('\n')) != std::string::npos) {
-                line = pending.substr(0, nl);
-                pending.erase(0, nl + 1);
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                unsigned done = 0, total = 0;
-                double s0 = 0, s1 = 0;
-                char outcome[16] = {};
-                if (sscanf_s(line.c_str(), "progress %u %u", &done, &total) == 2) {
-                    post([this, id, done, total] {
-                        if (export_.id != id) return;
-                        export_.done = done;
-                        export_.total = total;
-                    });
-                } else if (line == "phase finish") {
-                    post([this, id] { if (export_.id == id) export_.finishing = true; });
-                } else if (sscanf_s(line.c_str(), "done %lf %lf %15s", &s0, &s1, outcome, static_cast<unsigned>(sizeof(outcome))) >= 2) {
-                    finished = true;
-                    d.r.ok = true;
-                    d.r.start_s = s0;
-                    d.r.end_s = s1;
-                    const std::string o = outcome;
-                    d.replaced = !d.replace ? -1 : (o == "replaced" ? 1 : 0);
-                } else if (line.rfind("error ", 0) == 0) {
-                    finished = true;
-                    d.r.ok = false;
-                    d.r.error = line.substr(6);
+    host_->RunAsync([this, d, id, output = std::move(start.output), post = host_->UiPoster()] {
+        FollowExport(*output, [&](const ClipExportNews& news) {
+            using Kind = ClipExportNews::Kind;
+            if (news.kind == Kind::kProgress) {
+                post([this, id, done = news.done, total = news.total] {
+                    if (export_.id != id) return;
+                    export_.done = done;
+                    export_.total = total;
+                });
+            } else if (news.kind == Kind::kFinishing) {
+                post([this, id] { if (export_.id == id) export_.finishing = true; });
+            } else {
+                SaveDone end = d;
+                end.r.ok = news.kind == Kind::kDone;
+                if (end.r.ok) {
+                    end.r.start_s = news.start_s;
+                    end.r.end_s = news.end_s;
+                    end.replaced = !d.replace ? -1 : news.text == "replaced" ? 1 : 0;
+                } else {
+                    end.r.error = news.text;
                 }
+                post([this, end, id] {
+                    if (export_.id == id) export_ = {};
+                    SaveFinished(end);
+                });
             }
-        }
-        CloseHandle(rd);
-        if (!finished) {
-            DWORD code = 0;
-            WaitForSingleObject(process, 5000);
-            GetExitCodeProcess(process, &code);
-            d.r.ok = false;
-            d.r.error = "the export stopped (exit code " + std::to_string(code) + ")";
-        }
-        CloseHandle(process);
-        post([this, d, id] {
-            if (export_.id == id) {
-                if (export_.cancel) CloseHandle(export_.cancel);
-                export_ = {};
-            }
-            SaveFinished(d);
         });
     });
     SetStatus(Tr(d.replace ? L"Replacing the original…" : L"Saving a copy…"));
 }
 
 void ClipsScreen::CancelExport() {
-    if (!export_.active || export_.finishing || !export_.cancel) return;
-    SetEvent(export_.cancel);
+    if (export_.active && !export_.finishing && export_.control) export_.control->Stop();
 }
 
 bool ClipsScreen::NeedsReencode() const {
