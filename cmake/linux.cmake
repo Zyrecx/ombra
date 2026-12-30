@@ -34,17 +34,24 @@ add_custom_target(ombra_build_info
     VERBATIM)
 
 add_library(ombra_core STATIC
+    src/ombra/addon_path.cpp
+    src/ombra/config.cpp
+    src/ombra/config_linux.cpp
+    src/ombra/games.cpp
     src/ombra/hotkey_spec.cpp
+    src/ombra/hud_layout.cpp
     src/ombra/i18n.cpp
     src/ombra/i18n_linux.cpp
     src/ombra/json.cpp
     src/ombra/log.cpp
     src/ombra/log_linux.cpp
+    src/ombra/panel_layout.cpp
     src/ombra/paths.cpp
     src/ombra/paths_linux.cpp
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
-    src/ombra/version.cpp)
+    src/ombra/version.cpp
+    src/ombra/window_target.cpp)
 target_link_libraries(ombra_core PUBLIC ombra_common)
 add_dependencies(ombra_core ombra_build_info)
 
@@ -54,11 +61,16 @@ file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/lang" "${CMAKE_CURRENT_BINARY_DIR}
 add_executable(ombra-tests
     tests/main_linux.cpp
     tests/support/test_env_linux.cpp
+    tests/config_linux_tests.cpp
+    tests/config_tests.cpp
     tests/hotkey_spec_tests.cpp
+    tests/hud_layout_tests.cpp
     tests/i18n_linux_tests.cpp
     tests/i18n_tests.cpp
     tests/json_tests.cpp
     tests/log_tests.cpp
-    tests/paths_linux_tests.cpp)
+    tests/panel_layout_tests.cpp
+    tests/paths_linux_tests.cpp
+    tests/window_target_tests.cpp)
 target_include_directories(ombra-tests PRIVATE tests)
 target_link_libraries(ombra-tests PRIVATE ombra_core)

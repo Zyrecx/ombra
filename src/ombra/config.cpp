@@ -1,7 +1,8 @@
 #include "ombra/config.h"
 #include "ombra/brand.h"
 
-#include "ombra/audio_tracks.h"
+#include "ombra/audio_track_sizes.h"
+#include "ombra/config_platform.h"
 #include "ombra/games.h"
 #include "ombra/hud_layout.h"
 #include "ombra/hotkey_spec.h"
@@ -12,17 +13,12 @@
 #include "ombra/paths.h"
 #include "ombra/util.h"
 
-#include <atomic>
-#include <windows.h>
-#include <knownfolders.h>
-#include <shlobj.h>
-
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <fstream>
 #include <map>
 #include <mutex>
 #include <set>
@@ -749,8 +745,8 @@ RingSizing ComputeRingSizing(const Config& cfg, double buffer_seconds) {
     r.video_overshoot = static_cast<int64_t>(2.0 * max_bitrate * 1000.0 / 8.0);
     // Per audio source: its encoded track plus its PCM staging (AudioTrackHub). Exact while each
     // source is its own track; a group shares one, so grouped configs come out slightly high.
-    const auto audio  = AudioTrackHub::SizeFor(buffer_seconds, static_cast<uint32_t>(cfg.audio_bitrate_kbps), 0);
-    r.audio_capacity  = static_cast<int64_t>(audio.ring_capacity + AudioTrackHub::StageBytes());
+    const auto audio  = AudioTrackSizeFor(buffer_seconds, static_cast<uint32_t>(cfg.audio_bitrate_kbps), 0);
+    r.audio_capacity  = static_cast<int64_t>(audio.ring_capacity + AudioStageBytes());
     r.audio_overshoot = static_cast<int64_t>(audio.ring_overshoot);
     return r;
 }
@@ -919,26 +915,20 @@ std::vector<MonitorSpec> ResolveCaptureMonitors(const JsonValue& raw) {
 }
 
 std::wstring ExpandPathString(const std::string& input) {
-    const int len = MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0);
-    std::wstring w(static_cast<size_t>(len), L'\0');
-    if (len > 0) MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), w.data(), len);
-    wchar_t buf[MAX_PATH];
-    DWORD n = ExpandEnvironmentStringsW(w.c_str(), buf, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) return std::wstring(buf);
-    return w;
+    return config_detail::ExpandVariables(WideFromUtf8(input));
 }
 
 std::wstring ResolveOutputRoot(const std::string& output_root) {
     const std::wstring root = ExpandPathString(output_root.empty() ? "out" : output_root);
     const std::wstring default_root = ExpandPathString(Config{}.output_root);
-    if (Instance().isolated) return RedirectDefaultRoot(root, default_root, Instance().data_dir + L"\\clips");
-    if (_wcsicmp(root.c_str(), default_root.c_str()) != 0) return root;
+    if (Instance().isolated) return RedirectDefaultRoot(root, default_root, JoinPath(Instance().data_dir, L"clips"));
+    if (!config_detail::SameFolderName(root, default_root)) return root;
     return RedirectDefaultRoot(root, default_root, FallbackClipsDir());
 }
 
 std::wstring RedirectDefaultRoot(const std::wstring& root, const std::wstring& default_root,
                                  const std::wstring& replacement) {
-    return !replacement.empty() && _wcsicmp(root.c_str(), default_root.c_str()) == 0 ? replacement : root;
+    return !replacement.empty() && config_detail::SameFolderName(root, default_root) ? replacement : root;
 }
 
 std::vector<AudioSourceSpec> ResolveAudioSources(const JsonValue& raw) {
@@ -1330,77 +1320,27 @@ JsonValue SerializeConfig(const Config& cfg) {
     return root;
 }
 
-// Someone else has the file open for a moment (a toast starting, a virus scanner).
-bool HeldByAnother(DWORD error) { return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION; }
-constexpr int   kHeldTries  = 20;
-constexpr DWORD kHeldWaitMs = 25;
+using config_detail::ConfigRead;
 
-enum class ConfigRead { kRead, kMissing, kUnreadable };
-
-// config.json's text, without a BOM. kUnreadable is not kMissing: nothing may be written over it then.
+// config.json's text, without a BOM.
 ConfigRead ReadConfigText(const std::wstring& path, std::string& text) {
-    HANDLE file = INVALID_HANDLE_VALUE;
-    for (int tries = 1;; ++tries) {
-        file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) break;
-        const DWORD error = GetLastError();
-        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return ConfigRead::kMissing;
-        if (tries >= kHeldTries || !HeldByAnother(error)) return ConfigRead::kUnreadable;
-        Sleep(kHeldWaitMs);
-    }
-    text.clear();
-    char  buf[16 * 1024];
-    DWORD got = 0;
-    BOOL  ok  = FALSE;
-    while ((ok = ReadFile(file, buf, sizeof(buf), &got, nullptr)) && got) text.append(buf, got);
-    CloseHandle(file);
-    if (!ok) return ConfigRead::kUnreadable;
-    if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
-    return ConfigRead::kRead;
+    const ConfigRead read = config_detail::ReadWholeFile(path, text);
+    if (read == ConfigRead::kRead && text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
+    return read;
 }
 
 // The last LoadConfig couldn't read the file: what it returned are stand-ins, never to be saved.
 std::atomic<bool> g_config_stands_in{false};
 
-// Atomic config writes prevent settings loss:
-// every prior writer opened config.json directly with std::ofstream(..., trunc), so a crash, kill,
-// or power loss between the open and the final flush left a truncated or half-written file on
-// disk — LoadConfig's own ParseJson failure path then falls back to "built-in defaults for this
-// run," silently discarding every setting. Fix: write to a sibling .tmp file in the
-// same directory (same volume, so the rename below is atomic, not a copy), flush and close it, then
-// MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) it over the real path — the
-// standard "never observe a torn write" pattern. config.json is now either the old contents or the
-// complete new ones, never a partial write, no matter when the process dies.
+// In one step: a half-written config.json doesn't parse, and LoadConfig would answer with the defaults, losing
+// every setting.
 bool WriteConfigFileAtomic(const std::wstring& path, const JsonValue& root) {
-    const std::wstring tmp = path + L".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f << "// " OMBRA_PRODUCT_NAME " config — see `" OMBRA_ENGINE_EXE " --help` for every key. Written once on first run;\n"
-             "// unrecognized keys (e.g. from a newer version) are left alone, never deleted.\n";
-        WriteJson(f, root, 0);
-        f << "\n";
-        // Closed by hand: a full disk can fail only the last flush, which a destructor would swallow
-        // and the rename below would then put a truncated file in place of the good one.
-        f.close();
-        if (!f) {
-            DeleteFileW(tmp.c_str());
-            return false;
-        }
-    }
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    const bool  read_only  = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY);
-    // A file someone is reading can't be replaced: they are done in milliseconds.
-    for (int tries = 1; !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); ++tries) {
-        if (tries < kHeldTries && !read_only && HeldByAnother(GetLastError())) {
-            Sleep(kHeldWaitMs);
-            continue;
-        }
-        DeleteFileW(tmp.c_str());  // best-effort; a stray .tmp left behind is harmless either way
-        return false;
-    }
-    return true;
+    std::ostringstream f;
+    f << "// " OMBRA_PRODUCT_NAME " config — see `" OMBRA_ENGINE_EXE " --help` for every key. Written once on first run;\n"
+         "// unrecognized keys (e.g. from a newer version) are left alone, never deleted.\n";
+    WriteJson(f, root, 0);
+    f << "\n";
+    return config_detail::ReplaceWholeFile(path, f.str());
 }
 
 bool WriteConfigFile(const std::wstring& path, const Config& cfg) {
@@ -1516,11 +1456,11 @@ ConfigLoadResult LoadConfig() {
 
     const std::wstring dir = ConfigDirW();
     if (dir.empty()) {
-        result.issues.push_back({"", "could not resolve %APPDATA% — using built-in defaults"});
+        result.issues.push_back({"", "could not find the settings folder — using built-in defaults"});
         return result;
     }
-    CreateDirectoryW(dir.c_str(), nullptr);
-    result.path = dir + L"\\config.json";
+    result.path = JoinPath(dir, L"config.json");
+    EnsureParentDir(result.path);
 
     std::string      text;
     const ConfigRead read = ReadConfigText(result.path, text);
@@ -1583,8 +1523,8 @@ bool SaveConfig(const Config& cfg) {
     if (g_config_stands_in) return false;
     const std::wstring dir = ConfigDirW();
     if (dir.empty()) return false;
-    CreateDirectoryW(dir.c_str(), nullptr);
-    const std::wstring path = dir + L"\\config.json";
+    const std::wstring path = JoinPath(dir, L"config.json");
+    EnsureParentDir(path);
 
     JsonValue root;
     root.type = JsonValue::Type::Object;
@@ -1614,8 +1554,8 @@ bool SaveRawConfigValues(const RawConfigMap& values) {
     if (values.empty()) return true;
     const std::wstring dir = ConfigDirW();
     if (dir.empty()) return false;
-    CreateDirectoryW(dir.c_str(), nullptr);
-    const std::wstring path = dir + L"\\config.json";
+    const std::wstring path = JoinPath(dir, L"config.json");
+    EnsureParentDir(path);
 
     // Same read-existing-JSON/merge/write shape as SaveConfig — a raw value must survive whatever
     // SaveConfig itself last wrote for the known fields, and vice versa.
@@ -1642,7 +1582,12 @@ bool SaveRawConfigValues(const RawConfigMap& values) {
 void RenderConfigHelp(std::FILE* out) {
     const char* tier_name[] = {"preset", "common", "advanced"};
     const char* apply_name[] = {"free", "rebuild", "realloc"};
-    std::fprintf(out, "" OMBRA_PRODUCT_NAME " config keys (%%APPDATA%%\\" OMBRA_INSTALL_ID "\\config.json):\n\n");
+#ifdef _WIN32
+    const char* where = "%APPDATA%\\" OMBRA_INSTALL_ID "\\config.json";
+#else
+    const char* where = "~/.config/ombra/config.json";
+#endif
+    std::fprintf(out, "" OMBRA_PRODUCT_NAME " config keys (%s):\n\n", where);
     for (const SettingMeta& m : AllSettings()) {
         std::fprintf(out, "  %-28s [%s, group: %s, apply: %s%s]\n", m.key,
                      tier_name[static_cast<int>(m.tier)], m.group,

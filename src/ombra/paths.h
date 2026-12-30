@@ -44,9 +44,6 @@ InstancePaths ResolveInstancePaths(const std::wstring& home);
 // because the instance mutex and every pipe instance the accept loop creates must share one name.
 const InstancePaths& Instance();
 
-// The engine's last preview grab of a monitor (`device` as MonitorSpec carries it) or a window, in
-// data_dir	humbs. Stable names, overwritten by each grab, so a freshly spawned ombra-ui can draw the
-// previous grab the moment Settings opens instead of a placeholder. Empty if data_dir is unresolvable.
 // Where a clip goes when its output folder can't take it (a removed drive, a full disk): the default
 // output folder, or inside OMBRA_HOME for an isolated instance. Empty if unresolvable.
 std::wstring FallbackClipsDir();
@@ -58,6 +55,9 @@ bool SetupCompleted();
 // first_run_done is in config_dir: the setup has finished or stopped asking.
 bool FirstRunDone();
 
+// The engine's last preview grab of a monitor (`device` as MonitorSpec carries it) or a window, in
+// data_dir's thumbs folder. Stable names, overwritten by each grab, so a freshly spawned ombra-ui can draw the
+// previous grab the moment Settings opens instead of a placeholder. Empty if data_dir is unresolvable.
 std::wstring ThumbsDir();
 std::wstring MonitorThumbPath(const std::string& device);
 std::wstring WindowThumbPath(uint64_t hwnd);

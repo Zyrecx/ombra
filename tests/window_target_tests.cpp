@@ -3,10 +3,10 @@
 
 #include <doctest/doctest.h>
 
+#include "ombra/brand.h"
 #include "ombra/games.h"
+#include "ombra/util.h"
 #include "ombra/window_target.h"
-
-#include <windows.h>
 
 #include <string>
 #include <vector>
@@ -103,7 +103,9 @@ TEST_CASE("The game ignores One window's match string") {
 }
 
 TEST_CASE("Ombra's own windows never match") {
-    CHECK_FALSE(WindowMatchesTarget(Legacy(L"ombra"), Win(8, L"Ombra", L"E:\\Projects\\Ombra\\build\\Release\\ombra-ui.exe")));
+    CHECK_FALSE(WindowMatchesTarget(Legacy(L"ombra"), Win(8, L"Ombra", L"E:\\Projects\\Ombra\\build\\Release\\" OMBRA_UI_EXE)));
+    CHECK(IsOmbraImage(L"/usr/bin/" OMBRA_ENGINE_EXE));
+    CHECK_FALSE(IsOmbraImage(L"/home/x/" OMBRA_ENGINE_EXE L"/notes.exe"));
 }
 
 TEST_CASE("lobby to match: the fullscreen game in front takes over from the client") {
@@ -222,6 +224,7 @@ TEST_CASE("a current window that stopped matching is dropped") {
     CHECK(ChooseTargetWindow(Legacy(L"discord"), windows, /*current=*/1) == 1);
 }
 
+#ifdef _WIN32
 TEST_CASE("the real snapshot is cheap enough to take every second") {
     // Read-only walk of this desktop's windows; the supervisor takes one per second in window mode.
     SnapshotTargetWindows();  // warm-up
@@ -236,8 +239,10 @@ TEST_CASE("the real snapshot is cheap enough to take every second") {
     MESSAGE("SnapshotTargetWindows: " << count << " windows, " << ms << " ms per snapshot");
     CHECK(ms < 20.0);
 }
+#endif
 
 TEST_CASE("folder paths normalize slashes, case and trailing separators") {
+    CHECK(NormalizeFolderPath(L"/home/x/ИГРЫ/Éa/") == L"\\home\\x\\игры\\éa");
     CHECK(NormalizeFolderPath(L"E:/Games/Riot Games/League of Legends/") == L"e:\\games\\riot games\\league of legends");
     CHECK(NormalizeFolderPath(L"E:\\Games\\\\") == L"e:\\games");
 }

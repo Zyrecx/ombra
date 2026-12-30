@@ -2,28 +2,9 @@
 #include "ombra/brand.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-#include <dwmapi.h>
-
 namespace ombra {
 
 namespace {
-
-// Locale-independent, covers non-ASCII paths (CharLowerBuffW maps by the OS case table).
-std::wstring Lower(std::wstring s) {
-    if (!s.empty()) CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
-    return s;
-}
-
-std::wstring FileNameOf(const std::wstring& path) {
-    const size_t slash = path.find_last_of(L"\\/");
-    return slash == std::wstring::npos ? path : path.substr(slash + 1);
-}
-
-bool IsOmbraImage(const std::wstring& image_lower) {
-    const std::wstring name = FileNameOf(image_lower);
-    return name == L"" OMBRA_ENGINE_EXE || name == L"" OMBRA_UI_EXE;
-}
 
 // Strict "a outranks b" for a fresh pick.
 bool Outranks(const WindowCandidate& a, const WindowCandidate& b) {
@@ -35,8 +16,14 @@ bool Outranks(const WindowCandidate& a, const WindowCandidate& b) {
 
 }  // namespace
 
+bool IsOmbraImage(const std::wstring& image_path) {
+    const size_t       slash = image_path.find_last_of(L"\\/");
+    const std::wstring name  = LowerCase(slash == std::wstring::npos ? image_path : image_path.substr(slash + 1));
+    return name == L"" OMBRA_ENGINE_EXE || name == L"" OMBRA_UI_EXE;
+}
+
 std::wstring NormalizeFolderPath(const std::wstring& path) {
-    std::wstring out = Lower(path);
+    std::wstring out = LowerCase(path);
     for (wchar_t& c : out)
         if (c == L'/') c = L'\\';
     while (!out.empty() && out.back() == L'\\') out.pop_back();
@@ -61,12 +48,11 @@ WindowSwitchAction StepWindowSwitch(WindowSwitchState& state, uint64_t want, uin
 }
 
 bool WindowMatchesTarget(const WindowTarget& target, const WindowCandidate& w) {
-    const std::wstring image_lower = Lower(w.image_path);
-    if (IsOmbraImage(image_lower)) return false;
+    if (IsOmbraImage(w.image_path)) return false;
     if (target.is_game) return !w.image_path.empty() && target.is_game(w.image_path);
     if (target.match.empty()) return false;
-    const std::wstring want = Lower(target.match);
-    return Lower(w.title).find(want) != std::wstring::npos || image_lower.find(want) != std::wstring::npos;
+    const std::wstring want = LowerCase(target.match);
+    return LowerCase(w.title).find(want) != std::wstring::npos || LowerCase(w.image_path).find(want) != std::wstring::npos;
 }
 
 int ChooseTargetWindow(const WindowTarget& target, const std::vector<WindowCandidate>& windows,
@@ -91,58 +77,6 @@ int ChooseWindowToOpen(const WindowTarget& target, const std::vector<WindowCandi
     const int pick = ChooseTargetWindow(target, windows, current_id);
     if (pick >= 0 && windows[static_cast<size_t>(pick)].minimized) return ChooseTargetWindow(target, windows, 0);
     return pick;
-}
-
-std::vector<WindowCandidate> SnapshotTargetWindows() {
-    struct Ctx {
-        HWND                         foreground;
-        std::vector<WindowCandidate> out;
-    } ctx{GetForegroundWindow(), {}};
-
-    EnumWindows(
-        [](HWND hwnd, LPARAM lparam) -> BOOL {
-            auto* c = reinterpret_cast<Ctx*>(lparam);
-            if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != nullptr) return TRUE;
-            if (hwnd == GetShellWindow()) return TRUE;
-            const LONG ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
-            if (ex_style & WS_EX_TOOLWINDOW) return TRUE;
-            // Cloaked: e.g. UWP shell surfaces that report visible but are never composited.
-            BOOL cloaked = FALSE;
-            if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
-                return TRUE;
-
-            WindowCandidate w;
-            w.id = reinterpret_cast<uint64_t>(hwnd);
-            wchar_t title[256]{};
-            GetWindowTextW(hwnd, title, 255);
-            w.title = title;
-
-            DWORD pid = 0;
-            GetWindowThreadProcessId(hwnd, &pid);
-            w.pid        = pid;
-            w.click_through = (ex_style & WS_EX_LAYERED) && (ex_style & WS_EX_TRANSPARENT);
-            w.image_path = ProcessImagePath(pid);
-            if (IsOmbraImage(Lower(w.image_path))) return TRUE;
-
-            w.minimized  = IsIconic(hwnd) != FALSE;
-            w.maximized  = IsZoomed(hwnd) && (GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
-            w.foreground = hwnd == c->foreground;
-            RECT rc{};
-            if (!w.minimized && GetWindowRect(hwnd, &rc)) {
-                w.left = rc.left, w.top = rc.top, w.right = rc.right, w.bottom = rc.bottom;
-                w.area = static_cast<int64_t>(rc.right - rc.left) * (rc.bottom - rc.top);
-                MONITORINFO mi{};
-                mi.cbSize = sizeof(mi);
-                if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
-                    w.covers_monitor = rc.left <= mi.rcMonitor.left && rc.top <= mi.rcMonitor.top &&
-                                       rc.right >= mi.rcMonitor.right && rc.bottom >= mi.rcMonitor.bottom;
-                }
-            }
-            c->out.push_back(std::move(w));
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&ctx));
-    return ctx.out;
 }
 
 }  // namespace ombra

@@ -10,9 +10,13 @@
 #include "ombra/config.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
+#include "ombra/paths.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -22,11 +26,19 @@ namespace ombra::test {
 
 namespace {
 
-std::string ReadWholeFile(const std::wstring& path) {
+std::string ReadWholeFile(const std::filesystem::path& path) {
     std::ifstream f(path, std::ios::binary);
     std::ostringstream ss;
     ss << f.rdbuf();
     return ss.str();
+}
+
+// This run's config.json, its folder made.
+std::filesystem::path ConfigFile() {
+    const std::wstring dir = ConfigDirW();
+    REQUIRE(!dir.empty());
+    std::filesystem::create_directories(dir);
+    return JoinPath(dir, L"config.json");
 }
 
 }  // namespace
@@ -38,10 +50,7 @@ std::string ReadWholeFile(const std::wstring& path) {
 // key (SaveConfig's own file-header comment: "unrecognized keys ... are left alone, never
 // deleted").
 TEST_CASE("config: LoadConfig tolerates a legacy \"track\" key in audio.sources") {
-    const std::wstring dir = ConfigDirW();
-    REQUIRE(!dir.empty());
-    CreateDirectoryW(dir.c_str(), nullptr);
-    const std::wstring path = dir + L"\\config.json";
+    const std::filesystem::path path = ConfigFile();
 
     {
         std::ofstream f(path, std::ios::binary);
@@ -95,8 +104,7 @@ TEST_CASE("config: DescribeNonDefaultSettings lists only changed keys and shorte
 // Add-on settings are one raw key: whatever an add-on stores loads without an issue, and its values
 // (a key, a name) never reach the log or a crash report, only which add-ons have any.
 TEST_CASE("config: add-on settings load as one key and only their ids are described") {
-    const std::wstring path = ConfigDirW() + L"\\config.json";
-    CreateDirectoryW(ConfigDirW().c_str(), nullptr);
+    const std::filesystem::path path = ConfigFile();
     {
         std::ofstream f(path, std::ios::binary);
         f << R"({"addons":{"motion-blur":{"amount":0.5,"weighting":"pyramid"},"ombra.league":{"token":"secret-value"}}})";
@@ -112,7 +120,7 @@ TEST_CASE("config: add-on settings load as one key and only their ids are descri
     CHECK(text.find("ombra.league") != std::string::npos);
     CHECK(text.find("secret-value") == std::string::npos);
     CHECK(text.find("pyramid") == std::string::npos);
-    DeleteFileW(path.c_str());
+    std::filesystem::remove(path);
 
     std::string err;
     CHECK(ValidateRawConfigValue("addons", ParseJson(R"({"a":{"x":1,"y":"s","z":true},"b":null})"), err));
@@ -233,8 +241,7 @@ TEST_CASE("config: SaveRawConfigValues and SaveConfig both persist and round-tri
 // all survives the save untouched.
 // LoadConfig prefers a flat dotted key, so a save that added a nested copy beside it was never read.
 TEST_CASE("config: a save updates a key written flat in a hand-made file") {
-    CreateDirectoryW(ConfigDirW().c_str(), nullptr);
-    const std::wstring path = ConfigDirW() + L"\\config.json";
+    const std::filesystem::path path = ConfigFile();
     {
         std::ofstream f(path, std::ios::binary | std::ios::trunc);
         f << R"({"capture.monitors":["old"],"capture.framerate":30})";
@@ -251,12 +258,11 @@ TEST_CASE("config: a save updates a key written flat in a hand-made file") {
     loaded.config.capture_framerate = 45;
     REQUIRE(SaveConfig(loaded.config));
     CHECK(LoadConfig().config.capture_framerate == 45);
-    DeleteFileW(path.c_str());
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("config: retired keys load silently and SaveConfig drops them") {
-    const std::wstring path = ConfigDirW() + L"\\config.json";
-    CreateDirectoryW(ConfigDirW().c_str(), nullptr);
+    const std::filesystem::path path = ConfigFile();
     {
         std::ofstream f(path, std::ios::binary);
         REQUIRE(f);
@@ -286,10 +292,7 @@ TEST_CASE("config: retired keys load silently and SaveConfig drops them") {
 // The engine reads Raw keys with raw.at(): a first run (no file) and an unparsable file both
 // returned before filling them, and the engine died with std::out_of_range on start (2026-10-21).
 TEST_CASE("config: every Raw key is present after a first run and after an unparsable file") {
-    const std::wstring dir = ConfigDirW();
-    REQUIRE(!dir.empty());
-    CreateDirectoryW(dir.c_str(), nullptr);
-    const std::wstring path = dir + L"\\config.json";
+    const std::filesystem::path path = ConfigFile();
     auto has_every_raw_key = [](const ConfigLoadResult& r) {
         for (const std::string& key : RawConfigKeys()) {
             CAPTURE(key);
@@ -298,7 +301,7 @@ TEST_CASE("config: every Raw key is present after a first run and after an unpar
         return true;
     };
 
-    DeleteFileW(path.c_str());
+    std::filesystem::remove(path);
     const ConfigLoadResult first = LoadConfig();
     CHECK_FALSE(first.file_existed);
     CHECK(has_every_raw_key(first));
@@ -313,13 +316,13 @@ TEST_CASE("config: every Raw key is present after a first run and after an unpar
     CHECK(broken.file_existed);
     CHECK(broken.issues.size() == 1);
     CHECK(has_every_raw_key(broken));
-    DeleteFileW(path.c_str());
+    std::filesystem::remove(path);
 }
 
+#ifdef _WIN32  // on Linux an open file can be read and replaced
 TEST_CASE("config.json: one that is held open is neither replaced by defaults nor loses a save") {
-    const std::wstring path = ConfigDirW() + L"\\config.json";
-    CreateDirectoryW(ConfigDirW().c_str(), nullptr);
-    DeleteFileW(path.c_str());
+    const std::filesystem::path path = ConfigFile();
+    std::filesystem::remove(path);
     LoadConfig();
     Config cfg;
     cfg.capture_framerate = 45;
@@ -355,7 +358,8 @@ TEST_CASE("config.json: one that is held open is neither replaced by defaults no
     CHECK_FALSE(SaveConfig(locked.config));  // stand-ins
     CHECK(LoadConfig().config.capture_framerate == 47);
     CHECK(SaveConfig(cfg));
-    DeleteFileW(path.c_str());
+    std::filesystem::remove(path);
 }
+#endif
 
 }  // namespace ombra::test

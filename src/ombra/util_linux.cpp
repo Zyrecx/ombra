@@ -4,8 +4,10 @@
 
 #include <cerrno>
 #include <cstdlib>
+#include <cwctype>
 
 #include <fcntl.h>
+#include <locale.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
@@ -76,6 +78,18 @@ std::wstring WideFromUtf8(const std::string& s) {
     }
     return out;
 }
+
+// A locale of its own: the program's may be "C", where only a to z have a capital, or Turkish, where I isn't i's.
+std::wstring LowerCase(std::wstring s) {
+    static const locale_t kUnicode = newlocale(LC_CTYPE_MASK, "C.UTF-8", nullptr);
+    for (wchar_t& c : s) {
+        if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
+        else if (c > 0x7F && kUnicode) c = static_cast<wchar_t>(towlower_l(static_cast<wint_t>(c), kUnicode));
+    }
+    return s;
+}
+
+bool SameIgnoringCase(const std::wstring& a, const std::wstring& b) { return LowerCase(a) == LowerCase(b); }
 
 int64_t QpcNow() {
     timespec now{};

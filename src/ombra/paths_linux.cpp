@@ -24,13 +24,7 @@ std::string Env(const char* name) {
     return v ? v : "";
 }
 
-std::string UserHome() {
-    std::string home = Env("HOME");
-    if (home.empty()) {
-        if (const passwd* user = getpwuid(getuid()); user && user->pw_dir) home = user->pw_dir;
-    }
-    return home;
-}
+using paths_detail::UserHome;
 
 // An XDG base folder: the variable, or `fallback` under the home folder. The spec says to ignore a
 // relative one. Empty if neither is there.
@@ -115,6 +109,14 @@ namespace paths_detail {
 std::wstring HomeOverride() { return WideFromUtf8(Env("OMBRA_HOME")); }
 
 bool Exists(const std::wstring& path) { return access(NarrowUtf8(path).c_str(), F_OK) == 0; }
+
+std::string UserHome() {
+    std::string home = Env("HOME");
+    if (home.empty()) {
+        if (const passwd* user = getpwuid(getuid()); user && user->pw_dir) home = user->pw_dir;
+    }
+    return home;
+}
 
 }  // namespace paths_detail
 

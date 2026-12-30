@@ -27,6 +27,7 @@
 // 20 ms; saves call Collect. Tests drive EncodeThrough/Collect directly on a synthetic timeline.
 #pragma once
 
+#include "ombra/audio_track_sizes.h"
 #include "ombra/mux.h"
 
 #include <windows.h>
@@ -61,41 +62,24 @@ struct AudioTrackSource {
 
 class AudioTrackHub {
 public:
-    struct Sizing {
-        size_t  ring_capacity  = 0;  // per track, encoded bytes
-        size_t  ring_overshoot = 0;
-        int64_t max_age_qpc    = 0;  // AudioRingMaxAgeQpc(buffer.seconds); 0 = bytes only
-    };
+    using Sizing = AudioTrackSizing;
 
-    static constexpr uint32_t kSampleRate   = 48000;
+    static constexpr uint32_t kSampleRate   = kAudioTrackSampleRate;
     static constexpr double   kIdleSeconds  = 0.5;
     // Background encoding trails real time by this. It must exceed a loopback client's buffer
     // (200 ms, audio.cpp) plus the 20 ms encode tick: a loopback stream resuming after a silence
     // delivers that whole buffer at once, ending at "now" (LoopbackStampRepair), and at 150 ms its
     // first ~50 ms landed behind the cursor and were dropped (audio_late_ms, 2026-10-15..17).
     static constexpr double   kLagSeconds   = 0.3;
-    static constexpr double   kStageSeconds = 4.0;   // per-source staging, must exceed idle + lag
-    static constexpr uint32_t kMaxBitrateKbps = 320;   // the MF AAC encoder's top rate
+    static constexpr double   kStageSeconds = kAudioStageSeconds;  // per-source staging
+    static_assert(kStageSeconds > kIdleSeconds + kLagSeconds);
+    static constexpr uint32_t kMaxBitrateKbps = kAudioTrackMaxBitrateKbps;
+    static constexpr int64_t  kStageFrames    = kAudioStageFrames;
 
-    static constexpr int64_t  kStageFrames  = static_cast<int64_t>(kStageSeconds * kSampleRate);
-
-    // Per-track ring sizing for `buffer_seconds` at `bitrate_kbps` (1.3x for container jitter, 2 s
-    // of pin headroom), shared with ComputeRingSizing so startup, preview and live apply agree.
-    // Inline because config.cpp (linked into ombra-ui too) calls it; the hub itself is engine-only.
-    // Sized for the MFT's top rate whatever was asked: it picks the nearest rate it offers, which
-    // can be above the request, and a ring sized below its real rate evicts by bytes before age —
-    // a save's audio then starts late with no error. 320 kbps for 120 s is 6.2 MB a track.
     static Sizing SizeFor(double buffer_seconds, uint32_t bitrate_kbps, int64_t max_age_qpc) {
-        const double bytes_per_sec = (std::max)(bitrate_kbps, kMaxBitrateKbps) * 1000.0 / 8.0;
-        Sizing s;
-        // + 12 s: AudioRingMaxAgeQpc's reach past the buffer (slack + the longest keyframe interval).
-        s.ring_capacity  = static_cast<size_t>((buffer_seconds * 1.3 + 12.0) * bytes_per_sec) + 64 * 1024;
-        s.ring_overshoot = static_cast<size_t>(2.0 * bytes_per_sec) + 64 * 1024;
-        s.max_age_qpc    = max_age_qpc;
-        return s;
+        return AudioTrackSizeFor(buffer_seconds, bitrate_kbps, max_age_qpc);
     }
-    // Staging bytes per source (stereo int16).
-    static size_t StageBytes() { return static_cast<size_t>(kStageFrames) * 2 * sizeof(int16_t); }
+    static size_t StageBytes() { return AudioStageBytes(); }
 
     // `origin_qpc` anchors the timeline; packets before it are dropped.
     AudioTrackHub(int64_t origin_qpc, int64_t qpc_freq, uint32_t bitrate_kbps, Sizing sizing);

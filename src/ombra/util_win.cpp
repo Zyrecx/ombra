@@ -27,6 +27,16 @@ std::wstring WideFromUtf8(const std::string& s) {
     return out;
 }
 
+// CharLowerBuffW and CompareStringOrdinal map by the system's own case table.
+std::wstring LowerCase(std::wstring s) {
+    if (!s.empty()) CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
+    return s;
+}
+
+bool SameIgnoringCase(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
+
 int64_t QpcNow() {
     LARGE_INTEGER li;
     QueryPerformanceCounter(&li);

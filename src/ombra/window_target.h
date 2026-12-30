@@ -77,7 +77,11 @@ WindowSwitchAction StepWindowSwitch(WindowSwitchState& state, uint64_t want, uin
 // Ombra's own processes: the same filter an alt-tab list uses.
 std::vector<WindowCandidate> SnapshotTargetWindows();
 
-// L"E:/Games/Example/Game/" -> L"e:\games\example\game".
+// Whether a program (its full path) is Ombra's engine or overlay.
+bool IsOmbraImage(const std::wstring& image_path);
+
+// A key to compare folders by, not a path to open: L"E:/Games/Example/Game/" -> L"e:\games\example\game".
+// The same on Linux, where a game's files come from Windows or from someone's own typing.
 std::wstring NormalizeFolderPath(const std::wstring& path);
 
 }  // namespace ombra

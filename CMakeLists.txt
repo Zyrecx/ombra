@@ -122,9 +122,11 @@ add_library(ombra_core STATIC
     src/ombra/events.cpp
     src/ombra/tray.cpp
     src/ombra/config.cpp
+    src/ombra/config_win.cpp
     src/ombra/setup_plan.cpp
     src/ombra/capture.cpp
     src/ombra/window_target.cpp
+    src/ombra/window_target_win.cpp
     src/ombra/games.cpp
     src/ombra/display_id.cpp
     src/ombra/hud_layout.cpp
@@ -481,9 +483,11 @@ add_executable(ombra-ui WIN32
     src/ombra/version.cpp
     src/ombra/json.cpp
     src/ombra/config.cpp
+    src/ombra/config_win.cpp
     src/ombra/setup_plan.cpp
     src/ombra/hotkey_spec.cpp
     src/ombra/window_target.cpp
+    src/ombra/window_target_win.cpp
     src/ombra/games.cpp
     src/ombra/display_id.cpp
     src/ombra/hud_layout.cpp
@@ -517,7 +521,7 @@ target_link_libraries(ombra-ui PRIVATE ombra_ui_core dwmapi)
 add_dependencies(ombra-ui ombra_build_info)
 # The generated icon (ombra/ombra.ico) for ombra-ui.rc; ombra gets this dir from ombra_core.
 target_include_directories(ombra-ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-# dwmapi: window_target.cpp's snapshot skips cloaked windows (DwmGetWindowAttribute).
+# dwmapi: window_target_win.cpp's snapshot skips cloaked windows (DwmGetWindowAttribute).
 # log.cpp: ombra-ui/main.cpp and pipe_client.cpp both call into Log:: directly.
 # json.cpp is shared with ombra: the pipe protocol speaks the same JSON DOM
 # config.json already uses, so ombra-ui's pipe client links the same module rather than a second

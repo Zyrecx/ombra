@@ -21,6 +21,11 @@ using OsError = int;
 std::string  NarrowUtf8(const std::wstring& w);
 std::wstring WideFromUtf8(const std::string& s);
 
+// Case folding that covers every script and doesn't depend on the system's language: for paths and names,
+// never for text shown to the user.
+std::wstring LowerCase(std::wstring s);
+bool         SameIgnoringCase(const std::wstring& a, const std::wstring& b);
+
 // A steady clock's ticks, and how many make a second.
 int64_t QpcNow();
 int64_t QpcFrequency();

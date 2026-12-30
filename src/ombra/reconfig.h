@@ -60,7 +60,7 @@ struct SaveContext {
     // folder name without a real BufferController (controller.h's GameFolderSource comment).
     GameFolderSource*    controller = nullptr;
     bool                 per_game_folders = false;
-    std::string          output_root = "%USERPROFILE%\\Videos\\" OMBRA_PRODUCT_NAME;
+    std::string          output_root = OMBRA_DEFAULT_OUTPUT_ROOT;
     // Where a clip goes when output_root can't take it (FallbackClipsDir); empty: none.
     std::wstring         fallback_root;
     // Where it goes when that can't either (LastResortClipsDirs), in order, given the bytes it

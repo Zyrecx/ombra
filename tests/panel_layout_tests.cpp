@@ -1,4 +1,6 @@
 #include "ombra/panel_layout.h"
+#include "ombra/paths.h"
+#include "ombra/util.h"
 
 #include <doctest/doctest.h>
 
@@ -62,7 +64,7 @@ TEST_CASE("panel layout: every part with its fields and defaults") {
     CHECK(row.children[1].min_width == 40);
     CHECK((row.children[1].text_align == PanelNode::Align::kEnd));
 
-    CHECK(root.children[1].picture == "img\\logo.png");
+    CHECK(root.children[1].picture == NarrowUtf8(JoinPath(L"img", L"logo.png")));
     CHECK(root.children[1].width == 32);
     CHECK(root.children[2].value == 0.25);
     CHECK((root.children[2].color == PanelColor{PanelColor::Kind::kOwn, 0xff0000ff}));

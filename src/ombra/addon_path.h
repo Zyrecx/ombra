@@ -10,7 +10,7 @@
 namespace ombra {
 
 // `path` as a relative path inside the add-on's folder to a file of type `type` (".exe"): printable
-// ASCII, no drive, no "." or ".." parts, no empty parts. '/' becomes '\'. Null when it isn't one.
+// ASCII, no drive, no "." or ".." parts, no empty parts. '/' and '\' become the system's own. Null when it isn't one.
 std::optional<std::string> AddonFilePath(std::string path, std::string_view type);
 
 // An add-on's pictures are PNGs. The limits keep a stranger's file cheap to decode.

@@ -29,6 +29,13 @@
 #include <utility>
 #include <vector>
 
+// output.root as it stands in a new config.json. A Videos folder kept elsewhere is ResolveOutputRoot's work.
+#ifdef _WIN32
+#define OMBRA_DEFAULT_OUTPUT_ROOT "%USERPROFILE%\\Videos\\" OMBRA_PRODUCT_NAME
+#else
+#define OMBRA_DEFAULT_OUTPUT_ROOT "~/Videos/" OMBRA_PRODUCT_NAME
+#endif
+
 namespace ombra {
 
 enum class Tier { Preset, Common, Advanced };
@@ -270,7 +277,7 @@ struct SettingMeta {
       "", "", ApplyTier::Rebuild, true, \
       "Target window", "The program to record when Capture target is One window: its exe path, or " \
       "a title or process name substring.", "") \
-    X(output_root, "output.root", "%USERPROFILE%\\Videos\\" OMBRA_PRODUCT_NAME, Tier::Common, "Output", \
+    X(output_root, "output.root", OMBRA_DEFAULT_OUTPUT_ROOT, Tier::Common, "Output", \
       "", "", ApplyTier::Free, true, \
       "Output folder", "Where saved clips are written.", "") \
     /* No extension: the container decides it (WithContainerExtension, save.h). An older config's

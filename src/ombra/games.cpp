@@ -1,29 +1,11 @@
 #include "ombra/games.h"
 
+#include "ombra/util.h"
 #include "ombra/window_target.h"
-
-#include <windows.h>
 
 namespace ombra {
 
 namespace {
-
-// Kept local: ombra-ui links this file without util.cpp.
-std::wstring Widen(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring out(static_cast<size_t>(n > 0 ? n : 0), L'\0');
-    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
-    return out;
-}
-
-std::string Narrow(const std::wstring& w) {
-    if (w.empty()) return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n > 0 ? n : 0), '\0');
-    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
 
 std::wstring FileNameOf(const std::wstring& path) {
     const size_t slash = path.find_last_of(L"\\/");
@@ -133,8 +115,8 @@ std::vector<GameEntry> ParseGamesList(const JsonValue& v) {
     if (!ValidateGamesList(v, err)) return out;
     for (const JsonValue& e : v.arr) {
         GameEntry g;
-        g.path = Widen(e.Find("path")->str);
-        if (const JsonValue* name = e.Find("name")) g.name = Widen(name->str);
+        g.path = WideFromUtf8(e.Find("path")->str);
+        if (const JsonValue* name = e.Find("name")) g.name = WideFromUtf8(name->str);
         if (const JsonValue* source = e.Find("source")) ParseGameSource(source->str, &g.source);
         if (const JsonValue* game = e.Find("game")) g.is_game = game->b;
         if (g.name.empty()) g.name = FileNameOf(g.path);
@@ -147,8 +129,8 @@ JsonValue SerializeGamesList(const std::vector<GameEntry>& entries) {
     JsonValue arr = JsonValue::MakeArray();
     for (const GameEntry& g : entries) {
         JsonValue o = JsonValue::MakeObject();
-        o.Set("name", JsonValue::MakeStr(Narrow(g.name)));
-        o.Set("path", JsonValue::MakeStr(Narrow(g.path)));
+        o.Set("name", JsonValue::MakeStr(NarrowUtf8(g.name)));
+        o.Set("path", JsonValue::MakeStr(NarrowUtf8(g.path)));
         o.Set("source", JsonValue::MakeStr(GameSourceName(g.source)));
         o.Set("game", JsonValue::MakeBool(g.is_game));
         arr.arr.push_back(std::move(o));
@@ -216,7 +198,7 @@ std::vector<GameEntry> MigrateLegacyGameLists(const JsonValue& exclusions, const
         for (const JsonValue& v : list.arr) {
             if (v.type != JsonValue::Type::String || v.str.empty()) continue;
             GameEntry g;
-            g.path    = Widen(v.str);
+            g.path    = WideFromUtf8(v.str);
             g.name    = FileNameOf(g.path);
             g.source  = GameSource::User;
             g.is_game = is_game;

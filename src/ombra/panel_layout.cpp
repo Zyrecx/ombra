@@ -1,8 +1,7 @@
 #include "ombra/panel_layout.h"
 
 #include "ombra/addon_path.h"
-
-#include <windows.h>
+#include "ombra/util.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,11 +126,9 @@ public:
 private:
     // Real UTF-8 without anything that ends a line or can't be seen.
     static bool OneLine(const std::string& s) {
-        if (s.empty()) return true;
-        const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), nullptr, 0);
-        std::wstring w(static_cast<size_t>(n), L'\0');
-        if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-        return n > 0 && std::none_of(w.begin(), w.end(), [](wchar_t c) {
+        const std::wstring w = WideFromUtf8(s);
+        // Bytes that aren't UTF-8 were replaced, so they don't come back the same.
+        return NarrowUtf8(w) == s && std::none_of(w.begin(), w.end(), [](wchar_t c) {
             return c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0x2028 || c == 0x2029;
         });
     }

@@ -11,18 +11,19 @@ namespace ombra {
 
 namespace {
 constexpr size_t kEntryMaxChars = 200;
+constexpr char   kSeparator     = static_cast<char>(kPathSeparator);
 }
 
 std::optional<std::string> AddonFilePath(std::string entry, std::string_view type) {
     if (entry.empty() || entry.size() > kEntryMaxChars) return std::nullopt;
     for (char& c : entry) {
-        if (c == '/') c = '\\';
+        if (c == '/' || c == '\\') c = kSeparator;
         if (c < 0x20 || c > 0x7e) return std::nullopt;
         if (std::string_view(":*?\"<>|").find(c) != std::string_view::npos) return std::nullopt;
     }
     size_t start = 0;
     for (;;) {
-        const size_t end  = entry.find('\\', start);
+        const size_t end  = entry.find(kSeparator, start);
         const std::string part = entry.substr(start, end == std::string::npos ? std::string::npos : end - start);
         // Windows drops trailing dots and spaces from names, so "x." would reach another file.
         if (part.empty() || part == "." || part == ".." || part.back() == '.' || part.back() == ' ' ||
@@ -121,15 +122,15 @@ bool CheckGivenPicture(const std::string& bytes, std::string& error) {
 
 std::wstring AddonPicturesDir() {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addon-pictures";
+    return data.empty() ? std::wstring() : JoinPath(data, L"addon-pictures");
 }
 
 std::wstring GivenPicturePath(const std::wstring& dir, const std::string& name) {
-    return dir + L"\\" + WideFromUtf8(name.substr(1)) + L".img";
+    return JoinPath(dir, WideFromUtf8(name.substr(1)) + L".img");
 }
 
 std::wstring PanelPicturePath(const std::wstring& folder, const std::string& picture) {
-    return !picture.empty() && picture[0] == '@' ? GivenPicturePath(AddonPicturesDir(), picture) : folder + L"\\" + WideFromUtf8(picture);
+    return !picture.empty() && picture[0] == '@' ? GivenPicturePath(AddonPicturesDir(), picture) : JoinPath(folder, WideFromUtf8(picture));
 }
 
 }  // namespace ombra

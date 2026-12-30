@@ -8,9 +8,7 @@
 #include <fstream>
 #include <string>
 
-#ifdef _WIN32
 #include "ombra/config.h"
-#endif
 #include "ombra/i18n.h"
 #include "ombra/i18n_platform.h"
 #include "support/test_env.h"
@@ -256,7 +254,6 @@ TEST_CASE("i18n: OMBRA_UI_LANG overrides the setting; the pseudo-locale marks ev
     CHECK(std::wstring(TrN(2, L"{0} clip", L"{0} clips")) == Pseudo(L"{0} clips"));
 }
 
-#ifdef _WIN32  // config.cpp isn't in the Linux build yet
 TEST_CASE("i18n: ui.language allows Auto and exactly the languages Ombra has plural rules for") {
     std::string want = "auto";
     for (const Language& l : KnownLanguages()) want += std::string("|") + l.code;
@@ -267,6 +264,5 @@ TEST_CASE("i18n: ui.language allows Auto and exactly the languages Ombra has plu
     CHECK(std::string(it->allowed) == want);
     CHECK(std::string(it->presets) == want);  // config.h spells the list twice
 }
-#endif
 
 }  // namespace ombra::test

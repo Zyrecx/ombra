@@ -9,9 +9,15 @@
 // Beside the mark in the overlay's header.
 #define OMBRA_WORDMARK "OMBRA"
 
-// The executables. Must match the CMake targets' output names.
+// The executables. Must match the CMake targets' output names. (Asks for Linux, not for _WIN32, which rc.exe
+// doesn't define.)
+#ifdef __linux__
+#define OMBRA_ENGINE_EXE "ombra"
+#define OMBRA_UI_EXE "ombra-ui"
+#else
 #define OMBRA_ENGINE_EXE "ombra.exe"
 #define OMBRA_UI_EXE "ombra-ui.exe"
+#endif
 #define OMBRA_CLI_EXE "ombra.com"  // the console twin a bare `ombra` runs from a shell (cli.h)
 // What a shell user types: the usage text's command name.
 #define OMBRA_CLI_NAME "ombra"

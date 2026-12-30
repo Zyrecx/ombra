@@ -3,8 +3,6 @@
 #include "ombra/panel_layout.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <iterator>
 #include <set>
@@ -69,8 +67,7 @@ bool ValidatePanel(const JsonValue& p, std::string& err) {
 }  // namespace
 
 bool SameHudGame(std::string_view a, std::string_view b) {
-    const std::wstring wa = WideFromUtf8(std::string(a)), wb = WideFromUtf8(std::string(b));
-    return CompareStringOrdinal(wa.c_str(), static_cast<int>(wa.size()), wb.c_str(), static_cast<int>(wb.size()), TRUE) == CSTR_EQUAL;
+    return SameIgnoringCase(WideFromUtf8(std::string(a)), WideFromUtf8(std::string(b)));
 }
 
 double HudScale(HudSize size) {
