@@ -48,6 +48,7 @@ bool NativeWindowBlocked(const std::wstring& what);
 // Explorer, opened on `path`'s folder with it selected (through NativeWindowBlocked). Explorer
 // takes the foreground: the caller closes the overlay.
 void ShowFileInExplorer(const std::wstring& path);
+void ShowFolderInExplorer(const std::wstring& dir);  // the same for the folder itself
 // The folder picker, owned by `owner` so it stacks above the overlay. "" on cancel or when blocked.
 std::wstring PickFolderDialog(HWND owner, const std::wstring& initial);
 

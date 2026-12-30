@@ -16,8 +16,6 @@
 #include "ombra/util.h"
 #include "ombra/version.h"
 
-#include <shellapi.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1033,8 +1031,7 @@ void OverlayHost::OpenNotifications() {
             if (log.empty()) return;
             ShowFileInExplorer(log);
         } else if (item.action == NoticeAction::OpenFolder) {
-            if (NativeWindowBlocked(L"Explorer at " + item.folder)) return;
-            ShellExecuteW(nullptr, L"open", item.folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            ShowFolderInExplorer(item.folder);
         } else {
             return;
         }

@@ -223,8 +223,7 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
     open_folder_btn_.on_click = [this] {
         if (root_.empty()) return;
         CreateDirectoryW(root_.c_str(), nullptr);
-        if (!NativeWindowBlocked(L"Explorer at " + root_))
-            ShellExecuteW(nullptr, L"open", root_.c_str(), nullptr, nullptr, SW_SHOWDEFAULT);
+        ShowFolderInExplorer(root_);
         if (host_) host_->CloseOverlay();
     };
     for (IconButtonControl* b : {&close_btn_, &play_btn_}) b->glyph = IconButtonControl::Glyph::Icon;

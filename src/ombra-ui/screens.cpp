@@ -347,6 +347,11 @@ void ShowFileInExplorer(const std::wstring& path) {
     }
 }
 
+void ShowFolderInExplorer(const std::wstring& dir) {
+    if (NativeWindowBlocked(L"Explorer at " + dir)) return;
+    ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 bool FieldFormFor(const std::string& key, FieldForm* form) {
     for (const auto& e : kFieldForms) {
         if (key == e.key) { *form = e.form; return true; }
@@ -4729,7 +4734,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
         // Explorer takes the foreground; close the overlay first so it doesn't sit on top of it.
         const std::wstring dir = ombra::Instance().data_dir;
         if (host_) host_->CloseOverlay();
-        if (!NativeWindowBlocked(L"Explorer at " + dir)) ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShowFolderInExplorer(dir);
     };
     card->rows.push_back(row_of(L"Logs and tracking files", L"Unscrubbed, to read yourself.",
                                 {open_logs}));
@@ -4994,7 +4999,7 @@ std::shared_ptr<SentList> SettingsScreen::BuildSentList() {
     list->folder->on_click = [this]() {
         const std::wstring dir = ombra::sent_records::Dir();
         if (host_) host_->CloseOverlay();  // Explorer takes the foreground
-        if (!NativeWindowBlocked(L"Explorer at " + dir)) ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ShowFolderInExplorer(dir);
     };
     if (list->open >= 0) {
         const auto& r = sent_[static_cast<size_t>(list->open)];
