@@ -622,9 +622,11 @@ private:
     std::wstring error_;
 };
 
-// The modifiers held down (kMod*), from the keyboard state. Every key handler asks here: the ui tests
-// set the source, so a key held on the machine running them can't change what they see.
+// The modifiers (kMod*) of the key event being handled, set by the window before it hands the event on.
+// Only for key handlers: between keys it is the last event's. The ui tests set the source, so a key
+// held on the machine running them can't change what they see.
 unsigned HeldMods();
+void SetHeldMods(unsigned mods);
 void SetHeldModsSourceForTest(unsigned (*source)());
 
 // Colour: preset swatches plus a custom one with its hex; the chosen one has a ring.

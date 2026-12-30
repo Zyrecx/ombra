@@ -23,6 +23,7 @@
 #include "ombra-ui/ui/theme.h"
 #include "ombra-ui/ui/attached_panel.h"
 #include "ombra-ui/ui/controls.h"
+#include "ombra-ui/ui/keys.h"
 #include "ombra-ui/ui/widget.h"
 #include <atomic>
 #include <condition_variable>
@@ -189,7 +190,25 @@ private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static void CALLBACK OnForegroundChanged(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG id_object,
                                              LONG id_child, DWORD thread, DWORD time_ms);
+    // Turns Windows' messages into the events below, which name nothing of Windows'.
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    // Points are physical pixels in this window. Any of these may close it.
+    bool OnKey(const KeyEvent& e);  // false: not ours, the system may act on it
+    bool OnText(wchar_t ch);        // typed, apart from the keys
+    void OnPointerMove(Point pt);
+    void OnPointerDown(Point pt);
+    void OnPointerUp(Point pt);
+    void OnPointerCancel();         // the press gets no release
+    void OnPointerLeave();
+    void OnSecondaryDown(Point pt);  // its menu comes on the release, as OnContextMenu
+    void OnWheel(float notches);     // up is positive
+    void OnFocusLost();
+    void OnSystemThemeChanged();
+    void OnStatusTimer();
+    void OnMeterTimer();
+    void OnFrameTick();
+    bool RecordingShortcut() const;  // a shortcut row takes every key
 
     bool CreateHostWindow(const RECT& monitor_rect);
     bool CreateSwapchainAndDComp(int width, int height);
@@ -402,7 +421,7 @@ private:
     // (row, child or -1) or a dismissal (-1, -1) destroys it, then runs `on_pick` and `on_close`.
     void OpenMenu(std::unique_ptr<MenuPopup> menu, const Rect& anchor,
                   std::function<void(int row, int child)> on_pick, std::function<void()> on_close);
-    // WM_CONTEXTMENU: `pt` in client pixels, or keyboard (Shift+F10, the menu key) for no point.
+    // `pt` in window pixels, or keyboard (Shift+F10, the menu key) for no point.
     // True when a menu opened.
     bool OnContextMenu(std::optional<Point> pt);
 

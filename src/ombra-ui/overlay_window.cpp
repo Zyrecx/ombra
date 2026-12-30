@@ -11,6 +11,7 @@
 #include "ombra-ui/ui/attached_panel.h"
 #include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra/brand.h"
 #include "ombra/brand_mark.h"
 #include "ombra/crash.h"
@@ -3154,7 +3155,7 @@ void OverlayHost::DecideForegroundChanges() {
     LASTINPUTINFO last{sizeof(last), 0};
     const bool have_input_time = GetLastInputInfo(&last) != FALSE;
     const DWORD system_input_ms = last.dwTime;
-    const bool switch_key_held = switch_key_down_ && (HeldMods() & (MOD_ALT | MOD_WIN));
+    const bool switch_key_held = switch_key_down_ && (SystemHeldMods() & (MOD_ALT | MOD_WIN));
     for (const PendingForeground& c : changes) {
         if (!hwnd_) return;
         const HWND game = prev_foreground_;
@@ -3257,6 +3258,368 @@ void OverlayHost::PasteText(const std::wstring& text) {
     RenderFrame();
 }
 
+bool OverlayHost::RecordingShortcut() const {
+    if (active_modal_ && active_modal_->visible) return false;
+    return (active_screen_ == ActiveScreen::Settings && settings_screen_ && settings_screen_->IsRecordingShortcut()) ||
+           (active_screen_ == ActiveScreen::Setup && setup_screen_ && setup_screen_->IsRecordingShortcut());
+}
+
+bool OverlayHost::OnKey(const KeyEvent& e) {
+    const unsigned vk = e.vk;
+    // A shortcut row is recording: every key goes to it, before Esc closes the overlay and before the
+    // system turns Alt or F10 into menu activation or Alt+F4 into a close.
+    if (RecordingShortcut()) {
+        // A held key counts once: the Enter that started the recording isn't the shortcut. A modifier's
+        // repeat still shows it as held.
+        if (e.repeat && !ombra::IsModifierVk(vk)) return true;
+        if (active_screen_ == ActiveScreen::Settings) settings_screen_->OnShortcutKey(vk, e.down);
+        else setup_screen_->OnShortcutKey(vk, e.down);
+        RenderFrame();
+        return true;
+    }
+    if (e.system) {
+        // Shift+F10: opened here, not by the WM_CONTEXTMENU Windows makes of the release, which would
+        // first put the window in menu mode.
+        if (!e.down || vk != kKeyF10 || (e.mods & (kModShift | kModAlt)) != kModShift || !OnContextMenu(std::nullopt)) return false;
+        RenderFrame();
+        return true;
+    }
+    if (!e.down) {
+        if (vk == kKeySpace) space_used_ = false;
+        return false;
+    }
+    in_key_down_ = true;
+    struct Done {
+        bool& flag;
+        ~Done() { flag = false; }
+    } done{in_key_down_};
+    // The menu key opens on its press, as Explorer's does; the WM_CONTEXTMENU its release
+    // brings then finds the menu open and does nothing.
+    if (vk == kKeyMenu && OnContextMenu(std::nullopt)) {
+        RenderFrame();
+        return true;
+    }
+    if (vk == kKeyEscape) {
+        if (e.repeat) return true;  // held, it goes back one step, not all the way out
+        // Esc in a text field cancels the edit; it doesn't close the overlay.
+        if (!(active_modal_ && active_modal_->visible) && !(active_popup_ && active_popup_->visible) &&
+            active_screen_ == ActiveScreen::Settings && settings_screen_ && settings_screen_->IsEditingText()) {
+            settings_screen_->OnKeyDown(vk);
+            RenderFrame();
+            return true;
+        }
+        if (active_modal_ && active_modal_->visible) {
+            active_modal_->OnKeyDown(vk);  // one button: Esc acknowledges, as its click does
+            ProcessModalResult();
+            RenderFrame();
+            return true;
+        }
+        if (active_popup_ && active_popup_->visible) {
+            active_popup_->OnKeyDown(vk);  // a menu dismisses; the colour editor puts its colour back
+            ReapClosedPopup();
+            RenderFrame();
+            return true;
+        }
+        // Esc doesn't throw away what's been picked in the setup; its X does.
+        if (active_screen_ == ActiveScreen::Setup) return true;
+        // Esc in the clip player goes back to the grid; the next one closes the overlay.
+        if (active_screen_ == ActiveScreen::Clips && clips_screen_ && clips_screen_->PlayerOpen()) {
+            clips_screen_->OnKeyDown(vk);
+            RenderFrame();
+            return true;
+        }
+        if (active_screen_ == ActiveScreen::Hud) {
+            hud_screen_->Escape();
+            RenderFrame();
+            return true;
+        }
+        if (hud_left_ || !clip_left_.empty()) {
+            BackFromSettings();
+            return true;
+        }
+        Hide();
+        return true;
+    }
+    // Held, Space or Enter acts once: a switch would flip for as long as the key is down, and
+    // the press that opened a modal or a menu would answer it too.
+    if (e.repeat && (vk == kKeySpace || vk == kKeyEnter)) return false;
+    space_used_ = false;
+    if (active_modal_ && active_modal_->visible) {
+        if (active_modal_->OnKeyDown(vk)) {
+            space_used_ = vk == kKeySpace;
+            ProcessModalResult();
+            RenderFrame();
+            return true;
+        }
+        return false;  // a key it has no use for doesn't act on what it covers
+    }
+    if (active_popup_ && active_popup_->visible) {
+        const bool menu = dynamic_cast<MenuPopup*>(active_popup_.get()) != nullptr;  // the others have a field
+        if (active_popup_->OnKeyDown(vk)) {
+            space_used_ = vk == kKeySpace && menu;
+            ReapClosedPopup();
+            RenderFrame();
+            return true;
+        }
+        return false;
+    }
+    if (vk == kKeyTab && !(e.mods & kModCtrl) && MoveKeyFocus(e.mods & kModShift)) {
+        RenderFrame();
+        return true;
+    }
+    // Only where Tab put the ring: after a click Space is still the clip player's.
+    if (vk == kKeySpace || vk == kKeyEnter) {
+        const std::vector<Control*> header = HeaderStops();
+        const auto it = std::find_if(header.begin(), header.end(), [](const Control* c) { return c->focus_visible; });
+        if (it != header.end()) {
+            space_used_ = vk == kKeySpace;
+            (*it)->OnKeyDown(vk);  // may destroy it (a pill) or close the overlay
+            RenderFrame();
+            return true;
+        }
+    }
+    if (active_screen_ == ActiveScreen::Home && home_screen_) {
+        if (home_screen_->OnKeyDown(vk)) {
+            space_used_ = vk == kKeySpace;
+            RenderFrame();
+            return true;
+        }
+    } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
+        if (settings_screen_->OnKeyDown(vk)) {
+            space_used_ = vk == kKeySpace;  // it may have opened a text field
+            RenderFrame();
+            return true;
+        }
+    } else if (active_screen_ == ActiveScreen::Hud) {
+        if (hud_screen_->OnKeyDown(vk)) {
+            space_used_ = vk == kKeySpace;
+            RenderFrame();
+            return true;
+        }
+    } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
+        if (clips_screen_->OnKeyDown(vk, e.mods & kModCtrl, e.mods & kModShift, e.repeat)) {
+            RenderFrame();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool OverlayHost::OnText(wchar_t ch) {
+    if (ch == L' ' && space_used_) return true;
+    if (active_modal_ && active_modal_->visible) return false;
+    if (active_popup_ && active_popup_->visible) {
+        active_popup_->OnChar(ch);
+    } else if (active_screen_ == ActiveScreen::Settings) {
+        if (!settings_screen_ || !settings_screen_->OnChar(ch)) return false;
+    } else if (active_screen_ != ActiveScreen::Hud || !hud_screen_->OnChar(ch)) {
+        return false;
+    }
+    RenderFrame();
+    return true;
+}
+
+void OverlayHost::OnPointerMove(Point pt) {
+    const bool full = ClipFullScreen();
+    const Point header_pt = full ? Point{-1e6f, -1e6f} : pt;  // not drawn: nothing to light
+    bool rep = false;
+    for (IconButtonControl* b : {&hud_btn_, &hud_edit_btn_, &bell_btn_, &gear_btn_, &back_btn_, &close_btn_}) rep |= b->OnMouseMove(header_pt);
+    // Under a modal or an open flyout the pills don't light.
+    const bool covered = (active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible) ||
+                         active_screen_ == ActiveScreen::Hud || full;
+    rep |= rec_pills_.OnMouseMove(covered ? Point{-1e6f, -1e6f} : pt);
+    if (full && Covered()) clips_screen_->PointerAt(pt);
+    if (active_modal_ && active_modal_->visible) {
+        rep |= active_modal_->OnMouseMove(pt);
+    } else if (active_popup_ && active_popup_->visible) {
+        rep |= active_popup_->OnMouseMove(pt);
+    } else if (active_screen_ == ActiveScreen::Home && home_screen_) {
+        rep |= home_screen_->OnMouseMove(pt);
+    } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
+        rep |= settings_screen_->OnMouseMove(pt);
+    } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
+        rep |= setup_screen_->OnMouseMove(pt);
+    } else if (active_screen_ == ActiveScreen::Hud) {
+        rep |= hud_screen_->OnMouseMove(pt);
+    } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
+        rep |= clips_screen_->OnMouseMove(pt);
+    }
+    UpdateCursor(pt);
+    panel_pointer_.Move(OnDesktop(pt), !mouse_pressed_ && OverPanels(pt));
+    if (rep) RenderFrame();
+}
+
+void OverlayHost::OnPointerDown(Point pt) {
+    if (panel_pointer_.Down(OnDesktop(pt), OverPanels(pt))) return;
+    if (active_modal_ && active_modal_->visible) {
+        if (active_modal_->OnMouseDown(pt)) {
+            ProcessModalResult();
+            RenderFrame();
+            return;
+        }
+    } else if (active_popup_ && active_popup_->visible) {
+        if (active_popup_->OnMouseDown(pt)) {
+            ReapClosedPopup();
+            RenderFrame();
+            return;
+        }
+    } else if (HeaderMouseDown(pt)) {
+        RenderFrame();
+        return;
+    } else if (active_screen_ == ActiveScreen::Home && home_screen_) {
+        if (home_screen_->OnMouseDown(pt)) {
+            RenderFrame();
+            return;
+        }
+    } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
+        if (settings_screen_->OnMouseDown(pt)) {
+            RenderFrame();
+            return;
+        }
+    } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
+        if (setup_screen_->OnMouseDown(pt)) {
+            RenderFrame();
+            return;
+        }
+    } else if (active_screen_ == ActiveScreen::Hud) {
+        hud_screen_->OnMouseDown(pt);
+        RenderFrame();
+        return;
+    } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
+        if (clips_screen_->OnMouseDown(pt)) {
+            RenderFrame();
+            return;
+        }
+    }
+}
+
+void OverlayHost::OnPointerUp(Point pt) {
+    if (panel_pointer_.Up(OnDesktop(pt))) return;
+    for (IconButtonControl* b : {&hud_btn_, &hud_edit_btn_, &bell_btn_, &gear_btn_, &back_btn_, &close_btn_}) b->OnMouseUp(pt);
+    // A pill's Stop opens its confirm here: that release isn't the modal's.
+    const bool had_modal = active_modal_ && active_modal_->visible;
+    rec_pills_.OnMouseUp(pt);
+    if (!had_modal && active_modal_ && active_modal_->visible) {
+        RenderFrame();
+        return;
+    }
+    if (active_modal_ && active_modal_->visible) {
+        active_modal_->OnMouseUp(pt);
+        RenderFrame();
+    } else if (active_popup_ && active_popup_->visible && active_popup_->OnMouseUp(pt)) {
+        // Ends a drag in the colour editor. Any other release goes on to the page: the
+        // press that opened a menu has to end on the Select (or ⋯) that took it.
+        ReapClosedPopup();
+        RenderFrame();
+    } else if (active_screen_ == ActiveScreen::Home && home_screen_) {
+        home_screen_->OnMouseUp(pt);
+        RenderFrame();
+    } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
+        settings_screen_->OnMouseUp(pt);
+        RenderFrame();
+    } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
+        setup_screen_->OnMouseUp(pt);
+    } else if (active_screen_ == ActiveScreen::Hud) {
+        hud_screen_->OnMouseUp(pt);
+        RenderFrame();
+    } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
+        clips_screen_->OnMouseUp(pt);
+        RenderFrame();
+    }
+}
+
+void OverlayHost::OnPointerCancel() {
+    // Ends the press off every control: drags stop, and no button under the pointer fires.
+    OnPointerUp(Point{-1, -1});
+}
+
+void OverlayHost::OnPointerLeave() {
+    if (!panel_pointer_.Pressing()) panel_pointer_.Leave();
+    if (ClipFullScreen() && clips_screen_->PointerLeft()) RenderFrame();
+}
+
+void OverlayHost::OnSecondaryDown(Point pt) {
+    // Outside an open popup the right button dismisses it, as the left does; its release may then
+    // open a menu where it was pressed.
+    if (!(active_modal_ && active_modal_->visible) && active_popup_ && active_popup_->visible) {
+        const auto* menu = dynamic_cast<const MenuPopup*>(active_popup_.get());
+        const bool inside = PointIn(active_popup_->bounds, pt) ||
+                            (menu && menu->Submenu() && PointIn(menu->Submenu()->bounds, pt));
+        if (!inside) {
+            active_popup_->OnMouseDown(pt);
+            ReapClosedPopup();
+            RenderFrame();
+        }
+    }
+}
+
+void OverlayHost::OnWheel(float notches) {
+    if (active_modal_ && active_modal_->visible) {  // modal: the page under it stays put
+        if (active_modal_->OnWheel({}, notches)) RenderFrame();
+        return;
+    }
+    if (active_popup_ && active_popup_->visible) {
+        active_popup_->OnMouseWheel(notches);
+        RenderFrame();
+        return;
+    }
+    if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
+        settings_screen_->OnMouseWheel(notches);
+        RenderFrame();
+        return;
+    }
+    if (active_screen_ == ActiveScreen::Hud) {
+        if (hud_screen_->OnMouseWheel(notches)) RenderFrame();
+        return;
+    }
+    if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
+        clips_screen_->OnMouseWheel(notches);
+        RenderFrame();
+    }
+}
+
+void OverlayHost::OnFocusLost() {
+    // Alt+Tab mid-recording: the keys stop coming, so stop listening (and resume the engine's).
+    if (settings_screen_ && settings_screen_->IsRecordingShortcut()) {
+        settings_screen_->CancelShortcutRecording();
+        RenderFrame();
+    }
+    if (setup_screen_ && setup_screen_->IsRecordingShortcut()) {
+        setup_screen_->CancelShortcutRecording();
+        RenderFrame();
+    }
+}
+
+void OverlayHost::OnSystemThemeChanged() {
+    if (!settings_screen_) return;
+    settings_screen_->OnSystemThemeChanged();  // ui.theme "system" follows Windows live
+    RequestRepaint();
+}
+
+void OverlayHost::OnStatusTimer() {
+    OnStatusTick();
+    // Buttons whose process ended said nothing.
+    if (!bright_.empty() && CardsToPress() != bright_) RenderFrame();
+    if (active_screen_ == ActiveScreen::Hud) {
+        if (SyncSideWindows()) RenderFrame();
+        hud_screen_->OnStatusTick();
+    }
+    if (active_screen_ == ActiveScreen::Settings && settings_screen_) settings_screen_->OnStatusTick();
+    if (active_screen_ == ActiveScreen::Clips && clips_screen_) clips_screen_->OnStatusTick();
+}
+
+void OverlayHost::OnMeterTimer() {
+    // Paints only when a meter lights or drops a block: silence costs no frames.
+    if (active_screen_ == ActiveScreen::Settings && settings_screen_ && settings_screen_->OnMeterTick()) RequestRepaint();
+}
+
+void OverlayHost::OnFrameTick() {
+    const bool clips_frame = frame_demand_.clips && active_screen_ == ActiveScreen::Clips && clips_screen_ &&
+                             clips_screen_->OnFrameTimer();
+    RefreshHiddenCursor();
+    if (frame_demand_.PaintOnTick(clips_frame)) RenderFrame();
+}
+
 LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     NoteInput(msg, wp, lp);  // for UserMovedForeground, before any handler below returns early
     if (msg == PanelCardsMessage()) {
@@ -3269,51 +3632,13 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ((msg == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN ||
          msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
         ReturnFromExternalWindow();
-    // A shortcut row is recording: every key goes to it, before Esc-closes-overlay and before
-    // DefWindowProc turns Alt/F10 into menu activation or Alt+F4 into a close. Alt combos arrive as
-    // WM_SYSKEYDOWN, never WM_KEYDOWN.
-    // A held key counts once: the Enter that started the recording isn't the shortcut. A modifier's
-    // repeat still shows it as held.
-    const bool held = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && (lp & (1 << 30)) && !ombra::IsModifierVk(static_cast<UINT>(wp));
-    if (active_screen_ == ActiveScreen::Settings && settings_screen_ && settings_screen_->IsRecordingShortcut() &&
-        !(active_modal_ && active_modal_->visible)) {
-        switch (msg) {
-            case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP:
-                if (held) return 0;
-                settings_screen_->OnShortcutKey(static_cast<UINT>(wp), msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
-                RenderFrame();
-                return 0;
-            case WM_CHAR: case WM_SYSCHAR: case WM_DEADCHAR: case WM_SYSDEADCHAR:
-                return 0;
-            default:
-                break;
-        }
-    }
-    if (active_screen_ == ActiveScreen::Setup && setup_screen_ && setup_screen_->IsRecordingShortcut() &&
-        !(active_modal_ && active_modal_->visible)) {
-        switch (msg) {
-            case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP:
-                if (held) return 0;
-                setup_screen_->OnShortcutKey(static_cast<UINT>(wp), msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
-                RenderFrame();
-                return 0;
-            case WM_CHAR: case WM_SYSCHAR: case WM_DEADCHAR: case WM_SYSDEADCHAR:
-                return 0;
-            default:
-                break;
-        }
-    }
+    // Signed: a captured drag, or another display's window (SideWndProc), can be left of this one or above it.
+    const auto point = [lp] {
+        return Point{static_cast<float>(static_cast<short>(LOWORD(lp))), static_cast<float>(static_cast<short>(HIWORD(lp)))};
+    };
     switch (msg) {
         case WM_KILLFOCUS:
-            // Alt+Tab mid-recording: the keys stop coming, so stop listening (and resume the engine's).
-            if (settings_screen_ && settings_screen_->IsRecordingShortcut()) {
-                settings_screen_->CancelShortcutRecording();
-                RenderFrame();
-            }
-            if (setup_screen_ && setup_screen_->IsRecordingShortcut()) {
-                setup_screen_->CancelShortcutRecording();
-                RenderFrame();
-            }
+            OnFocusLost();
             break;
 
         case WM_SYSCOMMAND:
@@ -3323,206 +3648,44 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if ((wp & 0xFFF0) == SC_KEYMENU) return 0;
             break;
 
-        case WM_SYSKEYDOWN:
-            // Shift+F10 (F10 is a system key): opened here, not by DefWindowProc's WM_CONTEXTMENU
-            // on the release, which would first put the window in menu mode.
-            if (wp == VK_F10 && (HeldMods() & (MOD_SHIFT | MOD_ALT)) == MOD_SHIFT && OnContextMenu(std::nullopt)) {
-                RenderFrame();
+        // With Alt down (and no Ctrl), and for F10, Windows sends the WM_SYS ones instead.
+        case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP: {
+            const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            SetHeldMods(SystemHeldMods());
+            // Bit 30, "was down", is set on every release too.
+            if (OnKey({static_cast<unsigned>(wp), down, down && (lp & (1 << 30)), HeldMods(), msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP}))
                 return 0;
-            }
-            break;
-
-        case WM_KEYDOWN: {
-            const UINT vk = static_cast<UINT>(wp);
-            in_key_down_ = true;
-            struct Done {
-                bool& flag;
-                ~Done() { flag = false; }
-            } done{in_key_down_};
-            // The menu key opens on its press, as Explorer's does; the WM_CONTEXTMENU its release
-            // brings then finds the menu open and does nothing.
-            if (vk == VK_APPS && OnContextMenu(std::nullopt)) {
-                RenderFrame();
-                return 0;
-            }
-            if (vk == VK_ESCAPE) {
-                if (lp & (1 << 30)) return 0;  // held, it goes back one step, not all the way out
-                // Esc in a text field cancels the edit; it doesn't close the overlay.
-                if (!(active_modal_ && active_modal_->visible) && !(active_popup_ && active_popup_->visible) &&
-                    active_screen_ == ActiveScreen::Settings && settings_screen_ && settings_screen_->IsEditingText()) {
-                    settings_screen_->OnKeyDown(vk);
-                    RenderFrame();
-                    return 0;
-                }
-                if (active_modal_ && active_modal_->visible) {
-                    active_modal_->OnKeyDown(vk);  // one button: Esc acknowledges, as its click does
-                    ProcessModalResult();
-                    RenderFrame();
-                    return 0;
-                }
-                if (active_popup_ && active_popup_->visible) {
-                    active_popup_->OnKeyDown(vk);  // a menu dismisses; the colour editor puts its colour back
-                    ReapClosedPopup();
-                    RenderFrame();
-                    return 0;
-                }
-                // Esc doesn't throw away what's been picked in the setup; its X does.
-                if (active_screen_ == ActiveScreen::Setup) return 0;
-                // Esc in the clip player goes back to the grid; the next one closes the overlay.
-                if (active_screen_ == ActiveScreen::Clips && clips_screen_ && clips_screen_->PlayerOpen()) {
-                    clips_screen_->OnKeyDown(vk);
-                    RenderFrame();
-                    return 0;
-                }
-                if (active_screen_ == ActiveScreen::Hud) {
-                    hud_screen_->Escape();
-                    RenderFrame();
-                    return 0;
-                }
-                if (hud_left_ || !clip_left_.empty()) {
-                    BackFromSettings();
-                    return 0;
-                }
-                Hide();
-                return 0;
-            }
-            // Held, Space or Enter acts once: a switch would flip for as long as the key is down, and
-            // the press that opened a modal or a menu would answer it too.
-            if ((lp & (1 << 30)) && (vk == VK_SPACE || vk == VK_RETURN)) break;
-            space_used_ = false;
-            if (active_modal_ && active_modal_->visible) {
-                if (active_modal_->OnKeyDown(vk)) {
-                    space_used_ = vk == VK_SPACE;
-                    ProcessModalResult();
-                    RenderFrame();
-                    return 0;
-                }
-                break;  // a key it has no use for doesn't act on what it covers
-            }
-            if (active_popup_ && active_popup_->visible) {
-                const bool menu = dynamic_cast<MenuPopup*>(active_popup_.get()) != nullptr;  // the others have a field
-                if (active_popup_->OnKeyDown(vk)) {
-                    space_used_ = vk == VK_SPACE && menu;
-                    ReapClosedPopup();
-                    RenderFrame();
-                    return 0;
-                }
-                break;
-            }
-            if (vk == VK_TAB && !(HeldMods() & MOD_CONTROL) && MoveKeyFocus(HeldMods() & MOD_SHIFT)) {
-                RenderFrame();
-                return 0;
-            }
-            // Only where Tab put the ring: after a click Space is still the clip player's.
-            if (vk == VK_SPACE || vk == VK_RETURN) {
-                const std::vector<Control*> header = HeaderStops();
-                const auto it = std::find_if(header.begin(), header.end(), [](const Control* c) { return c->focus_visible; });
-                if (it != header.end()) {
-                    space_used_ = vk == VK_SPACE;
-                    (*it)->OnKeyDown(vk);  // may destroy it (a pill) or close the overlay
-                    RenderFrame();
-                    return 0;
-                }
-            }
-            if (active_screen_ == ActiveScreen::Home && home_screen_) {
-                if (home_screen_->OnKeyDown(vk)) {
-                    space_used_ = vk == VK_SPACE;
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
-                if (settings_screen_->OnKeyDown(vk)) {
-                    space_used_ = vk == VK_SPACE;  // it may have opened a text field
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (active_screen_ == ActiveScreen::Hud) {
-                if (hud_screen_->OnKeyDown(vk)) {
-                    space_used_ = vk == VK_SPACE;
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
-                if (clips_screen_->OnKeyDown(vk, HeldMods() & MOD_CONTROL, HeldMods() & MOD_SHIFT, (lp & (1 << 30)) != 0)) {
-                    RenderFrame();
-                    return 0;
-                }
-            }
             break;
         }
 
-        case WM_KEYUP:
-            if (wp == VK_SPACE) space_used_ = false;
-            break;
-
         case WM_CHAR:
-            if (wp == L' ' && space_used_) return 0;
+            if (RecordingShortcut()) return 0;
             if (wp == 0x16) {  // Ctrl+V, on any layout
                 if (!(lp & (1 << 30))) PasteText(ClipboardText(hwnd_));
                 return 0;
             }
-            if (!(active_modal_ && active_modal_->visible) && active_popup_ && active_popup_->visible) {
-                active_popup_->OnChar(static_cast<wchar_t>(wp));
-                RenderFrame();
-                return 0;
-            }
-            if (!(active_modal_ && active_modal_->visible) && active_screen_ == ActiveScreen::Settings &&
-                settings_screen_ && settings_screen_->OnChar(static_cast<wchar_t>(wp))) {
-                RenderFrame();
-                return 0;
-            }
-            if (!(active_modal_ && active_modal_->visible) && active_screen_ == ActiveScreen::Hud &&
-                hud_screen_->OnChar(static_cast<wchar_t>(wp))) {
-                RenderFrame();
-                return 0;
-            }
+            if (OnText(static_cast<wchar_t>(wp))) return 0;
+            break;
+
+        case WM_SYSCHAR: case WM_DEADCHAR: case WM_SYSDEADCHAR:
+            if (RecordingShortcut()) return 0;
             break;
 
         case WM_CAPTURECHANGED:
             // Alt+Tab or a system dialog took the mouse mid-press, so the release would go elsewhere.
-            // End the press off every control: drags stop, and no button under the pointer fires.
             if (mouse_pressed_ && reinterpret_cast<HWND>(lp) != hwnd_) {
-                SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(-1, -1));
+                mouse_pressed_ = false;
+                OnPointerCancel();
             }
             break;
 
-        case WM_MOUSEMOVE: {
-            // Signed: with the mouse captured a drag can pass the window's left or top edge.
-            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
-                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
-            const bool full = ClipFullScreen();
-            const Point header_pt = full ? Point{-1e6f, -1e6f} : pt;  // not drawn: nothing to light
-            bool rep = false;
-            for (IconButtonControl* b : {&hud_btn_, &hud_edit_btn_, &bell_btn_, &gear_btn_, &back_btn_, &close_btn_}) rep |= b->OnMouseMove(header_pt);
-            // Under a modal or an open flyout the pills don't light.
-            const bool covered = (active_modal_ && active_modal_->visible) || (active_popup_ && active_popup_->visible) ||
-                                 active_screen_ == ActiveScreen::Hud || full;
-            rep |= rec_pills_.OnMouseMove(covered ? Point{-1e6f, -1e6f} : pt);
-            if (full && Covered()) clips_screen_->PointerAt(pt);
-            if (active_modal_ && active_modal_->visible) {
-                rep |= active_modal_->OnMouseMove(pt);
-            } else if (active_popup_ && active_popup_->visible) {
-                rep |= active_popup_->OnMouseMove(pt);
-            } else if (active_screen_ == ActiveScreen::Home && home_screen_) {
-                rep |= home_screen_->OnMouseMove(pt);
-            } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
-                rep |= settings_screen_->OnMouseMove(pt);
-            } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
-                rep |= setup_screen_->OnMouseMove(pt);
-            } else if (active_screen_ == ActiveScreen::Hud) {
-                rep |= hud_screen_->OnMouseMove(pt);
-            } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
-                rep |= clips_screen_->OnMouseMove(pt);
-            }
-            UpdateCursor(pt);
-            panel_pointer_.Move(OnDesktop(pt), !mouse_pressed_ && OverPanels(pt));
-            if (panel_pointer_.Over() || full) {
+        case WM_MOUSEMOVE:
+            OnPointerMove(point());
+            if (panel_pointer_.Over() || ClipFullScreen()) {
                 TRACKMOUSEEVENT leave{sizeof(leave), TME_LEAVE, hwnd, 0};
                 TrackMouseEvent(&leave);
             }
-            if (rep) RenderFrame();
             break;
-        }
 
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT) {
@@ -3531,74 +3694,15 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
 
-        case WM_LBUTTONDOWN: {
+        case WM_LBUTTONDOWN:
             mouse_pressed_ = true;
             SetCapture(hwnd_);
-            // Signed: another display's, passed on by SideWndProc, may be left of this one or above it.
-            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
-                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
-            if (panel_pointer_.Down(OnDesktop(pt), OverPanels(pt))) return 0;
-            if (active_modal_ && active_modal_->visible) {
-                if (active_modal_->OnMouseDown(pt)) {
-                    ProcessModalResult();
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (active_popup_ && active_popup_->visible) {
-                if (active_popup_->OnMouseDown(pt)) {
-                    ReapClosedPopup();
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (HeaderMouseDown(pt)) {
-                RenderFrame();
-                return 0;
-            } else if (active_screen_ == ActiveScreen::Home && home_screen_) {
-                if (home_screen_->OnMouseDown(pt)) {
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
-                if (settings_screen_->OnMouseDown(pt)) {
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
-                if (setup_screen_->OnMouseDown(pt)) {
-                    RenderFrame();
-                    return 0;
-                }
-            } else if (active_screen_ == ActiveScreen::Hud) {
-                hud_screen_->OnMouseDown(pt);
-                RenderFrame();
-                return 0;
-            } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
-                if (clips_screen_->OnMouseDown(pt)) {
-                    RenderFrame();
-                    return 0;
-                }
-            }
-            break;
-        }
+            OnPointerDown(point());
+            return 0;
 
-        case WM_RBUTTONDOWN: {
-            // Outside an open popup the right button dismisses it, as the left does; its release
-            // (DefWindowProc's WM_CONTEXTMENU) may then open a menu where it was pressed.
-            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
-                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
-            if (!(active_modal_ && active_modal_->visible) && active_popup_ && active_popup_->visible) {
-                const auto* menu = dynamic_cast<const MenuPopup*>(active_popup_.get());
-                const bool inside = PointIn(active_popup_->bounds, pt) ||
-                                    (menu && menu->Submenu() && PointIn(menu->Submenu()->bounds, pt));
-                if (!inside) {
-                    active_popup_->OnMouseDown(pt);
-                    ReapClosedPopup();
-                    RenderFrame();
-                }
-                return 0;
-            }
-            break;
-        }
+        case WM_RBUTTONDOWN:
+            OnSecondaryDown(point());
+            return 0;
 
         case WM_CONTEXTMENU: {
             // Screen coordinates, or -1, -1 from the keyboard.
@@ -3612,75 +3716,17 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
-        case WM_LBUTTONUP: {
+        case WM_LBUTTONUP:
             if (mouse_pressed_) {
                 mouse_pressed_ = false;  // first: ReleaseCapture sends WM_CAPTURECHANGED
                 ReleaseCapture();
             }
-            const Point pt{static_cast<float>(static_cast<short>(LOWORD(lp))),
-                           static_cast<float>(static_cast<short>(HIWORD(lp)))};
-            if (panel_pointer_.Up(OnDesktop(pt))) return 0;
-            for (IconButtonControl* b : {&hud_btn_, &hud_edit_btn_, &bell_btn_, &gear_btn_, &back_btn_, &close_btn_}) b->OnMouseUp(pt);
-            // A pill's Stop opens its confirm here: that release isn't the modal's.
-            const bool had_modal = active_modal_ && active_modal_->visible;
-            rec_pills_.OnMouseUp(pt);
-            if (!had_modal && active_modal_ && active_modal_->visible) {
-                RenderFrame();
-                break;
-            }
-            if (active_modal_ && active_modal_->visible) {
-                active_modal_->OnMouseUp(pt);
-                RenderFrame();
-            } else if (active_popup_ && active_popup_->visible && active_popup_->OnMouseUp(pt)) {
-                // Ends a drag in the colour editor. Any other release goes on to the page: the
-                // press that opened a menu has to end on the Select (or ⋯) that took it.
-                ReapClosedPopup();
-                RenderFrame();
-            } else if (active_screen_ == ActiveScreen::Home && home_screen_) {
-                home_screen_->OnMouseUp(pt);
-                RenderFrame();
-            } else if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
-                settings_screen_->OnMouseUp(pt);
-                RenderFrame();
-            } else if (active_screen_ == ActiveScreen::Setup && setup_screen_) {
-                setup_screen_->OnMouseUp(pt);
-            } else if (active_screen_ == ActiveScreen::Hud) {
-                hud_screen_->OnMouseUp(pt);
-                RenderFrame();
-            } else if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
-                clips_screen_->OnMouseUp(pt);
-                RenderFrame();
-            }
-            break;
-        }
+            OnPointerUp(point());
+            return 0;
 
-        case WM_MOUSEWHEEL: {
-            const float delta = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
-            if (active_modal_ && active_modal_->visible) {  // modal: the page under it stays put
-                if (active_modal_->OnWheel({}, delta)) RenderFrame();
-                return 0;
-            }
-            if (active_popup_ && active_popup_->visible) {
-                active_popup_->OnMouseWheel(delta);
-                RenderFrame();
-                return 0;
-            }
-            if (active_screen_ == ActiveScreen::Settings && settings_screen_) {
-                settings_screen_->OnMouseWheel(delta);
-                RenderFrame();
-                return 0;
-            }
-            if (active_screen_ == ActiveScreen::Hud) {
-                if (hud_screen_->OnMouseWheel(delta)) RenderFrame();
-                return 0;
-            }
-            if (active_screen_ == ActiveScreen::Clips && clips_screen_) {
-                clips_screen_->OnMouseWheel(delta);
-                RenderFrame();
-                return 0;
-            }
-            break;
-        }
+        case WM_MOUSEWHEEL:
+            OnWheel(static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA);
+            return 0;
 
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -3691,37 +3737,17 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_SETTINGCHANGE:
-            if (lp && std::wcscmp(reinterpret_cast<const wchar_t*>(lp), L"ImmersiveColorSet") == 0 &&
-                settings_screen_) {
-                settings_screen_->OnSystemThemeChanged();  // ui.theme "system" follows Windows live
-                RequestRepaint();
-            }
+            if (lp && std::wcscmp(reinterpret_cast<const wchar_t*>(lp), L"ImmersiveColorSet") == 0) OnSystemThemeChanged();
             break;
 
         case WM_TIMER:
-            if (wp == kForegroundTimerId) {
-                DecideForegroundChanges();
-                return 0;
-            }
-            if (wp == kStatusTimerId) OnStatusTick();
-            // Buttons whose process ended said nothing.
-            if (wp == kStatusTimerId && !bright_.empty() && CardsToPress() != bright_) RenderFrame();
-            if (wp == kStatusTimerId && active_screen_ == ActiveScreen::Hud) {
-                if (SyncSideWindows()) RenderFrame();
-                hud_screen_->OnStatusTick();
-            }
-            if (wp == kStatusTimerId && active_screen_ == ActiveScreen::Settings && settings_screen_)
-                settings_screen_->OnStatusTick();
-            if (wp == kStatusTimerId && active_screen_ == ActiveScreen::Clips && clips_screen_) clips_screen_->OnStatusTick();
-            // Paints only when a meter lights or drops a block: silence costs no frames.
-            if (wp == kMeterTimerId && active_screen_ == ActiveScreen::Settings && settings_screen_ &&
-                settings_screen_->OnMeterTick())
-                RequestRepaint();
+            if (wp == kForegroundTimerId) DecideForegroundChanges();
+            if (wp == kStatusTimerId) OnStatusTimer();
+            if (wp == kMeterTimerId) OnMeterTimer();
             return 0;
 
         case WM_MOUSELEAVE:
-            if (!panel_pointer_.Pressing()) panel_pointer_.Leave();
-            if (ClipFullScreen() && clips_screen_->PointerLeft()) RenderFrame();
+            OnPointerLeave();
             return 0;
 
         case WM_CLOSE:
@@ -3742,10 +3768,7 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 // Disabled under a folder picker, whose own loop is running: its keys are the dialog's.
                 if (IsWindowEnabled(hwnd_)) frame_clock_.RunOtherMessages();
                 if (!hwnd_) return 0;  // one of them closed the overlay
-                const bool clips_frame = frame_demand_.clips && active_screen_ == ActiveScreen::Clips && clips_screen_ &&
-                                         clips_screen_->OnFrameTimer();
-                RefreshHiddenCursor();
-                if (frame_demand_.PaintOnTick(clips_frame)) RenderFrame();
+                OnFrameTick();
                 return 0;
             }
             if (msg == kWmEngineEvent) {

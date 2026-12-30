@@ -6,7 +6,7 @@
 
 namespace ombra_ui {
 
-// The modifiers held down right now (kMod*), from the keyboard. Handlers ask HeldMods (controls.h).
+// The modifiers held down right now (kMod*), from the keyboard. Key handlers ask HeldMods (controls.h).
 unsigned SystemHeldMods();
 
 // How long the pointer rests on a menu row before its submenu opens; `fallback` if there is no such setting.

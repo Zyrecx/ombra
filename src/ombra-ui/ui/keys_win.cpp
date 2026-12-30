@@ -9,6 +9,7 @@ static_assert(kKeySpace == VK_SPACE && kKeyPageUp == VK_PRIOR && kKeyPageDown ==
 static_assert(kKeyEnd == VK_END && kKeyHome == VK_HOME && kKeyDelete == VK_DELETE);
 static_assert(kKeyLeft == VK_LEFT && kKeyUp == VK_UP && kKeyRight == VK_RIGHT && kKeyDown == VK_DOWN);
 static_assert(kKeyComma == VK_OEM_COMMA && kKeyPeriod == VK_OEM_PERIOD);
+static_assert(kKeyMenu == VK_APPS && kKeyF10 == VK_F10);
 static_assert(kModAlt == MOD_ALT && kModCtrl == MOD_CONTROL && kModShift == MOD_SHIFT && kModWin == MOD_WIN);
 
 }  // namespace ombra_ui

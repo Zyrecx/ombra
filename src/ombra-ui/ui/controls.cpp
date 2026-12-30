@@ -1941,6 +1941,7 @@ bool PathControl::OnKeyDown(unsigned vk) {
 
 namespace {
 
+unsigned g_held_mods = 0;
 unsigned (*g_held_mods_source)() = nullptr;
 
 std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
@@ -1948,8 +1949,10 @@ std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end(
 }  // namespace
 
 unsigned HeldMods() {
-    return g_held_mods_source ? g_held_mods_source() : SystemHeldMods();
+    return g_held_mods_source ? g_held_mods_source() : g_held_mods;
 }
+
+void SetHeldMods(unsigned mods) { g_held_mods = mods; }
 
 void SetHeldModsSourceForTest(unsigned (*source)()) { g_held_mods_source = source; }
 

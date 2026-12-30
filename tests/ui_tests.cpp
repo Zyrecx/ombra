@@ -9106,6 +9106,59 @@ TEST_CASE("overlay: the Space that opens a name field types nothing into it, the
     CHECK(ombra::WriteJsonCompact(*staged).find("Mine b") != std::string::npos);
 }
 
+TEST_CASE("overlay: recording takes Alt shortcuts, Alt+F4 too, and ends when the focus goes") {
+    OverlayHost host;
+    REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
+    SettingsScreen* screen = host.GetSettingsScreen();
+    REQUIRE(screen);
+    host.SwitchScreen(ActiveScreen::Settings);
+    auto config = DefaultConfigJson();
+    screen->InitSchema(RealSpecs(), &config);
+    screen->SetActiveRail(kRailShortcuts);
+    host.RenderForDriver();
+    const auto capture = [&] { return screen->ShortcutRowForTest("hotkeys.save_replay").capture; };
+    // As Windows sends them: bit 29 with Alt held, 30 (was down) and 31 (goes up) on every release.
+    constexpr LPARAM kAlt = LPARAM{1} << 29, kUp = LPARAM{3} << 30;
+    struct Mods {
+        ~Mods() { g_test_mods = 0; }
+    } restore;
+    const auto alt = [&](WPARAM vk, wchar_t ch) {
+        g_test_mods = MOD_ALT;
+        host.DispatchForDriver(WM_SYSKEYDOWN, VK_MENU, kAlt);
+        host.DispatchForDriver(WM_SYSKEYDOWN, vk, kAlt);
+        if (ch) host.DispatchForDriver(WM_SYSCHAR, ch, kAlt);
+        host.DispatchForDriver(WM_SYSKEYUP, vk, kAlt | kUp);
+        g_test_mods = 0;
+        host.DispatchForDriver(WM_KEYUP, VK_MENU, kUp);
+    };
+    REQUIRE(capture());
+    capture()->BeginRecording();
+    alt('K', L'k');
+    CHECK_FALSE(screen->IsRecordingShortcut());
+    const auto* staged = screen->StagedValueForTest("hotkeys.save_replay");
+    REQUIRE(staged);
+    CHECK(staged->str == "Alt+K");
+
+    // A held modifier shows, and its release is seen.
+    host.RenderForDriver();
+    capture()->BeginRecording();
+    g_test_mods = MOD_SHIFT;
+    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);
+    CHECK(capture()->HeldModsForTest() == MOD_SHIFT);
+    g_test_mods = 0;
+    host.DispatchForDriver(WM_KEYUP, VK_SHIFT, kUp);
+    CHECK(capture()->HeldModsForTest() == 0);
+
+    alt(VK_F4, 0);
+    PumpHostMessages(20);
+    CHECK(host.HeadlessOpen());
+    CHECK(screen->IsRecordingShortcut());  // refused as a shortcut, and the row says so
+    CHECK_FALSE(capture()->Refusal().empty());
+
+    host.DispatchForDriver(WM_KILLFOCUS, 0, 0);
+    CHECK_FALSE(screen->IsRecordingShortcut());
+}
+
 TEST_CASE("overlay: a paste types the clipboard's first line into the field in use") {
     OverlayHost host;
     REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
@@ -9747,6 +9800,20 @@ TEST_CASE("clips: previous and next follow the grid's order and filter, also in 
     const int n = static_cast<int>(order.size());
     REQUIRE(n >= 4);
     const auto key = [&](WPARAM vk) { host.DispatchForDriver(WM_KEYDOWN, vk, 0); };
+
+    // Shift+F10 opens the menu of the clip under the pointer; F10 alone doesn't.
+    host.RenderForDriver();
+    for (int y = 100; y < 700 && !host.PopupOpen(); y += 50) {
+        host.DispatchForDriver(WM_MOUSEMOVE, 0, MAKELPARAM(400, y));
+        host.DispatchForDriver(WM_SYSKEYDOWN, VK_F10, 0);
+        REQUIRE_FALSE(host.PopupOpen());
+        HoldShift(true);
+        host.DispatchForDriver(WM_SYSKEYDOWN, VK_F10, 0);
+        HoldShift(false);
+    }
+    CHECK(host.PopupOpen());
+    key(VK_ESCAPE);
+    CHECK_FALSE(host.PopupOpen());
 
     clips->OpenClipForTest(order[0]);
     CHECK(clips->PlaceForTest() == std::pair{0, n});
