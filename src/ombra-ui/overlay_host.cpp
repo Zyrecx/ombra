@@ -1229,7 +1229,7 @@ void OverlayHost::RequestMonitorListAsync(std::function<void(std::vector<Monitor
 
 void OverlayHost::RequestMonitorThumbnailsAsync(
     std::vector<std::string> devices,
-    std::function<void(std::string, bool, UINT, UINT, std::vector<uint8_t>)> on_result) {
+    std::function<void(std::string, bool, uint32_t, uint32_t, std::vector<uint8_t>)> on_result) {
     StartThumbnailWorker(std::move(devices), [](const std::string& device) {
         ombra::JsonValue req = ombra::JsonValue::MakeObject();
         req.Set("type", ombra::JsonValue::MakeStr("capture_monitor_thumbnail"));
@@ -1240,7 +1240,7 @@ void OverlayHost::RequestMonitorThumbnailsAsync(
 
 void OverlayHost::RequestWindowThumbnailsAsync(
     std::vector<uint64_t> hwnds,
-    std::function<void(uint64_t, bool, UINT, UINT, std::vector<uint8_t>)> on_result) {
+    std::function<void(uint64_t, bool, uint32_t, uint32_t, std::vector<uint8_t>)> on_result) {
     std::vector<std::string> keys;
     keys.reserve(hwnds.size());
     for (uint64_t h : hwnds) keys.push_back(std::to_string(h));
@@ -1249,7 +1249,7 @@ void OverlayHost::RequestWindowThumbnailsAsync(
         req.Set("type", ombra::JsonValue::MakeStr("capture_window_thumbnail"));
         req.Set("hwnd", ombra::JsonValue::MakeNum(static_cast<double>(std::stoull(key))));
         return req;
-    }, [on_result = std::move(on_result)](std::string key, bool ok, UINT w, UINT h, std::vector<uint8_t> bgra) {
+    }, [on_result = std::move(on_result)](std::string key, bool ok, uint32_t w, uint32_t h, std::vector<uint8_t> bgra) {
         if (on_result) on_result(std::stoull(key), ok, w, h, std::move(bgra));
     });
 }
@@ -1257,7 +1257,7 @@ void OverlayHost::RequestWindowThumbnailsAsync(
 void OverlayHost::StartThumbnailWorker(
     std::vector<std::string> devices,
     std::function<ombra::JsonValue(const std::string&)> make_request,
-    std::function<void(std::string, bool, UINT, UINT, std::vector<uint8_t>)> on_result) {
+    std::function<void(std::string, bool, uint32_t, uint32_t, std::vector<uint8_t>)> on_result) {
     if (monitor_thumb_worker_.joinable()) monitor_thumb_worker_.detach();
 
 
@@ -1278,7 +1278,7 @@ void OverlayHost::StartThumbnailWorker(
             if (!post.Open()) break;  // overlay closed while this was in flight
 
             bool                 ok = false;
-            UINT                 w = 0, h = 0;
+            uint32_t             w = 0, h = 0;
             std::vector<uint8_t> bgra;
             // Each failure is logged: the tile shows a placeholder for the rest of the overlay
             // session either way, and the engine only logs its own side.
@@ -1558,7 +1558,7 @@ void OverlayHost::RequestPreviewAsync(
     }).detach();
 }
 
-void OverlayHost::RequestFileIconsAsync(std::vector<std::wstring> paths, UINT px,
+void OverlayHost::RequestFileIconsAsync(std::vector<std::wstring> paths, uint32_t px,
                                         std::function<void(std::vector<FileIcon>)> on_result) {
     if (!window_.Hwnd()) return;
     std::thread([post = window_.Poster(), px, paths = std::move(paths), on_result = std::move(on_result)]() mutable {

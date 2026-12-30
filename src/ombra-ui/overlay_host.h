@@ -135,11 +135,11 @@ public:
     void RequestMonitorListAsync(std::function<void(std::vector<MonitorEntry>)> on_result) override;
     void RequestMonitorThumbnailsAsync(
         std::vector<std::string> devices,
-        std::function<void(std::string device, bool ok, UINT w, UINT h, std::vector<uint8_t> bgra)>
+        std::function<void(std::string device, bool ok, uint32_t w, uint32_t h, std::vector<uint8_t> bgra)>
             on_result) override;
     void RequestWindowThumbnailsAsync(
         std::vector<uint64_t> hwnds,
-        std::function<void(uint64_t hwnd, bool ok, UINT w, UINT h, std::vector<uint8_t> bgra)>
+        std::function<void(uint64_t hwnd, bool ok, uint32_t w, uint32_t h, std::vector<uint8_t> bgra)>
             on_result) override;
     void RequestProcessListAsync(std::function<void(std::vector<ProcessEntry>)> on_result) override;
     void RequestAudioSessionListAsync(
@@ -162,7 +162,7 @@ public:
         const ombra::JsonValue& config,
         std::function<void(std::optional<ombra::JsonValue> preview_resp,
                             std::optional<ombra::JsonValue> status_resp)> on_result) override;
-    void RequestFileIconsAsync(std::vector<std::wstring> paths, UINT px,
+    void RequestFileIconsAsync(std::vector<std::wstring> paths, uint32_t px,
                                std::function<void(std::vector<FileIcon>)> on_result) override;
     void CloseOverlay() override;
     void RunAsync(std::function<void()> work) override;
@@ -308,7 +308,7 @@ private:
     // into its pipe request, results post back keyed by that same string.
     void StartThumbnailWorker(std::vector<std::string> keys,
                               std::function<ombra::JsonValue(const std::string&)> make_request,
-                              std::function<void(std::string, bool, UINT, UINT, std::vector<uint8_t>)> on_result);
+                              std::function<void(std::string, bool, uint32_t, uint32_t, std::vector<uint8_t>)> on_result);
 
     // Settings' Audio tab: RequestProcessListAsync/RequestAudioSessionListAsync, same detached-worker/
     // generation-check shape as monitor_list_worker_/monitor_list_generation_ above. Separate
