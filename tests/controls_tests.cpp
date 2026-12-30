@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
 
@@ -266,4 +267,19 @@ TEST_CASE("text field: a paste drops half an emoji and keeps the rest") {
     f.focused = true;
     f.Paste(std::wstring{L'a', wchar_t(0xD83D), L'b', wchar_t(0xDE00), L'c', wchar_t(0xD83D), wchar_t(0xDE00), wchar_t(0xD83D)});
     CHECK(f.text == std::wstring{L'a', L'b', L'c', wchar_t(0xD83D), wchar_t(0xDE00)});
+}
+
+TEST_CASE("dates: summer and winter each use their own offset from UTC") {
+    // A past year: some places have stopped changing their clocks since.
+    TIME_ZONE_INFORMATION z{};
+    REQUIRE(GetTimeZoneInformationForYear(2021, nullptr, &z));
+    const int       change  = z.StandardDate.wMonth ? std::abs(z.DaylightBias - z.StandardBias) : 0;
+    const LocalTime january = LocalAt(1'610'712'000), july = LocalAt(1'626'350'400);  // the 15th, 12:00 UTC
+    const auto      minutes = [](const LocalTime& t) { return (t.day * 24 + t.hour) * 60 + t.minute; };
+    CHECK(january.month == 1);
+    CHECK(july.month == 7);
+    // Only where the clocks change in spring and autumn: one of the two dates is in summer time.
+    const auto between = [](int m, int a, int b) { return m >= a && m <= b; };
+    const int  first = (std::min)(z.StandardDate.wMonth, z.DaylightDate.wMonth), last = (std::max)(z.StandardDate.wMonth, z.DaylightDate.wMonth);
+    if (!change || (between(first, 2, 6) && between(last, 8, 12))) CHECK(std::abs(minutes(january) - minutes(july)) == change);
 }

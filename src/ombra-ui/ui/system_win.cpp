@@ -36,11 +36,10 @@ LocalTime LocalNow() {
 LocalTime LocalAt(int64_t unix_seconds) {
     const uint64_t ticks = static_cast<uint64_t>(unix_seconds) * 10'000'000ull + 116'444'736'000'000'000ull;
     const FILETIME utc{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
-    FILETIME   local{};
-    SYSTEMTIME t{};
-    FileTimeToLocalFileTime(&utc, &local);
-    FileTimeToSystemTime(&local, &t);
-    return FromSystemTime(t);
+    SYSTEMTIME t{}, local{};
+    FileTimeToSystemTime(&utc, &t);
+    SystemTimeToTzSpecificLocalTimeEx(nullptr, &t, &local);
+    return FromSystemTime(local);
 }
 
 }  // namespace ombra_ui

@@ -20,7 +20,7 @@ struct LocalTime {
     int hour = 0, minute = 0, second = 0;
 };
 LocalTime LocalNow();
-// At today's offset from UTC, also for a date on the other side of a clock change.
+// At the offset from UTC that date had: summer time in summer, also when asked in winter.
 LocalTime LocalAt(int64_t unix_seconds);
 
 }  // namespace ombra_ui
