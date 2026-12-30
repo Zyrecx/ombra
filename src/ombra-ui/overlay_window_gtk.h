@@ -67,6 +67,7 @@ public:
     bool ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height) const;
 
     WindowPoster Poster() const { return Open() ? WindowPoster(life_, *life_) : WindowPoster(); }
+    std::function<void(EngineEvent)> EventPoster();  // for EngineEvents: comes back as OnEngineEvent
 
     bool Pressed() const { return pressed_; }  // the left button went down here and hasn't come up
     std::optional<Point> PointerOver() const { return pointer_at_; }  // where the pointer is, if over this window

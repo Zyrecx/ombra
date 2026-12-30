@@ -1,9 +1,7 @@
 #include "ombra-ui/pipe_client.h"
 
-#include "ombra-ui/pipe_io.h"
 #include "ombra/log.h"
 #include "ombra/config.h"
-#include "ombra/paths.h"
 #include "ombra/protocol.h"
 
 #include <algorithm>
@@ -15,41 +13,19 @@ using ombra::JsonValue;
 using ombra::ParseJson;
 using ombra::WriteJsonCompact;
 
-PipeClient::~PipeClient() {
-    Close();
-    if (io_) CloseHandle(io_);
-}
-
-void PipeClient::Close() {
-    if (pipe_ != INVALID_HANDLE_VALUE) {
-        CloseHandle(pipe_);
-        pipe_ = INVALID_HANDLE_VALUE;
-    }
-}
-
-bool PipeClient::Connect(DWORD timeout_ms, const std::function<bool()>& keep_waiting) {
-    Close();
-    const ULONGLONG deadline = GetTickCount64() + timeout_ms;
+bool PipeClient::Connect(unsigned long timeout_ms, const std::function<bool()>& keep_waiting) {
+    const Deadline deadline(timeout_ms);
     for (;;) {
-        HANDLE h = CreateFileW(ombra::Instance().pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                OPEN_EXISTING, kPipeClientFlags, nullptr);
-        if (h != INVALID_HANDLE_VALUE) {
-            pipe_ = h;
-            return true;
-        }
-        // Same two retryable errors the pipe tests' client (tests/instance_tests.cpp) retries:
-        // ERROR_FILE_NOT_FOUND means the engine's accept thread hasn't created its first pipe
-        // instance yet (this is exactly the race ombra-ui hits spawning ombra.exe), ERROR_PIPE_BUSY
-        // means an instance exists but every slot is serving another client right now.
-        const DWORD err = GetLastError();
-        if (err != ERROR_PIPE_BUSY && err != ERROR_FILE_NOT_FOUND) {
-            ombra::Log::Warn("pipe_client: connect failed (err=%lu)", err);
+        ombra::OsError           error  = 0;
+        const EnginePipe::Opened opened = pipe_.Open(&error);
+        if (opened == EnginePipe::Opened::Yes) return true;
+        if (opened == EnginePipe::Opened::Failed) {
+            ombra::Log::Warn("pipe_client: connect failed (err=%lu)", static_cast<unsigned long>(error));
             return false;
         }
-        if (GetTickCount64() >= deadline) return false;
+        if (deadline.Left() == 0) return false;
         if (keep_waiting && !keep_waiting()) return false;
-        if (err == ERROR_PIPE_BUSY) WaitNamedPipeW(ombra::Instance().pipe_name.c_str(), 200);
-        else Sleep(20);
+        EnginePipe::WaitToRetry(opened);
     }
 }
 
@@ -78,30 +54,23 @@ bool CanRetry(const JsonValue& req) {
 
 }  // namespace
 
-bool PipeClient::Exchange(const JsonValue& msg, std::string& reply, DWORD timeout_ms) {
-    if (!io_) return false;
-    std::string line = WriteJsonCompact(msg) + "\n";
-    DWORD       n = 0;
-    if (!PipeTransfer(pipe_, io_, nullptr, true, line.data(), static_cast<DWORD>(line.size()), &n, timeout_ms) ||
-        n != line.size())
-        return false;
+bool PipeClient::Exchange(const JsonValue& msg, std::string& reply, unsigned long timeout_ms) {
+    if (!pipe_.Write(WriteJsonCompact(msg) + "\n", timeout_ms)) return false;
     // Waited for, not polled: a poll's sleep was most of a request's time, and opening the overlay
     // makes several in a row.
     reply.clear();
-    const ULONGLONG deadline = GetTickCount64() + timeout_ms;
+    const Deadline deadline(timeout_ms);
     for (;;) {
-        const ULONGLONG now = GetTickCount64();
-        // Past the deadline it still takes what has already arrived, without waiting for more.
-        const DWORD left = now < deadline ? static_cast<DWORD>(deadline - now) : 0;
-        char        buf[4096];
-        if (!PipeTransfer(pipe_, io_, nullptr, false, buf, sizeof(buf), &n, left) || n == 0) return false;
+        char         buf[4096];
+        const size_t n = pipe_.Read(buf, sizeof(buf), deadline.Left());
+        if (n == 0) return false;
         const char* nl = static_cast<const char*>(std::memchr(buf, '\n', n));
         reply.append(buf, nl ? static_cast<size_t>(nl - buf) : n);
         if (nl) return true;
     }
 }
 
-bool PipeClient::Hello(DWORD timeout_ms, std::string* reject_reason) {
+bool PipeClient::Hello(unsigned long timeout_ms, std::string* reject_reason) {
     if (!Connected()) return false;
     JsonValue hello = JsonValue::MakeObject();
     hello.Set("type", JsonValue::MakeStr("hello"));
@@ -128,13 +97,13 @@ bool PipeClient::Hello(DWORD timeout_ms, std::string* reject_reason) {
     }
 }
 
-bool PipeClient::Reconnect(DWORD timeout_ms) {
+bool PipeClient::Reconnect(unsigned long timeout_ms) {
     if (Connect(timeout_ms) && Hello(timeout_ms)) return true;
     Close();  // or the next request would skip the handshake and read its late reply
     return false;
 }
 
-std::optional<JsonValue> PipeClient::Request(JsonValue req, DWORD timeout_ms) {
+std::optional<JsonValue> PipeClient::Request(JsonValue req, unsigned long timeout_ms) {
     if (!Connected() && !Reconnect(1500)) return std::nullopt;
 
     auto try_once = [&]() -> std::optional<JsonValue> {

@@ -981,7 +981,7 @@ TEST_CASE("overlay events: subscribes, hears batched events, and reconnects afte
     {
         EventServer s;
         REQUIRE(s.server_.Start());
-        events.Start(sink.hwnd, EventSink::kMsg);
+        events.Start([&](EngineEvent e) { PostMessageW(sink.hwnd, EventSink::kMsg, static_cast<WPARAM>(e), 0); });
         REQUIRE(sink.WaitFor(EngineEvent::kConnected));
         REQUIRE(WaitActive(s.hub));
 

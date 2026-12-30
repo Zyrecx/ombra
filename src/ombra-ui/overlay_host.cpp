@@ -2280,7 +2280,7 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     if (!InitGraphics()) return false;
     if (!CreateHostWindow()) return false;
     // Before the first status: its kConnected asks once more, so a change in between isn't missed.
-    if (client_) events_.Start(window_.Hwnd(), OverlayWindow::kEngineEventMessage);
+    if (client_) events_.Start(window_.EventPoster());
     // After the window exists, still hidden: the engine state builds Settings' pages, whose list
     // fetches (displays, windows, audio, thumbnails) post their replies to it. Loaded before it,
     // they posted to nothing and stayed pending: Displays read "Loading displays…" for good.
@@ -2768,7 +2768,7 @@ bool OverlayHost::StartHeadless(int width, int height, float dpi_scale, PipeClie
     if (!had_window && settings_screen_ && active_screen_ == ActiveScreen::Settings) settings_screen_->SyncMeters();
 
     if (client_ && client_->Connected()) {
-        events_.Start(window_.Hwnd(), OverlayWindow::kEngineEventMessage);  // a real engine (--drive --engine), as live
+        events_.Start(window_.EventPoster());  // a real engine (--drive --engine), as live
         LoadFromEngine();
         if (settings_screen_) settings_screen_->FetchPreviewAsync();
         ShowPendingAutotuneModal();

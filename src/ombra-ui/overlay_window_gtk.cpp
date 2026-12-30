@@ -162,6 +162,10 @@ void WindowPoster::operator()(std::function<void()> fn) const {
         new Job{*this, std::move(fn)}, [](gpointer p) { delete static_cast<Job*>(p); });
 }
 
+std::function<void(EngineEvent)> OverlayWindow::EventPoster() {
+    return [this, post = Poster()](EngineEvent e) { post([this, e] { owner_.OnEngineEvent(e); }); };
+}
+
 // Any call to the owner may close the window, so nothing of it is used after one without looking.
 struct OverlayWindow::Glue {
     static OverlayWindow& Of(gpointer p) { return *static_cast<OverlayWindow*>(p); }

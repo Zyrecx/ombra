@@ -89,7 +89,10 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/desktop_linux.cpp
     src/ombra-ui/drives.cpp
     src/ombra-ui/drives_linux.cpp
+    src/ombra-ui/engine_events.cpp
     src/ombra-ui/overlay_window_gtk.cpp
+    src/ombra-ui/pipe_client.cpp
+    src/ombra-ui/pipe_io_linux.cpp
     src/ombra-ui/strip_thumbs.cpp
     src/ombra-ui/ui/attached_panel.cpp
     src/ombra-ui/ui/canvas_gsk.cpp
@@ -147,6 +150,7 @@ add_executable(ombra-tests
     tests/overlay_window_gtk_tests.cpp
     tests/panel_layout_tests.cpp
     tests/paths_linux_tests.cpp
+    tests/pipe_client_linux_tests.cpp
     tests/setup_tests.cpp
     tests/ui_linux_tests.cpp
     tests/window_target_tests.cpp)

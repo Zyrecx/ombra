@@ -33,6 +33,10 @@ void InitTestEnvironment() {
 
     // Before anything calls Instance(): it reads OMBRA_HOME once per process.
     setenv("OMBRA_HOME", root.c_str(), 1);
+    // Where the pipe's socket goes; a container has none.
+    const char* const runtime = std::getenv("XDG_RUNTIME_DIR");
+    if (!std::filesystem::is_directory(runtime ? runtime : "/run/user/" + std::to_string(getuid())))
+        setenv("XDG_RUNTIME_DIR", root.c_str(), 1);
 
     std::printf("ombra-tests output: %s\n", root.c_str());
 }

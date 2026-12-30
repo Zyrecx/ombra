@@ -32,15 +32,16 @@ struct Owner : WindowEvents {
     void OnFrameTick() override {}
     void OnPaint() override {}
     void OnPanelCards() override {}
-    void OnEngineEvent(EngineEvent) override {}
+    void OnEngineEvent(EngineEvent e) override { events.push_back(e); }
     void OnUserLeft() override {}
     void OnClose() override {}
     bool RecordingShortcut() const override { return false; }
     bool WantsPointerLeave() const override { return false; }
     bool StaysOpen() const override { return false; }
 
-    int           meters = 0;
-    OverlayWindow window{*this};
+    int                      meters = 0;
+    std::vector<EngineEvent> events;
+    OverlayWindow            window{*this};
 };
 
 void Drain() {
@@ -102,6 +103,23 @@ TEST_CASE("overlay window: what is posted runs on the UI thread, and only while 
     post([&] { ++ran; });
     Drain();
     CHECK(ran == 1);
+}
+
+TEST_CASE("overlay window: the engine's events reach the owner in order, and not after the close") {
+    Owner o;
+    REQUIRE(o.window.CreateHeadless(8, 8));
+    const auto post = o.window.EventPoster();
+    std::thread([&] {
+        post(EngineEvent::kConnected);
+        post(EngineEvent::kReplay);
+    }).join();
+    CHECK(o.events.empty());
+    Drain();
+    CHECK(o.events == std::vector<EngineEvent>{EngineEvent::kConnected, EngineEvent::kReplay});
+    post(EngineEvent::kLost);
+    o.window.Close();
+    Drain();
+    CHECK(o.events.size() == 2);
 }
 
 TEST_CASE("overlay window: Run ends when a timer closes the window, and the timers with it") {

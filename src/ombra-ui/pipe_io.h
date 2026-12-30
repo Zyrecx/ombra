@@ -1,31 +1,81 @@
-// One read or write on an overlapped pipe handle, waited for with a timeout and an optional stop
-// event. Shared by the overlay's two pipe clients (pipe_client.cpp, engine_events.cpp).
+// One connection to the engine's pipe (paths.h), every wait with a timeout and an optional stop signal.
+// Shared by the overlay's two pipe clients (pipe_client.cpp, engine_events.cpp). pipe_io_win.cpp and
+// pipe_io_linux.cpp each do it.
 #pragma once
 
-#include <windows.h>
+#include "ombra/util.h"
+
+#include <chrono>
+#include <cstddef>
+#include <memory>
+#include <string>
 
 namespace ombra_ui {
 
-// For opening the engine's pipe. Whoever created the name can see who connects, but not act as them.
-inline constexpr DWORD kPipeClientFlags = FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
+inline constexpr unsigned long kNoTimeLimit = ~0ul;  // as a timeout in ms: wait for as long as it takes
 
-// `io` is a manual-reset event this call may use for its duration. False on a failure, a dropped
-// pipe, the timeout or `stop` (may be null); the transfer is cancelled before it returns.
-inline bool PipeTransfer(HANDLE pipe, HANDLE io, HANDLE stop, bool write, char* data, DWORD size, DWORD* done,
-                         DWORD timeout_ms) {
-    *done = 0;
-    OVERLAPPED ov{};
-    ov.hEvent = io;
-    ResetEvent(io);
-    const BOOL started = write ? WriteFile(pipe, data, size, nullptr, &ov) : ReadFile(pipe, data, size, nullptr, &ov);
-    if (!started && GetLastError() != ERROR_IO_PENDING) return false;
-    const HANDLE waits[] = {io, stop};
-    if (WaitForMultipleObjects(stop ? 2 : 1, waits, FALSE, timeout_ms) != WAIT_OBJECT_0) {
-        CancelIoEx(pipe, &ov);
-        GetOverlappedResult(pipe, &ov, done, TRUE);  // the buffer stays ours until the cancel lands
-        return false;
+class Deadline {
+public:
+    explicit Deadline(unsigned long ms) : limited_(ms != kNoTimeLimit) {
+        if (limited_) at_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     }
-    return GetOverlappedResult(pipe, &ov, done, FALSE) != FALSE;
-}
+    unsigned long Left() const {  // in ms, rounded up; 0: it has passed
+        if (!limited_) return kNoTimeLimit;
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(at_ - std::chrono::steady_clock::now()).count();
+        return left > 0 ? static_cast<unsigned long>(left) : 0;
+    }
+
+private:
+    bool                                  limited_;
+    std::chrono::steady_clock::time_point at_;
+};
+
+// Set once, from any thread; ends the waits it is given to.
+class StopSignal {
+public:
+    StopSignal();
+    ~StopSignal();
+    StopSignal(const StopSignal&) = delete;
+    StopSignal& operator=(const StopSignal&) = delete;
+
+    bool Ok() const;  // false: the system had none to give
+    void Set();
+    bool Wait(unsigned long timeout_ms) const;  // true once set
+
+private:
+    friend class EnginePipe;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+class EnginePipe {
+public:
+    enum class Opened {
+        Yes,
+        Absent,  // no engine listens (yet)
+        Busy,    // one does, with no room for another client right now
+        Failed,  // trying again won't help
+    };
+
+    EnginePipe();
+    ~EnginePipe();
+    EnginePipe(const EnginePipe&) = delete;
+    EnginePipe& operator=(const EnginePipe&) = delete;
+
+    Opened Open(ombra::OsError* error = nullptr);  // closes the last one first; doesn't wait
+    static void WaitToRetry(Opened why);           // a moment, after Absent or Busy
+    bool IsOpen() const;
+    void Close();
+
+    // All of it, or false: a dropped pipe, the timeout or `stop`.
+    bool Write(const std::string& data, unsigned long timeout_ms, const StopSignal* stop = nullptr);
+    // What has arrived, waiting for the first of it; with no time left only what is there already.
+    // 0: a dropped pipe, the timeout or `stop`.
+    size_t Read(char* to, size_t size, unsigned long timeout_ms, const StopSignal* stop = nullptr);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 }  // namespace ombra_ui

@@ -1,12 +1,11 @@
 #include "ombra-ui/engine_events.h"
 
-#include "ombra-ui/pipe_io.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
-#include "ombra/paths.h"
 #include "ombra/protocol.h"
 
 #include <optional>
+#include <utility>
 
 namespace ombra_ui {
 
@@ -14,8 +13,8 @@ using ombra::JsonValue;
 
 namespace {
 
-constexpr DWORD kReplyTimeoutMs = 3000;
-constexpr DWORD kRetryMs = 1000;
+constexpr unsigned long kReplyTimeoutMs = 3000;
+constexpr unsigned long kRetryMs = 1000;
 constexpr size_t kMaxLineBytes = 64 * 1024;  // an event line is a few hundred bytes
 
 // What the overlay hears: the switch, footage, recordings, games and the encoder's preset. clip_saved
@@ -23,33 +22,18 @@ constexpr size_t kMaxLineBytes = 64 * 1024;  // an event line is a few hundred b
 constexpr const char* kSubscribed[] = {"replay", "buffering", "game_start", "game_end",
                                        "recording_started", "recording_stopped", "encoder"};
 
-// One overlapped connection whose every wait also ends on `stop`.
+// One connection whose every wait also ends on `stop`.
 class Connection {
 public:
-    explicit Connection(HANDLE stop) : stop_(stop), io_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
-    ~Connection() {
-        if (pipe_ != INVALID_HANDLE_VALUE) CloseHandle(pipe_);
-        if (io_) CloseHandle(io_);
-    }
-    Connection(const Connection&) = delete;
-    Connection& operator=(const Connection&) = delete;
+    explicit Connection(const StopSignal& stop) : stop_(stop) {}
 
-    bool Open() {
-        if (!io_) return false;
-        pipe_ = CreateFileW(ombra::Instance().pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                            OPEN_EXISTING, kPipeClientFlags, nullptr);
-        return pipe_ != INVALID_HANDLE_VALUE;
-    }
+    bool Open() { return pipe_.Open() == EnginePipe::Opened::Yes; }
 
-    bool Send(const JsonValue& msg) {
-        std::string line = ombra::WriteJsonCompact(msg) + "\n";
-        DWORD done = 0;
-        return Io(true, line.data(), static_cast<DWORD>(line.size()), &done, kReplyTimeoutMs) && done == line.size();
-    }
+    bool Send(const JsonValue& msg) { return pipe_.Write(ombra::WriteJsonCompact(msg) + "\n", kReplyTimeoutMs, &stop_); }
 
-    // The next line, waiting up to `timeout_ms` (INFINITE: until it comes, the pipe drops or stop).
-    std::optional<JsonValue> Read(DWORD timeout_ms) {
-        const ULONGLONG deadline = timeout_ms == INFINITE ? 0 : GetTickCount64() + timeout_ms;
+    // The next line, waiting up to `timeout_ms` (kNoTimeLimit: until it comes, the pipe drops or stop).
+    std::optional<JsonValue> Read(unsigned long timeout_ms) {
+        const Deadline deadline(timeout_ms);
         for (;;) {
             // Events come in batches: whatever follows the first line stays for the next Read.
             if (const size_t nl = buffer_.find('\n'); nl != std::string::npos) {
@@ -64,28 +48,19 @@ public:
                 }
             }
             if (buffer_.size() > kMaxLineBytes) return std::nullopt;
-            DWORD wait = INFINITE;
-            if (deadline) {
-                const ULONGLONG now = GetTickCount64();
-                if (now >= deadline) return std::nullopt;
-                wait = static_cast<DWORD>(deadline - now);
-            }
-            char chunk[4096];
-            DWORD done = 0;
-            if (!Io(false, chunk, sizeof(chunk), &done, wait) || done == 0) return std::nullopt;
-            buffer_.append(chunk, done);
+            const unsigned long left = deadline.Left();
+            if (left == 0) return std::nullopt;
+            char         chunk[4096];
+            const size_t n = pipe_.Read(chunk, sizeof(chunk), left, &stop_);
+            if (n == 0) return std::nullopt;
+            buffer_.append(chunk, n);
         }
     }
 
 private:
-    bool Io(bool write, char* data, DWORD size, DWORD* done, DWORD timeout_ms) {
-        return PipeTransfer(pipe_, io_, stop_, write, data, size, done, timeout_ms);
-    }
-
-    HANDLE      stop_;
-    HANDLE      io_;
-    HANDLE      pipe_ = INVALID_HANDLE_VALUE;
-    std::string buffer_;
+    const StopSignal& stop_;
+    EnginePipe        pipe_;
+    std::string       buffer_;
 };
 
 bool IsOk(const std::optional<JsonValue>& reply) {
@@ -112,33 +87,26 @@ bool EngineEvents::Classify(const std::string& name, EngineEvent& out) {
     return true;
 }
 
-void EngineEvents::Start(HWND hwnd, UINT msg) {
+void EngineEvents::Start(Post post) {
     if (worker_.joinable()) return;
-    if (!stop_) stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!stop_) return;
-    ResetEvent(stop_);
-    worker_ = std::thread([this, hwnd, msg] { Run(hwnd, msg); });
+    stop_ = std::make_unique<StopSignal>();
+    if (!stop_->Ok()) return;
+    worker_ = std::thread([this, post = std::move(post)] { Run(post, *stop_); });
 }
 
 void EngineEvents::Stop() {
-    if (worker_.joinable()) {
-        SetEvent(stop_);
-        worker_.join();
-    }
-    if (stop_) {
-        CloseHandle(stop_);
-        stop_ = nullptr;
-    }
+    if (!worker_.joinable()) return;
+    stop_->Set();
+    worker_.join();
 }
 
-void EngineEvents::Run(HWND hwnd, UINT msg) {
+void EngineEvents::Run(const Post& post, const StopSignal& stop) {
     ombra::Log::SetThreadName("engine-events");
-    auto post = [&](EngineEvent e) { PostMessageW(hwnd, msg, static_cast<WPARAM>(e), 0); };
     bool was_connected = false;
     for (;;) {
         bool subscribed = false;
         {
-            Connection c(stop_);
+            Connection c(stop);
             if (c.Open()) {
                 JsonValue hello = Message("hello", 1);
                 hello.Set("v", JsonValue::MakeNum(ombra::kProtocolVersion));
@@ -153,7 +121,7 @@ void EngineEvents::Run(HWND hwnd, UINT msg) {
             if (subscribed) {
                 was_connected = true;
                 post(EngineEvent::kConnected);
-                while (const std::optional<JsonValue> line = c.Read(INFINITE)) {
+                while (const std::optional<JsonValue> line = c.Read(kNoTimeLimit)) {
                     const JsonValue* type = line->Find("type");
                     const JsonValue* name = line->Find("event");
                     EngineEvent e;
@@ -163,13 +131,13 @@ void EngineEvents::Run(HWND hwnd, UINT msg) {
                 }
             }
         }
-        if (WaitForSingleObject(stop_, 0) == WAIT_OBJECT_0) return;
+        if (stop.Wait(0)) return;
         // Said once per drop, not on every failed retry while the engine stays away.
         if (was_connected) {
             post(EngineEvent::kLost);
             was_connected = false;
         }
-        if (WaitForSingleObject(stop_, kRetryMs) == WAIT_OBJECT_0) return;
+        if (stop.Wait(kRetryMs)) return;
     }
 }
 

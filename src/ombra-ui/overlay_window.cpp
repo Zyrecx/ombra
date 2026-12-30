@@ -41,6 +41,7 @@ constexpr UINT_PTR kMeterTimerId = 2;  // the Audio page's level meters
 constexpr UINT kMeterTimerMs = 33;
 constexpr UINT_PTR kForegroundTimerId = 3;  // DecideForegroundChanges, one shot
 constexpr UINT kWmFrameTick = WM_APP + 12;  // FrameClock's
+constexpr UINT kEngineEventMessage = WM_APP + 13;  // EventPoster's: the EngineEvent in wParam
 
 bool g_software_rendering = false;
 }  // namespace
@@ -81,6 +82,10 @@ void WindowPoster::operator()(std::function<void()> fn) const {
     auto* heap = new std::function<void()>(std::move(fn));
     // Fails on a full queue, or a window gone since the check.
     if (!PostMessageW(hwnd_, kWmRunOnUi, 0, reinterpret_cast<LPARAM>(heap))) delete heap;
+}
+
+std::function<void(EngineEvent)> OverlayWindow::EventPoster() const {
+    return [hwnd = hwnd_](EngineEvent e) { PostMessageW(hwnd, kEngineEventMessage, static_cast<WPARAM>(e), 0); };
 }
 
 OverlayWindow::OverlayWindow(WindowEvents& owner) : owner_(owner), frame_clock_(kWmFrameTick) {}

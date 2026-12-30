@@ -2,13 +2,12 @@
 //
 // A small, synchronous, blocking client: ombra-ui has exactly one thing to talk to (the one
 // engine instance it either found or spawned) and no concurrent-request need, so
-// there is nothing here pipe.h's own worker-per-client model needs mirroring. The handle is
-// overlapped, so every read and write goes through PipeTransfer (pipe_io.h).
+// there is nothing here pipe.h's own worker-per-client model needs mirroring. The pipe
+// itself is pipe_io.h's, different on each system.
 #pragma once
 
+#include "ombra-ui/pipe_io.h"
 #include "ombra/json.h"
-
-#include <windows.h>
 
 #include <functional>
 #include <optional>
@@ -19,17 +18,15 @@ namespace ombra_ui {
 class PipeClient {
 public:
     PipeClient() = default;
-    virtual ~PipeClient();
+    virtual ~PipeClient() = default;
 
     PipeClient(const PipeClient&) = delete;
     PipeClient& operator=(const PipeClient&) = delete;
 
-    // Retries CreateFileW against \\.\pipe\OmbraEngine for up to timeout_ms, treating
-    // ERROR_FILE_NOT_FOUND (no instance created yet) and ERROR_PIPE_BUSY (an instance exists, all
-    // busy) as retryable — see pipe.h's own comment on why both matter, not just the busy case.
+    // Tries for up to timeout_ms, while there is no engine yet or it has no room for another client.
     // `keep_waiting`, when set, is asked between attempts: false ends the wait early (the engine
     // being waited for has exited).
-    bool Connect(DWORD timeout_ms, const std::function<bool()>& keep_waiting = nullptr);
+    bool Connect(unsigned long timeout_ms, const std::function<bool()>& keep_waiting = nullptr);
 
     // Sends {"type":"hello","id":<n>,"v":kProtocolVersion} and checks the response's "ok"/"v".
     // Must be the first call after Connect() succeeds — the server enforces this at the transport
@@ -41,7 +38,7 @@ public:
     // fail fast, not treat it the same as "no response at all" (a still-starting or absent
     // engine, where retrying is the right move). *reject_reason is left untouched on any other
     // failure (timeout, transport error, malformed response) so a caller can tell the two apart.
-    bool Hello(DWORD timeout_ms, std::string* reject_reason = nullptr);
+    bool Hello(unsigned long timeout_ms, std::string* reject_reason = nullptr);
 
     // Sends a request object (type + any other fields the caller already set) with a fresh "id",
     // and returns the parsed response, or std::nullopt on a transport/timeout/parse failure.
@@ -61,11 +58,13 @@ public:
     // after a restart finds the new engine instance instead of silently dying against the old one.
     // Virtual so headless UI tests (tests/ui_tests.cpp) can substitute a fake that serves canned
     // JSON instead of talking to a real engine over a real pipe.
-    virtual std::optional<ombra::JsonValue> Request(ombra::JsonValue req, DWORD timeout_ms);
+    // The timeout is an unsigned long, which is Windows' DWORD: with another type an override that
+    // says DWORD would no longer be one.
+    virtual std::optional<ombra::JsonValue> Request(ombra::JsonValue req, unsigned long timeout_ms);
 
-    bool Connected() const { return pipe_ != INVALID_HANDLE_VALUE; }
+    bool Connected() const { return pipe_.IsOpen(); }
 
-    void Close();
+    void Close() { pipe_.Close(); }
 
 private:
     // Close()s the current handle (if any) and re-establishes the connection: Connect() then
@@ -73,14 +72,13 @@ private:
     // deliberately generous (the new engine instance is still finishing its own startup, not just
     // slow to accept a pipe client) but still bounded, so a genuinely-gone engine fails the retry
     // instead of hanging the UI thread.
-    bool Reconnect(DWORD timeout_ms);
+    bool Reconnect(unsigned long timeout_ms);
 
     // Sends `msg` as a line and reads the reply line. False on a transport failure or timeout.
-    bool Exchange(const ombra::JsonValue& msg, std::string& reply, DWORD timeout_ms);
+    bool Exchange(const ombra::JsonValue& msg, std::string& reply, unsigned long timeout_ms);
 
-    const HANDLE io_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);  // PipeTransfer's wait
-    HANDLE       pipe_ = INVALID_HANDLE_VALUE;
-    int          next_id_ = 1;
+    EnginePipe pipe_;
+    int        next_id_ = 1;
 };
 
 }  // namespace ombra_ui

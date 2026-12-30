@@ -96,7 +96,9 @@ public:
     HWND Hwnd() const { return hwnd_; }  // null while there is none
     HWND PreviousWindow() const { return prev_foreground_; }  // in front when the overlay opened
     WindowPoster Poster() const { return WindowPoster(hwnd_); }
-    static constexpr UINT kEngineEventMessage = WM_APP + 13;  // for EngineEvents: comes back as OnEngineEvent
+    // For EngineEvents, whose thread ends before the window does: comes back as OnEngineEvent. A message of its
+    // own, not through Poster(), which would change the order the events come in.
+    std::function<void(EngineEvent)> EventPoster() const;
 
     bool Pressed() const { return pressed_; }  // the left button went down here and hasn't come up
     std::optional<Point> PointerOver() const;  // where the pointer is, if over this window
