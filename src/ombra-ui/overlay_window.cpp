@@ -50,52 +50,10 @@ const wchar_t* kOverlayWindowClass = ombra::kOverlayWindowClassW;
 // RequestWindowListAsync's worker-thread lambda (needs it well before that point) can use it too.
 std::wstring Utf8ToWideLocal(const std::string& s);
 
-// RequestWindowListAsync's worker thread marshals its result back onto the UI thread with this
-// message, never by touching OverlayHost
-// state or calling RequestRepaint()/on_result directly from the worker thread itself (RequestRepaint
-// calls RenderFrame() synchronously against the D2D device context -- a cross-thread call into that
-// is a data race, not just a style nit).
-constexpr UINT kWmWindowListResult = WM_APP + 1;
+// Everything a worker thread hands back to the UI thread: a heap std::function in lParam, run and
+// freed by HandleMessage. Below kWmFrameTick, which FrameClock::RunOtherMessages takes messages around.
+constexpr UINT kWmRunOnUi = WM_APP + 11;
 
-struct WindowListResultMsg {
-    uint64_t                                       generation;
-    std::vector<WindowEntry>                       windows;
-    std::function<void(std::vector<WindowEntry>)>  on_result;
-};
-
-// RequestMonitorListAsync's result. Every reply reaches its own caller (overlay_window.h).
-constexpr UINT kWmMonitorListResult = WM_APP + 3;
-
-struct MonitorListResultMsg {
-    std::vector<MonitorEntry>                       monitors;
-    std::function<void(std::vector<MonitorEntry>)>  on_result;
-};
-
-// RequestMonitorThumbnailsAsync's result -- one message per device as its fetch completes, no
-// generation (see overlay_window.h's comment on monitor_thumb_worker_ for why); dropped only if the
-// overlay itself closed while the request was in flight (IsWindow(hwnd) check in the worker below).
-constexpr UINT kWmMonitorThumbReady = WM_APP + 4;
-
-struct MonitorThumbReadyMsg {
-    std::string                                                                device;
-    bool                                                                       ok = false;
-    UINT                                                                       width = 0;
-    UINT                                                                       height = 0;
-    std::vector<uint8_t>                                                       bgra;
-    std::function<void(std::string, bool, UINT, UINT, std::vector<uint8_t>)>   on_result;
-};
-
-// RequestProcessListAsync's result, same generation-guarded shape as MonitorListResultMsg above.
-constexpr UINT kWmProcessListResult = WM_APP + 5;
-
-struct ProcessListResultMsg {
-    uint64_t                                        generation;
-    std::vector<ProcessEntry>                       processes;
-    std::function<void(std::vector<ProcessEntry>)>  on_result;
-};
-
-// RequestAudioSessionListAsync's result, same generation-guarded shape.
-constexpr UINT kWmAudioSessionListResult = WM_APP + 6;
 constexpr wchar_t kSideWindowClass[] = L"OmbraOverlaySide";
 constexpr UINT_PTR kStatusTimerId = 1;
 // While a recording shows, get_status at most this often without an event (the space left).
@@ -107,50 +65,24 @@ constexpr UINT kMeterTimerMs = 33;
 constexpr UINT_PTR kForegroundTimerId = 3;  // DecideForegroundChanges, one shot
 constexpr UINT kWmFrameTick = WM_APP + 12;  // SetFrameTimer's compositor-clock worker
 
-struct AudioSessionListResultMsg {
-    uint64_t                                             generation;
-    std::vector<AudioSessionEntry>                       sessions;
-    std::function<void(std::vector<AudioSessionEntry>)>  on_result;
+// Runs functions on the UI thread, from any thread. Holds the window by value, never the host, so a
+// worker may outlive both: once the window is gone, or without one, what it posts is dropped. So a
+// posted function may use the host (it only runs while the window lives), the worker itself may not.
+class WindowPoster {
+public:
+    WindowPoster() = default;
+    explicit WindowPoster(HWND hwnd) : hwnd_(hwnd) {}
+    bool Open() const { return hwnd_ && IsWindow(hwnd_); }
+    void operator()(std::function<void()> fn) const {
+        if (!Open()) return;
+        auto* heap = new std::function<void()>(std::move(fn));
+        // Fails on a full queue, or a window gone since the check.
+        if (!PostMessageW(hwnd_, kWmRunOnUi, 0, reinterpret_cast<LPARAM>(heap))) delete heap;
+    }
+
+private:
+    HWND hwnd_ = nullptr;
 };
-
-// RequestAudioDeviceListAsync's result, same generation-guarded shape (Settings' Desktop track
-// device picker).
-constexpr UINT kWmAudioDeviceListResult = WM_APP + 7;
-
-struct AudioDeviceListResultMsg {
-    uint64_t                                            generation;
-    std::vector<AudioDeviceEntry>                       devices;
-    std::function<void(std::vector<AudioDeviceEntry>)>  on_result;
-};
-
-// RequestAsync's result -- deliberately no generation (overlay_window.h's comment above
-// the worker members: every reply must be applied, none are supersede-and-drop).
-constexpr UINT kWmSetConfigResult = WM_APP + 8;
-
-struct SetConfigResultMsg {
-    std::optional<ombra::JsonValue>                            resp;
-    std::function<void(std::optional<ombra::JsonValue>)>       on_result;
-};
-
-// RequestPreviewAsync's result -- same no-generation reasoning as SetConfigResultMsg above.
-constexpr UINT kWmPreviewResult = WM_APP + 9;
-
-struct PreviewResultMsg {
-    std::optional<ombra::JsonValue> preview_resp;
-    std::optional<ombra::JsonValue> status_resp;
-    std::function<void(std::optional<ombra::JsonValue>, std::optional<ombra::JsonValue>)> on_result;
-};
-
-// RequestFileIconsAsync's result: every icon in one message.
-constexpr UINT kWmFileIconsResult = WM_APP + 10;
-
-struct FileIconsResultMsg {
-    std::vector<FileIcon>                         icons;
-    std::function<void(std::vector<FileIcon>)>    on_result;
-};
-
-// UiPoster: a heap std::function in lParam, run and freed by HandleMessage.
-constexpr UINT kWmRunOnUi = WM_APP + 11;
 
 // Self-contained PNG decode for the thumbnail worker thread: its own WIC factory instance (never
 // OverlayHost::wic_factory_, which is created on and affine to the UI thread) so this can run on a
@@ -725,20 +657,17 @@ struct OverlayHost::EngineFetch {
     std::mutex              mutex;
     std::condition_variable done_cv;
     bool                    done = false;
-    bool                    abandoned = false;  // the UI thread stopped waiting; deliver through hwnd
-    HWND                    hwnd = nullptr;     // null until the window exists (Show)
+    bool                    abandoned = false;  // the UI thread stopped waiting; deliver through `post`
+    WindowPoster            post;               // drops until the window exists (Show)
     EngineReplies           replies;
     std::function<void(EngineReplies)> on_done;
 };
 
 namespace {
-// Called with fetch->mutex held; delivered through the handler every async reply uses. A window that
-// has closed meanwhile drops it.
-void PostLateFetch(HWND hwnd, std::shared_ptr<OverlayHost::EngineFetch> fetch) {
-    auto* msg = new SetConfigResultMsg{std::nullopt, [fetch](std::optional<ombra::JsonValue>) {
-        fetch->on_done(std::move(fetch->replies));
-    }};
-    if (!IsWindow(hwnd) || !PostMessageW(hwnd, kWmSetConfigResult, 0, reinterpret_cast<LPARAM>(msg))) delete msg;
+// Called with fetch->mutex held.
+void PostLateFetch(std::shared_ptr<OverlayHost::EngineFetch> fetch) {
+    const WindowPoster post = fetch->post;
+    post([fetch = std::move(fetch)] { fetch->on_done(std::move(fetch->replies)); });
 }
 }  // namespace
 
@@ -763,7 +692,7 @@ bool OverlayHost::FetchWithGrace(std::vector<const char*> types, std::function<v
         fetch->replies = std::move(replies);
         fetch->done = true;
         fetch->done_cv.notify_one();
-        if (fetch->abandoned && fetch->hwnd) PostLateFetch(fetch->hwnd, fetch);
+        if (fetch->abandoned) PostLateFetch(fetch);
     }).detach();
 
     std::unique_lock<std::mutex> lock(fetch->mutex);
@@ -774,7 +703,7 @@ bool OverlayHost::FetchWithGrace(std::vector<const char*> types, std::function<v
         return true;
     }
     fetch->abandoned = true;
-    fetch->hwnd = hwnd_;
+    fetch->post = WindowPoster(hwnd_);
     if (!hwnd_) unattached_fetch_ = fetch;
     return false;
 }
@@ -785,8 +714,8 @@ void OverlayHost::AttachUnattachedFetch() {
     const std::shared_ptr<EngineFetch> fetch = std::move(unattached_fetch_);
     unattached_fetch_ = nullptr;
     std::lock_guard<std::mutex> lock(fetch->mutex);
-    fetch->hwnd = hwnd_;
-    if (fetch->done) PostLateFetch(hwnd_, fetch);
+    fetch->post = WindowPoster(hwnd_);
+    if (fetch->done) PostLateFetch(fetch);
 }
 
 void OverlayHost::ActivateScreen(ActiveScreen screen) {
@@ -1718,15 +1647,14 @@ void OverlayHost::RefreshNoticesIfChanged() {
 void OverlayHost::RequestWindowListAsync(std::function<void(std::vector<WindowEntry>)> on_result) {
     // Detached, not joined: joining here would block the UI thread on the previous request's
     // round trip, exactly the synchronous-stall bug this whole method exists to remove. The
-    // worker touches no OverlayHost state (only the by-value hwnd/generation/on_result captures
-    // below), so a detached thread outliving this call -- even past a rapid re-open -- is safe;
+    // worker touches no OverlayHost state (`this` is only for what it posts), so a detached thread
+    // outliving this call -- even past a rapid re-open -- is safe;
     // `window_list_generation_` is what makes a superseded reply a no-op rather than a race.
     if (window_list_worker_.joinable()) window_list_worker_.detach();
 
     const uint64_t generation = window_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
-    const HWND     hwnd       = hwnd_;
 
-    window_list_worker_ = std::thread([hwnd, generation, on_result = std::move(on_result)]() mutable {
+    window_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("window-list");
         std::vector<WindowEntry> windows;
 
@@ -1765,11 +1693,9 @@ void OverlayHost::RequestWindowListAsync(std::function<void(std::vector<WindowEn
         }
         worker_client.Close();
 
-        if (!hwnd || !IsWindow(hwnd)) return;  // overlay closed while this was in flight
-        auto* msg = new WindowListResultMsg{generation, std::move(windows), std::move(on_result)};
-        if (!PostMessageW(hwnd, kWmWindowListResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;  // queue full or window gone between the IsWindow check and here
-        }
+        post([this, generation, windows = std::move(windows), on_result = std::move(on_result)]() mutable {
+            if (generation == window_list_generation_.load(std::memory_order_relaxed) && on_result) on_result(std::move(windows));
+        });
     });
     window_list_worker_.detach();
 }
@@ -1777,9 +1703,8 @@ void OverlayHost::RequestWindowListAsync(std::function<void(std::vector<WindowEn
 void OverlayHost::RequestMonitorListAsync(std::function<void(std::vector<MonitorEntry>)> on_result) {
     if (monitor_list_worker_.joinable()) monitor_list_worker_.detach();
 
-    const HWND hwnd = hwnd_;
 
-    monitor_list_worker_ = std::thread([hwnd, on_result = std::move(on_result)]() mutable {
+    monitor_list_worker_ = std::thread([post = WindowPoster(hwnd_), on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("monitor-list");
         std::vector<MonitorEntry> monitors;
 
@@ -1821,11 +1746,9 @@ void OverlayHost::RequestMonitorListAsync(std::function<void(std::vector<Monitor
         }
         worker_client.Close();
 
-        if (!hwnd || !IsWindow(hwnd)) return;  // overlay closed while this was in flight
-        auto* msg = new MonitorListResultMsg{std::move(monitors), std::move(on_result)};
-        if (!PostMessageW(hwnd, kWmMonitorListResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;
-        }
+        post([monitors = std::move(monitors), on_result = std::move(on_result)]() mutable {
+            if (on_result) on_result(std::move(monitors));
+        });
     });
     monitor_list_worker_.detach();
 }
@@ -1863,13 +1786,12 @@ void OverlayHost::StartThumbnailWorker(
     std::function<void(std::string, bool, UINT, UINT, std::vector<uint8_t>)> on_result) {
     if (monitor_thumb_worker_.joinable()) monitor_thumb_worker_.detach();
 
-    const HWND hwnd = hwnd_;
 
     // Sequential, one PipeClient connection, deliberately not one worker per device (screens.h's
     // comment on why: each thumbnail request opens its own standalone WGC session on the engine
     // side, and running several of those at once would contend for the same GPU the user may be
     // gaming on).
-    monitor_thumb_worker_ = std::thread([hwnd, devices = std::move(devices), make_request = std::move(make_request),
+    monitor_thumb_worker_ = std::thread([post = WindowPoster(hwnd_), devices = std::move(devices), make_request = std::move(make_request),
                                           on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("monitor-thumbs");
         // DecodePngToBgraLocal's WIC CoCreateInstance needs an apartment on this thread. Without
@@ -1879,7 +1801,7 @@ void OverlayHost::StartThumbnailWorker(
         PipeClient worker_client;
         const bool connected = worker_client.Connect(1500) && worker_client.Hello(1500);
         for (auto& device : devices) {
-            if (!hwnd || !IsWindow(hwnd)) break;  // overlay closed while this was in flight
+            if (!post.Open()) break;  // overlay closed while this was in flight
 
             bool                 ok = false;
             UINT                 w = 0, h = 0;
@@ -1902,11 +1824,9 @@ void OverlayHost::StartThumbnailWorker(
                 }
             }
 
-            auto* msg = new MonitorThumbReadyMsg{device, ok, w, h, std::move(bgra), on_result};
-            if (!hwnd || !IsWindow(hwnd) ||
-                !PostMessageW(hwnd, kWmMonitorThumbReady, 0, reinterpret_cast<LPARAM>(msg))) {
-                delete msg;
-            }
+            post([device, ok, w, h, bgra = std::move(bgra), on_result]() mutable {
+                if (on_result) on_result(std::move(device), ok, w, h, std::move(bgra));
+            });
         }
         worker_client.Close();
     });
@@ -1917,9 +1837,8 @@ void OverlayHost::RequestProcessListAsync(std::function<void(std::vector<Process
     if (process_list_worker_.joinable()) process_list_worker_.detach();
 
     const uint64_t generation = process_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
-    const HWND     hwnd       = hwnd_;
 
-    process_list_worker_ = std::thread([hwnd, generation, on_result = std::move(on_result)]() mutable {
+    process_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("process-list");
         std::vector<ProcessEntry> processes;
 
@@ -1947,11 +1866,9 @@ void OverlayHost::RequestProcessListAsync(std::function<void(std::vector<Process
         }
         worker_client.Close();
 
-        if (!hwnd || !IsWindow(hwnd)) return;  // overlay closed while this was in flight
-        auto* msg = new ProcessListResultMsg{generation, std::move(processes), std::move(on_result)};
-        if (!PostMessageW(hwnd, kWmProcessListResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;
-        }
+        post([this, generation, processes = std::move(processes), on_result = std::move(on_result)]() mutable {
+            if (generation == process_list_generation_.load(std::memory_order_relaxed) && on_result) on_result(std::move(processes));
+        });
     });
     process_list_worker_.detach();
 }
@@ -1962,9 +1879,8 @@ void OverlayHost::RequestAudioSessionListAsync(
 
     const uint64_t generation =
         audio_session_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
-    const HWND hwnd = hwnd_;
 
-    audio_session_list_worker_ = std::thread([hwnd, generation, on_result = std::move(on_result)]() mutable {
+    audio_session_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("audio-sessions");
         std::vector<AudioSessionEntry> sessions;
 
@@ -1992,11 +1908,9 @@ void OverlayHost::RequestAudioSessionListAsync(
         }
         worker_client.Close();
 
-        if (!hwnd || !IsWindow(hwnd)) return;  // overlay closed while this was in flight
-        auto* msg = new AudioSessionListResultMsg{generation, std::move(sessions), std::move(on_result)};
-        if (!PostMessageW(hwnd, kWmAudioSessionListResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;
-        }
+        post([this, generation, sessions = std::move(sessions), on_result = std::move(on_result)]() mutable {
+            if (generation == audio_session_list_generation_.load(std::memory_order_relaxed) && on_result) on_result(std::move(sessions));
+        });
     });
     audio_session_list_worker_.detach();
 }
@@ -2007,9 +1921,8 @@ void OverlayHost::RequestAudioDeviceListAsync(
 
     const uint64_t generation =
         audio_device_list_generation_.fetch_add(1, std::memory_order_relaxed) + 1;
-    const HWND hwnd = hwnd_;
 
-    audio_device_list_worker_ = std::thread([hwnd, generation, on_result = std::move(on_result)]() mutable {
+    audio_device_list_worker_ = std::thread([this, post = WindowPoster(hwnd_), generation, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("audio-devices");
         std::vector<AudioDeviceEntry> devices;
 
@@ -2044,11 +1957,9 @@ void OverlayHost::RequestAudioDeviceListAsync(
         }
         worker_client.Close();
 
-        if (!hwnd || !IsWindow(hwnd)) return;  // overlay closed while this was in flight
-        auto* msg = new AudioDeviceListResultMsg{generation, std::move(devices), std::move(on_result)};
-        if (!PostMessageW(hwnd, kWmAudioDeviceListResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;
-        }
+        post([this, generation, devices = std::move(devices), on_result = std::move(on_result)]() mutable {
+            if (generation == audio_device_list_generation_.load(std::memory_order_relaxed) && on_result) on_result(std::move(devices));
+        });
     });
     audio_device_list_worker_.detach();
 }
@@ -2111,9 +2022,8 @@ void OverlayHost::RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
 void OverlayHost::RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
                                std::function<void(std::optional<ombra::JsonValue>)> on_result,
                                std::shared_ptr<RequestTail> tail) {
-    const HWND hwnd = hwnd_;
 
-    std::thread([hwnd, req = std::move(req), timeout_ms, on_result = std::move(on_result), tail = std::move(tail)]() mutable {
+    std::thread([post = WindowPoster(hwnd_), req = std::move(req), timeout_ms, on_result = std::move(on_result), tail = std::move(tail)]() mutable {
         ombra::Log::SetThreadName("engine-request");
         std::optional<ombra::JsonValue> resp;
 
@@ -2139,20 +2049,17 @@ void OverlayHost::RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
         }
         worker_client.Close();
 
-        if (!hwnd || !IsWindow(hwnd)) return;  // overlay closed while this was in flight
-        auto* msg = new SetConfigResultMsg{std::move(resp), std::move(on_result)};
-        if (!PostMessageW(hwnd, kWmSetConfigResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;
-        }
+        post([resp = std::move(resp), on_result = std::move(on_result)]() mutable {
+            if (on_result) on_result(std::move(resp));
+        });
     }).detach();
 }
 
 void OverlayHost::RequestPreviewAsync(
     const ombra::JsonValue& config,
     std::function<void(std::optional<ombra::JsonValue>, std::optional<ombra::JsonValue>)> on_result) {
-    const HWND hwnd = hwnd_;
 
-    std::thread([hwnd, config, on_result = std::move(on_result)]() mutable {
+    std::thread([post = WindowPoster(hwnd_), config, on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("config-preview");
         std::optional<ombra::JsonValue> preview_resp;
         std::optional<ombra::JsonValue> status_resp;
@@ -2170,31 +2077,28 @@ void OverlayHost::RequestPreviewAsync(
         }
         worker_client.Close();
 
-        if (!hwnd || !IsWindow(hwnd)) return;  // overlay closed while this was in flight
-        auto* msg = new PreviewResultMsg{std::move(preview_resp), std::move(status_resp), std::move(on_result)};
-        if (!PostMessageW(hwnd, kWmPreviewResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;
-        }
+        post([preview_resp = std::move(preview_resp), status_resp = std::move(status_resp),
+              on_result = std::move(on_result)]() mutable {
+            if (on_result) on_result(std::move(preview_resp), std::move(status_resp));
+        });
     }).detach();
 }
 
 void OverlayHost::RequestFileIconsAsync(std::vector<std::wstring> paths, UINT px,
                                         std::function<void(std::vector<FileIcon>)> on_result) {
-    const HWND hwnd = hwnd_;
-    if (!hwnd) return;
-    std::thread([hwnd, px, paths = std::move(paths), on_result = std::move(on_result)]() mutable {
+    if (!hwnd_) return;
+    std::thread([post = WindowPoster(hwnd_), px, paths = std::move(paths), on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("file-icons");
         ombra::ComInit com;  // WIC on this thread, never the UI thread's factory
         std::vector<FileIcon> icons;
         icons.reserve(paths.size());
         for (const auto& p : paths) {
-            if (!IsWindow(hwnd)) return;  // overlay closed while this was in flight
+            if (!post.Open()) return;  // overlay closed while this was in flight
             icons.push_back(LoadFileIcon(p, px));
         }
-        auto* msg = new FileIconsResultMsg{std::move(icons), std::move(on_result)};
-        if (!IsWindow(hwnd) || !PostMessageW(hwnd, kWmFileIconsResult, 0, reinterpret_cast<LPARAM>(msg))) {
-            delete msg;
-        }
+        post([icons = std::move(icons), on_result = std::move(on_result)]() mutable {
+            if (on_result) on_result(std::move(icons));
+        });
     }).detach();
 }
 
@@ -2205,13 +2109,7 @@ void OverlayHost::RunAsync(std::function<void()> work) {
     }).detach();
 }
 
-ScreenHost::UiPost OverlayHost::UiPoster() {
-    const HWND hwnd = hwnd_;
-    return [hwnd](std::function<void()> fn) {
-        auto* heap = new std::function<void()>(std::move(fn));
-        if (!hwnd || !IsWindow(hwnd) || !PostMessageW(hwnd, kWmRunOnUi, 0, reinterpret_cast<LPARAM>(heap))) delete heap;
-    };
-}
+ScreenHost::UiPost OverlayHost::UiPoster() { return WindowPoster(hwnd_); }
 
 ID3D11Device* OverlayHost::VideoDevice() {
     return video_device_ ? d3d_device_.Get() : nullptr;
@@ -3839,60 +3737,6 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
 
         default:
-            if (msg == kWmWindowListResult) {
-                std::unique_ptr<WindowListResultMsg> owned(reinterpret_cast<WindowListResultMsg*>(lp));
-                if (owned->generation == window_list_generation_.load(std::memory_order_relaxed) &&
-                    owned->on_result) {
-                    owned->on_result(std::move(owned->windows));
-                }
-                return 0;
-            }
-            if (msg == kWmMonitorListResult) {
-                std::unique_ptr<MonitorListResultMsg> owned(reinterpret_cast<MonitorListResultMsg*>(lp));
-                if (owned->on_result) {
-                    owned->on_result(std::move(owned->monitors));
-                }
-                return 0;
-            }
-            if (msg == kWmMonitorThumbReady) {
-                std::unique_ptr<MonitorThumbReadyMsg> owned(reinterpret_cast<MonitorThumbReadyMsg*>(lp));
-                if (owned->on_result) {
-                    owned->on_result(std::move(owned->device), owned->ok, owned->width, owned->height,
-                                      std::move(owned->bgra));
-                }
-                return 0;
-            }
-            if (msg == kWmProcessListResult) {
-                std::unique_ptr<ProcessListResultMsg> owned(reinterpret_cast<ProcessListResultMsg*>(lp));
-                if (owned->generation == process_list_generation_.load(std::memory_order_relaxed) &&
-                    owned->on_result) {
-                    owned->on_result(std::move(owned->processes));
-                }
-                return 0;
-            }
-            if (msg == kWmAudioSessionListResult) {
-                std::unique_ptr<AudioSessionListResultMsg> owned(
-                    reinterpret_cast<AudioSessionListResultMsg*>(lp));
-                if (owned->generation == audio_session_list_generation_.load(std::memory_order_relaxed) &&
-                    owned->on_result) {
-                    owned->on_result(std::move(owned->sessions));
-                }
-                return 0;
-            }
-            if (msg == kWmAudioDeviceListResult) {
-                std::unique_ptr<AudioDeviceListResultMsg> owned(
-                    reinterpret_cast<AudioDeviceListResultMsg*>(lp));
-                if (owned->generation == audio_device_list_generation_.load(std::memory_order_relaxed) &&
-                    owned->on_result) {
-                    owned->on_result(std::move(owned->devices));
-                }
-                return 0;
-            }
-            if (msg == kWmSetConfigResult) {
-                std::unique_ptr<SetConfigResultMsg> owned(reinterpret_cast<SetConfigResultMsg*>(lp));
-                if (owned->on_result) owned->on_result(std::move(owned->resp));
-                return 0;
-            }
             if (msg == kWmFrameTick) {
                 frame_clock_.TickHandled();
                 // Disabled under a folder picker, whose own loop is running: its keys are the dialog's.
@@ -3911,16 +3755,6 @@ LRESULT OverlayHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (msg == kWmRunOnUi) {
                 std::unique_ptr<std::function<void()>> fn(reinterpret_cast<std::function<void()>*>(lp));
                 if (*fn) (*fn)();
-                return 0;
-            }
-            if (msg == kWmFileIconsResult) {
-                std::unique_ptr<FileIconsResultMsg> owned(reinterpret_cast<FileIconsResultMsg*>(lp));
-                if (owned->on_result) owned->on_result(std::move(owned->icons));
-                return 0;
-            }
-            if (msg == kWmPreviewResult) {
-                std::unique_ptr<PreviewResultMsg> owned(reinterpret_cast<PreviewResultMsg*>(lp));
-                if (owned->on_result) owned->on_result(std::move(owned->preview_resp), std::move(owned->status_resp));
                 return 0;
             }
             break;
@@ -3961,7 +3795,7 @@ bool OverlayHost::StartHeadless(int width, int height, float dpi_scale, PipeClie
     d2d_context_->SetTarget(d2d_target_bitmap_.Get());
 
     // Message-only: never shown, can't take focus or the foreground. It exists so the async
-    // workers' PostMessageW replies and the status timer reach HandleMessage as they do live.
+    // workers' replies and the status timer reach HandleMessage as they do live.
     if (!hwnd_) {
         HINSTANCE inst = GetModuleHandleW(nullptr);
         WNDCLASSEXW wc{};

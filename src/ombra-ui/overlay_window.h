@@ -279,13 +279,12 @@ private:
                                                     const ombra::JsonValue* result);
     std::optional<PendingModal> pending_autotune_modal_;
 
-    // RequestWindowListAsync's worker thread posts its result to hwnd_ as a private WM_APP
-    // message, carrying a heap-allocated
-    // result struct in lParam that HandleMessage takes ownership of. `window_list_generation_` is
+    // RequestWindowListAsync's worker thread posts its result to the UI thread (WindowPoster), never
+    // touching this object or drawing from its own. `window_list_generation_` is
     // bumped on every RequestWindowListAsync call; a result whose generation doesn't match the
     // latest is a superseded request (popup closed and reopened before the first reply landed) and
     // is dropped silently rather than invoking a stale `on_result`. The worker thread is detached,
-    // not joined -- it touches no OverlayHost state, only by-value captures -- and redone from
+    // not joined -- it touches no OverlayHost state, only what it posts does -- and redone from
     // scratch per call rather than kept alive with an idle timeout: not a hot path worth
     // designing around yet.
     std::thread            window_list_worker_;
@@ -299,7 +298,7 @@ private:
     // RequestMonitorThumbnailsAsync: one worker per call, processing every requested device in
     // sequence over a single PipeClient connection (screens.h's comment on why: no concurrent WGC
     // sessions). No shared generation counter -- a result is keyed by its own `device` string, and
-    // the IsWindow(hwnd) check inside the worker is what stops a stale post after the overlay closes.
+    // WindowPoster drops what is posted after the overlay closes.
     std::thread            monitor_thumb_worker_;
     // The shared body of both thumbnail requests: `keys` in sequence, `make_request` turns one key
     // into its pipe request, results post back keyed by that same string.
