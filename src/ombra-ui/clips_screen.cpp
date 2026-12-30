@@ -18,8 +18,6 @@
 
 #include <mfapi.h>
 #include <shellapi.h>
-#include <shlobj.h>
-#include <shobjidl.h>
 #include <wrl/implements.h>
 
 #include <algorithm>
@@ -107,38 +105,6 @@ std::wstring TitleOf(const ClipEntry& clip) {
 std::wstring CaptionOf(const ClipEntry& clip, const std::wstring& tail) {
     if (TitleOf(clip) == clip.game || clip.game == Tr(L"Clips")) return tail;
     return clip.game + L"  ·  " + tail;
-}
-
-// Explorer's own thumbnail (its cache answers in a few ms per clip, measured 2026-10-19), as
-// top-down BGRA.
-bool ShellThumbnail(const std::wstring& path, UINT px_w, UINT px_h, std::vector<uint8_t>& bgra, UINT& w, UINT& h) {
-    Microsoft::WRL::ComPtr<IShellItemImageFactory> factory;
-    if (FAILED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory)))) return false;
-    HBITMAP bmp = nullptr;
-    if (FAILED(factory->GetImage(SIZE{static_cast<LONG>(px_w), static_cast<LONG>(px_h)},
-                                 SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, &bmp)) || !bmp) {
-        return false;
-    }
-    BITMAP bm{};
-    GetObjectW(bmp, sizeof(bm), &bm);
-    bool ok = false;
-    if (bm.bmWidth > 0 && bm.bmHeight > 0) {
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-        bi.bmiHeader.biWidth = bm.bmWidth;
-        bi.bmiHeader.biHeight = -bm.bmHeight;  // top-down
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        bgra.resize(size_t(bm.bmWidth) * bm.bmHeight * 4);
-        HDC dc = GetDC(nullptr);
-        ok = GetDIBits(dc, bmp, 0, bm.bmHeight, bgra.data(), &bi, DIB_RGB_COLORS) == bm.bmHeight;
-        ReleaseDC(nullptr, dc);
-        w = static_cast<UINT>(bm.bmWidth);
-        h = static_cast<UINT>(bm.bmHeight);
-    }
-    DeleteObject(bmp);
-    return ok;
 }
 
 // A new file beside the original, never over it: "<name> (trim).mp4", "<name> (edit 2).mp4".
@@ -836,15 +802,14 @@ void ClipsScreen::ApplyList(std::vector<ClipEntry> next) {
 // Duration, keyframes and a thumbnail per clip, posted back in small batches so the grid fills in
 // as it goes rather than after the slowest file.
 void ClipsScreen::LoadDetails(uint64_t gen, std::vector<std::wstring> paths) {
-    const UINT thumb_w = static_cast<UINT>(std::lround(320.0f * s_)), thumb_h = static_cast<UINT>(std::lround(180.0f * s_));
+    const auto thumb_w = static_cast<uint32_t>(std::lround(320.0f * s_)), thumb_h = static_cast<uint32_t>(std::lround(180.0f * s_));
     host_->RunAsync([this, gen, paths = std::move(paths), thumb_w, thumb_h, post = host_->UiPoster()] {
         ombra::ComInit com;
         struct Detail {
             std::wstring path;
             ombra::ClipInfo info;
             bool info_ok = false;
-            std::vector<uint8_t> bgra;
-            UINT w = 0, h = 0;
+            ClipPicture thumb;
         };
         auto batch = std::make_shared<std::vector<Detail>>();
         auto flush = [&] {
@@ -863,7 +828,7 @@ void ClipsScreen::LoadDetails(uint64_t gen, std::vector<std::wstring> paths) {
                             c.keyframes_s = std::move(d.info.keyframes_s);
                             c.markers = MarkersOf(d.info);
                         }
-                        if (auto thumb = Image::FromPixels(d.w, d.h, std::move(d.bgra), true, false)) c.thumb = std::move(thumb);
+                        if (auto thumb = Image::FromPixels(d.thumb.w, d.thumb.h, std::move(d.thumb.bgra), true, false)) c.thumb = std::move(thumb);
                     }
                 }
                 UpdatePlace();  // Longest sorts by the lengths that just came
@@ -875,7 +840,7 @@ void ClipsScreen::LoadDetails(uint64_t gen, std::vector<std::wstring> paths) {
             Detail d;
             d.path = p;
             d.info_ok = ombra::ReadClipInfo(p, d.info);
-            if (!ShellThumbnail(p, thumb_w, thumb_h, d.bgra, d.w, d.h)) d.bgra.clear();
+            ClipThumbnail(p, thumb_w, thumb_h, d.thumb);
             batch->push_back(std::move(d));
             if (batch->size() >= 6) flush();
         }

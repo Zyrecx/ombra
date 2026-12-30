@@ -79,10 +79,14 @@ add_dependencies(ombra_core ombra_build_info)
 # The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
 pkg_check_modules(OMBRA_GTK REQUIRED IMPORTED_TARGET gtk4>=4.20 librsvg-2.0 pangocairo pangofc fontconfig harfbuzz)
 pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
+# FFmpeg 7.1, the first that reads an MP4's clean aperture: pictures from a clip (clip_pictures_linux.cpp).
+pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libavutil)
 add_library(ombra_ui_core STATIC
+    src/ombra-ui/clip_pictures_linux.cpp
     src/ombra-ui/desktop.cpp
     src/ombra-ui/desktop_linux.cpp
     src/ombra-ui/overlay_window_gtk.cpp
+    src/ombra-ui/strip_thumbs.cpp
     src/ombra-ui/ui/attached_panel.cpp
     src/ombra-ui/ui/canvas_gsk.cpp
     src/ombra-ui/ui/color.cpp
@@ -104,7 +108,8 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/theme.cpp
     src/ombra-ui/ui/widget.cpp)
 # gtk4-layer-shell first: it steps in only when it is loaded before Wayland's own library.
-target_link_libraries(ombra_ui_core PUBLIC ombra_core PkgConfig::OMBRA_LAYER_SHELL PkgConfig::OMBRA_GTK)
+target_link_libraries(ombra_ui_core PUBLIC ombra_core PkgConfig::OMBRA_LAYER_SHELL PkgConfig::OMBRA_GTK
+    PRIVATE PkgConfig::OMBRA_FFMPEG)
 
 # What comes with the program, where one run from the build folder looks for it (ProgramFile, paths.h).
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/lang" "${CMAKE_CURRENT_BINARY_DIR}/lang" SYMBOLIC)
@@ -112,10 +117,13 @@ file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts" "${CMAKE_CURREN
 
 add_executable(ombra-tests
     tests/main_linux.cpp
+    tests/support/av1_fixture.cpp
     tests/support/h264_fixture.cpp
+    tests/support/hevc_fixture.cpp
     tests/support/test_env_linux.cpp
     tests/canvas_gsk_tests.cpp
     tests/clip_ops_tests.cpp
+    tests/clip_pictures_tests.cpp
     tests/clip_ranges_tests.cpp
     tests/config_linux_tests.cpp
     tests/config_tests.cpp

@@ -1,7 +1,9 @@
 #pragma once
 
 // Small pictures of a clip for the editor's timeline, decoded on a thread of their own, mostly
-// from the keyframe before each time asked for. In software: a sleeping GPU stays asleep.
+// from the keyframe before each time asked for.
+
+#include "ombra-ui/clip_pictures.h"
 
 #include <atomic>
 #include <cstdint>
@@ -15,10 +17,7 @@ namespace ombra_ui {
 
 class StripThumbs {
 public:
-    struct Picture {
-        std::vector<uint8_t> bgra;  // empty until decoded
-        uint32_t w = 0, h = 0;
-    };
+    using Picture = ClipPicture;  // without pixels until decoded
 
     StripThumbs() = default;
     ~StripThumbs() { Release(); }
