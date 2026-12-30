@@ -1,31 +1,43 @@
 // Small helpers shared by the engine and the test harness.
 #pragma once
 
+#ifdef _WIN32
 #include <windows.h>
 #include <objbase.h>  // CoInitializeEx; WIN32_LEAN_AND_MEAN leaves it out
+#endif
 
 #include <cstdint>
 #include <string>
 
 namespace ombra {
 
+// What a failed system call leaves behind: GetLastError on Windows, errno on Linux. 0 is no error.
+#ifdef _WIN32
+using OsError = DWORD;
+#else
+using OsError = int;
+#endif
+
 std::string  NarrowUtf8(const std::wstring& w);
 std::wstring WideFromUtf8(const std::string& s);
 
+// A steady clock's ticks, and how many make a second.
 int64_t QpcNow();
 int64_t QpcFrequency();
 
+#ifdef _WIN32
 // The exe a process was started from, of any length; empty when it can't be asked. By id it opens
 // the process with PROCESS_QUERY_LIMITED_INFORMATION, which Windows also grants for a game under
 // anti-cheat protection.
 std::wstring ProcessImagePath(HANDLE process);
 std::wstring ProcessImagePath(DWORD pid);
+#endif
 
 // Creates every missing directory in `path`'s parent chain. Returns false (and logs) instead of
 // dying: a save target that can't be created is a failed save, never a dead engine.
-// `error` (nullable) gets the GetLastError of the directory that failed, 0 on success;
+// `error` (nullable) gets the error of the directory that failed, 0 on success;
 // `failed_dir` (nullable) that directory, empty on success.
-bool EnsureParentDir(const std::wstring& path, DWORD* error = nullptr, std::wstring* failed_dir = nullptr);
+bool EnsureParentDir(const std::wstring& path, OsError* error = nullptr, std::wstring* failed_dir = nullptr);
 // Where EnsureParentDir's walk starts: past C: or \\server\share, npos when `dir` is a share's root.
 size_t FirstCreatableDirOffset(const std::wstring& dir);
 
@@ -36,7 +48,7 @@ bool FolderTakesFile(const std::wstring& path, uint64_t bytes);
 struct FolderCheck {
     std::string refusal;                  // "" when it takes the file, else "no_folder", "no_volume", "full", "not_writable"
     uint64_t    free_bytes = UINT64_MAX;  // the volume's room; UINT64_MAX when it couldn't be read
-    DWORD       error      = 0;           // GetLastError of the call that refused; 0 for "full"
+    OsError     error      = 0;           // of the call that refused; 0 for "full"
     std::wstring failed_dir;              // "no_folder": the folder that couldn't be created;
                                           // "not_writable": the folder that refused the file
     // Whether the refusing folder's volume says it is read-only (FILE_READ_ONLY_VOLUME): 1 yes,
@@ -49,6 +61,7 @@ FolderCheck CheckFolder(const std::wstring& path, uint64_t bytes);
 // `path` if it can take the file, else `fallback` if that can (empty: no fallback), else empty.
 std::wstring PickWritablePath(const std::wstring& path, const std::wstring& fallback, uint64_t bytes);
 
+#ifdef _WIN32
 // Current refresh rate of `device` ("primary", or a `\\.\DISPLAYn` name as MonitorSpec carries
 // it), rounded to the nearest Hz from the exact rate the display path runs at (143.98 -> 144,
 // 59.94 -> 60). Falls back to DEVMODE's whole-Hz figure, which rounds down. 0 if neither reads.
@@ -62,5 +75,6 @@ struct ComInit {
     ComInit() { CoInitializeEx(nullptr, COINIT_MULTITHREADED); }
     ~ComInit() { CoUninitialize(); }
 };
+#endif
 
 }  // namespace ombra

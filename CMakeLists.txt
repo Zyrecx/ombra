@@ -4,8 +4,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(ombra VERSION 0.4.1 LANGUAGES CXX)
 
-if(NOT WIN32)
-    message(FATAL_ERROR "Ombra is Windows-only: WGC + NVENC + WASAPI.")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(cmake/linux.cmake)  # in progress: the shared base and its tests, no program yet
+    return()
+elseif(NOT WIN32)
+    message(FATAL_ERROR "Ombra builds on Windows and Linux only")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -100,7 +103,9 @@ endforeach()
 # Everything but the engine wiring (engine.cpp) and the legacy test modes, so ombra-tests links the same code the engine runs.
 add_library(ombra_core STATIC
     src/ombra/paths.cpp
+    src/ombra/paths_win.cpp
     src/ombra/log.cpp
+    src/ombra/log_win.cpp
     src/ombra/crash.cpp
     src/ombra/crash_upload.cpp
     src/ombra/diagnostics.cpp
@@ -108,6 +113,7 @@ add_library(ombra_core STATIC
     src/ombra/zip_writer.cpp
     src/ombra/version.cpp
     src/ombra/util.cpp
+    src/ombra/util_win.cpp
     src/ombra/i18n.cpp
     src/ombra/telemetry.cpp
     src/ombra/json.cpp
@@ -246,6 +252,7 @@ add_executable(ombra-cli
     src/ombra/cli.cpp
     src/ombra/json.cpp
     src/ombra/paths.cpp
+    src/ombra/paths_win.cpp
     src/ombra/ombra-cli.rc)
 target_link_libraries(ombra-cli PRIVATE ombra_common shell32 ole32)
 target_include_directories(ombra-cli PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -455,15 +462,18 @@ add_executable(ombra-ui WIN32
     src/ombra-ui/main.cpp
     src/ombra-ui/driver.cpp
     src/ombra/paths.cpp
+    src/ombra/paths_win.cpp
     src/ombra/last_resort.cpp
     src/ombra/notice_log.cpp
     src/ombra/log.cpp
+    src/ombra/log_win.cpp
     src/ombra/crash.cpp
     src/ombra/flight_recorder.cpp
     src/ombra/diagnostics.cpp
     src/ombra/sent_records.cpp
     src/ombra/zip_writer.cpp
     src/ombra/util.cpp
+    src/ombra/util_win.cpp
     src/ombra/i18n.cpp
     src/ombra/version.cpp
     src/ombra/json.cpp

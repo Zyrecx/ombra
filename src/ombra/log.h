@@ -27,13 +27,15 @@
 // 461 ms stall. Accumulate per-tick data in atomics and log a summary from elsewhere.
 #pragma once
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <cstddef>
 #include <string>
 #include <string_view>
 
-#if defined(__clang__)
+#if defined(__clang__) || defined(__GNUC__)
 #define OMBRA_PRINTF(fmt_idx, arg_idx) __attribute__((format(printf, fmt_idx, arg_idx)))
 #else
 #define OMBRA_PRINTF(fmt_idx, arg_idx)
@@ -85,7 +87,8 @@ public:
     // The calling thread's SetThreadName name, or nullptr.
     static const char* CurrentThreadName();
 
-    // Wide-format variants for call sites that hold wchar_t text (adapter names, paths).
+    // Wide-format variants for call sites that hold wchar_t text (adapter names, paths). Write %ls for
+    // wide text: %s is wide only on Windows.
     static void DebugW(const wchar_t* fmt, ...);
     static void InfoW(const wchar_t* fmt, ...);
     static void WarnW(const wchar_t* fmt, ...);
@@ -96,8 +99,15 @@ public:
 namespace log_detail {
 constexpr int kBurst          = 5;
 constexpr int kRepeatWindowMs = 30000;
-HANDLE OpenAppend(const std::wstring& path);
-bool   AppendLine(HANDLE file, std::string_view line);
+#ifdef _WIN32
+using FileHandle = HANDLE;
+#else
+using FileHandle = int;
+#endif
+FileHandle OpenAppend(const std::wstring& path);
+bool   IsOpen(FileHandle file);  // what OpenAppend returned is a file
+void   Close(FileHandle file);
+bool   AppendLine(FileHandle file, std::string_view line);
 // Deletes the oldest *.log files in `dir` (never `keep_name`) until the total is <= max_bytes.
 void   PruneDir(const std::wstring& dir, const std::wstring& keep_name, size_t max_bytes);
 // Clears the repeat-control table (tests run many lines through one call site).

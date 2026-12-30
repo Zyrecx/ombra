@@ -1,10 +1,10 @@
 #include "ombra/log.h"
 
+#include "ombra/log_platform.h"
 #include "ombra/paths.h"
 
 #include <algorithm>
 #include <atomic>
-#include <clocale>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -17,12 +17,15 @@ namespace ombra {
 
 namespace {
 
+using log_detail::LocalNow;
+using log_detail::LocalTime;
+
 constexpr size_t kMaxLineBytes = 4096;  // truncated beyond this, not fatal
 
 std::mutex            g_mutex;
-HANDLE                g_file      = INVALID_HANDLE_VALUE;
+log_detail::FileHandle g_file     = OMBRA_NO_LOG_FILE;
 bool                  g_opened    = false;  // an open was attempted for g_file_day
-WORD                  g_file_day  = 0;
+unsigned              g_file_day  = 0;
 size_t                g_prune_max = 0;      // 0: this process doesn't prune
 std::atomic<int>      g_level{static_cast<int>(LogLevel::Info)};
 std::atomic<bool>     g_echo{true};
@@ -30,7 +33,7 @@ char                  g_process   = 'E';
 thread_local const char* t_thread_name = nullptr;
 
 struct Repeat {
-    ULONGLONG   window_start = 0;
+    uint64_t    window_start = 0;
     int         in_window    = 0;
     int         suppressed   = 0;
     const char* level_tag    = "";
@@ -52,38 +55,45 @@ uint64_t RepeatKey(const void* site, const char* text) {
 
 std::wstring LogsDir() {
     const std::wstring& base = Instance().data_dir;
-    return base.empty() ? std::wstring() : base + L"\\logs";
+    return base.empty() ? std::wstring() : JoinPath(base, L"logs");
 }
 
-std::wstring FileNameFor(const SYSTEMTIME& st) {
+std::wstring FileNameFor(const LocalTime& t) {
     wchar_t buf[32];
-    swprintf_s(buf, L"ombra-%04u%02u%02u.log", st.wYear, st.wMonth, st.wDay);
+    std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"ombra-%04u%02u%02u.log", t.year, t.month, t.day);
     return buf;
 }
 
-void CloseLocked() {
-    if (g_file != INVALID_HANDLE_VALUE) CloseHandle(g_file);
-    g_file = INVALID_HANDLE_VALUE;
+// "[HH:MM:SS.mmm] [LEVEL] [P pid thread] text\n", cut at `size`. Returns its length.
+size_t FormatLine(char* out, size_t size, const LocalTime& t, const char* level_tag, const char* thread, const char* text) {
+    std::snprintf(out, size, "[%02u:%02u:%02u.%03u] [%s] [%c %lu %s] %s\n", t.hour, t.minute, t.second, t.millisecond,
+                  level_tag, g_process, log_detail::ProcessId(), thread, text);
+    return std::strlen(out);
 }
 
-void OpenLocked(const SYSTEMTIME& st) {
+void CloseLocked() {
+    if (log_detail::IsOpen(g_file)) log_detail::Close(g_file);
+    g_file = OMBRA_NO_LOG_FILE;
+}
+
+void OpenLocked(const LocalTime& st) {
     CloseLocked();
     g_opened   = true;
-    g_file_day = st.wDay;
+    g_file_day = st.day;
     const std::wstring dir = LogsDir();
     if (dir.empty()) return;  // no file logging; the stdout echo still works
     // Not EnsureParentDir: it logs on failure, and this runs under g_mutex. data_dir and logs are
     // the two levels that may be missing.
-    CreateDirectoryW(Instance().data_dir.c_str(), nullptr);
-    CreateDirectoryW(dir.c_str(), nullptr);
+    log_detail::MakeDir(Instance().data_dir);
+    log_detail::MakeDir(dir);
     const std::wstring name = FileNameFor(st);
     if (g_prune_max) log_detail::PruneDir(dir, name, g_prune_max);
-    g_file = log_detail::OpenAppend(dir + L"\\" + name);
+    g_file = log_detail::OpenAppend(JoinPath(dir, name));
 }
 
-void EnsureOpenLocked(const SYSTEMTIME& st) {
+void EnsureOpenLocked(const LocalTime& st) {
     // A resident engine runs for days: roll to the new day's file (and prune) at midnight.
-    if (!g_opened || st.wDay != g_file_day) OpenLocked(st);
+    if (!g_opened || st.day != g_file_day) OpenLocked(st);
 }
 
 const char* LevelTag(LogLevel level) {
@@ -95,33 +105,29 @@ const char* LevelTag(LogLevel level) {
     }
 }
 
-void EmitLocked(const SYSTEMTIME& st, const char* level_tag, const char* text) {
+void EmitLocked(const LocalTime& st, const char* level_tag, const char* text) {
     char thread[24];
     if (t_thread_name) {
-        _snprintf_s(thread, sizeof(thread), _TRUNCATE, "%s", t_thread_name);
+        std::snprintf(thread, sizeof(thread), "%s", t_thread_name);
     } else {
-        _snprintf_s(thread, sizeof(thread), _TRUNCATE, "%lu", GetCurrentThreadId());
+        std::snprintf(thread, sizeof(thread), "%lu", log_detail::ThreadId());
     }
     char line[kMaxLineBytes + 96];
-    const int n = _snprintf_s(line, sizeof(line), _TRUNCATE, "[%02u:%02u:%02u.%03u] [%s] [%c %lu %s] %s\n",
-                              st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, level_tag, g_process,
-                              GetCurrentProcessId(), thread, text);
-    const size_t len = n < 0 ? std::strlen(line) : static_cast<size_t>(n);
+    const size_t len = FormatLine(line, sizeof(line), st, level_tag, thread, text);
     if (g_echo.load(std::memory_order_relaxed)) std::fwrite(line, 1, len, stdout);
-    if (g_file != INVALID_HANDLE_VALUE) log_detail::AppendLine(g_file, std::string_view(line, len));
+    if (log_detail::IsOpen(g_file)) log_detail::AppendLine(g_file, std::string_view(line, len));
 }
 
 void WriteLine(LogLevel level, const void* site, const char* text) {
     if (static_cast<int>(level) < g_level.load(std::memory_order_relaxed)) return;
-    SYSTEMTIME st{};
-    GetLocalTime(&st);
-    const ULONGLONG now = GetTickCount64();
+    const LocalTime st  = LocalNow();
+    const uint64_t  now = log_detail::TickMs();
 
     std::lock_guard<std::mutex> lock(g_mutex);
     EnsureOpenLocked(st);
 
     Repeat& r = g_repeat[RepeatKey(site, text)];
-    if (r.window_start == 0 || now - r.window_start >= static_cast<ULONGLONG>(log_detail::kRepeatWindowMs)) {
+    if (r.window_start == 0 || now - r.window_start >= static_cast<uint64_t>(log_detail::kRepeatWindowMs)) {
         r.window_start = now;
         r.in_window    = 0;
     }
@@ -133,7 +139,7 @@ void WriteLine(LogLevel level, const void* site, const char* text) {
     }
     if (r.suppressed) {
         char buf[kMaxLineBytes + 64];
-        _snprintf_s(buf, sizeof(buf), _TRUNCATE, "%s (and %d more like it suppressed)", text, r.suppressed);
+        std::snprintf(buf, sizeof(buf), "%s (and %d more like it suppressed)", text, r.suppressed);
         r.suppressed = 0;
         r.sample.clear();
         EmitLocked(st, LevelTag(level), buf);
@@ -144,15 +150,8 @@ void WriteLine(LogLevel level, const void* site, const char* text) {
 
 void LogV(LogLevel level, const char* fmt, va_list args) {
     if (static_cast<int>(level) < g_level.load(std::memory_order_relaxed)) return;
-    // %ls arguments (paths, localized HRESULT messages) are converted with this locale's code page.
-    // Under the process default "C" locale anything outside ASCII fails the whole call and the
-    // line came out empty. Only LC_CTYPE is UTF-8: numbers keep the "C" decimal point.
-    static const _locale_t utf8 = _create_locale(LC_CTYPE, ".UTF-8");
     char text[kMaxLineBytes];
-    errno = 0;
-    const int n = utf8 ? _vsnprintf_s_l(text, sizeof(text), _TRUNCATE, fmt, utf8, args)
-                       : _vsnprintf_s(text, sizeof(text), _TRUNCATE, fmt, args);
-    if (n < 0 && (text[0] == '\0' || errno == EILSEQ)) {  // a conversion failure, not a truncation
+    if (!log_detail::FormatText(text, sizeof(text), fmt, args)) {
         WriteLine(level, fmt, (std::string("<unformattable> ") + fmt).c_str());
         return;
     }
@@ -161,11 +160,9 @@ void LogV(LogLevel level, const char* fmt, va_list args) {
 
 void LogVW(LogLevel level, const wchar_t* fmt, va_list args) {
     if (static_cast<int>(level) < g_level.load(std::memory_order_relaxed)) return;
-    wchar_t wtext[kMaxLineBytes];
-    _vsnwprintf_s(wtext, sizeof(wtext) / sizeof(wchar_t), _TRUNCATE, fmt, args);
-    char text[kMaxLineBytes];
-    const int n = WideCharToMultiByte(CP_UTF8, 0, wtext, -1, text, sizeof(text), nullptr, nullptr);
-    WriteLine(level, fmt, n > 0 ? text : "<unencodable log message>");
+    char       text[kMaxLineBytes];
+    const bool ok = log_detail::FormatText(text, sizeof(text), fmt, args);
+    WriteLine(level, fmt, ok ? text : "<unencodable log message>");
 }
 
 }  // namespace
@@ -174,34 +171,8 @@ LogLevel ParseLogLevel(std::string_view s) { return s == "debug" ? LogLevel::Deb
 
 namespace log_detail {
 
-HANDLE OpenAppend(const std::wstring& path) {
-    // FILE_APPEND_DATA without FILE_WRITE_DATA: every WriteFile goes to the current end of file,
-    // atomically against other appenders, so lines from the engine, overlay and toasts never tear
-    // (the CRT's "a" mode seeks then writes: not atomic across processes). FILE_SHARE_DELETE lets
-    // the engine prune a file another process still holds open.
-    return CreateFileW(path.c_str(), FILE_APPEND_DATA | SYNCHRONIZE,
-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
-                       FILE_ATTRIBUTE_NORMAL, nullptr);
-}
-
-bool AppendLine(HANDLE file, std::string_view line) {
-    // Unbuffered: this process can be killed at any time, and a logged line must survive it.
-    DWORD written = 0;
-    return WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written, nullptr) &&
-           written == line.size();
-}
-
 void PruneDir(const std::wstring& dir, const std::wstring& keep_name, size_t max_bytes) {
-    struct Entry { std::wstring name; uint64_t size; };
-    std::vector<Entry> entries;
-    WIN32_FIND_DATAW fd{};
-    HANDLE h = FindFirstFileW((dir + L"\\*.log").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        entries.push_back({fd.cFileName, (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow});
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
+    std::vector<LogFile> entries = ListLogs(dir);
 
     // Oldest first by the YYYYMMDD in the name, whatever the prefix (ombra-, and umbra- from before
     // the rename); a name without a date sorts first.
@@ -209,7 +180,7 @@ void PruneDir(const std::wstring& dir, const std::wstring& keep_name, size_t max
         const size_t dash = name.rfind(L'-');
         return dash == std::wstring::npos ? std::wstring() : name.substr(dash + 1);
     };
-    std::sort(entries.begin(), entries.end(), [&](const Entry& a, const Entry& b) {
+    std::sort(entries.begin(), entries.end(), [&](const LogFile& a, const LogFile& b) {
         const std::wstring da = date_of(a.name), db = date_of(b.name);
         return da != db ? da < db : a.name < b.name;
     });
@@ -218,9 +189,19 @@ void PruneDir(const std::wstring& dir, const std::wstring& keep_name, size_t max
     for (const auto& e : entries) total += e.size;
     for (const auto& e : entries) {
         if (total <= max_bytes) break;
-        if (_wcsicmp(e.name.c_str(), keep_name.c_str()) == 0) continue;
-        if (DeleteFileW((dir + L"\\" + e.name).c_str())) total -= e.size;
+        if (SameFileName(e.name, keep_name)) continue;
+        if (DeleteLog(JoinPath(dir, e.name))) total -= e.size;
     }
+}
+
+void CopyCut(char* out, size_t size, std::string_view utf8) {
+    size_t n = utf8.size();
+    if (n >= size) {
+        n = size - 1;
+        while (n > 0 && (static_cast<unsigned char>(utf8[n]) & 0xC0) == 0x80) --n;  // not inside a character
+    }
+    utf8.copy(out, n);
+    out[n] = '\0';
 }
 
 void ResetRepeatState() {
@@ -231,20 +212,18 @@ void ResetRepeatState() {
 }  // namespace log_detail
 
 std::wstring Log::Init() {
-    SYSTEMTIME st{};
-    GetLocalTime(&st);
+    const LocalTime st = LocalNow();
     std::lock_guard<std::mutex> lock(g_mutex);
     EnsureOpenLocked(st);
-    if (g_file == INVALID_HANDLE_VALUE) return L"";
-    return LogsDir() + L"\\" + FileNameFor(st);
+    if (!log_detail::IsOpen(g_file)) return L"";
+    return JoinPath(LogsDir(), FileNameFor(st));
 }
 
 void Log::SetProcessTag(char tag) { g_process = tag; }
 
 void Log::SetThreadName(const char* name) {
     t_thread_name = name;
-    wchar_t wide[64];
-    if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, 64) > 0) SetThreadDescription(GetCurrentThread(), wide);
+    log_detail::NameThisThread(name);
 }
 
 const char* Log::CurrentThreadName() { return t_thread_name; }
@@ -252,20 +231,16 @@ const char* Log::CurrentThreadName() { return t_thread_name; }
 void Log::Emergency(const char* thread, const char* text) {
     // Static, not stack: this runs on the crash thread (crash.cpp), but keep it frame-light anyway.
     static char line[kMaxLineBytes + 96];
-    SYSTEMTIME  st{};
-    GetLocalTime(&st);
+    const LocalTime st = LocalNow();
     bool locked = false;
-    for (int i = 0; i < 20 && !(locked = g_mutex.try_lock()); ++i) Sleep(10);
-    if (locked && (!g_opened || st.wDay != g_file_day)) OpenLocked(st);  // only when the mutex is ours
-    const int n = _snprintf_s(line, sizeof(line), _TRUNCATE, "[%02u:%02u:%02u.%03u] [ERROR] [%c %lu %s] %s\n",
-                              st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, g_process,
-                              GetCurrentProcessId(), thread, text);
-    const size_t len = n < 0 ? std::strlen(line) : static_cast<size_t>(n);
-    // _nolock: the crashed thread may hold the stdout stream lock.
-    _fwrite_nolock(line, 1, len, stdout);
-    _fflush_nolock(stdout);
-    const HANDLE file = g_file;
-    if (file != INVALID_HANDLE_VALUE) log_detail::AppendLine(file, std::string_view(line, len));
+    for (int i = 0; i < 20 && !(locked = g_mutex.try_lock()); ++i) log_detail::PauseMs(10);
+    if (locked && (!g_opened || st.day != g_file_day)) OpenLocked(st);  // only when the mutex is ours
+    const size_t len = FormatLine(line, sizeof(line), st, "ERROR", thread, text);
+    // The file first: writing to a stdout nobody reads any more can end the process.
+    const log_detail::FileHandle file = g_file;
+    if (log_detail::IsOpen(file)) log_detail::AppendLine(file, std::string_view(line, len));
+    // Unlocked: the crashed thread may hold the stdout stream lock.
+    log_detail::EchoUnlocked(line, len);
     if (locked) g_mutex.unlock();
 }
 
@@ -276,8 +251,7 @@ void Log::SetLevel(LogLevel level) { g_level.store(static_cast<int>(level), std:
 LogLevel Log::Level() { return static_cast<LogLevel>(g_level.load(std::memory_order_relaxed)); }
 
 void Log::EnablePruning(size_t max_total_bytes) {
-    SYSTEMTIME st{};
-    GetLocalTime(&st);
+    const LocalTime st = LocalNow();
     std::lock_guard<std::mutex> lock(g_mutex);
     g_prune_max = max_total_bytes;
     const std::wstring dir = LogsDir();
@@ -285,13 +259,12 @@ void Log::EnablePruning(size_t max_total_bytes) {
 }
 
 void Log::Shutdown() {
-    SYSTEMTIME st{};
-    GetLocalTime(&st);
+    const LocalTime st = LocalNow();
     std::lock_guard<std::mutex> lock(g_mutex);
     for (auto& [site, r] : g_repeat) {
         if (!r.suppressed) continue;
         char buf[kMaxLineBytes + 64];
-        _snprintf_s(buf, sizeof(buf), _TRUNCATE, "%d more suppressed, last: %s", r.suppressed, r.sample.c_str());
+        std::snprintf(buf, sizeof(buf), "%d more suppressed, last: %s", r.suppressed, r.sample.c_str());
         r.suppressed = 0;
         EnsureOpenLocked(st);
         EmitLocked(st, r.level_tag, buf);

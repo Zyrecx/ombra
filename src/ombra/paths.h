@@ -7,6 +7,9 @@
 // and its UI never meet the real ones. One variable on purpose: separate overrides allow a
 // half-isolated instance (own config, real pipe) that fights the real engine.
 //
+// On Linux the installed layout is $XDG_CONFIG_HOME/ombra, $XDG_DATA_HOME/ombra, and a socket and a lock
+// file in $XDG_RUNTIME_DIR in place of the pipe and the mutex.
+//
 // Child processes inherit the environment, so a self-restart, ombra-ui spawning an engine, and
 // toasts all stay inside the same instance without forwarding anything.
 #pragma once
@@ -16,6 +19,15 @@
 
 namespace ombra {
 
+#ifdef _WIN32
+inline constexpr wchar_t kPathSeparator = L'\\';
+#else
+inline constexpr wchar_t kPathSeparator = L'/';
+#endif
+
+// `name` inside `dir`, which has no trailing separator.
+inline std::wstring JoinPath(const std::wstring& dir, const std::wstring& name) { return dir + kPathSeparator + name; }
+
 struct InstancePaths {
     std::wstring config_dir;      // config.json, first_run_done. Empty if unresolvable.
     std::wstring data_dir;        // logs\, telemetry\, thumbs\, autotune_result.json, ring.dat, encoder_probes.txt
@@ -24,8 +36,8 @@ struct InstancePaths {
     bool         isolated = false;  // OMBRA_HOME is set: leave machine-wide state (the Run key) alone
 };
 
-// `home` empty = the installed layout. The same folder spelled differently (case, trailing slash,
-// relative) resolves to the same names.
+// `home` empty = the installed layout. The same folder spelled differently (trailing slash,
+// relative; on Windows also case) resolves to the same names.
 InstancePaths ResolveInstancePaths(const std::wstring& home);
 
 // This process's instance: OMBRA_HOME is read on the first call and fixed for the process lifetime,
