@@ -9,28 +9,34 @@
 
 #include "ombra-ui/ui/fonts.h"
 
-#include <d2d1_3.h>
-#include <d2d1svg.h>
-#include <dwrite.h>
-#include <wrl/client.h>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
-struct IDXGISurface;
+#ifdef _WIN32
+#include <windows.h>  // the two below need it
+#include <dcommon.h>
+#include <dxgitype.h>
+#endif
 
 namespace ombra_ui {
 
 enum class IconType;
 class TextFont;  // a family, size and layout options, from Theme::Font
 
-// Direct2D's own types, so drawing that isn't on the canvas yet shares its values.
-using Rect  = D2D1_RECT_F;
-using Point = D2D1_POINT_2F;
-using Color = D2D1_COLOR_F;
-using Size  = D2D1_SIZE_F;
+#ifdef _WIN32  // Direct2D's own, so its backend and the window hosts need no conversion
+using Rect  = D2D_RECT_F;
+using Point = D2D_POINT_2F;
+using Size  = D2D_SIZE_F;
+using Color = D3DCOLORVALUE;
+#else
+struct Rect  { float left, top, right, bottom; };
+struct Point { float x, y; };
+struct Size  { float width, height; };
+struct Color { float r, g, b, a; };
+#endif
 
 enum class Edge { Hard, Smooth };  // a clip's edge between two pixels: on a whole one, or blended
 enum class Scaling { Linear, Smooth };  // Smooth: for a small picture drawn at another size than its own
@@ -42,23 +48,19 @@ public:
     // `bgra` is too short. Without `keep` the pixels are freed once they are on the device: only for
     // a picture its owner can load again, since another device can't draw it.
     static std::shared_ptr<Image> FromPixels(uint32_t w, uint32_t h, std::vector<uint8_t> bgra, bool opaque, bool keep);
-    // A video player's picture, opaque: `surface` itself (BGRA), so what the player puts there next is what the
-    // next draw shows. Only for the device it was made on. Null for a null surface.
-    static std::shared_ptr<Image> FromSurface(IDXGISurface* surface);
+
+    struct Native;
+    Image(uint32_t w, uint32_t h, std::unique_ptr<Native> n);  // for the backend
+    ~Image();
+    Image(const Image&) = delete;
+    Image& operator=(const Image&) = delete;
 
     Size size() const { return {static_cast<float>(w_), static_cast<float>(h_)}; }
 
 private:
     friend class Canvas;
-    Image() = default;
-    ID2D1Bitmap1* On(ID2D1DeviceContext* dc);  // null: can't be drawn there
-
-    uint32_t                             w_ = 0, h_ = 0;
-    bool                                 opaque_ = false, keep_ = true, failed_ = false;
-    std::vector<uint8_t>                 bgra_;
-    Microsoft::WRL::ComPtr<IDXGISurface> surface_;  // instead of bgra_
-    Microsoft::WRL::ComPtr<ID2D1Device>  device_;  // the one bitmap_ is on
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
+    uint32_t                w_ = 0, h_ = 0;
+    std::unique_ptr<Native> n_;
 };
 
 // An outline of straight lines and arcs, filled on its inside.
@@ -152,38 +154,44 @@ private:
 // A blurred shadow, kept between frames by what casts it.
 class ShadowCache {
 public:
-    void Reset() { bitmap_.Reset(), device_.Reset(); }
+    ShadowCache();
+    ~ShadowCache();
+    ShadowCache(const ShadowCache&) = delete;
+    ShadowCache& operator=(const ShadowCache&) = delete;
+
+    void Reset();
     static int RendersForTest();  // blurs so far, of every cache
 
 private:
     friend class Canvas;
-    void Render(ID2D1DeviceContext* dc);
-    Size                                 box_{};
-    float                                radius_ = 0, deviation_ = 0, margin_ = 0;
-    Color                                color_{};
-    Microsoft::WRL::ComPtr<ID2D1Device>  device_;  // the one bitmap_ is on
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap_;
+    struct Native;
+    std::unique_ptr<Native> n_;  // null until the first draw
 };
 
 // The icons drawn so far, loaded once each. They belong to the device they were first drawn on:
 // Reset before drawing on another, and before that one goes.
 class IconCache {
 public:
-    // Documents first: the context may hold the last reference to their device, and they need it to go.
-    void Reset() { documents_.clear(), dc_.Reset(); }
+    IconCache();
+    ~IconCache();
+    // A copied theme starts without icons, and loads its own.
+    IconCache(const IconCache&);
+    IconCache& operator=(const IconCache&);
+
+    void Reset();
 
 private:
     friend class Canvas;
-    ID2D1SvgDocument* Get(ID2D1DeviceContext* dc, IconType icon);  // null: no SVG, or it failed to load
-    Microsoft::WRL::ComPtr<ID2D1DeviceContext5>           dc_;
-    std::vector<Microsoft::WRL::ComPtr<ID2D1SvgDocument>> documents_;  // by IconType
+    struct Native;
+    std::unique_ptr<Native> n_;  // null until the first draw
 };
 
 class Canvas {
 public:
-    // For a frame begun on `dc`: the origin at the target's corner, whatever the context was left
-    // with by another window's frame.
-    explicit Canvas(ID2D1DeviceContext* dc);
+    // For one frame, its origin at the target's corner. The window's host makes it (canvas_d2d.h).
+    struct Native;
+    explicit Canvas(std::unique_ptr<Native> n);
+    ~Canvas();
     Canvas(const Canvas&) = delete;
     Canvas& operator=(const Canvas&) = delete;
 
@@ -249,11 +257,9 @@ public:
 
 private:
     void Move(Point at);
-    void SetText(IDWriteRenderingParams* text);  // how the font wants to be drawn; null: DirectWrite's own
 
-    ID2D1DeviceContext*                            dc_;
-    Point                                          at_{};
-    Microsoft::WRL::ComPtr<IDWriteRenderingParams> text_;
+    std::unique_ptr<Native> n_;
+    Point                   at_{};
 };
 
 }  // namespace ombra_ui

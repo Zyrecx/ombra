@@ -2,6 +2,7 @@
 
 #include "ombra-ui/popup_window.h"
 #include "ombra-ui/toast_window.h"
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra/addon_path.h"
 #include "ombra/brand.h"
 #include "ombra/config.h"
@@ -682,7 +683,7 @@ private:
             gfx_.dc->SetTarget(l.surface.bitmap.Get());
             gfx_.dc->BeginDraw();
             gfx_.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-            Canvas canvas(gfx_.dc.Get());
+            Canvas canvas = CanvasOn(gfx_.dc.Get());
             side.board.Draw(canvas, side.theme, side.where->scale, w);
             HRESULT hr = gfx_.dc->EndDraw();
             if (SUCCEEDED(hr)) hr = l.surface.swapchain->Present(0, 0);

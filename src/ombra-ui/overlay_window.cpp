@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include "ombra-ui/ui/attached_panel.h"
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/brand.h"
 #include "ombra/brand_mark.h"
@@ -1419,7 +1420,7 @@ HRESULT OverlayHost::DrawSideWindows() {
         SideWindow& side = *side_windows_[i];
         d2d_context_->SetTarget(side.drawn.bitmap.Get());
         d2d_context_->BeginDraw();
-        Canvas canvas(d2d_context_.Get());
+        Canvas canvas = CanvasOn(d2d_context_.Get());
         d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));
         const Rect all{0, 0, static_cast<float>(side.bounds.right - side.bounds.left),
                        static_cast<float>(side.bounds.bottom - side.bounds.top)};
@@ -2512,7 +2513,7 @@ void OverlayHost::DrawFloatingHeader(Canvas& canvas, float view_w, float view_h)
 
 HRESULT OverlayHost::DrawFrame() {
     d2d_context_->BeginDraw();
-    Canvas canvas(d2d_context_.Get());
+    Canvas canvas = CanvasOn(d2d_context_.Get());
     d2d_context_->Clear(D2D1::ColorF(0, 0, 0, 0));  // fully transparent -- desktop/game stays visible
 
     const float view_w = static_cast<float>(bounds_.right - bounds_.left);

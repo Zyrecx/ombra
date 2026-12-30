@@ -7,7 +7,9 @@
 #include "ombra-ui/ui/icons_svg.h"
 #include "ombra/log.h"
 
+#include <d2d1_3.h>
 #include <d2d1effects.h>
+#include <d2d1svg.h>
 #include <shlwapi.h>  // SHCreateMemStream -- wraps an embedded icon SVG's XML bytes as an IStream
 #include <cmath>
 #include <cwchar>
@@ -17,10 +19,14 @@ namespace ombra_ui {
 
 using Microsoft::WRL::ComPtr;
 
-Canvas::Canvas(ID2D1DeviceContext* dc) : dc_(dc) {
+Canvas::Canvas(std::unique_ptr<Native> n) : n_(std::move(n)) {
     Move({0, 0});
-    dc_->SetTextRenderingParams(nullptr);
+    n_->dc->SetTextRenderingParams(nullptr);
 }
+
+Canvas::~Canvas() = default;
+
+Canvas CanvasOn(ID2D1DeviceContext* dc) { return Canvas(std::make_unique<Canvas::Native>(dc)); }
 
 Canvas::Scope::Scope(Canvas& canvas, Point to) : canvas_(canvas), kind_(Kind::Offset), at_(canvas.at_) {
     canvas.Move(to);
@@ -28,28 +34,28 @@ Canvas::Scope::Scope(Canvas& canvas, Point to) : canvas_(canvas), kind_(Kind::Of
 
 Canvas::Scope::Scope(Canvas& canvas, const Rect& r, Edge edge)
     : canvas_(canvas), kind_(Kind::Clip), clip_(r), probe_first_(g_draw_probe ? g_draw_probe->texts.size() : 0) {
-    canvas.dc_->PushAxisAlignedClip(r, edge == Edge::Hard ? D2D1_ANTIALIAS_MODE_ALIASED : D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    canvas.n_->dc->PushAxisAlignedClip(r, edge == Edge::Hard ? D2D1_ANTIALIAS_MODE_ALIASED : D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 }
 
 Canvas::Scope::Scope(Canvas& canvas, const Rect& r, float radius)
     : canvas_(canvas), kind_(Kind::Layer), clip_(r), probe_first_(g_draw_probe ? g_draw_probe->texts.size() : 0) {
     ComPtr<ID2D1Factory> factory;
-    canvas.dc_->GetFactory(&factory);
+    canvas.n_->dc->GetFactory(&factory);
     ComPtr<ID2D1RoundedRectangleGeometry> shape;
     factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(r, radius, radius), &shape);
-    canvas.dc_->PushLayer(D2D1::LayerParameters1(r, shape.Get()), nullptr);
+    canvas.n_->dc->PushLayer(D2D1::LayerParameters1(r, shape.Get()), nullptr);
 }
 
 Canvas::Scope::Scope(Canvas& canvas, const Path& path, const Rect& bounds)
     : canvas_(canvas), kind_(Kind::Layer), clip_(bounds), probe_first_(g_draw_probe ? g_draw_probe->texts.size() : 0) {
     ComPtr<ID2D1Factory> factory;
-    canvas.dc_->GetFactory(&factory);
-    canvas.dc_->PushLayer(D2D1::LayerParameters1(bounds, GeometryOf(factory.Get(), path).Get()), nullptr);
+    canvas.n_->dc->GetFactory(&factory);
+    canvas.n_->dc->PushLayer(D2D1::LayerParameters1(bounds, GeometryOf(factory.Get(), path).Get()), nullptr);
 }
 
 Canvas::Scope::Scope(Canvas& canvas, float opacity) : canvas_(canvas), kind_(Kind::Fade) {
-    canvas.dc_->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                                 D2D1::IdentityMatrix(), opacity), nullptr);
+    canvas.n_->dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                     D2D1::IdentityMatrix(), opacity), nullptr);
 }
 
 Canvas::Scope::~Scope() {
@@ -57,11 +63,11 @@ Canvas::Scope::~Scope() {
         case Kind::Offset: canvas_.Move(at_); break;
         case Kind::Clip:
         case Kind::Layer:
-            if (kind_ == Kind::Clip) canvas_.dc_->PopAxisAlignedClip();
-            else canvas_.dc_->PopLayer();
+            if (kind_ == Kind::Clip) canvas_.n_->dc->PopAxisAlignedClip();
+            else canvas_.n_->dc->PopLayer();
             if (g_draw_probe) g_draw_probe->ClipSince(probe_first_, canvas_.at_, clip_);
             break;
-        case Kind::Fade:   canvas_.dc_->PopLayer(); break;
+        case Kind::Fade:   canvas_.n_->dc->PopLayer(); break;
     }
 }
 
@@ -77,13 +83,13 @@ Canvas::Scope Canvas::Fade(float opacity) { return Scope(*this, opacity); }
 
 void Canvas::Move(Point at) {
     at_ = at;
-    dc_->SetTransform(D2D1::Matrix3x2F::Translation(at.x, at.y));
+    n_->dc->SetTransform(D2D1::Matrix3x2F::Translation(at.x, at.y));
 }
 
-void Canvas::SetText(IDWriteRenderingParams* text) {
-    if (text_.Get() == text) return;
-    text_ = text;
-    dc_->SetTextRenderingParams(text);
+void Canvas::Native::SetText(IDWriteRenderingParams* params) {
+    if (text.Get() == params) return;
+    text = params;
+    dc->SetTextRenderingParams(params);
 }
 
 static ComPtr<ID2D1SolidColorBrush> Brush(ID2D1DeviceContext* dc, const Color& c) {
@@ -93,24 +99,24 @@ static ComPtr<ID2D1SolidColorBrush> Brush(ID2D1DeviceContext* dc, const Color& c
 }
 
 void Canvas::Fill(const Rect& r, float radius, const Color& c) {
-    dc_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(dc_, c).Get());
+    n_->dc->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(n_->dc, c).Get());
 }
 
 void Canvas::FillEllipse(Point centre, float r, const Color& c) {
-    dc_->FillEllipse(D2D1::Ellipse(centre, r, r), Brush(dc_, c).Get());
+    n_->dc->FillEllipse(D2D1::Ellipse(centre, r, r), Brush(n_->dc, c).Get());
 }
 
 void Canvas::Stroke(const Rect& r, float radius, const Color& c, float w, bool dashed) {
     ComPtr<ID2D1StrokeStyle> dash;
     if (dashed) {
         ComPtr<ID2D1Factory> factory;
-        dc_->GetFactory(&factory);
+        n_->dc->GetFactory(&factory);
         const float dashes[] = {4.0f, 3.0f};
         factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
                                                                D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_CUSTOM),
                                    dashes, 2, &dash);
     }
-    dc_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(dc_, c).Get(), w, dash.Get());
+    n_->dc->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), Brush(n_->dc, c).Get(), w, dash.Get());
 }
 
 ComPtr<ID2D1PathGeometry> GeometryOf(ID2D1Factory* factory, const Path& path) {
@@ -143,7 +149,7 @@ ComPtr<ID2D1PathGeometry> GeometryOf(ID2D1Factory* factory, const Path& path) {
 
 void Canvas::FillPath(const Path& path, const Color& c, const Rect* within) {
     ComPtr<ID2D1Factory> factory;
-    dc_->GetFactory(&factory);
+    n_->dc->GetFactory(&factory);
     ComPtr<ID2D1PathGeometry> geometry = GeometryOf(factory.Get(), path);
     if (geometry && within) {
         ComPtr<ID2D1RectangleGeometry> across;
@@ -155,13 +161,13 @@ void Canvas::FillPath(const Path& path, const Color& c, const Rect* within) {
             return;
         geometry = part;
     }
-    if (geometry) dc_->FillGeometry(geometry.Get(), Brush(dc_, c).Get());
+    if (geometry) n_->dc->FillGeometry(geometry.Get(), Brush(n_->dc, c).Get());
 }
 
 void Canvas::FillExcept(const Rect& r, std::span<const Hole> holes, const Color& c) {
     ComPtr<ID2D1Factory>           factory;
     ComPtr<ID2D1RectangleGeometry> whole;
-    dc_->GetFactory(&factory);
+    n_->dc->GetFactory(&factory);
     if (holes.empty()) return Fill(r, 0, c);
     // A step that fails draws nothing: a fill over what a hole should show is worse than none.
     if (FAILED(factory->CreateRectangleGeometry(r, &whole))) return;
@@ -182,16 +188,16 @@ void Canvas::FillExcept(const Rect& r, std::span<const Hole> holes, const Color&
             return;
         left = rest;
     }
-    dc_->FillGeometry(left.Get(), Brush(dc_, c).Get());
+    n_->dc->FillGeometry(left.Get(), Brush(n_->dc, c).Get());
 }
 
 void Canvas::StrokePath(const Path& path, const Color& c, float w) {
     ComPtr<ID2D1Factory> factory;
-    dc_->GetFactory(&factory);
+    n_->dc->GetFactory(&factory);
     ComPtr<ID2D1StrokeStyle> round;
     factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
                                                            D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
-    if (const auto geometry = GeometryOf(factory.Get(), path)) dc_->DrawGeometry(geometry.Get(), Brush(dc_, c).Get(), w, round.Get());
+    if (const auto geometry = GeometryOf(factory.Get(), path)) n_->dc->DrawGeometry(geometry.Get(), Brush(n_->dc, c).Get(), w, round.Get());
 }
 
 void Canvas::FillGradient(const Rect& r, float radius, Point from, Point to, std::span<const GradientStop> stops) {
@@ -199,103 +205,127 @@ void Canvas::FillGradient(const Rect& r, float radius, Point from, Point to, std
     for (const GradientStop& s : stops) all.push_back({s.at, s.color});
     ComPtr<ID2D1GradientStopCollection> ramp;
     ComPtr<ID2D1LinearGradientBrush>    brush;
-    if (FAILED(dc_->CreateGradientStopCollection(all.data(), static_cast<UINT32>(all.size()), &ramp)) ||
-        FAILED(dc_->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), ramp.Get(), &brush)))
+    if (FAILED(n_->dc->CreateGradientStopCollection(all.data(), static_cast<UINT32>(all.size()), &ramp)) ||
+        FAILED(n_->dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(from, to), ramp.Get(), &brush)))
         return;
-    dc_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush.Get());
+    n_->dc->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush.Get());
 }
 
 void Canvas::StrokeEllipse(Point centre, float r, const Color& c, float w) {
-    dc_->DrawEllipse(D2D1::Ellipse(centre, r, r), Brush(dc_, c).Get(), w);
+    n_->dc->DrawEllipse(D2D1::Ellipse(centre, r, r), Brush(n_->dc, c).Get(), w);
 }
 
-void Canvas::Line(Point a, Point b, const Color& c, float w) { dc_->DrawLine(a, b, Brush(dc_, c).Get(), w); }
+void Canvas::Line(Point a, Point b, const Color& c, float w) { n_->dc->DrawLine(a, b, Brush(n_->dc, c).Get(), w); }
+
+struct Image::Native {
+    bool                 opaque = false, keep = true, failed = false;
+    std::vector<uint8_t> bgra;
+    ComPtr<IDXGISurface> surface;  // instead of bgra
+    ComPtr<ID2D1Device>  device;  // the one bitmap is on
+    ComPtr<ID2D1Bitmap1> bitmap;
+
+    ID2D1Bitmap1* On(ID2D1DeviceContext* dc, uint32_t w, uint32_t h);  // null: can't be drawn there
+};
+
+Image::Image(uint32_t w, uint32_t h, std::unique_ptr<Native> n) : w_(w), h_(h), n_(std::move(n)) {}
+Image::~Image() = default;
 
 std::shared_ptr<Image> Image::FromPixels(uint32_t w, uint32_t h, std::vector<uint8_t> bgra, bool opaque, bool keep) {
     if (!w || !h || bgra.size() < size_t{w} * h * 4) return nullptr;
-    std::shared_ptr<Image> image(new Image);
-    image->w_ = w;
-    image->h_ = h;
-    image->opaque_ = opaque;
-    image->keep_ = keep;
-    image->bgra_ = std::move(bgra);
-    return image;
+    auto n = std::make_unique<Native>();
+    n->opaque = opaque;
+    n->keep = keep;
+    n->bgra = std::move(bgra);
+    return std::make_shared<Image>(w, h, std::move(n));
 }
 
-std::shared_ptr<Image> Image::FromSurface(IDXGISurface* surface) {
+std::shared_ptr<Image> ImageOf(IDXGISurface* surface) {
     DXGI_SURFACE_DESC desc{};
     if (!surface || FAILED(surface->GetDesc(&desc))) return nullptr;
-    std::shared_ptr<Image> image(new Image);
-    image->w_ = desc.Width;
-    image->h_ = desc.Height;
-    image->opaque_ = true;
-    image->surface_ = surface;
-    return image;
+    auto n = std::make_unique<Image::Native>();
+    n->opaque = true;
+    n->surface = surface;
+    return std::make_shared<Image>(desc.Width, desc.Height, std::move(n));
 }
 
-ID2D1Bitmap1* Image::On(ID2D1DeviceContext* dc) {
-    ComPtr<ID2D1Device> device;
-    dc->GetDevice(&device);
-    if (bitmap_ && device_ == device) return bitmap_.Get();
-    bitmap_.Reset();
-    if (bgra_.empty() && !surface_) return nullptr;
+ID2D1Bitmap1* Image::Native::On(ID2D1DeviceContext* dc, uint32_t w, uint32_t h) {
+    ComPtr<ID2D1Device> now;
+    dc->GetDevice(&now);
+    if (bitmap && device == now) return bitmap.Get();
+    bitmap.Reset();
+    if (bgra.empty() && !surface) return nullptr;
     const auto props = D2D1::BitmapProperties1(
         D2D1_BITMAP_OPTIONS_NONE,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, opaque_ ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED));
-    const HRESULT hr = surface_ ? dc->CreateBitmapFromDxgiSurface(surface_.Get(), &props, &bitmap_)
-                                : dc->CreateBitmap(D2D1::SizeU(w_, h_), bgra_.data(), w_ * 4, &props, &bitmap_);
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, opaque ? D2D1_ALPHA_MODE_IGNORE : D2D1_ALPHA_MODE_PREMULTIPLIED));
+    const HRESULT hr = surface ? dc->CreateBitmapFromDxgiSurface(surface.Get(), &props, &bitmap)
+                               : dc->CreateBitmap(D2D1::SizeU(w, h), bgra.data(), w * 4, &props, &bitmap);
     if (FAILED(hr)) {
         // Once: it is tried again at every draw.
-        if (!std::exchange(failed_, true)) ombra::Log::Warn("image: a %ux%u bitmap failed (0x%08lX)", w_, h_, static_cast<unsigned long>(hr));
+        if (!std::exchange(failed, true)) ombra::Log::Warn("image: a %ux%u bitmap failed (0x%08lX)", w, h, static_cast<unsigned long>(hr));
         return nullptr;
     }
-    failed_ = false;
-    device_ = device;
-    if (!keep_) std::vector<uint8_t>().swap(bgra_);
-    return bitmap_.Get();
+    failed = false;
+    device = now;
+    if (!keep) std::vector<uint8_t>().swap(bgra);
+    return bitmap.Get();
 }
 
 bool Canvas::Draw(Image& image, const Rect& r, float radius, float opacity, Scaling scaling, const Rect* from) {
-    ID2D1Bitmap1* const bitmap = image.On(dc_);
+    ID2D1Bitmap1* const bitmap = image.n_->On(n_->dc, image.w_, image.h_);
     if (!bitmap) return false;
     const auto mode = scaling == Scaling::Smooth ? D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC : D2D1_INTERPOLATION_MODE_LINEAR;
     if (radius <= 0) {
-        dc_->DrawBitmap(bitmap, r, opacity, mode, from);
+        n_->dc->DrawBitmap(bitmap, r, opacity, mode, from);
         return true;
     }
     const Rect part = from ? *from : D2D1::RectF(0, 0, image.size().width, image.size().height);
     const float sx = (r.right - r.left) / (part.right - part.left), sy = (r.bottom - r.top) / (part.bottom - part.top);
     ComPtr<ID2D1BitmapBrush1> brush;
-    dc_->CreateBitmapBrush(bitmap, D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, mode),
+    n_->dc->CreateBitmapBrush(bitmap, D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, mode),
                            D2D1::BrushProperties(opacity), &brush);
     if (!brush) return false;
     brush->SetTransform(D2D1::Matrix3x2F::Scale(sx, sy) *
                         D2D1::Matrix3x2F::Translation(r.left - part.left * sx, r.top - part.top * sy));
-    dc_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush.Get());
+    n_->dc->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush.Get());
     return true;
 }
 
 void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, const Color& c) {
     if (!font) return;
     if (g_draw_probe) g_draw_probe->Record(at_, s, *font, r);
-    SetText(font->rendering.Get());
-    dc_->DrawTextW(s.c_str(), static_cast<UINT32>(s.size()), font->format.Get(), r, Brush(dc_, c).Get());
+    n_->SetText(font->rendering.Get());
+    n_->dc->DrawTextW(s.c_str(), static_cast<UINT32>(s.size()), font->format.Get(), r, Brush(n_->dc, c).Get());
 }
 
 void Canvas::Text(const TextLayout& text, Point at, const Color& c, bool cut) {
-    SetText(text.n_->rendering.Get());
-    dc_->DrawTextLayout(at, text.n_->layout.Get(), Brush(dc_, c).Get(),
+    n_->SetText(text.n_->rendering.Get());
+    n_->dc->DrawTextLayout(at, text.n_->layout.Get(), Brush(n_->dc, c).Get(),
                         cut ? D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP : D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
 
 static int g_shadow_renders = 0;
 
+struct ShadowCache::Native {
+    Size                 box{};
+    float                radius = 0, deviation = 0, margin = 0;
+    Color                color{};
+    ComPtr<ID2D1Device>  device;  // the one bitmap is on
+    ComPtr<ID2D1Bitmap1> bitmap;
+
+    void Render(ID2D1DeviceContext* dc);
+};
+
+ShadowCache::ShadowCache() = default;
+ShadowCache::~ShadowCache() = default;
+
+void ShadowCache::Reset() { n_.reset(); }
+
 int ShadowCache::RendersForTest() { return g_shadow_renders; }
 
-void ShadowCache::Render(ID2D1DeviceContext* dc) {
-    bitmap_.Reset();
-    dc->GetDevice(&device_);
-    margin_ = std::ceil(deviation_ * 3);
+void ShadowCache::Native::Render(ID2D1DeviceContext* dc) {
+    bitmap.Reset();
+    dc->GetDevice(&device);
+    margin = std::ceil(deviation * 3);
 
     ComPtr<ID2D1Image> target;
     dc->GetTarget(&target);
@@ -304,28 +334,28 @@ void ShadowCache::Render(ID2D1DeviceContext* dc) {
     dc->SetTransform(D2D1::Matrix3x2F::Identity());
     ComPtr<ID2D1CommandList> shape;
     ComPtr<ID2D1Effect> blur;
-    const auto size = D2D1::SizeU(static_cast<UINT32>(std::ceil(box_.width + 2 * margin_)),
-                                  static_cast<UINT32>(std::ceil(box_.height + 2 * margin_)));
+    const auto size = D2D1::SizeU(static_cast<UINT32>(std::ceil(box.width + 2 * margin)),
+                                  static_cast<UINT32>(std::ceil(box.height + 2 * margin)));
     FLOAT dpi_x = 96, dpi_y = 96;
     dc->GetDpi(&dpi_x, &dpi_y);
     const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
                                                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
                                                dpi_x, dpi_y);
     if (SUCCEEDED(dc->CreateCommandList(&shape)) && SUCCEEDED(dc->CreateEffect(CLSID_D2D1Shadow, &blur)) &&
-        SUCCEEDED(dc->CreateBitmap(size, nullptr, 0, props, &bitmap_))) {
+        SUCCEEDED(dc->CreateBitmap(size, nullptr, 0, props, &bitmap))) {
         dc->SetTarget(shape.Get());
-        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(margin_, margin_, margin_ + box_.width, margin_ + box_.height), radius_, radius_),
+        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(margin, margin, margin + box.width, margin + box.height), radius, radius),
                                  Brush(dc, D2D1::ColorF(0, 0, 0, 1)).Get());
         shape->Close();
         blur->SetInput(0, shape.Get());
-        blur->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, deviation_);
-        blur->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(color_.r, color_.g, color_.b, color_.a));
-        dc->SetTarget(bitmap_.Get());
+        blur->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, deviation);
+        blur->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(color.r, color.g, color.b, color.a));
+        dc->SetTarget(bitmap.Get());
         dc->Clear(D2D1::ColorF(0, 0, 0, 0));
         dc->DrawImage(blur.Get());
         ++g_shadow_renders;
     } else {
-        bitmap_.Reset();  // no shadow beats a broken frame
+        bitmap.Reset();  // no shadow beats a broken frame
     }
     dc->SetTarget(target.Get());
     dc->SetTransform(xf);
@@ -334,35 +364,55 @@ void ShadowCache::Render(ID2D1DeviceContext* dc) {
 void Canvas::Shadow(ShadowCache& cache, const Rect& box, float radius, float deviation, float down, const Color& c) {
     const float w = box.right - box.left, h = box.bottom - box.top;
     ComPtr<ID2D1Device> device;
-    dc_->GetDevice(&device);
-    const Color& was = cache.color_;
-    if (!cache.bitmap_ || cache.device_ != device || cache.box_.width != w || cache.box_.height != h || cache.radius_ != radius ||
-        cache.deviation_ != deviation || was.r != c.r || was.g != c.g || was.b != c.b || was.a != c.a) {
-        cache.box_ = {w, h};
-        cache.radius_ = radius;
-        cache.deviation_ = deviation;
-        cache.color_ = c;
-        cache.Render(dc_);
+    n_->dc->GetDevice(&device);
+    if (!cache.n_) cache.n_ = std::make_unique<ShadowCache::Native>();
+    ShadowCache::Native& kept = *cache.n_;
+    const Color& was = kept.color;
+    if (!kept.bitmap || kept.device != device || kept.box.width != w || kept.box.height != h || kept.radius != radius ||
+        kept.deviation != deviation || was.r != c.r || was.g != c.g || was.b != c.b || was.a != c.a) {
+        kept.box = {w, h};
+        kept.radius = radius;
+        kept.deviation = deviation;
+        kept.color = c;
+        kept.Render(n_->dc);
     }
-    if (cache.bitmap_)
-        dc_->DrawImage(cache.bitmap_.Get(), D2D1::Point2F(box.left - cache.margin_, box.top - cache.margin_ + down));
+    if (kept.bitmap)
+        n_->dc->DrawImage(kept.bitmap.Get(), D2D1::Point2F(box.left - kept.margin, box.top - kept.margin + down));
 }
 
-ID2D1SvgDocument* IconCache::Get(ID2D1DeviceContext* dc, IconType icon) {
+struct IconCache::Native {
+    // Documents last, so they go first: the context may hold the last reference to their device, and they need it to go.
+    ComPtr<ID2D1DeviceContext5>           dc;
+    std::vector<ComPtr<ID2D1SvgDocument>> documents;  // by IconType
+
+    ID2D1SvgDocument* Get(ID2D1DeviceContext* on, IconType icon);  // null: no SVG, or it failed to load
+};
+
+IconCache::IconCache() = default;
+IconCache::~IconCache() = default;
+IconCache::IconCache(const IconCache&) {}
+IconCache& IconCache::operator=(const IconCache&) {
+    Reset();
+    return *this;
+}
+
+void IconCache::Reset() { n_.reset(); }
+
+ID2D1SvgDocument* IconCache::Native::Get(ID2D1DeviceContext* on, IconType icon) {
     const int idx = static_cast<int>(icon);
     if (idx < 0) return nullptr;
 
-    if (!dc_) {
-        dc->QueryInterface(IID_PPV_ARGS(&dc_));
-        if (!dc_) {
+    if (!dc) {
+        on->QueryInterface(IID_PPV_ARGS(&dc));
+        if (!dc) {
             static bool logged = false;
             if (!logged) ombra::Log::Warn("icons: no ID2D1DeviceContext5, they stay blank");
             logged = true;
             return nullptr;
         }
     }
-    if (static_cast<size_t>(idx) >= documents_.size()) documents_.resize(idx + 1);
-    if (documents_[idx]) return documents_[idx].Get();
+    if (static_cast<size_t>(idx) >= documents.size()) documents.resize(idx + 1);
+    if (documents[idx]) return documents[idx].Get();
 
     const char* xml = IconSvgSource(icon);
     if (!xml) return nullptr;
@@ -372,12 +422,12 @@ ID2D1SvgDocument* IconCache::Get(ID2D1DeviceContext* dc, IconType icon) {
     if (!stream) return nullptr;
 
     ComPtr<ID2D1SvgDocument> doc;
-    HRESULT hr = dc_->CreateSvgDocument(stream.Get(), D2D1::SizeF(24.0f, 24.0f), &doc);
+    HRESULT hr = dc->CreateSvgDocument(stream.Get(), D2D1::SizeF(24.0f, 24.0f), &doc);
     if (FAILED(hr) || !doc) {
         ombra::Log::Warn("icons: CreateSvgDocument failed for icon %d (hr=0x%08lX)", idx, hr);
         return nullptr;
     }
-    documents_[idx] = doc;
+    documents[idx] = doc;
     return doc.Get();
 }
 
@@ -400,7 +450,8 @@ void ColorToSvgHex(const D2D1_COLOR_F& color, wchar_t (&out)[16]) {
 // ring once `dot_active` is set (ActionTileControl, containers.cpp).
 // Returns false if this icon has no SVG or it failed to load.
 bool Canvas::Icon(IconCache& cache, IconType icon, float cx, float cy, float size, const Color& color, const Color* dot_color) {
-    ID2D1SvgDocument* doc = cache.Get(dc_, icon);
+    if (!cache.n_) cache.n_ = std::make_unique<IconCache::Native>();
+    ID2D1SvgDocument* doc = cache.n_->Get(n_->dc, icon);
     if (!doc) return false;
 
     ComPtr<ID2D1SvgElement> root;
@@ -422,7 +473,7 @@ bool Canvas::Icon(IconCache& cache, IconType icon, float cx, float cy, float siz
     }
 
     D2D1_MATRIX_3X2_F old_xf;
-    dc_->GetTransform(&old_xf);
+    n_->dc->GetTransform(&old_xf);
     const float scale = size / 24.0f;
     // The icon's corner on a whole device pixel: off the grid, a symmetric glyph anti-aliases
     // unevenly (Close's "\" came out sharp and its "/" soft, one arm a pixel longer; 2026-11-06).
@@ -432,9 +483,9 @@ bool Canvas::Icon(IconCache& cache, IconType icon, float cx, float cy, float siz
         y0 = std::round(y0 + old_xf.dy) - old_xf.dy;
     }
     D2D1_MATRIX_3X2_F icon_xf = D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(x0, y0);
-    dc_->SetTransform(icon_xf * old_xf);
-    cache.dc_->DrawSvgDocument(doc);
-    dc_->SetTransform(old_xf);
+    n_->dc->SetTransform(icon_xf * old_xf);
+    cache.n_->dc->DrawSvgDocument(doc);
+    n_->dc->SetTransform(old_xf);
     return true;
 }
 

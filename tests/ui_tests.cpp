@@ -2961,7 +2961,7 @@ struct HeadlessDraw {
         ok = theme.InitFonts();
     }
     // Between BeginDraw and EndDraw.
-    Canvas Frame() { return Canvas(dc.Get()); }
+    Canvas Frame() { return CanvasOn(dc.Get()); }
     // Anything with Draw(canvas, theme, dpi): a widget, or a whole SettingsScreen.
     template <typename T>
     void Draw(T& w) {
@@ -3513,8 +3513,8 @@ TEST_CASE("canvas: a player's picture shows what its texture holds now, opaque, 
         std::shared_ptr<Image> image;
         bool                   drawn = false;
         void Draw(Canvas& canvas, const Theme&, float) { drawn = canvas.Draw(*image, {10, 10, 30, 30}); }
-    } picture{Image::FromSurface(surface.Get())};
-    CHECK(Image::FromSurface(nullptr) == nullptr);
+    } picture{ImageOf(surface.Get())};
+    CHECK(ImageOf(nullptr) == nullptr);
     REQUIRE(picture.image);
     CHECK(picture.image->size().width == 4);
     CHECK(picture.image->size().height == 2);
@@ -3735,6 +3735,28 @@ TEST_CASE("canvas: a shadow is blurred again for another colour or device, not f
     other.Draw(caster);
     CHECK(other.Pixel(55, 50).b > 0.9f);
     CHECK(ShadowCache::RendersForTest() == before + 3);
+}
+
+TEST_CASE("canvas: a copied theme draws its icons on another device") {
+    HeadlessDraw h(48, 48), other(48, 48);
+    REQUIRE(h.ok);
+    REQUIRE(other.ok);
+    struct Mark {
+        bool drawn = false;
+        void Draw(Canvas& canvas, const Theme& t, float) {
+            drawn = canvas.Icon(t.icons, IconType::Close, 24, 24, 48, Color{1, 1, 1, 1}, nullptr);
+        }
+    } mark;
+    h.Draw(mark);
+    CHECK(mark.drawn);
+    CHECK(h.Pixel(24, 24).a > 0.9f);
+    const Theme copy = h.theme;
+    other.theme = copy;
+    other.Draw(mark);
+    CHECK(mark.drawn);
+    CHECK(other.Pixel(24, 24).a > 0.9f);
+    h.Draw(mark);  // the original keeps its own
+    CHECK(mark.drawn);
 }
 
 TEST_CASE("canvas: a part of a picture fills the box") {

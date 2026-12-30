@@ -1,5 +1,7 @@
 #include "ombra-ui/clip_player.h"
 
+#include "ombra-ui/ui/canvas_d2d.h"
+
 #include "ombra/i18n.h"
 #include "ombra/log.h"
 
@@ -247,7 +249,7 @@ bool ClipPlayer::EnsureFrame(UINT max_w, UINT max_h) {
     desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     if (FAILED(device_->CreateTexture2D(&desc, nullptr, &frame_))) return false;
     ComPtr<IDXGISurface> surface;
-    if (SUCCEEDED(frame_.As(&surface))) image_ = Image::FromSurface(surface.Get());
+    if (SUCCEEDED(frame_.As(&surface))) image_ = ImageOf(surface.Get());
     if (!image_) {
         frame_.Reset();
         return false;

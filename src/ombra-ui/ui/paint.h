@@ -13,8 +13,6 @@
 
 namespace ombra_ui::paint {
 
-using Microsoft::WRL::ComPtr;
-
 // A scrolling view's thumb along its track: `view_h` from `top` shows part of `content_h`; never
 // shorter than `min_h`. `h` is 0 when it all fits (no thumb). ScrollThumb draws it, ScrollBar
 // (ui/scroll_bar.h) drags it: one formula, so the press lands on what is drawn.

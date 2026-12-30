@@ -4,6 +4,7 @@
 #include "ombra-ui/popup_window.h"
 #include "ombra/brand.h"
 #include "ombra-ui/toast_sounds.h"
+#include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/theme.h"
 
@@ -477,7 +478,7 @@ ToastCard ToastWindow::MakeCard() const {
 }
 
 void ToastWindow::DrawCard() {
-    Canvas canvas(gfx_.dc.Get());
+    Canvas canvas = CanvasOn(gfx_.dc.Get());
     MakeCard().Draw(canvas, theme_, dpi_scale);
 }
 
@@ -524,7 +525,7 @@ bool ToastWindow::StartBarOnce(double delay_sec) {
     if (SUCCEEDED(hr)) {
         gfx_.dc->SetTarget(target.Get());
         gfx_.dc->BeginDraw();
-        Canvas(gfx_.dc.Get())
+        CanvasOn(gfx_.dc.Get())
             .Fill(Rect{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.x + w),
                        static_cast<float>(at.y + h)}, 0, card.Hue(theme_));
         hr = gfx_.dc->EndDraw();
