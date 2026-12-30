@@ -146,7 +146,7 @@ public:
         std::function<void(std::vector<AudioSessionEntry>)> on_result) override;
     void RequestAudioDeviceListAsync(
         std::function<void(std::vector<AudioDeviceEntry>)> on_result) override;
-    void RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
+    void RequestAsync(ombra::JsonValue req, uint32_t timeout_ms,
                       std::function<void(std::optional<ombra::JsonValue>)> on_result) override;
     // What to send after a request on its way, once its answer can't reach this window any more.
     struct RequestTail {
@@ -156,7 +156,7 @@ public:
         bool                            finished = false;  // `then` answered too, if there was one
         std::optional<ombra::JsonValue> then;
     };
-    void RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
+    void RequestAsync(ombra::JsonValue req, uint32_t timeout_ms,
                       std::function<void(std::optional<ombra::JsonValue>)> on_result, std::shared_ptr<RequestTail> tail);
     void RequestPreviewAsync(
         const ombra::JsonValue& config,

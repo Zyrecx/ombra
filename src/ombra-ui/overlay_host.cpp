@@ -266,7 +266,7 @@ void OverlayHost::RequestRepaint() {
 
 // How long the UI thread waits for a fetch before carrying on without it. A healthy engine answers
 // well inside this, so the first frame has its data; a stalled one costs this much, not 3 s a request.
-constexpr DWORD kEngineGraceMs = 300;
+constexpr uint32_t kEngineGraceMs = 300;
 
 struct OverlayHost::EngineFetch {
     std::mutex              mutex;
@@ -1488,12 +1488,12 @@ void OverlayHost::HotkeySuspendLoop() {
     }
 }
 
-void OverlayHost::RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
+void OverlayHost::RequestAsync(ombra::JsonValue req, uint32_t timeout_ms,
                                std::function<void(std::optional<ombra::JsonValue>)> on_result) {
     RequestAsync(std::move(req), timeout_ms, std::move(on_result), nullptr);
 }
 
-void OverlayHost::RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
+void OverlayHost::RequestAsync(ombra::JsonValue req, uint32_t timeout_ms,
                                std::function<void(std::optional<ombra::JsonValue>)> on_result,
                                std::shared_ptr<RequestTail> tail) {
 

@@ -342,7 +342,7 @@ public:
     }
     // Any one-shot request (set_config, save_now, set_armed) off the UI thread, same every-reply
     // contract as above.
-    virtual void RequestAsync(ombra::JsonValue req, DWORD timeout_ms,
+    virtual void RequestAsync(ombra::JsonValue req, uint32_t timeout_ms,
                               std::function<void(std::optional<ombra::JsonValue>)> on_result) = 0;
     // Off-UI-thread contract, for FetchPreviewAsync's preview_config + get_status round trips --
     // chained right after set_config in every commit path, so fixing only set_config would leave

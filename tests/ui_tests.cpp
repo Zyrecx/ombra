@@ -289,7 +289,7 @@ public:
     std::vector<std::function<void()>> pending_set_config_replies;
     std::string defer_type;  // requests of this type wait in `deferred` for the test to run them
     std::vector<std::function<void()>> deferred;
-    void RequestAsync(JsonValue req, DWORD timeout_ms,
+    void RequestAsync(JsonValue req, uint32_t timeout_ms,
                       std::function<void(std::optional<JsonValue>)> on_result) override {
         const JsonValue* type = req.Find("type");
         const bool is_set_config = type && type->str == "set_config";
@@ -2075,7 +2075,7 @@ TEST_CASE("ui: a newer staged audio edit isn't marked saved by an older Save's r
 TEST_CASE("ui: Home's Buffer toggle goes through RequestAsync and rolls back only on a failed reply") {
     struct ArmHost : FakeScreenHost {
         bool accept = false;
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             REQUIRE(t);
             CHECK(t->str == "set_armed");
@@ -2178,7 +2178,7 @@ TEST_CASE("ui: Home's Record tile starts from now or seconds back, and shows the
         bool ok = true;
         int polls = 0;
         void RefreshStatusNow() override { ++polls; }
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> cb) override {
             sent.push_back(req);
             JsonValue resp = JsonValue::MakeObject();
             resp.Set("ok", JsonValue::MakeBool(ok));
@@ -2296,7 +2296,7 @@ TEST_CASE("ui: Home's Record tile opens on the last pick, and a config older tha
     struct RecHost : FakeScreenHost {
         std::vector<JsonValue> sent;
         std::vector<std::function<void(std::optional<JsonValue>)>> waiting;
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> cb) override {
             sent.push_back(req);
             waiting.push_back(std::move(cb));
         }
@@ -2417,7 +2417,7 @@ TEST_CASE("ui: HomeScreen's column layout stacks wide tiles and fills the box it
 
 TEST_CASE("ui: replay reports an unconfirmed save without offering an automatic retry") {
     struct SaveHost : FakeScreenHost {
-        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             REQUIRE(req.Find("type"));
             CHECK(req.Find("type")->str == "save_now");
             CHECK(timeout == 30000);
@@ -3922,7 +3922,7 @@ TEST_CASE("ui: Home's update plate opens the notes, which scroll and answer like
     REQUIRE(h.ok);
     struct SentHost : FakeScreenHost {
         std::vector<JsonValue> sent;  // never answered
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)>) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)>) override {
             sent.push_back(std::move(req));
         }
     } host;
@@ -3999,7 +3999,7 @@ TEST_CASE("ui: Home says a game in exclusive fullscreen can't be recorded, and o
     struct AnsweringHost : FakeScreenHost {
         std::vector<JsonValue> unticks;
         std::optional<JsonValue> answer;
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> done) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> done) override {
             const auto* type = req.Find("type");
             if (!type || type->str != "untick_fullscreen_flag") return;
             unticks.push_back(std::move(req));
@@ -7993,7 +7993,7 @@ TEST_CASE("clips: a clip an add-on is working on opens, and its end lists the ne
         std::vector<std::string> asked;
         std::wstring             running;  // the clip a run is on, empty: none
         double                   ended = 0;
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> cb) override {
             asked.push_back(req.Find("type")->str);
             JsonValue resp = JsonValue::MakeObject();
             resp.Set("ok", JsonValue::MakeBool(true));
@@ -8267,7 +8267,7 @@ TEST_CASE("clips: the tile menu's Add-ons submenu starts an add-on's action on t
         double                 icon_time = 7;
         bool                   list = false;
         bool                   refuse = false;
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> cb) override {
             const std::string type = req.Find("type")->str;
             JsonValue resp = JsonValue::MakeObject();
             resp.Set("ok", JsonValue::MakeBool(true));
@@ -8666,7 +8666,7 @@ TEST_CASE("clips: the clip left open waits for the engine's answer when somethin
     REQUIRE(ombra::MuxWriteMp4(path, fx.sps_pps, fx.width, fx.height, fx.fps, aus));
     struct LateHost : FakeScreenHost {
         std::function<void(std::optional<JsonValue>)> answer;
-        void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> cb) override {
             if (req.Find("type")->str == "addon_runs") answer = std::move(cb);
         }
     } host;
@@ -10768,7 +10768,7 @@ TEST_CASE("ui: Add-ons stage settings as a per-add-on diff and switches as addon
         std::vector<JsonValue> switches;
         int lists = 0;
         bool accept = true;
-        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             if (t && t->str == "addon_set_enabled") {
                 switches.push_back(req);
@@ -11471,7 +11471,7 @@ TEST_CASE("ui: a catalog add-on's Update by itself stages as addon_set_updates, 
         std::optional<JsonValue> list_reply;  // what addon_list answers, once set
         std::optional<JsonValue> update_reply;
         int lists = 0;
-        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             if (t && t->str == "update_status") return cb(update_reply);
             if (t && t->str == "addon_check_updates") {  // answered by the test
@@ -11746,7 +11746,7 @@ TEST_CASE("ui: add-ons that need a newer Ombra: the row says which and offers on
 TEST_CASE("ui: a linked add-on's Update that needs a newer Ombra says so in the row, other failures in red") {
     struct AddonHost : FakeScreenHost {
         JsonValue list_reply, link_reply;
-        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             if (t && t->str == "addon_list") return cb(list_reply);
             if (t && t->str == "addon_link") return cb(link_reply);
@@ -11842,7 +11842,7 @@ TEST_CASE("ui: Add-ons install asks with the access card and uninstall asks in p
         std::vector<JsonValue> sent;  // addon_install, addon_install_drop, addon_uninstall
         int lists = 0;
         bool accept = true;
-        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             if (t && (t->str == "addon_install" || t->str == "addon_install_drop" || t->str == "addon_uninstall")) {
                 sent.push_back(req);
@@ -11947,7 +11947,7 @@ TEST_CASE("ui: Browse lists before its pictures are downloaded, and asks for the
     struct IconHost : FakeScreenHost {
         // addon_catalog. A deque: an answer can ask again, which must not move the callback that is running.
         std::deque<std::pair<JsonValue, std::function<void(std::optional<JsonValue>)>>> asked;
-        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             if (t && t->str == "addon_list") return;
             if (t && t->str == "addon_catalog") { asked.emplace_back(std::move(req), std::move(cb)); return; }
@@ -11993,7 +11993,7 @@ TEST_CASE("ui: Browse lists the catalog by group and opens the access card under
     struct CatalogHost : FakeScreenHost {
         std::vector<JsonValue> sent;  // addon_install_offer, addon_fetch_cancel
         int catalogs = 0;
-        void RequestAsync(JsonValue req, DWORD timeout, std::function<void(std::optional<JsonValue>)> cb) override {
+        void RequestAsync(JsonValue req, uint32_t timeout, std::function<void(std::optional<JsonValue>)> cb) override {
             const JsonValue* t = req.Find("type");
             if (t && t->str == "addon_install_offer") {
                 sent.push_back(req);
@@ -12190,7 +12190,7 @@ struct HudHost : FakeScreenHost {
     void OpenNotificationSettings() override { ++opened_settings; }
     JsonValue patch;
     std::function<void(std::optional<JsonValue>)> answer;
-    void RequestAsync(JsonValue req, DWORD, std::function<void(std::optional<JsonValue>)> on_result) override {
+    void RequestAsync(JsonValue req, uint32_t, std::function<void(std::optional<JsonValue>)> on_result) override {
         if (const JsonValue* p = req.Find("config")) patch = *p;
         answer = std::move(on_result);
     }
