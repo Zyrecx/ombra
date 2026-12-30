@@ -1,17 +1,17 @@
 #include "ombra/i18n.h"
 
-#include <windows.h>
-
+#include <algorithm>
 #include <atomic>
-#include <cstdio>
+#include <charconv>
 #include <cstdlib>
 #include <cwctype>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
 #include <sstream>
 
-#include "ombra/brand.h"
+#include "ombra/i18n_platform.h"
 #include "ombra/log.h"
 #include "ombra/util.h"
 
@@ -90,7 +90,8 @@ const std::vector<Language> kLanguages = {
 constexpr const char* kPseudo = "qps-ploc";
 
 bool EqualsNoCase(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && _strnicmp(a.data(), b.data(), a.size()) == 0;
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [&](char x, char y) { return lower(x) == lower(y); });
 }
 
 // What two codes must share for one to stand in for the other: the base language, except that
@@ -164,82 +165,24 @@ std::atomic<const State*> g_state{&kEnglish};
 std::mutex g_load_mutex;
 std::map<std::string, std::unique_ptr<State>> g_loaded;  // never erased: Tr's pointers outlive a switch
 
-std::wstring EnvW(const wchar_t* name) {
-    wchar_t buf[MAX_PATH] = {};
-    const DWORD n = GetEnvironmentVariableW(name, buf, MAX_PATH);
-    return n > 0 && n < MAX_PATH ? std::wstring(buf, n) : std::wstring();
+// <code>.po in OMBRA_LANG_DIR; empty when that isn't set.
+std::filesystem::path OverridePo(std::string_view code) {
+    const std::wstring dir = i18n_detail::EnvVar("OMBRA_LANG_DIR");
+    if (dir.empty()) return {};
+    return std::filesystem::path(dir) / (std::string(code) + ".po");
 }
 
-// The module the "PO" resources live in: ombra-ui.exe, which is this process or sits beside it
-// (the engine, the tests). Mapped as data only while a caller reads it: a resident engine holding
-// the image would lock ombra-ui.exe against an update or a rebuild.
-class TranslationsModule {
-public:
-    TranslationsModule() {
-        wchar_t exe[MAX_PATH] = {};
-        const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        if (n == 0 || n >= MAX_PATH) return;
-        std::wstring path(exe, n);
-        const size_t slash = path.find_last_of(L"\\/") + 1;
-        if (_wcsicmp(path.c_str() + slash, L"" OMBRA_UI_EXE) == 0) {
-            module_ = GetModuleHandleW(nullptr);
-            return;
-        }
-        path.resize(slash);
-        path += L"" OMBRA_UI_EXE;
-        module_ = LoadLibraryExW(path.c_str(), nullptr,
-                                 LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-        owned_ = module_ != nullptr;
-    }
-    ~TranslationsModule() { if (owned_) FreeLibrary(module_); }
-    TranslationsModule(const TranslationsModule&) = delete;
-    TranslationsModule& operator=(const TranslationsModule&) = delete;
-    HMODULE get() const { return module_; }
-
-private:
-    HMODULE module_ = nullptr;
-    bool owned_ = false;
-};
-
-std::wstring ResourceName(std::string_view code) {
-    std::wstring name;
-    for (char c : code) name += static_cast<wchar_t>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
-    return name;
-}
-
-bool ReadFileBytes(const std::wstring& path, std::string& out) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) return false;
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    out = ss.str();
-    return true;
-}
-
-// The .po text for `code`: OMBRA_LANG_DIR's file first, else the built-in resource.
+// The .po text for `code`: OMBRA_LANG_DIR's file first, else the built-in one.
 bool PoText(std::string_view code, std::string& out) {
-    if (const std::wstring dir = EnvW(L"OMBRA_LANG_DIR"); !dir.empty()) {
-        if (ReadFileBytes(dir + L"\\" + WideFromUtf8(std::string(code)) + L".po", out)) return true;
+    if (const std::filesystem::path path = OverridePo(code); !path.empty()) {
+        if (std::ifstream f(path, std::ios::binary); f) {
+            std::ostringstream ss;
+            ss << f.rdbuf();
+            out = ss.str();
+            return true;
+        }
     }
-    const TranslationsModule holder;  // `out` is a copy: the mapping goes when this returns
-    const HMODULE module = holder.get();
-    if (!module) return false;
-    HRSRC res = FindResourceW(module, ResourceName(code).c_str(), L"PO");
-    HGLOBAL h = res ? LoadResource(module, res) : nullptr;
-    const void* data = h ? LockResource(h) : nullptr;
-    if (!data) return false;
-    out.assign(static_cast<const char*>(data), SizeofResource(module, res));
-    return true;
-}
-
-std::vector<std::string> PreferredUiLanguages() {
-    ULONG count = 0, size = 0;
-    if (!GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size) || size == 0) return {};
-    std::vector<wchar_t> buf(size);
-    if (!GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, buf.data(), &size)) return {};
-    std::vector<std::string> out;
-    for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1) out.push_back(NarrowUtf8(p));
-    return out;
+    return i18n_detail::BuiltInPo(code, out);
 }
 
 const State& Current() { return *g_state.load(std::memory_order_acquire); }
@@ -382,27 +325,25 @@ std::string ResolveLanguage(std::string_view setting, const std::vector<std::str
 
 std::vector<std::string> AvailableLanguages() {
     std::vector<std::string> out{"en"};
-    const std::wstring dir = EnvW(L"OMBRA_LANG_DIR");
-    const TranslationsModule holder;
-    const HMODULE module = holder.get();
+    const std::vector<std::string> built_in = i18n_detail::BuiltInAmong(kLanguages);
     for (const Language& l : kLanguages) {
         if (std::string_view(l.code) == "en") continue;
-        const bool file = !dir.empty() &&
-            GetFileAttributesW((dir + L"\\" + WideFromUtf8(l.code) + L".po").c_str()) != INVALID_FILE_ATTRIBUTES;
-        if (file || (module && FindResourceW(module, ResourceName(l.code).c_str(), L"PO")))
+        std::error_code ec;
+        if (std::filesystem::exists(OverridePo(l.code), ec) ||
+            std::find(built_in.begin(), built_in.end(), l.code) != built_in.end())
             out.push_back(l.code);
     }
     return out;
 }
 
 std::string AutoLanguage(const std::vector<std::string>& available) {
-    return ResolveLanguage("auto", PreferredUiLanguages(), available);
+    return ResolveLanguage("auto", i18n_detail::PreferredUiLanguages(), available);
 }
 
 std::string ResolveUiLanguage(const std::string& setting) {
     std::string want = setting.empty() ? "auto" : setting;
-    if (const std::wstring env = EnvW(L"OMBRA_UI_LANG"); !env.empty()) want = NarrowUtf8(env);
-    return ResolveLanguage(want, PreferredUiLanguages(), AvailableLanguages());
+    if (const std::wstring env = i18n_detail::EnvVar("OMBRA_UI_LANG"); !env.empty()) want = NarrowUtf8(env);
+    return ResolveLanguage(want, i18n_detail::PreferredUiLanguages(), AvailableLanguages());
 }
 
 void SetUiLanguage(const std::string& setting) {
@@ -507,16 +448,14 @@ std::wstring Fmt(std::wstring_view tmpl, std::initializer_list<std::wstring_view
 }
 
 std::wstring FormatDecimal(double value, int decimals) {
-    wchar_t buf[64];
-    swprintf_s(buf, L"%.*f", decimals, value);
-    std::wstring s = buf;
+    // to_chars: always a point, whatever the process locale (GTK sets the user's).
+    char       buf[400];  // the largest double has 309 digits
+    const auto end = std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::fixed, decimals);
+    std::wstring s(buf, end.ptr);
     const State& st = Current();
     if (st.language) {
-        wchar_t mark[8] = {};
-        const std::wstring locale = WideFromUtf8(st.code);
-        if (GetLocaleInfoEx(locale.c_str(), LOCALE_SDECIMAL, mark, 8) > 1 && mark[0] != L'.') {
-            if (const size_t dot = s.find(L'.'); dot != std::wstring::npos) s.replace(dot, 1, mark);
-        }
+        const std::wstring mark = i18n_detail::DecimalMark(st.code);
+        if (const size_t dot = s.find(L'.'); dot != std::wstring::npos && !mark.empty()) s.replace(dot, 1, mark);
     }
     return s;
 }

@@ -41,6 +41,10 @@ const std::wstring& TestRoot() { return g_root; }
 
 std::wstring TestOutputPath(const std::wstring& relative) { return JoinPath(g_root, relative); }
 
+void SetEnvVar(const char* name, const std::wstring& value) {
+    value.empty() ? unsetenv(name) : setenv(name, NarrowUtf8(value).c_str(), 1);
+}
+
 StdoutSilencer::StdoutSilencer() {
     if (std::getenv("OMBRA_TEST_VERBOSE")) return;
     std::fflush(stdout);

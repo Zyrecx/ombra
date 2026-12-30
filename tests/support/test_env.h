@@ -13,6 +13,9 @@ void InitTestEnvironment();
 const std::wstring& TestRoot();
 std::wstring TestOutputPath(const std::wstring& relative);
 
+// Sets an environment variable of this process; empty unsets it.
+void SetEnvVar(const char* name, const std::wstring& value);
+
 // Production code still printf()s progress on some paths (the save path). Tests redirect the
 // process's stdout to NUL around those calls so the report stays readable; set OMBRA_TEST_VERBOSE
 // to see it.

@@ -1,5 +1,5 @@
-// Hotkey specs (hotkey_spec.h), set_config's hotkey validation (config.cpp) and the engine's live
-// rebind/suspend path (HotkeyRegistry, hotkeys.h). Headless, no GPU.
+// set_config's hotkey validation (config.cpp) and the engine's live rebind/suspend path
+// (HotkeyRegistry, hotkeys.h). Headless, no GPU. The specs themselves: hotkey_spec_tests.cpp.
 //
 // Registry tests run under the polling policy with Ctrl+Alt+Shift+F2x combos: polling claims nothing
 // system-wide (no RegisterHotKey, no hook), and nobody presses those while the suite runs.
@@ -19,50 +19,6 @@
 #include <vector>
 
 namespace ombra::test {
-
-TEST_CASE("hotkey spec: parse is case-insensitive and order-free; format is canonical") {
-    HotkeyCombo a, b;
-    REQUIRE(ParseHotkeySpec("alt+f10", a));
-    REQUIRE(ParseHotkeySpec("Alt+F10", b));
-    CHECK(a == b);
-    CHECK(a.mods == MOD_ALT);
-    CHECK(a.vk == VK_F10);
-
-    HotkeyCombo c;
-    REQUIRE(ParseHotkeySpec("shift+win+ctrl+alt+pageup", c));
-    CHECK(FormatHotkeySpec(c) == "Ctrl+Alt+Shift+Win+PageUp");
-
-    HotkeyCombo n;
-    REQUIRE(ParseHotkeySpec("Ctrl+Num7", n));
-    CHECK(n.vk == VK_NUMPAD7);
-    CHECK(FormatHotkeySpec(n) == "Ctrl+Num7");
-}
-
-TEST_CASE("hotkey spec: rejects what it can't bind") {
-    HotkeyCombo c;
-    CHECK_FALSE(ParseHotkeySpec("", c));
-    CHECK_FALSE(ParseHotkeySpec("Alt+", c));
-    CHECK_FALSE(ParseHotkeySpec("Alt+Alt+X", c));
-    CHECK_FALSE(ParseHotkeySpec("Hyper+X", c));
-    CHECK_FALSE(ParseHotkeySpec("Alt+F25", c));
-    CHECK_FALSE(ParseHotkeySpec("Alt+`", c));  // layout-dependent, deliberately unsupported
-    CHECK(FormatHotkeySpec(HotkeyCombo{MOD_ALT, VK_OEM_3}).empty());
-}
-
-TEST_CASE("hotkey spec: a global hotkey needs Ctrl, Alt or Win") {
-    CHECK(ValidateHotkeySpec("Alt+F10") == HotkeyProblem::None);
-    CHECK(ValidateHotkeySpec("Win+F9") == HotkeyProblem::None);
-    CHECK(ValidateHotkeySpec("A") == HotkeyProblem::NeedsModifier);
-    CHECK(ValidateHotkeySpec("F12") == HotkeyProblem::NeedsModifier);
-    // Shift alone would eat every capital letter under RegisterHotKey.
-    CHECK(ValidateHotkeySpec("Shift+A") == HotkeyProblem::NeedsModifier);
-    // Macro keys nobody types may stand alone.
-    CHECK(ValidateHotkeySpec("F13") == HotkeyProblem::None);
-    CHECK(ValidateHotkeySpec("Shift+F24") == HotkeyProblem::None);
-    CHECK(ValidateHotkeySpec("Alt+F4") == HotkeyProblem::Reserved);
-    CHECK(ValidateHotkeySpec("Ctrl+Alt+F4") == HotkeyProblem::None);
-    CHECK(ValidateHotkeySpec("nonsense") == HotkeyProblem::Unparseable);
-}
 
 namespace {
 

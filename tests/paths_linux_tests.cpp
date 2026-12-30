@@ -3,43 +3,20 @@
 
 #include <doctest/doctest.h>
 
+#include "support/scoped_env_linux.h"
 #include "support/test_env.h"
 
 #include "ombra/paths.h"
 #include "ombra/util.h"
 
 #include <cerrno>
-#include <cstdlib>
 #include <filesystem>
-#include <optional>
 #include <string>
 
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace ombra::test {
-
-namespace {
-
-// Sets a variable (null: unsets it) and puts the old value back.
-class ScopedEnv {
-public:
-    ScopedEnv(const char* name, const char* value) : name_(name) {
-        if (const char* v = std::getenv(name)) before_ = v;
-        Put(value);
-    }
-    ~ScopedEnv() { Put(before_ ? before_->c_str() : nullptr); }
-    ScopedEnv(const ScopedEnv&) = delete;
-    ScopedEnv& operator=(const ScopedEnv&) = delete;
-
-private:
-    void Put(const char* value) { value ? setenv(name_, value, 1) : unsetenv(name_); }
-
-    const char*                name_;
-    std::optional<std::string> before_;
-};
-
-}  // namespace
 
 TEST_CASE("paths: without OMBRA_HOME, the XDG folders") {
     const ScopedEnv home("HOME", "/home/someone"), config("XDG_CONFIG_HOME", "/cfg"), data("XDG_DATA_HOME", "/data"),

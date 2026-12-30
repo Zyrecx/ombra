@@ -3,14 +3,16 @@
 // rest of the suite expects.
 #include <doctest/doctest.h>
 
-#include <windows.h>
-
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
+#ifdef _WIN32
 #include "ombra/config.h"
+#endif
 #include "ombra/i18n.h"
+#include "ombra/i18n_platform.h"
 #include "support/test_env.h"
 
 namespace ombra::test {
@@ -72,18 +74,17 @@ constexpr const char* kRussianPo =
 // OMBRA_LANG_DIR holding `files` for the scope of a test; English and no override after.
 struct LangDir {
     explicit LangDir(std::initializer_list<std::pair<const wchar_t*, const char*>> files) {
-        dir = TestOutputPath(L"i18n-lang");
-        CreateDirectoryW(dir.c_str(), nullptr);
-        for (const auto& [name, text] : files) std::ofstream(dir + L"\\" + name, std::ios::binary) << text;
-        SetEnvironmentVariableW(L"OMBRA_LANG_DIR", dir.c_str());
-        SetEnvironmentVariableW(L"OMBRA_UI_LANG", nullptr);
+        const std::filesystem::path dir = TestOutputPath(L"i18n-lang");
+        std::filesystem::create_directories(dir);
+        for (const auto& [name, text] : files) std::ofstream(dir / name, std::ios::binary) << text;
+        SetEnvVar("OMBRA_LANG_DIR", dir.wstring());
+        SetEnvVar("OMBRA_UI_LANG", L"");
     }
     ~LangDir() {
-        SetEnvironmentVariableW(L"OMBRA_LANG_DIR", nullptr);
-        SetEnvironmentVariableW(L"OMBRA_UI_LANG", nullptr);
+        SetEnvVar("OMBRA_LANG_DIR", L"");
+        SetEnvVar("OMBRA_UI_LANG", L"");
         SetUiLanguage("en");
     }
-    std::wstring dir;
 };
 
 }  // namespace
@@ -195,6 +196,25 @@ TEST_CASE("i18n: English passes the source text through") {
     CHECK(std::wstring(TrN(0, L"{0} clip", L"{0} clips")) == L"{0} clips");
     CHECK(TrNF(3, L"{0} clip", L"{0} clips", {L"3"}) == L"3 clips");
     CHECK(FormatDecimal(1.5, 1) == L"1.5");
+    CHECK(FormatDecimal(-0.25, 2) == L"-0.25");
+    CHECK(FormatDecimal(12.0, 0) == L"12");
+    CHECK(FormatDecimal(0.1 + 0.2, 3) == L"0.300");
+}
+
+TEST_CASE("i18n: every translation Ombra ships is found and parses") {
+    const std::vector<std::string> built_in = i18n_detail::BuiltInAmong(KnownLanguages());
+#ifndef _WIN32  // there they are in ombra-ui.exe, which may not be built yet
+    CHECK(std::find(built_in.begin(), built_in.end(), "ru") != built_in.end());
+#endif
+    for (const std::string& code : built_in) {
+        std::string text, error;
+        REQUIRE_MESSAGE(i18n_detail::BuiltInPo(code, text), code);
+        const auto c = Catalog::Parse(text, FindLanguage(code)->forms, &error);
+        REQUIRE_MESSAGE(c, code << ": " << error);
+        CHECK(c->size() > 0);
+    }
+    std::string text;
+    CHECK_FALSE(i18n_detail::BuiltInPo("en", text));
 }
 
 TEST_CASE("i18n: a translation from OMBRA_LANG_DIR reaches Tr, TrC, TrN and FormatDecimal") {
@@ -229,13 +249,14 @@ TEST_CASE("i18n: a broken translation leaves English") {
 
 TEST_CASE("i18n: OMBRA_UI_LANG overrides the setting; the pseudo-locale marks every string") {
     LangDir dir{};
-    SetEnvironmentVariableW(L"OMBRA_UI_LANG", L"qps-ploc");
+    SetEnvVar("OMBRA_UI_LANG", L"qps-ploc");
     SetUiLanguage("en");
     REQUIRE(UiLanguage() == "qps-ploc");
     CHECK(std::wstring(Tr(L"Save {0}")) == L"[Šåvé {0}~~]");
     CHECK(std::wstring(TrN(2, L"{0} clip", L"{0} clips")) == Pseudo(L"{0} clips"));
 }
 
+#ifdef _WIN32  // config.cpp isn't in the Linux build yet
 TEST_CASE("i18n: ui.language allows Auto and exactly the languages Ombra has plural rules for") {
     std::string want = "auto";
     for (const Language& l : KnownLanguages()) want += std::string("|") + l.code;
@@ -246,5 +267,6 @@ TEST_CASE("i18n: ui.language allows Auto and exactly the languages Ombra has plu
     CHECK(std::string(it->allowed) == want);
     CHECK(std::string(it->presets) == want);  // config.h spells the list twice
 }
+#endif
 
 }  // namespace ombra::test

@@ -8,6 +8,20 @@
 
 namespace ombra {
 
+// hotkey_spec.h's numbers are Windows' own.
+static_assert(kHotkeyAlt == MOD_ALT && kHotkeyCtrl == MOD_CONTROL && kHotkeyShift == MOD_SHIFT && kHotkeyWin == MOD_WIN);
+static_assert(key_code::kShift == VK_SHIFT && key_code::kCtrl == VK_CONTROL && key_code::kAlt == VK_MENU);
+static_assert(key_code::kLeftShift == VK_LSHIFT && key_code::kRightShift == VK_RSHIFT);
+static_assert(key_code::kLeftCtrl == VK_LCONTROL && key_code::kRightCtrl == VK_RCONTROL);
+static_assert(key_code::kLeftAlt == VK_LMENU && key_code::kRightAlt == VK_RMENU);
+static_assert(key_code::kLeftWin == VK_LWIN && key_code::kRightWin == VK_RWIN);
+static_assert(key_code::kPageUp == VK_PRIOR && key_code::kPageDown == VK_NEXT);
+static_assert(key_code::kEnd == VK_END && key_code::kHome == VK_HOME);
+static_assert(key_code::kInsert == VK_INSERT && key_code::kDelete == VK_DELETE);
+static_assert(key_code::kPause == VK_PAUSE && key_code::kScrollLock == VK_SCROLL);
+static_assert(key_code::kNum0 == VK_NUMPAD0 && key_code::kNum0 + 9 == VK_NUMPAD9);
+static_assert(key_code::kF1 == VK_F1 && key_code::kF1 + 23 == VK_F24);
+
 HotkeyManager* HotkeyManager::s_active_for_hook_ = nullptr;
 
 HotkeyManager::~HotkeyManager() { UnregisterAll(); }

@@ -10,16 +10,18 @@ namespace ombra {
 
 namespace {
 
+using namespace key_code;
+
 struct NamedKey {
     const char* name;
-    UINT        vk;
+    unsigned    vk;
 };
 
 // Layout-independent keys only: OEM punctuation (`, [, ;) moves between keyboard layouts, so a
 // string naming it would mean a different physical key on another machine.
 constexpr NamedKey kNamedKeys[] = {
-    {"Insert", VK_INSERT}, {"Delete", VK_DELETE}, {"Home", VK_HOME},     {"End", VK_END},
-    {"PageUp", VK_PRIOR},  {"PageDown", VK_NEXT}, {"Pause", VK_PAUSE},   {"ScrollLock", VK_SCROLL},
+    {"Insert", kInsert}, {"Delete", kDelete},     {"Home", kHome},   {"End", kEnd},
+    {"PageUp", kPageUp}, {"PageDown", kPageDown}, {"Pause", kPause}, {"ScrollLock", kScrollLock},
 };
 
 std::string Upper(std::string_view s) {
@@ -28,19 +30,19 @@ std::string Upper(std::string_view s) {
     return out;
 }
 
-bool ParseKey(const std::string& upper, UINT& vk) {
+bool ParseKey(const std::string& upper, unsigned& vk) {
     if (upper.size() == 1) {
         const char c = upper[0];
-        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) { vk = static_cast<UINT>(c); return true; }
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) { vk = static_cast<unsigned>(c); return true; }
         return false;
     }
     if (upper.size() >= 2 && upper.size() <= 3 && upper[0] == 'F' && std::isdigit(static_cast<unsigned char>(upper[1]))) {
         const int n = std::atoi(upper.c_str() + 1);
-        if (n >= 1 && n <= 24) { vk = VK_F1 + static_cast<UINT>(n - 1); return true; }
+        if (n >= 1 && n <= 24) { vk = kF1 + static_cast<unsigned>(n - 1); return true; }
         return false;
     }
     if (upper.size() == 4 && upper.compare(0, 3, "NUM") == 0 && upper[3] >= '0' && upper[3] <= '9') {
-        vk = VK_NUMPAD0 + static_cast<UINT>(upper[3] - '0');
+        vk = kNum0 + static_cast<unsigned>(upper[3] - '0');
         return true;
     }
     for (const auto& k : kNamedKeys) {
@@ -51,22 +53,22 @@ bool ParseKey(const std::string& upper, UINT& vk) {
 
 }  // namespace
 
-std::string HotkeyKeyName(UINT vk) {
+std::string HotkeyKeyName(unsigned vk) {
     if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, static_cast<char>(vk));
-    if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
-    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num" + std::to_string(vk - VK_NUMPAD0);
+    if (vk >= kF1 && vk < kF1 + 24) return "F" + std::to_string(vk - kF1 + 1);
+    if (vk >= kNum0 && vk < kNum0 + 10) return "Num" + std::to_string(vk - kNum0);
     for (const auto& k : kNamedKeys) {
         if (k.vk == vk) return k.name;
     }
     return {};
 }
 
-bool IsModifierVk(UINT vk) {
+bool IsModifierVk(unsigned vk) {
     switch (vk) {
-        case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT:
-        case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL:
-        case VK_MENU: case VK_LMENU: case VK_RMENU:
-        case VK_LWIN: case VK_RWIN:
+        case kShift: case kLeftShift: case kRightShift:
+        case kCtrl: case kLeftCtrl: case kRightCtrl:
+        case kAlt: case kLeftAlt: case kRightAlt:
+        case kLeftWin: case kRightWin:
             return true;
         default:
             return false;
@@ -88,11 +90,11 @@ bool ParseHotkeySpec(std::string_view spec, HotkeyCombo& out) {
     HotkeyCombo combo;
     for (size_t i = 0; i + 1 < parts.size(); ++i) {
         const std::string p = Upper(parts[i]);
-        UINT bit = 0;
-        if (p == "ALT") bit = MOD_ALT;
-        else if (p == "CTRL" || p == "CONTROL") bit = MOD_CONTROL;
-        else if (p == "SHIFT") bit = MOD_SHIFT;
-        else if (p == "WIN") bit = MOD_WIN;
+        unsigned bit = 0;
+        if (p == "ALT") bit = kHotkeyAlt;
+        else if (p == "CTRL" || p == "CONTROL") bit = kHotkeyCtrl;
+        else if (p == "SHIFT") bit = kHotkeyShift;
+        else if (p == "WIN") bit = kHotkeyWin;
         else return false;
         if (combo.mods & bit) return false;  // "Alt+Alt+X"
         combo.mods |= bit;
@@ -106,18 +108,18 @@ std::string FormatHotkeySpec(const HotkeyCombo& combo) {
     const std::string key = HotkeyKeyName(combo.vk);
     if (key.empty()) return {};
     std::string s;
-    if (combo.mods & MOD_CONTROL) s += "Ctrl+";
-    if (combo.mods & MOD_ALT)     s += "Alt+";
-    if (combo.mods & MOD_SHIFT)   s += "Shift+";
-    if (combo.mods & MOD_WIN)     s += "Win+";
+    if (combo.mods & kHotkeyCtrl)  s += "Ctrl+";
+    if (combo.mods & kHotkeyAlt)   s += "Alt+";
+    if (combo.mods & kHotkeyShift) s += "Shift+";
+    if (combo.mods & kHotkeyWin)   s += "Win+";
     return s + key;
 }
 
 HotkeyProblem ValidateHotkeyCombo(const HotkeyCombo& combo) {
     if (HotkeyKeyName(combo.vk).empty()) return HotkeyProblem::Unparseable;
-    if (combo.vk == VK_F4 && combo.mods == MOD_ALT) return HotkeyProblem::Reserved;
-    const bool macro_key = combo.vk >= VK_F13 && combo.vk <= VK_F24;
-    if (!macro_key && !(combo.mods & (MOD_ALT | MOD_CONTROL | MOD_WIN))) return HotkeyProblem::NeedsModifier;
+    if (combo.vk == kF1 + 3 && combo.mods == kHotkeyAlt) return HotkeyProblem::Reserved;
+    const bool macro_key = combo.vk >= kF1 + 12 && combo.vk < kF1 + 24;  // F13-F24
+    if (!macro_key && !(combo.mods & (kHotkeyAlt | kHotkeyCtrl | kHotkeyWin))) return HotkeyProblem::NeedsModifier;
     return HotkeyProblem::None;
 }
 
