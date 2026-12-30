@@ -6,7 +6,6 @@
 #include <d2d1_1.h>
 #include <d2d1_1helper.h>
 #include <dcomp.h>
-#include <wincodec.h>
 #include <wrl/client.h>
 
 #include "ombra-ui/ui/canvas.h"
@@ -87,7 +86,8 @@ private:
     HWND hwnd_ = nullptr;
 };
 
-// The overlay's window on Windows: its input, timers and pointer, and its hold on the foreground.
+// The overlay's window on Windows: what it is drawn through, its input, timers and pointer, and its hold on
+// the foreground.
 // Lasts as long as its owner; the window in it only from Create to Close.
 class OverlayWindow {
 public:
@@ -98,14 +98,46 @@ public:
 
     // The display to open on. Remembers the window in front now, which HandBack returns to.
     HMONITOR PickMonitor();
-    bool Create(const RECT& monitor_rect);  // not shown yet
-    // Message-only: never shown, can't take focus or the foreground (--drive, the tests).
-    bool CreateHeadless();
+    // The graphics device, on the GPU that drives `mon` when one is given. Before the rest.
+    bool InitGraphics(HMONITOR mon);
+    bool Create(const RECT& monitor_rect);  // not shown yet; false: Close it
+    // Message-only: never shown, can't take focus or the foreground (--drive, the tests). Its frames go to a
+    // width x height texture, which ReadFrame reads, also after Close. Again: only a new texture.
+    bool CreateHeadless(int width, int height);
+    bool MakeOffscreen(int width, int height);  // that texture alone, without a window
     enum class Foreground { NotTaken, Taken, TakenBack };  // TakenBack: from what a minimizing game left it to
     Foreground ShowAndTake();
     // Before Close, while this window still holds the foreground. Does nothing once the user has left.
     void HandBack();
     void Close();
+
+    // One frame, shown once drawn. `draw` returns true to be called again first, on an empty canvas; then `side`,
+    // if any, draws each of the Sides. False without a window to draw on. A lost graphics device closes it (OnClose).
+    bool Frame(const std::function<bool(Canvas&)>& draw, const std::function<void(Canvas&, size_t)>& side);
+    // The last frame, premultiplied BGRA, tightly packed. `second`: the first side's.
+    bool ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height, bool second = false) const;
+    bool Headless() const { return own_.offscreen != nullptr; }
+    ID3D11Device* VideoDevice() const { return video_device_ ? d3d_device_.Get() : nullptr; }  // null: can't decode video
+
+    const RECT& Bounds() const { return bounds_; }  // on the desktop, as it opened
+    float Scale() const;                            // of the display it is on
+
+    // While the panels are arranged each other display has a window of its own, drawn with this one, which also
+    // gets its mouse input in its own pixels: a drag goes straight across.
+    struct Side {
+        std::string device;
+        RECT        bounds{};
+        float       scale = 1;
+    };
+    bool SyncSides(bool wanted);  // to the displays that are on, or none; whether anything changed
+    size_t SideCount() const { return side_windows_.size(); }
+    const Side& SideAt(size_t i) const { return *side_windows_[i]; }
+    const std::vector<ombra::ActiveDisplay>& Displays() const { return displays_; }  // that are on; while SyncSides wants them
+    // Headless: a second display to the right. Before SyncSides.
+    void SetSecondDisplayForDriver(int width, int height, float scale) { driver_second_ = {width, height, scale}; }
+
+    void ForceFrameResultForTest(HRESULT hr) { forced_frame_hr_ = hr; }
+    HRESULT FrameResultForTest() const { return frame_hr_; }  // of the last frame drawn; a failed one never shows
 
     HWND Hwnd() const { return hwnd_; }  // null while there is none
     HWND PreviousWindow() const { return prev_foreground_; }  // in front when the overlay opened
@@ -128,6 +160,33 @@ public:
     }
 
 private:
+    // First, so that every COM object below is released before it ends.
+    struct ComApartment {
+        const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        ~ComApartment() { if (SUCCEEDED(hr)) CoUninitialize(); }
+    } com_;
+
+    // What a window of ours is drawn through: a swapchain, or a texture when headless.
+    struct Surface {
+        ComPtr<IDXGISwapChain1>     swapchain;
+        ComPtr<IDCompositionTarget> target;
+        ComPtr<IDCompositionVisual> visual;
+        ComPtr<ID3D11Texture2D>     offscreen;
+        ComPtr<ID2D1Bitmap1>        bitmap;
+        void Detach();  // from its window; `offscreen` stays
+    };
+    bool Compose(HWND hwnd, int width, int height, Surface& out);
+    bool MakeTexture(int width, int height, Surface& out);
+    HRESULT Draw(const Surface& on, const std::function<void(Canvas&)>& draw);
+
+    struct SideWindow : Side {
+        OverlayWindow* window = nullptr;
+        HWND           hwnd = nullptr;  // null when headless
+        Surface        surface;
+        ~SideWindow();
+    };
+    static LRESULT CALLBACK SideWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static void CALLBACK OnForegroundChanged(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG id_object,
                                              LONG id_child, DWORD thread, DWORD time_ms);
@@ -167,6 +226,27 @@ private:
     int foreground_retakes_ = 0;  // apps' steals taken back since the show (capped: kMaxForegroundRetakes)
     std::function<void()> on_external_return_;
     bool external_left_ = false;  // another app took the foreground since the overlay was lowered
+
+    RECT bounds_{};
+    ComPtr<ID3D11Device>        d3d_device_;
+    ComPtr<ID3D11DeviceContext> d3d_context_;
+    ComPtr<IDXGIDevice>         dxgi_device_;
+    ComPtr<IDXGIFactory2>       dxgi_factory_;
+    ComPtr<ID2D1Factory1>       d2d_factory_;
+    ComPtr<ID2D1Device>         d2d_device_;
+    ComPtr<ID2D1DeviceContext>  d2d_context_;
+    ComPtr<IDCompositionDevice> dcomp_device_;
+    Surface                     own_;
+    bool                        video_device_ = false;  // d3d_device_ has D3D11_CREATE_DEVICE_VIDEO_SUPPORT
+    bool                        device_lost_ = false;
+    HRESULT                     frame_hr_ = S_OK;
+    HRESULT                     forced_frame_hr_ = S_OK;  // ForceFrameResultForTest
+    std::vector<std::unique_ptr<SideWindow>> side_windows_;
+    std::vector<ombra::ActiveDisplay>        displays_;
+    struct DriverSecond {
+        int   width = 0, height = 0;  // 0: none
+        float scale = 1;
+    } driver_second_;
 };
 
 class OverlayHost : public ScreenHost, private WindowEvents {
@@ -174,8 +254,7 @@ public:
     OverlayHost();
     ~OverlayHost() override;
 
-    // Initializes DirectX, Direct2D, DirectWrite, and DirectComposition factories, on the GPU that
-    // drives `mon` when one is given
+    // The window's graphics device, on the GPU that drives `mon` when one is given, and the fonts
     bool InitGraphics(HMONITOR mon = nullptr);
 
     // Shows the overlay window over the active monitor
@@ -213,12 +292,14 @@ public:
     // One input message through the live window's own handler.
     void DispatchForDriver(UINT msg, WPARAM wp, LPARAM lp);
     // The last rendered frame, premultiplied BGRA, tightly packed.
-    bool ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height, bool second = false);
+    bool ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height, bool second = false) {
+        return window_.ReadFrame(bgra, width, height, second);
+    }
     // A second display to the right of it, for arranging the panels. Before StartHeadless.
-    void SetSecondDisplayForDriver(int width, int height, float scale) { driver_second_ = {width, height, scale}; }
+    void SetSecondDisplayForDriver(int width, int height, float scale) { window_.SetSecondDisplayForDriver(width, height, scale); }
     void RenderForDriver() { RenderFrame(); }
-    void ForceRenderResultForTest(HRESULT hr) { forced_render_hr_ = hr; }
-    HRESULT FrameResultForTest() const { return frame_hr_; }  // of the last frame drawn; a failed one never shows
+    void ForceRenderResultForTest(HRESULT hr) { window_.ForceFrameResultForTest(hr); }
+    HRESULT FrameResultForTest() const { return window_.FrameResultForTest(); }
     bool MousePressedForTest() const { return window_.Pressed(); }
     void ForegroundElsewhereForTest() { window_.NoteForegroundElsewhere(); }  // what the foreground hook sees
     // Driver fixtures: applies a get_status reply as the poll would, and stops the poll so the
@@ -342,18 +423,9 @@ private:
     bool StaysOpen() const override;
 
     bool CreateHostWindow(const RECT& monitor_rect);
-    bool CreateSwapchainAndDComp(int width, int height);
-    // What a window of ours is drawn through.
-    struct Composed {
-        ComPtr<IDXGISwapChain1>     swapchain;
-        ComPtr<IDCompositionTarget> target;
-        ComPtr<IDCompositionVisual> visual;
-        ComPtr<ID2D1Bitmap1>        bitmap;
-    };
-    bool Compose(HWND hwnd, int width, int height, Composed& out);
-    bool MakeHeadlessTarget(int width, int height, ComPtr<ID3D11Texture2D>& tex, ComPtr<ID2D1Bitmap1>& bitmap);
     void RenderFrame();
-    HRESULT DrawFrame();  // RenderFrame's drawing, not shown yet
+    void DrawFrame(Canvas& canvas);            // RenderFrame's, on the overlay's own window
+    void DrawSide(Canvas& canvas, size_t i);   // and on another display's
     void CleanupWindowResources();
     void LoadFromEngine();
     void ApplyEngineState(const std::optional<ombra::JsonValue>& schema_resp,
@@ -495,8 +567,7 @@ private:
 
     OverlayWindow window_;
     bool space_used_ = false;  // the Space that is down pressed a control: its characters type nothing
-    RECT bounds_{};
-    int dpi_ = 96;
+    bool graphics_ready_ = false;
     float dpi_scale_ = 1.0f;
     float test_dpi_scale_ = 1.0f;
 
@@ -538,7 +609,6 @@ private:
     // pill whose recording ended).
     std::optional<size_t> header_place_;
     bool in_key_down_ = false;
-    bool video_device_ = false;  // d3d_device_ has D3D11_CREATE_DEVICE_VIDEO_SUPPORT
     IconButtonControl gear_btn_;
     IconButtonControl back_btn_;
     IconButtonControl close_btn_;
@@ -570,27 +640,6 @@ private:
     class PanelsHold;
     void HoldPanels();
     std::unique_ptr<PanelsHold> panels_hold_;
-    // While the panels are arranged each other display has a window of its own, drawn by this one, which also
-    // gets its mouse input in its own pixels: a drag goes straight across.
-    struct SideWindow {
-        OverlayHost*            host = nullptr;
-        HWND                    hwnd = nullptr;  // null under --drive
-        std::string             device;
-        RECT                    bounds{};
-        float                   scale = 1;
-        Composed                drawn;
-        ComPtr<ID3D11Texture2D> headless_tex;
-        ~SideWindow();
-    };
-    std::vector<std::unique_ptr<SideWindow>> side_windows_;
-    std::vector<ombra::ActiveDisplay>        displays_;  // that are on; while arranging
-    struct DriverSecond {
-        int   width = 0, height = 0;  // 0: none
-        float scale = 1;
-    } driver_second_;
-    static LRESULT CALLBACK SideWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    bool        SyncSideWindows();  // to the displays that are on; whether anything changed
-    HRESULT     DrawSideWindows();
     HudDisplays ArrangedDisplays() const;
     bool HudShown() const { return active_screen_ == ActiveScreen::Home && hud_on_.has_value(); }
     bool HudEditShown() const { return active_screen_ == ActiveScreen::Home && hud_editable_; }
@@ -627,27 +676,7 @@ private:
     uint64_t status_generation_ = 0; // Hide bumps it: a reply from before belongs to no one
     uint64_t status_asked_ms_ = 0;   // the last get_status sent, for the slow resync while recording
 
-    ComPtr<ID3D11Device>        d3d_device_;
-    ComPtr<ID3D11DeviceContext> d3d_context_;
-    ComPtr<IDXGIDevice>         dxgi_device_;
-    ComPtr<IDXGIFactory2>       dxgi_factory_;
-    ComPtr<IDXGISwapChain1>     swapchain_;
-
-    ComPtr<ID2D1Factory1>       d2d_factory_;
-    ComPtr<ID2D1Device>         d2d_device_;
-    ComPtr<ID2D1DeviceContext>  d2d_context_;
-    ComPtr<ID2D1Bitmap1>        d2d_target_bitmap_;
-
-    ComPtr<IDCompositionDevice> dcomp_device_;
-    ComPtr<IDCompositionTarget> dcomp_target_;
-    ComPtr<IDCompositionVisual> dcomp_visual_;
-
-    ComPtr<IWICImagingFactory>  wic_factory_;
-    ComPtr<ID3D11Texture2D>     headless_tex_;  // StartHeadless's render target
-    HRESULT  forced_render_hr_ = S_OK;  // ForceRenderResultForTest
-    HRESULT  frame_hr_ = S_OK;
     bool     in_frame_ = false, draw_again_ = false;  // RenderFrame's, asked for again while it draws
-    bool     device_lost_ = false;
     // What the overlay's own boxes cover, as last drawn; elsewhere a click may be a panel's under it.
     std::vector<Rect> boxes_;
     bool                     OverPanels(Point pt) const;

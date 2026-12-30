@@ -51,7 +51,7 @@ std::function<void(const std::wstring&)> g_native_window_sink;
 
 // Vista+ folder picker, owned by the overlay so it stacks above the topmost overlay window (the
 // old unowned SHBrowseForFolderW opened behind it). Returns "" on cancel/failure. COM is already
-// initialised on the UI thread (OverlayHost ctor).
+// initialised on the UI thread (OverlayWindow).
 std::wstring PickFolder(HWND owner, const std::wstring& initial) {
     if (NativeWindowBlocked(L"folder picker")) return L"";
     ComPtr<IFileOpenDialog> dlg;
