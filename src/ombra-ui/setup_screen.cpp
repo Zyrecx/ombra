@@ -1,5 +1,6 @@
 #include "ombra-ui/setup_screen.h"
 
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra-ui/ui/system.h"

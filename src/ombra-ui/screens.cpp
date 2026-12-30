@@ -1,6 +1,7 @@
 #include "ombra-ui/screens.h"
 
 #include "ombra-ui/addon_settings.h"
+#include "ombra-ui/desktop.h"
 #include "ombra/brand.h"
 #include "ombra-ui/ui/disk_location.h"
 #include "ombra-ui/ui/notes_sheet.h"
@@ -40,8 +41,6 @@ namespace ombra_ui {
 using Microsoft::WRL::ComPtr;
 
 namespace {
-
-std::function<void(const std::wstring&)> g_native_window_sink;
 
 // Vista+ folder picker, owned by the overlay so it stacks above the topmost overlay window (the
 // old unowned SHBrowseForFolderW opened behind it). Returns "" on cancel/failure. COM is already
@@ -333,27 +332,6 @@ const FieldFormEntry kFieldForms[] = {
 };
 
 }  // namespace
-
-void SetNativeWindowSink(std::function<void(const std::wstring&)> sink) { g_native_window_sink = std::move(sink); }
-
-bool NativeWindowBlocked(const std::wstring& what) {
-    if (!g_native_window_sink) return false;
-    g_native_window_sink(what);
-    return true;
-}
-
-void ShowFileInExplorer(const std::wstring& path) {
-    if (NativeWindowBlocked(L"Explorer selecting " + path)) return;
-    if (PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(path.c_str())) {
-        SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
-        ILFree(pidl);
-    }
-}
-
-void ShowFolderInExplorer(const std::wstring& dir) {
-    if (NativeWindowBlocked(L"Explorer at " + dir)) return;
-    ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-}
 
 bool FieldFormFor(const std::string& key, FieldForm* form) {
     for (const auto& e : kFieldForms) {
@@ -1190,8 +1168,7 @@ void ShowWhatsNew(ScreenHost* host, const UpdateView& update, bool seeded, std::
         sheet->foot = ombra::Tr(L"Opens the download page in your browser.");
         sheet->on_confirm = [host, url = ombra::WideFromUtf8(update.page_url)]() {
             host->CloseOverlay();  // the browser takes the foreground
-            if (!NativeWindowBlocked(L"the browser at " + url))
-                ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            OpenWebPage(url);
         };
     } else {
         sheet->confirm_text = L"Close";
@@ -4576,8 +4553,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
         } else if (st == "available" && !update_.page_url.empty()) {
             button(L"Release notes", [this, url = ombra::WideFromUtf8(update_.page_url)]() {
                 if (host_) host_->CloseOverlay();  // the browser takes the foreground
-                if (!NativeWindowBlocked(L"the browser at " + url))
-                    ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                OpenWebPage(url);
             });
         }
         if (st != "ready" && st != "off")
@@ -4729,7 +4705,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
         // Explorer takes the foreground; close the overlay first so it doesn't sit on top of it.
         const std::wstring dir = ombra::Instance().data_dir;
         if (host_) host_->CloseOverlay();
-        ShowFolderInExplorer(dir);
+        OpenFolder(dir);
     };
     card->rows.push_back(row_of(L"Logs and tracking files", L"Unscrubbed, to read yourself.",
                                 {open_logs}));
@@ -4756,7 +4732,7 @@ void SettingsScreen::ExportLogs() {
             if (r.ok) {
                 // Explorer takes the foreground; the overlay goes first, as Open folder does.
                 if (host_) host_->CloseOverlay();
-                ShowFileInExplorer(path);
+                ShowFileInFolder(path);
                 return;
             }
             RebuildGroupRows(current_dpi_scale_);
@@ -4830,7 +4806,7 @@ void SettingsScreen::OpenBugReport() {
     const std::wstring url = ombra::WideFromUtf8(ombra::BugReportUrl(ombra::MachineInfo(), send_id_));
     // The browser takes the foreground; the overlay goes first, as Open folder does.
     host_->CloseOverlay();
-    if (!NativeWindowBlocked(L"the browser at " + url)) ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    OpenWebPage(url);
 }
 
 int SharingIndex(const std::string& key) {
@@ -4994,7 +4970,7 @@ std::shared_ptr<SentList> SettingsScreen::BuildSentList() {
     list->folder->on_click = [this]() {
         const std::wstring dir = ombra::sent_records::Dir();
         if (host_) host_->CloseOverlay();  // Explorer takes the foreground
-        ShowFolderInExplorer(dir);
+        OpenFolder(dir);
     };
     if (list->open >= 0) {
         const auto& r = sent_[static_cast<size_t>(list->open)];
@@ -5073,8 +5049,7 @@ void SettingsScreen::OpenSentRecord() {
     if (it == sent_.end()) return;
     const std::wstring path = it->path;
     if (host_) host_->CloseOverlay();  // Notepad takes the foreground
-    if (!NativeWindowBlocked(L"Notepad with " + path))
-        ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+    OpenTextFile(path);
 }
 
 namespace {

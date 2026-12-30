@@ -115,6 +115,7 @@
 // "hidden": `text` marks it, and find-by-text, overflow and overlap checks skip it.
 #include "ombra-ui/overlay_host.h"
 #include "ombra/brand.h"
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/hud_screen.h"
 #include "ombra-ui/pipe_client.h"
 #include "ombra-ui/screens.h"

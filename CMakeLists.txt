@@ -279,6 +279,8 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/audio_levels.cpp
     src/ombra-ui/clips_screen.cpp
     src/ombra-ui/clips_sidebar.cpp
+    src/ombra-ui/desktop.cpp
+    src/ombra-ui/desktop_win.cpp
     src/ombra-ui/setup_screen.cpp
     src/ombra-ui/clip_player.cpp
     src/ombra-ui/mix_source.cpp
@@ -390,6 +392,7 @@ add_executable(ombra-tests
     tests/marker_tests.cpp
     tests/clip_file_tests.cpp
     tests/clip_ops_tests.cpp
+    tests/desktop_tests.cpp
     tests/clip_ranges_tests.cpp
     tests/files_tests.cpp
     tests/json_tests.cpp

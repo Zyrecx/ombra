@@ -1,8 +1,8 @@
 #include "ombra-ui/overlay_window.h"
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/monitor_adapter.h"
 #include "ombra-ui/open_timing.h"
 #include "ombra-ui/panel_buttons.h"
-#include "ombra-ui/screens.h"  // NativeWindowBlocked
 #include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/controls.h"
 #include "ombra-ui/ui/system.h"

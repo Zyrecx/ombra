@@ -1,4 +1,5 @@
 #include "ombra-ui/overlay_host.h"
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/open_timing.h"
 #include "ombra-ui/popup_window.h"
 #include "ombra-ui/ui/paint.h"
@@ -210,7 +211,7 @@ OverlayHost::OverlayHost()
         // foreground, so the overlay closes first.
         UiPoster()([this, exe = e.exe] {
             CloseOverlay();
-            ShowFileInExplorer(exe);
+            ShowFileInFolder(exe);
         });
     };
 }
@@ -1030,9 +1031,9 @@ void OverlayHost::OpenNotifications() {
         if (item.action == NoticeAction::ShowLog) {
             const std::wstring log = ombra::Log::Init();  // today's file; its folder holds the others
             if (log.empty()) return;
-            ShowFileInExplorer(log);
+            ShowFileInFolder(log);
         } else if (item.action == NoticeAction::OpenFolder) {
-            ShowFolderInExplorer(item.folder);
+            OpenFolder(item.folder);
         } else {
             return;
         }

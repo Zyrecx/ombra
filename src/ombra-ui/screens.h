@@ -40,16 +40,6 @@ enum class ActiveScreen {
     Hud  // arranging the add-ons' panels (hud_screen.h)
 };
 
-// While set, the UI opens no native window (folder pickers, Explorer) and tells the sink what it
-// would have opened instead. `ombra-ui.exe --drive` sets it: its clicks must never put a window on
-// the user's screen.
-void SetNativeWindowSink(std::function<void(const std::wstring&)> sink);
-// True = don't open `what` (a window, dialog, the clipboard, the Recycle Bin): the sink was told.
-bool NativeWindowBlocked(const std::wstring& what);
-// Explorer, opened on `path`'s folder with it selected (through NativeWindowBlocked). Explorer
-// takes the foreground: the caller closes the overlay.
-void ShowFileInExplorer(const std::wstring& path);
-void ShowFolderInExplorer(const std::wstring& dir);  // the same for the folder itself
 // The folder picker, owned by `owner` so it stacks above the overlay. "" on cancel or when blocked.
 std::wstring PickFolderDialog(HWND owner, const std::wstring& initial);
 

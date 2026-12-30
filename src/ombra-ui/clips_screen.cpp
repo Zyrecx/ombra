@@ -1,5 +1,6 @@
 #include "ombra-ui/clips_screen.h"
 
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/marker_icon.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/motion.h"
@@ -226,8 +227,9 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
     open_folder_btn_.icon = IconType::Folder;
     open_folder_btn_.on_click = [this] {
         if (root_.empty()) return;
-        CreateDirectoryW(root_.c_str(), nullptr);
-        ShowFolderInExplorer(root_);
+        std::error_code ec;
+        std::filesystem::create_directory(root_, ec);
+        OpenFolder(root_);
         if (host_) host_->CloseOverlay();
     };
     for (IconButtonControl* b : {&close_btn_, &play_btn_}) b->glyph = IconButtonControl::Glyph::Icon;
@@ -1772,7 +1774,7 @@ void ClipsScreen::CopyToClipboard(const std::wstring& path) {
 }
 
 void ClipsScreen::ShowInFolder(const std::wstring& path) {
-    ShowFileInExplorer(path);
+    ShowFileInFolder(path);
     if (host_) host_->CloseOverlay();
 }
 

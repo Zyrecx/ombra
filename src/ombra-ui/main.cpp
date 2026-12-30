@@ -8,6 +8,7 @@
 //   ombra-ui.exe --selftest  headless: exercises the same connect/spawn/get_schema/get_config/
 //                             first-run-marker logic against a real running ombra.exe,
 //                             asserts against ground truth, prints PASS/FAIL, no window shown.
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/open_timing.h"
 #include "ombra-ui/overlay_host.h"
 #include "ombra/brand.h"
@@ -1236,6 +1237,7 @@ int RunUi() {
     }
 
     client.Close();
+    ombra_ui::FinishDesktopRequests();
     return 0;
 }
 

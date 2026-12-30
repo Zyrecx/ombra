@@ -1,0 +1,13 @@
+// What desktop.cpp asks of the system, once the sink has let it through.
+#pragma once
+
+#include <string>
+
+namespace ombra_ui::desktop_detail {
+
+void ShowFileInFolder(const std::wstring& path);
+void OpenFolder(const std::wstring& dir);
+void OpenWebPage(const std::wstring& url);
+void OpenTextFile(const std::wstring& path);
+
+}  // namespace ombra_ui::desktop_detail
