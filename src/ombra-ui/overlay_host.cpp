@@ -2893,11 +2893,10 @@ bool OverlayHost::RenderOffscreenTest(int width, int height, const std::wstring&
     if (out_card_drawn) *out_card_drawn = (backdrop_ok && card_ok);
 
     if (!out_png_path.empty()) {
-        size_t slash = out_png_path.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) {
-            CreateDirectoryW(out_png_path.substr(0, slash).c_str(), nullptr);
+        if (!ombra::EnsureParentDir(out_png_path) || !WritePng(out_png_path, width, height, pixels.data(), row_pitch)) {
+            std::printf("  couldn't write %ls\n", out_png_path.c_str());
+            return false;
         }
-        WritePng(out_png_path, width, height, pixels.data(), row_pitch);
     }
 
     return backdrop_ok && card_ok;
