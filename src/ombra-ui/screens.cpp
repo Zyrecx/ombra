@@ -7230,8 +7230,8 @@ void SettingsScreen::Layout(const Rect& bounds, float dpi_scale) {
         const float bh = save_bar_.Measure(LayoutConstraints::Available(edge - col.left), ctx).height;
         save_bar_.Arrange(Rect{col.left, col.bottom - bh, edge, col.bottom}, ctx);
         col.bottom -= bh + space;
-    } else {  // the next edit's bar mustn't come up with the keys on it
-        for (ButtonControl* b : {&save_bar_.discard, &save_bar_.save}) b->focused = b->focus_visible = false;
+    } else {  // the next edit's bar mustn't come up with the keys on it, or lit by the click that hid this one
+        for (ButtonControl* b : {&save_bar_.discard, &save_bar_.save}) b->focused = b->focus_visible = b->hovered = false;
     }
     scroll_area_.bounds = col;
 

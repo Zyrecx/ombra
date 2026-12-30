@@ -7723,6 +7723,30 @@ TEST_CASE("ui: a drawn stepper increments, decrements, clamps and saves or disca
     CHECK(d.host.pipe.counts["set_config"] == before + 1);
 }
 
+TEST_CASE("ui: the Save bar comes back without the hover its last click left") {
+    DrawnSettings d;
+    REQUIRE(d.h.ok);
+    d.screen.SetActiveRail(kRailReplay);
+    d.screen.SetActiveSubTab(1);
+    d.Frame();
+    const auto edit = [&] {
+        REQUIRE(d.BringIntoView("output.per_game_folders"));
+        const Point pt = DrawnSettings::Center(d.OnScreen(d.screen.ControlForTest("output.per_game_folders")->bounds));
+        d.screen.OnMouseMove(pt);
+        d.Click(pt);
+        REQUIRE(d.screen.SettingsBarForTest().visible);
+    };
+    edit();
+    const auto& discard = d.screen.SettingsBarForTest().discard;
+    const Point on = DrawnSettings::Center(discard.bounds);
+    d.screen.OnMouseMove(on);
+    CHECK(discard.hovered);
+    d.Click(on);
+    REQUIRE_FALSE(d.screen.SettingsBarForTest().visible);
+    edit();
+    CHECK_FALSE(discard.hovered);
+}
+
 TEST_CASE("ui: a real click into the file name focuses it; a click elsewhere leaves it with the edit kept") {
     DrawnSettings d;
     REQUIRE(d.h.ok);
