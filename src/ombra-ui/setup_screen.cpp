@@ -1102,7 +1102,7 @@ void SetupScreen::DrawClips() {
         ring.on_browse = [this] {
             const std::wstring picked = PickFolderDialog(host_->OwnerWindow(), L"");
             if (picked.empty()) return;
-            plan_.file_path = Narrow(picked + L"\\ring.dat");
+            plan_.file_path = Narrow(ombra::JoinPath(picked, L"ring.dat"));
             disk_note_.clear();
         };
         PutMid(ring, 24 + 16, py, 32);

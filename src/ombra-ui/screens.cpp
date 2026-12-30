@@ -1089,7 +1089,7 @@ void HomeScreen::OpenExclusiveSheet(bool manual) {
     if (!host_ || exclusive_.game.empty()) return;
     using K = NoteBlock::Kind;
     const std::wstring path = ombra::WideFromUtf8(exclusive_.exe);
-    const std::wstring exe  = path.substr(path.find_last_of(L'\\') + 1);
+    const std::wstring exe  = path.substr(path.find_last_of(L"\\/") + 1);
     auto sheet = std::make_unique<NotesSheet>();
     sheet->title    = ombra::TrF(L"{0} can't be recorded right now", {exclusive_.game});
     sheet->subtitle = ombra::Tr(L"It runs in exclusive fullscreen.");
