@@ -82,7 +82,7 @@ std::wstring NextNeedsOmbraText(const std::wstring& installed, const std::wstrin
 // Whether the add-on waits for Counter-Strike 2 to restart, as the staged values stand.
 bool WaitsForCs2(const AddonView& a, const JsonValue& values) {
     return a.cs2_restart && std::none_of(a.game_settings.begin(), a.game_settings.end(), [&](const AddonView::Game& g) {
-               return _stricmp(g.exe.c_str(), ombra::kCs2Exe) == 0 && !GameOn(a, g, values);
+               return ombra::SameIgnoringCase(g.exe, std::string(ombra::kCs2Exe)) && !GameOn(a, g, values);
            });
 }
 

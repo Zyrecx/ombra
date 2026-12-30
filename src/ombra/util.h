@@ -25,6 +25,7 @@ std::wstring WideFromUtf8(const std::string& s);
 // never for text shown to the user.
 std::wstring LowerCase(std::wstring s);
 bool         SameIgnoringCase(const std::wstring& a, const std::wstring& b);
+inline bool  SameIgnoringCase(const std::string& a, const std::string& b) { return SameIgnoringCase(WideFromUtf8(a), WideFromUtf8(b)); }
 
 // A steady clock's ticks, and how many make a second.
 int64_t QpcNow();

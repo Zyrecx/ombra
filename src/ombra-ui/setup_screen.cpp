@@ -4,6 +4,7 @@
 #include "ombra-ui/ui/paint.h"
 #include "ombra-ui/ui/system.h"
 #include "ombra/brand.h"
+#include "ombra/files.h"
 #include "ombra/hotkey_spec.h"
 #include "ombra/i18n.h"
 #include "ombra/log.h"
@@ -16,8 +17,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <cwchar>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 
 namespace ombra_ui {
 
@@ -28,38 +31,33 @@ using ombra::JsonValue;
 
 std::wstring FirstRunMarkerPath() {
     const std::wstring dir = ombra::Instance().config_dir;
-    return dir.empty() ? L"" : dir + L"\\first_run_done";
+    return dir.empty() ? L"" : ombra::JoinPath(dir, L"first_run_done");
 }
 
 bool FirstRunComplete() {
     const std::wstring path = FirstRunMarkerPath();
     // Nowhere to keep the marker: asking on every launch would be worse than never asking.
     if (path.empty()) return true;
-    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    return ombra::LookAtFile(path).has_value();
 }
 
 static void WriteMarker(const std::wstring& path) {
     if (path.empty()) return;
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        ombra::Log::Warn("ombra-ui: could not write setup marker %ls (err=%lu)", path.c_str(), GetLastError());
-        return;
-    }
-    CloseHandle(h);
+    if (!ombra::DiskFile(path, ombra::DiskFile::Mode::kCreate).IsOpen())
+        ombra::Log::Warn("ombra-ui: could not write setup marker %ls (err=%d)", path.c_str(), ombra::LastFileError());
 }
 
 void MarkFirstRunComplete() {
     const std::wstring path = FirstRunMarkerPath();
     if (path.empty()) return;
     WriteMarker(path);
-    const std::wstring shown = path + L".shown";
-    DeleteFileW(shown.c_str());
+    ombra::RemoveFile(path + L".shown");
 }
 
 void NoteFirstRunShown() {
     const std::wstring path = FirstRunMarkerPath();
     if (path.empty()) return;
-    const std::wstring shown = path + L".shown";
+    const std::filesystem::path shown(path + L".shown");
     int count = 0;
     if (std::ifstream in(shown); in) in >> count;
     if (++count >= kFirstRunMaxShows) {
@@ -1093,7 +1091,7 @@ void SetupScreen::DrawClips() {
                   TrF(L"Up to {0}. Nothing is written until you save.", {FormatMemory(static_cast<double>(ombra::SetupMemoryBytes(in_memory, facts_)))}),
                   !disk, true, [this] { SetStorage("ram"); });
     wchar_t gb_hour[32];
-    swprintf_s(gb_hour, L"%.0f", ombra::SetupBitrateKbps(plan_, facts_) * 1000.0 / 8.0 * 3600.0 / 1e9);
+    std::swprintf(gb_hour, std::size(gb_hour), L"%.0f", ombra::SetupBitrateKbps(plan_, facts_) * 1000.0 / 8.0 * 3600.0 / 1e9);
     const std::wstring fact = TrF(L"For very long replays. Writes about {0} GB an hour, all the time.", {gb_hour});
     DrawStoreTile(24 + 16, ty + th + 8, tw, th, IconType::Save, Tr(L"Disk"), fact, disk, false, [this] { SetStorage("file"); });
     if (disk) {

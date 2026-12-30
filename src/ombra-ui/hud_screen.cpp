@@ -1125,7 +1125,7 @@ std::vector<const AddonView::Setting*> HudScreen::SettingsHere(const AddonView& 
     std::vector<const AddonView::Setting*> out;
     for (const AddonView::Setting& s : a.settings) {
         const bool elsewhere = std::any_of(a.game_settings.begin(), a.game_settings.end(), [&](const AddonView::Game& g) {
-            return _stricmp(g.exe.c_str(), game_.c_str()) != 0 &&
+            return !ombra::SameIgnoringCase(g.exe, game_) &&
                    (g.switch_id == s.id || std::find(g.settings.begin(), g.settings.end(), s.id) != g.settings.end());
         });
         if (!elsewhere) out.push_back(&s);
@@ -1199,7 +1199,7 @@ void HudScreen::DrawSettings(const AddonView& a, float top, float h) {
         std::wstring label = s->title;
         bool         on    = true;
         for (const AddonView::Game& g : a.game_settings) {
-            if (_stricmp(g.exe.c_str(), game_.c_str()) != 0) continue;
+            if (!ombra::SameIgnoringCase(g.exe, game_)) continue;
             if (g.switch_id == s->id) {
                 if (!g.title.empty()) label = g.title;
             } else if (std::find(g.settings.begin(), g.settings.end(), s->id) != g.settings.end()) {

@@ -9,6 +9,7 @@
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/disk_location.h"
 #include "ombra-ui/ui/navigation.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra-ui/ui/widget.h"
 #include "ombra/conditions.h"
 #include "ombra/config.h"
@@ -384,7 +385,7 @@ public:
 
     void MarkEngineUnavailable();  // no status reply: what Home last knew is no longer true
     void UpdateState(const ombra::JsonValue* status_resp, const ombra::JsonValue* config_resp);
-    // get_status's my_recording. `sent_ms` (GetTickCount64 when the request went out) lets a reply
+    // get_status's my_recording. `sent_ms` (UptimeMs when the request went out) lets a reply
     // asked before the user's last click on Record not undo what that click did.
     void UpdateRecording(const ombra::JsonValue& status_resp, uint64_t sent_ms);
     // The user's recording is on show: its time and space left move on each second (TickRecording).
@@ -392,7 +393,7 @@ public:
     // "Checking the space left": the engine measures the disk a few seconds into a recording. Past
     // the first 15 s it may never know (a failed look): no point asking each second.
     bool SpaceUnknown() const {
-        return my_recording_ && my_seconds_left_ < 0 && my_elapsed_.Seconds(static_cast<double>(GetTickCount64())) < 15;
+        return my_recording_ && my_seconds_left_ < 0 && my_elapsed_.Seconds(static_cast<double>(UptimeMs())) < 15;
     }
     void TickRecording() { RefreshRecordTile(); }
     // A row of three tiles, or a column of wide ones (ui.home_layout). The overlay picks the
@@ -1721,7 +1722,7 @@ private:
     std::vector<MeterBinding> meters_;
     std::unique_ptr<LevelReader> level_reader_;
     std::unordered_map<std::string, float> meter_db_;
-    ULONGLONG meter_last_ms_ = 0;
+    uint64_t meter_last_ms_ = 0;
     bool meter_timer_on_ = false;
     bool audio_status_pending_ = false;
 

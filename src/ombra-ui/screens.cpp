@@ -10,6 +10,7 @@
 #include "ombra-ui/toast_window.h"
 #include "ombra/save_toast.h"
 #include "ombra/displays_down.h"
+#include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/config.h"
 #include "ombra/crash.h"
@@ -29,7 +30,9 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <cwchar>
 #include <cwctype>
+#include <iterator>
 #include <set>
 
 namespace ombra_ui {
@@ -361,6 +364,8 @@ bool FieldFormFor(const std::string& key, FieldForm* form) {
 
 namespace {
 
+bool EndsInExe(const std::wstring& s) { return s.size() > 4 && ombra::SameIgnoringCase(s.substr(s.size() - 4), L".exe"); }
+std::wstring WithoutExe(const std::wstring& s) { return EndsInExe(s) ? s.substr(0, s.size() - 4) : s; }
 
 std::wstring FormatShortPath(const std::wstring& full_path) {
     if (full_path.empty()) return L"Videos\\" OMBRA_PRODUCT_NAME;
@@ -636,7 +641,7 @@ void HomeScreen::RefreshRecordTile() {
             t.focus_visible = t.from.focus_visible;
             t.from.focused = t.from.focus_visible = false;
         }
-        const uint64_t now = GetTickCount64();
+        const uint64_t now = UptimeMs();
         t.title = FormatElapsed(my_elapsed_.Seconds(static_cast<double>(now)));
         if (my_seconds_left_ < 0) {
             t.detail = ombra::Tr(L"Checking the space left");
@@ -683,7 +688,7 @@ void HomeScreen::OnRecordClick() {
         const auto* ok = resp && resp->type == ombra::JsonValue::Type::Object ? resp->Find("ok") : nullptr;
         if (ok && ok->type == ombra::JsonValue::Type::Bool && ok->b) {
             // Shown at once; the next status confirms it, and none asked before now undoes it.
-            record_changed_ms_ = GetTickCount64();
+            record_changed_ms_ = UptimeMs();
             my_recording_ = !stop;
             if (!stop) {
                 my_elapsed_ = {};
@@ -713,9 +718,9 @@ void HomeScreen::UpdateRecording(const ombra::JsonValue& status_resp, uint64_t s
         const auto* secs = mine->Find("seconds");
         const auto* left = mine->Find("seconds_left");
         my_elapsed_.Report(secs && secs->type == ombra::JsonValue::Type::Number ? secs->num : 0,
-                           static_cast<double>(GetTickCount64()));
+                           static_cast<double>(UptimeMs()));
         my_seconds_left_ = left && left->type == ombra::JsonValue::Type::Number ? left->num : -1;
-        my_seconds_left_ms_ = GetTickCount64();
+        my_seconds_left_ms_ = UptimeMs();
     } else {
         my_elapsed_ = {};
     }
@@ -741,8 +746,7 @@ void HomeScreen::RefreshReplayDetail() {
 // What the engine is keeping right now, in a few words. Follows the running config, not staged edits.
 std::wstring HomeScreen::RecordingSubject() const {
     if (status_target_ == "window") {
-        const bool exe = window_name_.size() > 4 && _wcsicmp(window_name_.c_str() + window_name_.size() - 4, L".exe") == 0;
-        return exe ? window_name_.substr(0, window_name_.size() - 4) : window_name_;
+        return WithoutExe(window_name_);
     }
     if (status_target_ == "game" && !running_game_.empty()) return running_game_;
     if (status_target_ != "game" && status_target_ != "monitor") return {};
@@ -1036,7 +1040,7 @@ void HomeScreen::RequestUpdateStatus() {
     if (update_pending_ || update_seeded_ || !host_) return;
     const std::string& st = update_.state;
     const bool busy = st == "checking" || st == "downloading" || st == "installing";
-    const uint64_t now = GetTickCount64();
+    const uint64_t now = UptimeMs();
     if (update_asked_ms_ != 0 && now - update_asked_ms_ < (busy ? 2000u : 30000u)) return;
     update_asked_ms_ = now;
     update_pending_ = true;
@@ -1497,10 +1501,9 @@ const wchar_t* SettingsRailLabel(int rail) {
 
 int SettingsRailByName(const std::wstring& prefix) {
     if (prefix.empty()) return -1;
+    const auto starts = [&](const std::wstring& label) { return ombra::SameIgnoringCase(label.substr(0, prefix.size()), prefix); };
     for (int i = 0; i < kRailCount; ++i)
-        if (_wcsnicmp(prefix.c_str(), kSettingsPages[i].label, prefix.size()) == 0 ||
-            _wcsnicmp(prefix.c_str(), ombra::Tr(kSettingsPages[i].label), prefix.size()) == 0)
-            return i;
+        if (starts(kSettingsPages[i].label) || starts(ombra::Tr(kSettingsPages[i].label))) return i;
     return -1;
 }
 
@@ -2472,7 +2475,7 @@ void SettingsScreen::RebuildGroupRows(float dpi_scale) {
 
 bool SettingsScreen::OnMeterTick() {
     if (meters_.empty() || !level_reader_) return false;
-    const ULONGLONG now = GetTickCount64();
+    const uint64_t now = UptimeMs();
     const float dt = meter_last_ms_ ? static_cast<float>(now - meter_last_ms_) / 1000.0f : 0.0f;
     meter_last_ms_ = now;
     std::vector<LevelTarget> targets;
@@ -3553,9 +3556,7 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
             while (!loc.drive.empty() && (loc.drive.back() == L'\\' || loc.drive.back() == L'/')) loc.drive.pop_back();
         }
     }
-    WIN32_FILE_ATTRIBUTE_DATA existing{};
-    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &existing))
-        loc.reusable_bytes = static_cast<double>((static_cast<uint64_t>(existing.nFileSizeHigh) << 32) | existing.nFileSizeLow);
+    if (const auto existing = ombra::LookAtFile(file)) loc.reusable_bytes = static_cast<double>(existing->bytes);
     // The preview answers for the staged config (this row only shows with file storage staged); the
     // file is the video rings, sized up front. preview_memory_.file_backed is the committed engine's.
     if (preview_memory_.valid) {
@@ -4008,12 +4009,12 @@ void SettingsScreen::OpenAddGamePicker(const Rect& anchor) {
         // Two programs with the same exe name say where each lives.
         for (auto& c : choices) {
             const bool twin = std::count_if(choices.begin(), choices.end(), [&](const Choice& o) {
-                                  return _wcsicmp(o.file.c_str(), c.file.c_str()) == 0;
+                                  return ombra::SameIgnoringCase(o.file, c.file);
                               }) > 1;
             if (twin) c.label = c.name + L"  (" + c.path + L")";
         }
         std::sort(choices.begin(), choices.end(), [](const Choice& a, const Choice& b) {
-            return _wcsicmp(a.label.c_str(), b.label.c_str()) < 0;
+            return ombra::LowerCase(a.label) < ombra::LowerCase(b.label);
         });
         std::vector<std::wstring> options{ombra::Tr(L"Browse for a folder\u2026")};
         for (const auto& c : choices) options.push_back(c.label);
@@ -4041,8 +4042,7 @@ void SettingsScreen::OpenAddGamePicker(const Rect& anchor) {
 // (a bare migrated name like "obs64.exe" names no file).
 static std::wstring GameIconSource(const std::wstring& icon, const std::wstring& path) {
     if (!icon.empty()) return icon;
-    const bool exe = path.size() > 4 && _wcsicmp(path.c_str() + path.size() - 4, L".exe") == 0;
-    return exe && path.find(L'\\') != std::wstring::npos ? path : std::wstring{};
+    return EndsInExe(path) && path.find(ombra::kPathSeparator) != std::wstring::npos ? path : std::wstring{};
 }
 
 // Games: only the card's rows scroll; its title, help and ⋯ stay put, as does the Save bar.
@@ -4076,7 +4076,7 @@ void SettingsScreen::BuildGamesPage() {
         std::stable_sort(merged.begin(), merged.end(), [&](const ombra::GameEntry& a, const ombra::GameEntry& b) {
             const bool ga = saved_game(a), gb = saved_game(b);
             if (ga != gb) return ga;
-            return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
+            return ombra::LowerCase(a.name) < ombra::LowerCase(b.name);
         });
         auto list = std::make_shared<RowList>();
         std::vector<std::wstring> missing_icons;
@@ -4773,8 +4773,8 @@ void SettingsScreen::SendLogs() {
     RebuildGroupRows(current_dpi_scale_);
     host_->RequestRepaint();
     host_->RunAsync([this, id = send_id_, post = host_->UiPoster()] {
-        const std::wstring zip = ombra::Instance().data_dir + L"\\" + ombra::crash::kSendLogsZipPrefix +
-                                 ombra::WideFromUtf8(id.substr(0, 8)) + L".zip";
+        const std::wstring zip = ombra::JoinPath(ombra::Instance().data_dir, ombra::crash::kSendLogsZipPrefix +
+                                                                                 ombra::WideFromUtf8(id.substr(0, 8)) + L".zip");
         SendState result = SendState::Unreadable;
         const ombra::BundleResult b = ombra::WriteDiagnosticsBundle(zip);
         if (!b.ok) {
@@ -5114,7 +5114,7 @@ const wchar_t* BackendDisplayName(const std::string& backend) {
 std::wstring ClipLengthText(double seconds) {
     const int total = static_cast<int>(std::lround(seconds));
     wchar_t buf[32];
-    swprintf_s(buf, L"%d:%02d", total / 60, total % 60);
+    std::swprintf(buf, std::size(buf), L"%d:%02d", total / 60, total % 60);
     return buf;
 }
 
@@ -5775,9 +5775,7 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildWindowCard() {
         if (const auto it = process_display_names_.find(process); it != process_display_names_.end() && !it->second.empty()) {
             return ombra::WideFromUtf8(it->second);
         }
-        std::string base = process;
-        if (base.size() > 4 && _stricmp(base.c_str() + base.size() - 4, ".exe") == 0) base.resize(base.size() - 4);
-        return ombra::WideFromUtf8(base);
+        return WithoutExe(ombra::WideFromUtf8(process));
     };
 
     int match_index = -1;
@@ -6422,7 +6420,7 @@ void SettingsScreen::BuildAudioPage() {
             // The same app can have several tracks: marked, so a second is a choice.
             for (size_t k = 0; k < options_utf8.size(); ++k) {
                 const bool tracked = std::any_of(audio_sources_ui_.begin(), audio_sources_ui_.end(), [&](const ombra::JsonValue& src) {
-                    return str_field(src, "mode") == "only" && _stricmp(str_field(src, "target").c_str(), options_utf8[k].c_str()) == 0;
+                    return str_field(src, "mode") == "only" && ombra::SameIgnoringCase(str_field(src, "target"), options_utf8[k]);
                 });
                 if (tracked) options_w[k] = ombra::TrF(L"{0} (already has a track)", {options_w[k]});
             }

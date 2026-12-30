@@ -107,7 +107,7 @@ std::wstring FormatElapsed(double seconds);
 // A running time the engine reports about once a second, counted on locally between reports so
 // it ticks evenly; a report moves it only when it drifts past 1.5 s (a stall, a late reply).
 struct LiveElapsed {
-    // GetTickCount64 when the time was 0; may be negative (a time longer than the tick count,
+    // UptimeMs when the time was 0; may be negative (a time longer than the tick count,
     // as a test reports on a freshly booted machine), so whether it's set is its own flag.
     double zero_ms  = 0;
     bool   reported = false;

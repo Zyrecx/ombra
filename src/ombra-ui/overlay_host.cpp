@@ -2204,7 +2204,7 @@ void OverlayHost::ShowCrashAsk() {
     // business). Setup finished with sharing off: that answer covers it.
     if (!*ombra::SentryDsn() && !ombra::Instance().isolated) return;
     std::error_code ec;
-    if (ombra::SetupCompleted() && !std::filesystem::exists(ombra::crash::CrashesDir() + L"\\sharing_on", ec)) return;
+    if (ombra::SetupCompleted() && !std::filesystem::exists(ombra::JoinPath(ombra::crash::CrashesDir(), L"sharing_on"), ec)) return;
     const std::wstring base = ombra::crash::UnansweredCrash();
     if (base.empty()) return;
     crash_ask_shown_ = true;
