@@ -13,6 +13,8 @@
 #include "ombra/util.h"
 #include "ombra/version.h"
 
+#include <dwmapi.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -83,17 +85,24 @@ void WindowPoster::operator()(std::function<void()> fn) const {
 
 OverlayWindow::OverlayWindow(WindowEvents& owner) : owner_(owner), frame_clock_(kWmFrameTick) {}
 
-HMONITOR OverlayWindow::PickMonitor() {
+void OverlayWindow::PickMonitor() {
     prev_foreground_ = GetForegroundWindow();
     if (prev_foreground_ && IsWindow(prev_foreground_) &&
-        prev_foreground_ != GetDesktopWindow() && prev_foreground_ != GetShellWindow())
-        return MonitorFromWindow(prev_foreground_, MONITOR_DEFAULTTONEAREST);
+        prev_foreground_ != GetDesktopWindow() && prev_foreground_ != GetShellWindow()) {
+        monitor_ = MonitorFromWindow(prev_foreground_, MONITOR_DEFAULTTONEAREST);
+        return;
+    }
     POINT pt{};
     GetCursorPos(&pt);
-    return MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+    monitor_ = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
 }
 
-bool OverlayWindow::Create(const RECT& monitor_rect) {
+bool OverlayWindow::Create() {
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    GetMonitorInfoW(monitor_, &mi);
+    const RECT& monitor_rect = mi.rcMonitor;
+
     HINSTANCE inst = GetModuleHandleW(nullptr);
 
     WNDCLASSEXW wc{};
@@ -143,6 +152,12 @@ std::optional<Point> OverlayWindow::PointerOver() const {
     return Point{static_cast<float>(at.x), static_cast<float>(at.y)};
 }
 
+std::optional<Point> OverlayWindow::PointerAnywhere() const {
+    POINT at{};
+    if (!GetCursorPos(&at)) return std::nullopt;
+    return Point{static_cast<float>(at.x - bounds_.left), static_cast<float>(at.y - bounds_.top)};
+}
+
 void OverlayWindow::SetPointer(CursorKind kind) {
     if (kind == pointer_) return;
     pointer_ = kind;
@@ -158,6 +173,14 @@ void OverlayWindow::SetMeterTicks(bool on) {
 void OverlayWindow::SetFrameTicks(bool on) {
     if (on && hwnd_) frame_clock_.Start(hwnd_);
     else frame_clock_.Stop();
+}
+
+// About two refreshes (measured at 120 Hz).
+double OverlayWindow::FrameLeadMs() {
+    DWM_TIMING_INFO info{sizeof(info)};
+    LARGE_INTEGER   freq{};
+    if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || !QueryPerformanceFrequency(&freq)) return 1000.0 / 60;
+    return 2000.0 * static_cast<double>(info.qpcRefreshPeriod) / static_cast<double>(freq.QuadPart);
 }
 
 bool OverlayWindow::CreateHeadless(int width, int height) {
@@ -279,6 +302,14 @@ void OverlayWindow::Close() {
     pointer_ = CursorKind::Arrow;
     // Null first: what DestroyWindow sends is no longer the owner's.
     if (HWND h = std::exchange(hwnd_, nullptr)) DestroyWindow(h);
+}
+
+void OverlayWindow::Run() {
+    MSG msg;
+    while (Visible() && GetMessageW(&msg, nullptr, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
 }
 
 void OverlayWindow::OpenExternal(const std::function<bool()>& open, std::function<void()> on_return) {
@@ -656,7 +687,7 @@ LRESULT OverlayWindow::Translate(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 // What the window is drawn through: the graphics device, its surfaces and the other displays' windows
 // ---------------------------------------------------------------------------------------------
 
-bool OverlayWindow::InitGraphics(HMONITOR mon) {
+bool OverlayWindow::InitGraphics() {
     if (d3d_device_) return true;
 
     UINT d3d_flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -673,7 +704,7 @@ bool OverlayWindow::InitGraphics(HMONITOR mon) {
     D3D_FEATURE_LEVEL created_level;
 
     // The GPU that drives the overlay's monitor, else the default one (see monitor_adapter.h).
-    ComPtr<IDXGIAdapter1> monitor_adapter = SoftwareRendering() ? nullptr : AdapterForMonitor(mon);
+    ComPtr<IDXGIAdapter1> monitor_adapter = SoftwareRendering() ? nullptr : AdapterForMonitor(monitor_);
     auto create = [&](IDXGIAdapter* adapter, UINT flags) {
         const D3D_DRIVER_TYPE type = adapter              ? D3D_DRIVER_TYPE_UNKNOWN
                                      : SoftwareRendering() ? D3D_DRIVER_TYPE_WARP

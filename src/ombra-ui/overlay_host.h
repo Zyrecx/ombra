@@ -36,8 +36,8 @@ public:
     OverlayHost();
     ~OverlayHost() override;
 
-    // The window's graphics device, on the GPU that drives `mon` when one is given, and the fonts
-    bool InitGraphics(HMONITOR mon = nullptr);
+    // The window's graphics device, and the fonts
+    bool InitGraphics();
 
     // Shows the overlay window over the active monitor
     bool Show(PipeClient* client = nullptr, ActiveScreen first_screen = ActiveScreen::Home);
@@ -50,7 +50,7 @@ public:
     // Hides and destroys the overlay window, restoring previous foreground window
     void Hide();
 
-    bool IsVisible() const { return window_.Hwnd() && IsWindowVisible(window_.Hwnd()); }
+    bool IsVisible() const { return window_.Visible(); }
 
     // Headless test render: renders 1 frame to an offscreen D2D target and optionally writes PNG
     bool RenderOffscreenTest(int width, int height, const std::wstring& out_png_path,
@@ -64,7 +64,7 @@ public:
     void SetTestDpiScale(float scale) { test_dpi_scale_ = scale; }
 
     // Message loop pump when shown modally
-    void RunModalLoop();
+    void RunModalLoop() { window_.Run(); }
 
     // `ombra-ui.exe --drive` (driver.cpp): this host with no visible window. Frames render into an
     // offscreen width x height texture; a message-only window receives the async replies and the
@@ -204,7 +204,7 @@ private:
     bool WantsPointerLeave() const override;
     bool StaysOpen() const override;
 
-    bool CreateHostWindow(const RECT& monitor_rect);
+    bool CreateHostWindow();
     void RenderFrame();
     void DrawFrame(Canvas& canvas);            // RenderFrame's, on the overlay's own window
     void DrawSide(Canvas& canvas, size_t i);   // and on another display's

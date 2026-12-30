@@ -83,11 +83,11 @@ public:
     OverlayWindow(const OverlayWindow&) = delete;
     OverlayWindow& operator=(const OverlayWindow&) = delete;
 
-    // The display to open on. Remembers the window in front now, which HandBack returns to.
-    HMONITOR PickMonitor();
-    // The graphics device, on the GPU that drives `mon` when one is given. Before the rest.
-    bool InitGraphics(HMONITOR mon);
-    bool Create(const RECT& monitor_rect);  // not shown yet; false: Close it
+    // Picks the display to open on. Remembers the window in front now, which HandBack returns to.
+    void PickMonitor();
+    // The graphics device, on the GPU that drives the picked display, if any. Before the rest.
+    bool InitGraphics();
+    bool Create();  // over the picked display, not shown yet; false: Close it
     // Message-only: never shown, can't take focus or the foreground (--drive, the tests). Its frames go to a
     // width x height texture, which ReadFrame reads, also after Close. Again: only a new texture.
     bool CreateHeadless(int width, int height);
@@ -97,6 +97,8 @@ public:
     // Before Close, while this window still holds the foreground. Does nothing once the user has left.
     void HandBack();
     void Close();
+    bool Visible() const { return hwnd_ && IsWindowVisible(hwnd_); }
+    void Run();  // handles messages until the window is closed, also from inside one
 
     // One frame, shown once drawn. `draw` returns true to be called again first, on an empty canvas; then `side`,
     // if any, draws each of the Sides. False without a window to draw on. A lost graphics device closes it (OnClose).
@@ -133,10 +135,12 @@ public:
 
     bool Pressed() const { return pressed_; }  // the left button went down here and hasn't come up
     std::optional<Point> PointerOver() const;  // where the pointer is, if over this window
+    std::optional<Point> PointerAnywhere() const;  // also over another window or display; as it opened, not for headless
     void SetPointer(CursorKind kind);
     CursorKind Pointer() const { return pointer_; }
     void SetMeterTicks(bool on);  // ends with the window
     void SetFrameTicks(bool on);  // each vsync (frame_clock.h); ends with the window
+    static double FrameLeadMs();  // from drawing a frame to it being seen, past what the compositor moves by itself
     // One message through the window's own handler: another window's of ours, or the driver's.
     LRESULT Dispatch(UINT msg, WPARAM wp, LPARAM lp);
 
@@ -214,6 +218,7 @@ private:
     std::function<void()> on_external_return_;
     bool external_left_ = false;  // another app took the foreground since the overlay was lowered
 
+    HMONITOR monitor_ = nullptr;  // PickMonitor's; null when headless
     RECT bounds_{};
     ComPtr<ID3D11Device>        d3d_device_;
     ComPtr<ID3D11DeviceContext> d3d_context_;

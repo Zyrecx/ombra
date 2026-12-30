@@ -16,7 +16,6 @@
 #include "ombra/util.h"
 #include "ombra/version.h"
 
-#include <dwmapi.h>
 #include <shellapi.h>
 
 #include <algorithm>
@@ -243,15 +242,15 @@ OverlayHost::~OverlayHost() {
     logo_.reset();
 }
 
-bool OverlayHost::InitGraphics(HMONITOR mon) {
+bool OverlayHost::InitGraphics() {
     if (graphics_ready_) return true;
-    if (!window_.InitGraphics(mon) || !theme_.InitFonts()) return false;
+    if (!window_.InitGraphics() || !theme_.InitFonts()) return false;
     OpenTiming::Mark("fonts");
     return graphics_ready_ = true;
 }
 
-bool OverlayHost::CreateHostWindow(const RECT& monitor_rect) {
-    if (!window_.Create(monitor_rect)) {
+bool OverlayHost::CreateHostWindow() {
+    if (!window_.Create()) {
         CleanupWindowResources();
         return false;
     }
@@ -460,14 +459,6 @@ std::vector<PanelCard> OverlayHost::CardsToPress() const {
     return cards;
 }
 
-// A frame drawn now is seen about two refreshes after what the compositor moves by itself (measured at 120 Hz).
-static double ScrimLeadMs() {
-    DWM_TIMING_INFO info{sizeof(info)};
-    LARGE_INTEGER   freq{};
-    if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || !QueryPerformanceFrequency(&freq)) return 1000.0 / 60;
-    return 2000.0 * static_cast<double>(info.qpcRefreshPeriod) / static_cast<double>(freq.QuadPart);
-}
-
 void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
     bright_ = CardsToPress();
     std::vector<Hole> holes;
@@ -475,7 +466,7 @@ void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
     for (const PanelCard& c : bright_) {
         const bool moving = c.Moving(now);
         if (moving) motion::KeepRunning();
-        const RECT r  = moving ? c.Now(now + ScrimLeadMs()) : c.at;
+        const RECT r  = moving ? c.Now(now + OverlayWindow::FrameLeadMs()) : c.at;
         const Rect at{static_cast<float>(r.left - window_.Bounds().left), static_cast<float>(r.top - window_.Bounds().top),
                       static_cast<float>(r.right - window_.Bounds().left), static_cast<float>(r.bottom - window_.Bounds().top)};
         holes.push_back({at, c.radius, c.spot >= 0 ? AttachedToastPath(static_cast<ToastSpot>(c.spot), at, c.radius) : Path{}});
@@ -2039,8 +2030,9 @@ void OverlayHost::DrawFrame(Canvas& canvas) {
     }
 
     // A dialog or another screen came under a pointer that stands still.
-    if (POINT at{}; panel_pointer_.Over() && !panel_pointer_.Pressing() && GetCursorPos(&at))
-        panel_pointer_.Move(at, OverPanels(Point{static_cast<float>(at.x - window_.Bounds().left), static_cast<float>(at.y - window_.Bounds().top)}));
+    if (panel_pointer_.Over() && !panel_pointer_.Pressing()) {
+        if (const std::optional<Point> at = window_.PointerAnywhere()) panel_pointer_.Move(OnDesktop(*at), OverPanels(*at));
+    }
 }
 
 void OverlayHost::DrawSide(Canvas& canvas, size_t i) {
@@ -2284,17 +2276,9 @@ void OverlayHost::ReopenLeftClip() {
 bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     client_ = client;
     first_screen_ = first_screen;
-    const HMONITOR mon = window_.PickMonitor();
-    if (!InitGraphics(mon)) return false;
-
-    MONITORINFO mi{};
-    mi.cbSize = sizeof(mi);
-    GetMonitorInfoW(mon, &mi);
-
-    const int width = mi.rcMonitor.right - mi.rcMonitor.left;
-    const int height = mi.rcMonitor.bottom - mi.rcMonitor.top;
-
-    if (!CreateHostWindow(mi.rcMonitor)) return false;
+    window_.PickMonitor();
+    if (!InitGraphics()) return false;
+    if (!CreateHostWindow()) return false;
     // Before the first status: its kConnected asks once more, so a change in between isn't missed.
     if (client_) events_.Start(window_.Hwnd(), OverlayWindow::kEngineEventMessage);
     // After the window exists, still hidden: the engine state builds Settings' pages, whose list
@@ -2317,8 +2301,9 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     RenderFrame();
     WakePanels();  // the foreground may not have come
     OpenTiming::Mark("drawn");
+    const RECT& at = window_.Bounds();
     ombra::Log::Info("OverlayHost: overlay shown on monitor (%d,%d - %dx%d), foreground %s",
-                     mi.rcMonitor.left, mi.rcMonitor.top, width, height,
+                     at.left, at.top, at.right - at.left, at.bottom - at.top,
                      foreground == OverlayWindow::Foreground::Taken       ? "taken"
                      : foreground == OverlayWindow::Foreground::TakenBack ? "taken back from the minimized game"
                                                                           : "NOT taken");
@@ -2372,14 +2357,6 @@ void OverlayHost::CleanupWindowResources() {
     if (window_.Hwnd()) SetHeaderParts(window_.Hwnd(), {});
     header_told_.clear();
     window_.Close();
-}
-
-void OverlayHost::RunModalLoop() {
-    MSG msg;
-    while (IsVisible() && GetMessageW(&msg, nullptr, 0, 0)) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
 }
 
 void OverlayHost::OnPaste(const std::wstring& text) {
