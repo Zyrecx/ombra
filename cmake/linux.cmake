@@ -58,7 +58,9 @@ add_dependencies(ombra_core ombra_build_info)
 # The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GTK REQUIRED IMPORTED_TARGET gtk4>=4.20 librsvg-2.0 pangocairo pangofc fontconfig harfbuzz)
+pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
 add_library(ombra_ui_core STATIC
+    src/ombra-ui/overlay_window_gtk.cpp
     src/ombra-ui/ui/attached_panel.cpp
     src/ombra-ui/ui/canvas_gsk.cpp
     src/ombra-ui/ui/color.cpp
@@ -79,7 +81,8 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/system_linux.cpp
     src/ombra-ui/ui/theme.cpp
     src/ombra-ui/ui/widget.cpp)
-target_link_libraries(ombra_ui_core PUBLIC ombra_core PkgConfig::OMBRA_GTK)
+# gtk4-layer-shell first: it steps in only when it is loaded before Wayland's own library.
+target_link_libraries(ombra_ui_core PUBLIC ombra_core PkgConfig::OMBRA_LAYER_SHELL PkgConfig::OMBRA_GTK)
 
 # What comes with the program, where one run from the build folder looks for it (ProgramFile, paths.h).
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/lang" "${CMAKE_CURRENT_BINARY_DIR}/lang" SYMBOLIC)
@@ -97,6 +100,7 @@ add_executable(ombra-tests
     tests/i18n_tests.cpp
     tests/json_tests.cpp
     tests/log_tests.cpp
+    tests/overlay_window_gtk_tests.cpp
     tests/panel_layout_tests.cpp
     tests/paths_linux_tests.cpp
     tests/ui_linux_tests.cpp
