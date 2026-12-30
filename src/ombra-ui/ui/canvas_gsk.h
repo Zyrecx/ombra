@@ -15,5 +15,7 @@ Canvas CanvasOn(GtkSnapshot* s);
 
 // The font files that `text` is drawn with, in order, one for each stretch.
 std::vector<std::string> FontFilesForTest(const TextFont& font, const std::wstring& text);
+// How many layouts the font keeps for the next redraw.
+size_t KeptTextsForTest(const TextFont& font);
 
 }  // namespace ombra_ui

@@ -427,6 +427,58 @@ TEST_CASE("canvas text: a kept layout has even digits, and is cut to the width i
     });
 }
 
+TEST_CASE("canvas text: a layout is kept, one for all boxes that change nothing in it, and only so many") {
+    const auto plain = Make(Inter(13));
+    MeasureText(*plain, L"Save", 1e6f, 1e6f);
+    MeasureText(*plain, L"Save", 200, 30);
+    CHECK(KeptTextsForTest(*plain) == 1);
+    FontSpec f         = Inter(13);
+    f.wrap             = true;
+    const auto wrapped = Make(f);
+    const auto wide    = MeasureText(*wrapped, L"one two three four", 1e6f, 1e6f);
+    const auto narrow  = MeasureText(*wrapped, L"one two three four", 40, 1e6f);
+    CHECK(wide.lines == 1);
+    CHECK(narrow.lines > 1);
+    CHECK(MeasureText(*wrapped, L"one two three four", 40, 20).lines == narrow.lines);  // it isn't cut, so the height is nothing
+    CHECK(MeasureText(*wrapped, L"one two three four", 1e6f, 1e6f).lines == 1);
+    CHECK(KeptTextsForTest(*wrapped) == 2);
+
+    const float save = MeasureText(*plain, L"Save", 1e6f, 1e6f).width;
+    for (int i = 0; i < 2000; ++i) {
+        MeasureText(*plain, std::to_wstring(i), 1e6f, 1e6f);
+        if (i % 100 == 0) CHECK(MeasureText(*plain, L"Save", 1e6f, 1e6f).width == save);
+    }
+    CHECK(KeptTextsForTest(*plain) <= 512);
+
+    // The PC's fonts changed: what was measured with the old ones is dropped.
+    FontSpec pc     = Inter(13);
+    pc.embedded     = UiFont::System;
+    const auto here = Make(pc);
+    MeasureText(*here, L"one", 1e6f, 1e6f);
+    MeasureText(*here, L"two", 1e6f, 1e6f);
+    CHECK(KeptTextsForTest(*here) == 2);
+    pango_font_map_changed(pango_cairo_font_map_get_default());
+    MeasureText(*here, L"one", 1e6f, 1e6f);
+    CHECK(KeptTextsForTest(*here) == 1);
+
+    // Kept or new, a centred text is drawn where its box says.
+    f            = Inter(40);
+    f.align      = TextAlign::Center;
+    f.vcenter    = true;
+    const auto centred = Make(f);
+    OnEach([&](const auto& shot) {
+        const Shot at = shot([&](Canvas& c) {
+            c.Text(L"HI", centred.get(), {0, 0, 200, 100}, kWhite);
+            c.Text(L"HI", centred.get(), {300, 200, 700, 400}, kWhite);
+        });
+        int off = 0;
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 200; ++x) off += std::abs(at.Alpha(x, y) - at.Alpha(x + 400, y + 250)) > 2;
+        CHECK(off == 0);
+        CHECK(at.Alpha(0, 0) == 0);
+    });
+}
+
 TEST_CASE("canvas text: a Hebrew name starts at the left like the rest") {
     FontSpec f      = Inter(40);
     f.trim          = true;

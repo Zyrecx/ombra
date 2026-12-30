@@ -18,7 +18,10 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace ombra_ui {
@@ -59,7 +62,7 @@ struct PathRef {
     ~PathRef() { gsk_path_unref(p); }
 };
 
-std::string Utf8(const std::wstring& w) {  // wchar_t is a whole code point here
+std::string Utf8(std::wstring_view w) {  // wchar_t is a whole code point here
     std::string s;
     for (const wchar_t ch : w) {
         const auto code = static_cast<gunichar>(ch);
@@ -143,40 +146,24 @@ static std::string FamilyHere(const std::wstring& name) {
     return family;
 }
 
-class TextFont {
-public:
-    explicit TextFont(const FontSpec& s) : spec(s), d(pango_font_description_new()) {
-        std::string family = FamilyHere(s.family);
-        context = SystemContext();
-        if (s.embedded != UiFont::System) {
-            PangoContext* const own = EmbeddedContext();
-            family = !own ? "sans-serif" : s.embedded == UiFont::Geist ? "Geist" : "Inter";
-            if (own) context = own;
-        }
-        pango_font_description_set_family(d, family.c_str());
-        pango_font_description_set_weight(d, static_cast<PangoWeight>(s.weight));
-        pango_font_description_set_absolute_size(d, static_cast<double>(s.size) * PANGO_SCALE);
-    }
-    ~TextFont() { pango_font_description_free(d); }
-    TextFont(const TextFont&) = delete;
-    TextFont& operator=(const TextFont&) = delete;
-
-    FontSpec              spec;
-    PangoFontDescription* d;
-    PangoContext*         context;  // lives as long as the program
-};
-
 namespace {
 
-struct Laid {
-    PangoLayout* l;
-    float        x = 0, y = 0;  // from the box's corner
+// Where a layout wraps or is cut, in Pango's units. A box that does neither to its text isn't in it:
+// it only moves the finished layout.
+struct Limits {
+    int  w = -1;  // none
+    int  h = -1;  // with `cut`: each paragraph on one line; else as many lines as fit, one at least
+    bool cut = false;
+    bool operator==(const Limits&) const = default;
+};
 
-    Laid(const TextFont& f, const std::wstring& text, float w, float h, bool trim, bool even_digits = false) : l(pango_layout_new(f.context)) {
-        const FontSpec& s = f.spec;
-        w = std::max(0.0f, w);
-        h = std::max(0.0f, h);
-        pango_layout_set_font_description(l, f.d);
+struct Shaped {
+    PangoLayout* l;
+    TextMetrics  m;
+
+    Shaped(PangoContext* context, const PangoFontDescription* d, TextAlign align, std::wstring_view text, const Limits& in, bool even_digits)
+        : l(pango_layout_new(context)) {
+        pango_layout_set_font_description(l, d);
         const std::string u = Utf8(text);
         pango_layout_set_text(l, u.c_str(), static_cast<int>(u.size()));
         PangoAttrList* a = pango_attr_list_new();
@@ -185,37 +172,24 @@ struct Laid {
         pango_layout_set_attributes(l, a);
         pango_attr_list_unref(a);
         pango_layout_set_auto_dir(l, FALSE);  // Leading is the left, also for a name in Hebrew
-        pango_layout_set_alignment(l, s.align == TextAlign::Center ? PANGO_ALIGN_CENTER : s.align == TextAlign::Trailing ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
-
-        const bool boxed = w < kNoEdge;
-        // Wrapped text is cut where the box ends below; without such an end it isn't cut.
-        trim = trim && boxed && (!s.wrap || h < kNoEdge);
-        if (boxed && (s.wrap || trim)) {
-            // Rounded up: text measured to fit must not wrap or be cut for a fraction of a unit.
-            pango_layout_set_width(l, static_cast<int>(std::ceil(w * PANGO_SCALE)) + PANGO_SCALE / 16);
+        pango_layout_set_alignment(l, align == TextAlign::Center ? PANGO_ALIGN_CENTER : align == TextAlign::Trailing ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
+        if (in.w >= 0) {
+            pango_layout_set_width(l, in.w);
             pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
-            if (trim) {
-                pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
-                // -1: each paragraph on one line. Else as many lines as fit, one at least.
-                pango_layout_set_height(l, s.wrap ? static_cast<int>(std::ceil(h * PANGO_SCALE)) : -1);
-            }
-        } else if (boxed && s.align != TextAlign::Leading) {
-            const float room = w - Metrics().width;
-            x = s.align == TextAlign::Center ? room / 2 : room;
         }
-        if (s.vcenter && h < kNoEdge) {
-            int th = 0;
-            pango_layout_get_size(l, nullptr, &th);
-            y = (h - U(th)) / 2;
+        if (in.cut) {
+            pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
+            pango_layout_set_height(l, in.h);
         }
+        Measure();
     }
-    Laid(const Laid&) = delete;
-    Laid& operator=(const Laid&) = delete;
-    ~Laid() { g_object_unref(l); }
+    Shaped(const Shaped&) = delete;
+    Shaped& operator=(const Shaped&) = delete;
+    ~Shaped() { g_object_unref(l); }
 
-    TextMetrics Metrics() const {
-        TextMetrics m;
-        int         tw = 0, th = 0;
+private:
+    void Measure() {
+        int tw = 0, th = 0;
         pango_layout_get_size(l, &tw, &th);
         m.width_trailing = U(tw);
         m.height = U(th);
@@ -242,7 +216,105 @@ struct Laid {
             }
             m.width = std::max(m.width, U(all.width - std::clamp(blanks, 0, all.width)));
         }
-        return m;
+    }
+};
+
+// A font's last layouts. A redraw asks for the same ones again, first to measure and then to draw, and
+// making them is nearly all it would cost. At most 2 * kEach: when `now` is full, what `before` still
+// holds has not been asked for since the last time, and goes.
+class ShapedTexts {
+public:
+    static constexpr size_t kEach = 256;
+
+    template <class Make>
+    std::shared_ptr<const Shaped> Get(PangoContext* context, std::wstring_view text, const Limits& in, const Make& make) {
+        // The PC's fonts changed: Pango lays out again by itself, but what was measured is stale.
+        if (const guint serial = pango_context_get_serial(context); std::exchange(serial_, serial) != serial) now_.clear(), before_.clear();
+        const View key{text, in};
+        if (const auto i = now_.find(key); i != now_.end()) return i->second;
+        if (now_.size() >= kEach) before_ = std::exchange(now_, {});
+        if (const auto i = before_.find(key); i != before_.end()) return now_.insert(before_.extract(i)).position->second;
+        return now_.emplace(Key{std::wstring(text), in}, make()).first->second;
+    }
+    size_t Size() const { return now_.size() + before_.size(); }
+
+private:
+    struct View {
+        std::wstring_view text;
+        Limits            in;
+    };
+    struct Key {
+        std::wstring text;
+        Limits       in;
+        operator View() const { return {text, in}; }
+    };
+    struct Hash {
+        using is_transparent = void;
+        size_t operator()(const View& k) const {
+            return std::hash<std::wstring_view>{}(k.text) ^ (static_cast<size_t>(k.in.w) * 0x9E3779B97F4A7C15u + static_cast<size_t>(k.in.h) * 31 + k.in.cut);
+        }
+    };
+    struct Same {
+        using is_transparent = void;
+        bool operator()(const View& a, const View& b) const { return a.in == b.in && a.text == b.text; }
+    };
+    using Map = std::unordered_map<Key, std::shared_ptr<const Shaped>, Hash, Same>;
+    Map   now_, before_;
+    guint serial_ = 0;
+};
+
+}  // namespace
+
+class TextFont {
+public:
+    explicit TextFont(const FontSpec& s) : spec(s), d(pango_font_description_new()) {
+        std::string family = FamilyHere(s.family);
+        context = SystemContext();
+        if (s.embedded != UiFont::System) {
+            PangoContext* const own = EmbeddedContext();
+            family = !own ? "sans-serif" : s.embedded == UiFont::Geist ? "Geist" : "Inter";
+            if (own) context = own;
+        }
+        pango_font_description_set_family(d, family.c_str());
+        pango_font_description_set_weight(d, static_cast<PangoWeight>(s.weight));
+        pango_font_description_set_absolute_size(d, static_cast<double>(s.size) * PANGO_SCALE);
+    }
+    ~TextFont() { pango_font_description_free(d); }
+    TextFont(const TextFont&) = delete;
+    TextFont& operator=(const TextFont&) = delete;
+
+    FontSpec              spec;
+    PangoFontDescription* d;
+    PangoContext*         context;  // lives as long as the program
+    mutable ShapedTexts   shaped;
+};
+
+namespace {
+
+// Text in a box: a layout, and where it goes there.
+struct Laid {
+    std::shared_ptr<const Shaped> text;
+    float                         x = 0, y = 0;  // from the box's corner
+
+    Laid(const TextFont& f, std::wstring_view s, float w, float h, bool trim, bool even_digits = false) {
+        const FontSpec& spec = f.spec;
+        w = std::max(0.0f, w);
+        h = std::max(0.0f, h);
+        const bool boxed = w < kNoEdge;
+        Limits     in;
+        // Wrapped text is cut where the box ends below; without such an end it isn't cut.
+        in.cut = trim && boxed && (!spec.wrap || h < kNoEdge);
+        // Rounded up: text measured to fit must not wrap or be cut for a fraction of a unit.
+        if (boxed && (spec.wrap || in.cut)) in.w = static_cast<int>(std::ceil(w * PANGO_SCALE)) + PANGO_SCALE / 16;
+        if (in.cut && spec.wrap) in.h = static_cast<int>(std::ceil(h * PANGO_SCALE));
+
+        const auto make = [&] { return std::make_shared<const Shaped>(f.context, f.d, spec.align, s, in, even_digits); };
+        text = even_digits ? make() : f.shaped.Get(f.context, s, in, make);  // a TextLayout keeps its own
+        if (boxed && in.w < 0 && spec.align != TextAlign::Leading) {
+            const float room = w - text->m.width;
+            x = spec.align == TextAlign::Center ? room / 2 : room;
+        }
+        if (spec.vcenter && h < kNoEdge) y = (h - text->m.height) / 2;
     }
 };
 
@@ -251,18 +323,18 @@ void Append(GtkSnapshot* s, const Laid& t, Point at, const Color& c) {
     const graphene_point_t p = GRAPHENE_POINT_INIT(at.x + t.x, at.y + t.y);
     gtk_snapshot_translate(s, &p);
     const GdkRGBA ink = C(c);
-    gtk_snapshot_append_layout(s, t.l, &ink);
+    gtk_snapshot_append_layout(s, t.text->l, &ink);
     gtk_snapshot_restore(s);
 }
 
 }  // namespace
 
 TextMetrics MeasureText(const TextFont& font, const std::wstring& text, float w, float h) {
-    return Laid(font, text, w, h, font.spec.trim).Metrics();
+    return Laid(font, text, w, h, font.spec.trim).text->m;
 }
 
 float UntrimmedWidth(const TextFont& font, const std::wstring& text, float w, float h) {
-    return font.spec.trim ? Laid(font, text, w, h, false).Metrics().width_trailing : 0;
+    return font.spec.trim ? Laid(font, text, w, h, false).text->m.width_trailing : 0;
 }
 
 float CapMiddle(const TextFont& font, const std::wstring& text) {
@@ -276,13 +348,15 @@ float CapMiddle(const TextFont& font, const std::wstring& text) {
         if (sy) cap = font.spec.size * static_cast<float>(v) / static_cast<float>(sy);
         g_object_unref(face);
     }
-    return U(pango_layout_get_baseline(Laid(font, text, kNoEdge, kNoEdge, false).l)) - cap / 2;
+    return U(pango_layout_get_baseline(Laid(font, text, kNoEdge, kNoEdge, false).text->l)) - cap / 2;
 }
+
+size_t KeptTextsForTest(const TextFont& font) { return font.shaped.Size(); }
 
 std::vector<std::string> FontFilesForTest(const TextFont& font, const std::wstring& text) {
     std::vector<std::string> files;
     const Laid               t(font, text, kNoEdge, kNoEdge, false);
-    PangoLayoutIter*         i = pango_layout_get_iter(t.l);
+    PangoLayoutIter*         i = pango_layout_get_iter(t.text->l);
     do {
         const PangoLayoutRun* const run = pango_layout_iter_get_run_readonly(i);
         FcChar8*                    file = nullptr;
@@ -306,9 +380,17 @@ struct TextLayout::Native {
     std::wstring          text;
     float                 w = 1.0e6f, h = 1.0e6f;
     std::unique_ptr<Laid> laid;
+    guint                 serial = 0;
 
     Native(const FontSpec& spec, const std::wstring& s) : font(spec), text(s) { LayOut(); }
-    void LayOut() { laid = std::make_unique<Laid>(font, text, w, h, font.spec.trim, true); }
+    void LayOut() {
+        serial = pango_context_get_serial(font.context);
+        laid = std::make_unique<Laid>(font, text, w, h, font.spec.trim, true);
+    }
+    const Laid& Now() {
+        if (serial != pango_context_get_serial(font.context)) LayOut();  // the PC's fonts changed
+        return *laid;
+    }
 };
 
 std::unique_ptr<TextLayout> FontSource::LayOut(const std::wstring& text, const FontSpec& spec) const {
@@ -324,7 +406,7 @@ void TextLayout::SetWidth(float w) {
 void TextLayout::SetHeight(float h) {
     if (std::exchange(n_->h, h) != h) n_->LayOut();
 }
-TextMetrics TextLayout::Measure() const { return n_->laid->Metrics(); }
+TextMetrics TextLayout::Measure() const { return n_->Now().text->m; }
 
 // ---- Pictures
 
@@ -609,12 +691,12 @@ void Canvas::Text(const std::wstring& s, const TextFont* font, const Rect& r, co
 }
 
 void Canvas::Text(const TextLayout& text, Point at, const Color& c, bool cut) {
-    const TextLayout::Native& t = *text.n_;
+    TextLayout::Native& t = *text.n_;
     if (cut) {
         const graphene_rect_t b = R({at.x, at.y, at.x + t.w, at.y + t.h});
         gtk_snapshot_push_clip(n_->s, &b);
     }
-    Append(n_->s, *t.laid, at, c);
+    Append(n_->s, t.Now(), at, c);
     if (cut) gtk_snapshot_pop(n_->s);
 }
 
