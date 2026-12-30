@@ -1150,6 +1150,7 @@ int RunUi() {
     if (argv && argc > 1 && std::wstring(argv[1]) == L"--snapshots") {
         int fails = 0;
         ombra_ui::SetSoftwareRendering(true);
+        ombra_ui::SetLevelReaderFactory(nullptr);  // still meters: the pictures repeat, whatever is playing
         RenderSnapshots([&](bool ok, const char* what) {
             std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
             if (!ok) ++fails;
