@@ -34,11 +34,16 @@ add_custom_target(ombra_build_info
     COMMENT "Reading the git commit"
     VERBATIM)
 
+# GIO: the trash (clip_ops_linux.cpp).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
 add_library(ombra_core STATIC
     src/ombra/addon_path.cpp
     src/ombra/av1.cpp
     src/ombra/clip_edits.cpp
     src/ombra/clip_file.cpp
+    src/ombra/clip_ops.cpp
+    src/ombra/clip_ops_linux.cpp
     src/ombra/clip_ranges.cpp
     src/ombra/clip_save_plan.cpp
     src/ombra/config.cpp
@@ -68,11 +73,10 @@ add_library(ombra_core STATIC
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
     src/ombra/window_target.cpp)
-target_link_libraries(ombra_core PUBLIC ombra_common)
+target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO)
 add_dependencies(ombra_core ombra_build_info)
 
 # The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
-find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GTK REQUIRED IMPORTED_TARGET gtk4>=4.20 librsvg-2.0 pangocairo pangofc fontconfig harfbuzz)
 pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
 add_library(ombra_ui_core STATIC
@@ -109,6 +113,7 @@ add_executable(ombra-tests
     tests/support/h264_fixture.cpp
     tests/support/test_env_linux.cpp
     tests/canvas_gsk_tests.cpp
+    tests/clip_ops_tests.cpp
     tests/clip_ranges_tests.cpp
     tests/config_linux_tests.cpp
     tests/config_tests.cpp

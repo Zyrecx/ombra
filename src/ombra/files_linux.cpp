@@ -1,5 +1,6 @@
 #include "ombra/files.h"
 
+#include "ombra/log.h"
 #include "ombra/util.h"
 
 #include <algorithm>
@@ -28,6 +29,28 @@ bool SyncPath(const std::string& path, int flags) {
     return ok;
 }
 
+// After a rename, which has happened whatever this says; some file systems can't sync a folder.
+void SyncFolderOf(const std::string& path) {
+    const size_t slash = path.rfind('/');
+    SyncPath(slash == std::string::npos ? "." : slash == 0 ? "/" : path.substr(0, slash), O_DIRECTORY);
+}
+
+// Fails with EEXIST when `to` is there.
+bool RenameToFree(const std::string& from, const std::string& to) {
+    if (renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) return true;
+    if (errno != EINVAL && errno != ENOSYS && errno != EOPNOTSUPP) return false;
+    // A file system that can't refuse (some network and FUSE ones): claim the name with an empty file, which
+    // only one can make, and rename over that.
+    const int fd = open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    close(fd);
+    if (rename(from.c_str(), to.c_str()) == 0) return true;
+    const int why = errno;
+    unlink(to.c_str());
+    errno = why;
+    return false;
+}
+
 }  // namespace
 
 std::wstring PathText(const std::filesystem::path& path) { return WideFromUtf8(path.string()); }
@@ -41,6 +64,14 @@ std::optional<FileFacts> LookAtFile(const std::wstring& path) {
 
 bool SamePath(const std::wstring& a, const std::wstring& b) { return a == b; }
 
+bool NamesSameFile(const std::wstring& a, const std::wstring& b) {
+    if (a == b) return true;
+    struct stat x{}, y{};
+    // The spelling counts: two hard links are one file too, under two names.
+    return SameIgnoringCase(a, b) && lstat(NarrowUtf8(a).c_str(), &x) == 0 && lstat(NarrowUtf8(b).c_str(), &y) == 0 &&
+           x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+}
+
 int LastFileError() { return errno; }
 
 bool RemoveFile(const std::wstring& path) { return unlink(NarrowUtf8(path).c_str()) == 0; }
@@ -50,10 +81,32 @@ bool RenameOver(const std::wstring& from, const std::wstring& to, bool to_disk) 
     // Its bytes first: the new name can otherwise reach the disk before them, on an empty file.
     if (to_disk && !SyncPath(source, 0)) return false;
     if (rename(source.c_str(), target.c_str()) != 0) return false;
-    const size_t slash = target.rfind('/');
-    // It is renamed whatever this says; some file systems can't sync a folder.
-    if (to_disk) SyncPath(slash == std::string::npos ? "." : slash == 0 ? "/" : target.substr(0, slash), O_DIRECTORY);
+    if (to_disk) SyncFolderOf(target);
     return true;
+}
+
+Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk) {
+    const std::string source = NarrowUtf8(from), target = NarrowUtf8(to);
+    // Linux would rename a file that is still being written.
+    const DiskFile unwritten(from, DiskFile::Mode::kRead);
+    if (unwritten.problem() == DiskFile::Problem::kInUse) return Renamed::kInUse;
+    if (to_disk && !SyncPath(source, 0)) return Renamed::kOther;
+    if (!RenameToFree(source, target)) {
+        if (errno != EEXIST) return Renamed::kOther;
+        if (!NamesSameFile(from, to)) return Renamed::kTaken;
+        // The folder ignores case, so the file is in its own way: through a third name, and back if that fails.
+        const std::filesystem::path end = target;
+        const std::string step = (end.parent_path() / ("ombra-renaming-" + std::to_string(getpid()))).string() + end.extension().string();
+        if (!RenameToFree(source, step)) return Renamed::kOther;
+        if (!RenameToFree(step, target)) {
+            const int why = errno;
+            if (!RenameToFree(step, source)) Log::Warn("files: %s couldn't get its name back, it is now %s", source.c_str(), step.c_str());
+            errno = why;
+            return why == EEXIST ? Renamed::kTaken : Renamed::kOther;
+        }
+    }
+    if (to_disk) SyncFolderOf(target);
+    return Renamed::kDone;
 }
 
 DiskFile::DiskFile(const std::wstring& path, Mode mode) {

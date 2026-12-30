@@ -169,6 +169,7 @@ add_library(ombra_core STATIC
     src/ombra/clip_ranges.cpp
     src/ombra/clip_save_plan.cpp
     src/ombra/clip_ops.cpp
+    src/ombra/clip_ops_win.cpp
     src/ombra/clip_reencode.cpp
     src/ombra/clip_audio_join.cpp
     src/ombra/mux.cpp
@@ -388,6 +389,7 @@ add_executable(ombra-tests
     tests/mux_tests.cpp
     tests/marker_tests.cpp
     tests/clip_file_tests.cpp
+    tests/clip_ops_tests.cpp
     tests/clip_ranges_tests.cpp
     tests/files_tests.cpp
     tests/json_tests.cpp
@@ -501,6 +503,7 @@ add_executable(ombra-ui WIN32
     src/ombra/clip_ranges.cpp
     src/ombra/clip_save_plan.cpp
     src/ombra/clip_ops.cpp
+    src/ombra/clip_ops_win.cpp
     src/ombra/clip_file.cpp
     src/ombra/marker.cpp
     src/ombra/mux.cpp

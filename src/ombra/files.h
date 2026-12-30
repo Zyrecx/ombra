@@ -23,6 +23,8 @@ std::optional<FileFacts> LookAtFile(const std::wstring& path);
 
 // The same file or folder by name: Windows ignores case, Linux doesn't.
 bool SamePath(const std::wstring& a, const std::wstring& b);
+// SamePath, or on Linux two spellings of one existing file, in a folder that ignores case. Asks the disk there.
+bool NamesSameFile(const std::wstring& a, const std::wstring& b);
 
 // The error of the last call here that failed, for the log: GetLastError on Windows, errno on Linux.
 int LastFileError();
@@ -31,6 +33,9 @@ bool RemoveFile(const std::wstring& path);
 // Renames `from` to `to` on the same volume, in place of a file already there. `to_disk`: returns once a power
 // cut can't undo the rename.
 bool RenameOver(const std::wstring& from, const std::wstring& to, bool to_disk = false);
+// The same, but never over another file. A change of case alone is a rename too.
+enum class Renamed { kDone, kTaken, kInUse, kOther };
+Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk = false);
 
 // An open file. What another program may do with it meanwhile is per mode, and holds between Ombra's own
 // processes on Linux, where nothing binds the others.

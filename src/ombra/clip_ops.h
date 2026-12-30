@@ -1,8 +1,6 @@
 // File operations on saved clips shared by ombra-ui's Clips screen and `ombra.exe export`: the
-// Recycle Bin, replacing an original with its edit, and the lock an export holds on its source.
+// Recycle Bin (the trash on Linux), replacing an original with its edit, and the lock an export holds on its source.
 #pragma once
-
-#include <windows.h>
 
 #include <string>
 
@@ -10,10 +8,10 @@ namespace ombra {
 
 // Moves `path` to the Recycle Bin, silently. An isolated instance (OMBRA_HOME: tests, --drive)
 // deletes instead: the user's Recycle Bin is not the sandbox's. True only if the file is gone.
-// Runs IFileOperation on its own STA thread, so any caller apartment works.
-bool RecycleClip(const std::wstring& path, HWND owner = nullptr);
+// `owner`: an HWND, unused on Linux. Any thread, whatever its COM apartment.
+bool RecycleClip(const std::wstring& path, void* owner = nullptr);
 
-// The original to the Recycle Bin, then `edited` under its name with its creation and write
+// The original to the Recycle Bin, then `edited` under its name with its creation (Windows only) and write
 // times (it keeps its place in the grid and in Explorer). False with both files where they were
 // if the original couldn't be recycled; if only the rename fails, the original is in the Recycle
 // Bin and the edit keeps its own name. Nothing may hold `src` open.
@@ -43,8 +41,8 @@ public:
     bool Alone() const { return alone_; }
 
 private:
-    HANDLE mutex_ = nullptr;
-    bool   alone_ = false;
+    void* handle_ = nullptr;
+    bool  alone_  = false;
 };
 
 // Whether some process holds a ClipBusyLock on `clip`.

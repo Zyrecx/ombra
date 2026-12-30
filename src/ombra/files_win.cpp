@@ -27,12 +27,22 @@ std::optional<FileFacts> LookAtFile(const std::wstring& path) {
 
 bool SamePath(const std::wstring& a, const std::wstring& b) { return SameIgnoringCase(a, b); }
 
+bool NamesSameFile(const std::wstring& a, const std::wstring& b) { return SamePath(a, b); }
+
 int LastFileError() { return static_cast<int>(GetLastError()); }
 
 bool RemoveFile(const std::wstring& path) { return DeleteFileW(path.c_str()) != 0; }
 
 bool RenameOver(const std::wstring& from, const std::wstring& to, bool to_disk) {
     return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | (to_disk ? MOVEFILE_WRITE_THROUGH : 0)) != 0;
+}
+
+Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk) {
+    if (MoveFileExW(from.c_str(), to.c_str(), to_disk ? MOVEFILE_WRITE_THROUGH : 0)) return Renamed::kDone;
+    const DWORD e = GetLastError();
+    return e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS       ? Renamed::kTaken
+         : e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED ? Renamed::kInUse
+                                                                    : Renamed::kOther;
 }
 
 DiskFile::DiskFile(const std::wstring& path, Mode mode) {
