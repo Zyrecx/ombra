@@ -4,6 +4,7 @@
 #include "ombra-ui/clips_screen.h"
 
 #include "ombra-ui/ui/paint.h"
+#include "ombra/files.h"
 #include "ombra/i18n.h"
 
 #include <algorithm>
@@ -167,7 +168,7 @@ void ClipsScreen::SyncAddonRows() {
             row->cancel.on_click = [this, addon = a.addon] {
                 if (selected_ < 0) return;
                 for (const ClipAddonRun& r : runs_)
-                    if (r.addon == addon && _wcsicmp(r.path.c_str(), clips_[selected_].path.c_str()) == 0) {
+                    if (r.addon == addon && ombra::SamePath(r.path, clips_[selected_].path)) {
                         AskCancelRun(r);
                         return;
                     }
@@ -191,8 +192,8 @@ void ClipsScreen::SyncAddonRows() {
             r.picture = PictureBox(image, IconType::Puzzle, AddonTint(a.addon));
         const ClipAddonRun* run = nullptr;
         for (const ClipAddonRun& x : runs_)
-            if (x.addon == a.addon && (!run || _wcsicmp(x.path.c_str(), path.c_str()) == 0)) run = &x;
-        const bool mine = run && _wcsicmp(run->path.c_str(), path.c_str()) == 0;
+            if (x.addon == a.addon && (!run || ombra::SamePath(x.path, path))) run = &x;
+        const bool mine = run && ombra::SamePath(run->path, path);
         r.running = -1;
         r.fraction = -1;
         r.cancel.visible = mine;
@@ -219,7 +220,7 @@ void ClipsScreen::SyncAddonRows() {
         r.failure.clear();
         r.failed = -1;
         for (const ClipAddonFailure& f : addon_failures_) {
-            if (mine || IsStarting(a.addon) || f.addon != a.addon || _wcsicmp(f.path.c_str(), path.c_str()) != 0) continue;
+            if (mine || IsStarting(a.addon) || f.addon != a.addon || !ombra::SamePath(f.path, path)) continue;
             r.failure = !f.reason.empty() ? f.reason : std::wstring(Tr(L"Add-on failed")) + L"  ·  " + Tr(L"See the log");
             for (size_t k = 0; k < r.ids.size(); ++k)
                 if (r.ids[k] == f.action) r.failed = static_cast<int>(k);

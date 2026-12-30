@@ -30,6 +30,8 @@ bool SyncPath(const std::string& path, int flags) {
 
 }  // namespace
 
+std::wstring PathText(const std::filesystem::path& path) { return WideFromUtf8(path.string()); }
+
 std::optional<FileFacts> LookAtFile(const std::wstring& path) {
     struct stat st{};
     if (stat(NarrowUtf8(path).c_str(), &st) != 0) return std::nullopt;

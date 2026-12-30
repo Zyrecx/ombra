@@ -51,12 +51,35 @@ TEST_CASE("files: what a file is, and what a missing one says") {
     const auto folder = LookAtFile(TestRoot());
     REQUIRE(folder);
     CHECK(folder->folder);
+#ifdef _WIN32
+    // The oldest time Windows can give: older than every other file, not wrapped round to the newest.
+    std::filesystem::last_write_time(path, std::filesystem::file_time_type(std::filesystem::file_time_type::duration(1)));
+    const auto oldest = LookAtFile(path);
+    REQUIRE(oldest);
+    CHECK(oldest->written_ns < 0);
+#endif
     CHECK(RemoveFile(path));
     CHECK_FALSE(RemoveFile(path));
     CHECK(LastFileError() != 0);
 
     CHECK(SamePath(path, path));
     CHECK_FALSE(SamePath(path, TestRoot()));
+}
+
+TEST_CASE("files: names read from a folder") {
+    const std::wstring dir = TestOutputPath(L"listed"), name = L"Pok\u00e9mon \u30af\u30ea\u30c3\u30d7.mp4";
+    Put(JoinPath(dir, name), "1");
+#ifdef __linux__
+    REQUIRE(std::ofstream(NarrowUtf8(dir) + "/not utf8 \xff.mp4").is_open());
+#endif
+    size_t found = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(dir))) {
+        const std::wstring path = PathText(entry.path());
+        if (path == JoinPath(dir, name)) ++found;
+        else CHECK_FALSE(LookAtFile(path));
+    }
+    CHECK(found == 1);
+    std::filesystem::remove_all(std::filesystem::path(dir));
 }
 
 TEST_CASE("files: written, overwritten in the middle, cut and read back") {

@@ -78,7 +78,7 @@ inline int AdjacentMarker(const std::vector<ombra::FileMarker>& markers, int64_t
 struct ClipEntry {
     std::wstring path;
     std::wstring game;         // the per-game folder, else the file name's leading words
-    FILETIME     written{};
+    int64_t      written_ns = 0;  // since 1970
     uint64_t     bytes = 0;
     bool         edited = false;       // it has an unsaved edit (MarkEdited)
     bool         info_loaded = false;
@@ -129,7 +129,7 @@ public:
     // Leaving it (another screen, or the overlay hiding): stops playback, unloads the clip.
     void Leave();
     // Blocks up to `timeout_ms` while a trim is still being written (the process is about to end).
-    void WaitForWrites(DWORD timeout_ms);
+    void WaitForWrites(uint32_t timeout_ms);
 
     // The panel height that fits a 16:9 preview at `width` plus the player's controls. The grid
     // gets the same height, so opening a clip doesn't resize the panel.

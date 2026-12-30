@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <limits>
 
 namespace ombra {
 
@@ -12,11 +13,15 @@ namespace {
 constexpr int64_t kTicksTo1970 = 116444736000000000;  // of 100 ns, from 1601
 }
 
+std::wstring PathText(const std::filesystem::path& path) { return path.wstring(); }
+
 std::optional<FileFacts> LookAtFile(const std::wstring& path) {
     WIN32_FILE_ATTRIBUTE_DATA a{};
     if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return std::nullopt;
     const int64_t ticks = static_cast<int64_t>((uint64_t{a.ftLastWriteTime.dwHighDateTime} << 32) | a.ftLastWriteTime.dwLowDateTime);
-    return FileFacts{(uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow, (ticks - kTicksTo1970) * 100,
+    // A file without a time says 1601, which doesn't fit in nanoseconds: the oldest time that does.
+    constexpr int64_t kMost = (std::numeric_limits<int64_t>::max)() / 100;
+    return FileFacts{(uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow, std::clamp(ticks - kTicksTo1970, -kMost, kMost) * 100,
                      (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0};
 }
 

@@ -4,9 +4,11 @@
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/motion.h"
 #include "ombra-ui/ui/paint.h"
+#include "ombra-ui/ui/system.h"
 #include "ombra/brand.h"
 #include "ombra/clip_file.h"
 #include "ombra/clip_ops.h"
+#include "ombra/files.h"
 #include "ombra/i18n.h"
 #include "ombra/last_resort.h"
 #include "ombra/log.h"
@@ -20,9 +22,13 @@
 #include <wrl/implements.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cwchar>
 #include <cwctype>
 #include <filesystem>
+#include <iterator>
+#include <thread>
 #include <utility>
 
 namespace ombra_ui {
@@ -33,8 +39,8 @@ using ombra::TrF;
 std::wstring FormatClipLength(double seconds) {
     const long total = static_cast<long>(std::floor((std::max)(0.0, seconds)));
     wchar_t buf[32];
-    if (total >= 3600) swprintf_s(buf, L"%ld:%02ld:%02ld", total / 3600, (total / 60) % 60, total % 60);
-    else swprintf_s(buf, L"%ld:%02ld", total / 60, total % 60);
+    if (total >= 3600) std::swprintf(buf, std::size(buf), L"%ld:%02ld:%02ld", total / 3600, (total / 60) % 60, total % 60);
+    else std::swprintf(buf, std::size(buf), L"%ld:%02ld", total / 60, total % 60);
     return buf;
 }
 
@@ -46,16 +52,14 @@ std::wstring FormatClipBytes(uint64_t bytes) {
 
 namespace {
 
-int64_t UnixSeconds(const FILETIME& t) {
-    return (static_cast<int64_t>(uint64_t{t.dwHighDateTime} << 32 | t.dwLowDateTime) - 116'444'736'000'000'000) / 10'000'000;
-}
+std::wstring WhenWritten(const ClipEntry& clip) { return FormatWhen(clip.written_ns / 1'000'000'000); }
 
 // "0:07.40": to the hundredth, so a frame step visibly moves it.
 std::wstring FormatPrecise(double seconds) {
     const double t = (std::max)(0.0, seconds);
     const long cs = static_cast<long>(std::floor(t * 100.0 + 1e-6));
     wchar_t buf[16];
-    swprintf_s(buf, L".%02ld", cs % 100);
+    std::swprintf(buf, std::size(buf), L".%02ld", cs % 100);
     return FormatClipLength(t) + buf;
 }
 
@@ -141,8 +145,8 @@ std::wstring EditedPath(const std::wstring& src, const std::wstring& word) {
     const std::filesystem::path p(src);
     for (int n = 1; n < 1000; ++n) {
         const std::wstring suffix = n == 1 ? L" (" + word + L")" : L" (" + word + L" " + std::to_wstring(n) + L")";
-        const auto candidate = p.parent_path() / (p.stem().wstring() + suffix + p.extension().wstring());
-        if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES) return candidate.wstring();
+        const std::wstring candidate = (p.parent_path() / (p.stem().wstring() + suffix + p.extension().wstring())).wstring();
+        if (!ombra::LookAtFile(candidate)) return candidate;
     }
     return {};
 }
@@ -366,7 +370,7 @@ std::vector<Control*> ClipsScreen::Buttons() {
 
 void ClipsScreen::Open(const std::wstring& root, const std::wstring& clip, std::optional<ombra::LeftClip> resume) {
     const ombra::InstancePaths& inst = ombra::Instance();
-    root_ = inst.isolated ? inst.data_dir + L"\\clips" : root;
+    root_ = inst.isolated ? ombra::JoinPath(inst.data_dir, L"clips") : root;
     reopen_ = clip;
     resume_ = std::move(resume);
     selected_ = -1;
@@ -493,7 +497,7 @@ void ClipsScreen::ApplyRuns(std::vector<ClipAddonRun> runs, std::optional<uint64
 
 const ClipAddonRun* ClipsScreen::RunOn(const std::wstring& path) const {
     for (const ClipAddonRun& r : runs_)
-        if (_wcsicmp(r.path.c_str(), path.c_str()) == 0) return &r;
+        if (ombra::SamePath(r.path, path)) return &r;
     return nullptr;
 }
 
@@ -710,9 +714,9 @@ void ClipsScreen::Leave() {
     if (host_) host_->SetFrameTimer(false);
 }
 
-void ClipsScreen::WaitForWrites(DWORD timeout_ms) {
-    const ULONGLONG until = GetTickCount64() + timeout_ms;
-    while (writes_->load() > 0 && GetTickCount64() < until) Sleep(20);
+void ClipsScreen::WaitForWrites(uint32_t timeout_ms) {
+    const uint64_t until = UptimeMs() + timeout_ms;
+    while (writes_->load() > 0 && UptimeMs() < until) std::this_thread::sleep_for(std::chrono::milliseconds(20));
 }
 
 namespace {
@@ -722,7 +726,7 @@ std::vector<std::wstring> ListedRoots(const std::wstring& root) {
     std::vector<std::wstring> roots{root};
     const auto add = [&roots](const std::wstring& dir) {
         if (!dir.empty() && std::none_of(roots.begin(), roots.end(),
-                                         [&](const std::wstring& r) { return _wcsicmp(r.c_str(), dir.c_str()) == 0; }))
+                                         [&](const std::wstring& r) { return ombra::SamePath(r, dir); }))
             roots.push_back(dir);
     };
     add(ombra::FallbackClipsDir());
@@ -730,14 +734,9 @@ std::vector<std::wstring> ListedRoots(const std::wstring& root) {
     return roots;
 }
 
-// A clip or recording the engine still writes: no player could open it yet. Its writer shares only
-// reading, so an open that doesn't share writing is refused.
+// A clip or recording the engine still writes: no player could open it yet.
 bool StillWritten(const std::wstring& path) {
-    const HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                                 OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
-    CloseHandle(h);
-    return false;
+    return ombra::DiskFile(path, ombra::DiskFile::Mode::kRead).problem() == ombra::DiskFile::Problem::kInUse;
 }
 }  // namespace
 
@@ -754,27 +753,20 @@ void ClipsScreen::LoadList() {
                  !ec && it != end; it.increment(ec)) {
                 if (it.depth() > 1) { it.disable_recursion_pending(); continue; }
                 if (!it->is_regular_file(ec)) continue;
-                std::wstring ext = it->path().extension().wstring();
-                for (auto& ch : ext) ch = static_cast<wchar_t>(std::towlower(ch));
-                if (ext != L".mp4") continue;
-                // One root inside the other lists a clip once.
-                if (std::any_of(found.begin(), found.end(), [&](const ClipEntry& c) {
-                        return _wcsicmp(c.path.c_str(), it->path().c_str()) == 0;
-                    })) continue;
-                WIN32_FILE_ATTRIBUTE_DATA a{};
-                if (!GetFileAttributesExW(it->path().c_str(), GetFileExInfoStandard, &a)) continue;
-                if (StillWritten(it->path().wstring())) continue;
+                if (ombra::LowerCase(ombra::PathText(it->path().extension())) != L".mp4") continue;
                 ClipEntry e;
-                e.path = it->path().wstring();
-                e.game = GameOf(it->path(), root);
-                e.written = a.ftLastWriteTime;
-                e.bytes = (uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow;
+                e.path = ombra::PathText(it->path());
+                // One root inside the other lists a clip once.
+                if (std::any_of(found.begin(), found.end(), [&](const ClipEntry& c) { return ombra::SamePath(c.path, e.path); })) continue;
+                const std::optional<ombra::FileFacts> facts = ombra::LookAtFile(e.path);
+                if (!facts || StillWritten(e.path)) continue;
+                e.game = GameOf(e.path, root);
+                e.written_ns = facts->written_ns;
+                e.bytes = facts->bytes;
                 found.push_back(std::move(e));
             }
         }
-        std::sort(found.begin(), found.end(), [](const ClipEntry& a, const ClipEntry& b) {
-            return CompareFileTime(&a.written, &b.written) > 0;
-        });
+        std::sort(found.begin(), found.end(), [](const ClipEntry& a, const ClipEntry& b) { return a.written_ns > b.written_ns; });
         auto shared = std::make_shared<std::vector<ClipEntry>>(std::move(found));
         post([this, gen, shared] {
             if (gen != generation_) return;
@@ -792,7 +784,7 @@ void ClipsScreen::LoadList() {
 
 void ClipsScreen::Reopen() {
     if (reopen_.empty() || loading_) return;
-    const auto it = std::find_if(clips_.begin(), clips_.end(), [&](const ClipEntry& c) { return _wcsicmp(c.path.c_str(), reopen_.c_str()) == 0; });
+    const auto it = std::find_if(clips_.begin(), clips_.end(), [&](const ClipEntry& c) { return ombra::SamePath(c.path, reopen_); });
     const bool wanted = selected_ < 0 && it != clips_.end();
     // Busy with an add-on it opens, once that run is known. With anything else the grid stays, unasked.
     if (wanted && !runs_known_ && !CanOpen(it->path)) return;
@@ -904,7 +896,12 @@ std::vector<int> ClipsScreen::Visible() const {
         case Sort::Largest: by([](const ClipEntry& a, const ClipEntry& b) { return a.bytes > b.bytes; }); break;
         // A duration not read yet is 0: those clips wait at the end.
         case Sort::Longest: by([](const ClipEntry& a, const ClipEntry& b) { return a.duration_s > b.duration_s; }); break;
-        case Sort::Game: by([](const ClipEntry& a, const ClipEntry& b) { return _wcsicmp(a.game.c_str(), b.game.c_str()) < 0; }); break;
+        case Sort::Game: {
+            std::vector<std::wstring> names(clips_.size());  // folded once each, not at every comparison
+            for (int i : out) names[i] = ombra::LowerCase(clips_[i].game);
+            std::stable_sort(out.begin(), out.end(), [&](int a, int b) { return names[a] < names[b]; });
+            break;
+        }
     }
     return out;
 }
@@ -1426,7 +1423,7 @@ bool ClipsScreen::LastSaveStands() const {
         return false;
     for (size_t i = 0; i < now.edit.tracks.size(); ++i)
         if (now.edit.Heard(i) != last_save_.edit.Heard(i)) return false;
-    return GetFileAttributesW(last_save_.dst.c_str()) != INVALID_FILE_ATTRIBUTES;
+    return ombra::LookAtFile(last_save_.dst).has_value();
 }
 
 void ClipsScreen::SaveTrimmed(SaveMode mode) {
@@ -1503,10 +1500,9 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
             if (src != clips_.end()) {
                 ClipEntry& c = *src;
                 c.edited = false;
-                WIN32_FILE_ATTRIBUTE_DATA attr{};
-                if (GetFileAttributesExW(d.src.c_str(), GetFileExInfoStandard, &attr)) {
-                    c.bytes = (uint64_t{attr.nFileSizeHigh} << 32) | attr.nFileSizeLow;
-                    c.written = attr.ftLastWriteTime;
+                if (const auto facts = ombra::LookAtFile(d.src)) {
+                    c.bytes = facts->bytes;
+                    c.written_ns = facts->written_ns;
                 }
                 ombra::ClipInfo info;
                 if (ombra::ReadClipInfo(d.src, info)) {
@@ -1540,10 +1536,8 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
         ClipEntry e;
         e.path = d.dst;
         e.game = src->game;
-        GetSystemTimeAsFileTime(&e.written);
-        WIN32_FILE_ATTRIBUTE_DATA attr{};
-        if (GetFileAttributesExW(d.dst.c_str(), GetFileExInfoStandard, &attr))
-            e.bytes = (uint64_t{attr.nFileSizeHigh} << 32) | attr.nFileSizeLow;
+        e.written_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        if (const auto facts = ombra::LookAtFile(d.dst)) e.bytes = facts->bytes;
         clips_.insert(clips_.begin(), std::move(e));
         if (selected_ >= 0) {
             ++selected_;
@@ -1987,7 +1981,7 @@ bool ClipsScreen::OnContextMenu(std::optional<Point> pt) {
                 m.label = title;
                 m.enabled = why.empty() && !run && !starting && !held(clip);
                 if (!why.empty()) m.detail = why;
-                else if (run && run->action == id && _wcsicmp(run->path.c_str(), clip.path.c_str()) == 0 && run->fraction >= 0)
+                else if (run && run->action == id && ombra::SamePath(run->path, clip.path) && run->fraction >= 0)
                     m.detail = std::to_wstring(static_cast<int>(run->fraction * 100.0 + 0.5)) + L"%";
                 else if ((run && run->action == id) || starting) m.detail = Tr(L"Running");
                 // An off row names nothing to start, should a pick reach it anyway.
@@ -2464,7 +2458,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
                 const float lb = LineHeight(TypeRole::Label) * s;
                 p.Text(TitleOf(clip), TypeRole::Label, Rect{tx, my, r.right - tpad, my + lb}, c.text, {TextAlign::Leading, false, true});
                 const std::wstring edited = clip.edited ? std::wstring(Tr(L"Unsaved edits")) + L"  ·  " : std::wstring();
-                p.Text(edited + CaptionOf(clip, FormatWhen(UnixSeconds(clip.written)) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
+                p.Text(edited + CaptionOf(clip, WhenWritten(clip) + L"  ·  " + FormatClipBytes(clip.bytes)), TypeRole::Caption,
                        Rect{tx, my + lb, r.right - tpad, my + lb + LineHeight(TypeRole::Caption) * s}, c.text3,
                        {TextAlign::Leading, false, true});
             }
@@ -2486,7 +2480,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     p.Text(TitleOf(clip), TypeRole::Label, title_r, c.text, {TextAlign::Leading, false, true});
     std::wstring length = FormatClipLength(clip.duration_s);
     if (Cut()) length = TrF(L"{0}, {1} after cuts", {length, FormatClipLength(ombra::RangesLength(Kept()))});
-    p.Text(CaptionOf(clip, FormatWhen(UnixSeconds(clip.written)) + L"  ·  " + length + L"  ·  " + FormatClipBytes(clip.bytes) + L"  ·  " +
+    p.Text(CaptionOf(clip, WhenWritten(clip) + L"  ·  " + length + L"  ·  " + FormatClipBytes(clip.bytes) + L"  ·  " +
                                std::filesystem::path(clip.path).filename().wstring()),
            TypeRole::Caption, Rect{title_r.left, title_r.bottom, title_r.right, title_r.bottom + LineHeight(TypeRole::Caption) * s},
            c.text3, {TextAlign::Leading, false, true});
@@ -3182,8 +3176,8 @@ bool ClipsScreen::OnFrameTimer() {
     if (selected_ < 0) return false;
     const bool bar = RestBar();
     if (!player_) return bar;
-    const UINT w = static_cast<UINT>(video_rect_.right - video_rect_.left);
-    const UINT h = static_cast<UINT>(video_rect_.bottom - video_rect_.top);
+    const uint32_t w = static_cast<uint32_t>(video_rect_.right - video_rect_.left);
+    const uint32_t h = static_cast<uint32_t>(video_rect_.bottom - video_rect_.top);
     // Tick runs once per display refresh; repaint only for a new video frame (the time readout and
     // playhead move with it), not every refresh: 120 renders/s for a 30 fps clip on a 120 Hz panel.
     bool changed = player_->Tick(w, h) || bar;

@@ -3,10 +3,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 
 namespace ombra {
+
+// A path found by listing a folder. path::wstring() throws on Linux when a name isn't UTF-8; here such a name
+// gets replacement characters, and no file answers to it.
+std::wstring PathText(const std::filesystem::path& path);
 
 struct FileFacts {
     uint64_t bytes      = 0;
