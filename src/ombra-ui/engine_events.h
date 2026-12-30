@@ -9,22 +9,14 @@
 // kConnected, so nothing raised in between goes unseen.
 #pragma once
 
+#include "ombra-ui/engine_event.h"
+
 #include <windows.h>
 
 #include <string>
 #include <thread>
 
 namespace ombra_ui {
-
-enum class EngineEvent : WPARAM {
-    kConnected,  // subscribed: anything known before now may be stale
-    kLost,       // the connection dropped: the engine is gone or restarting
-    kReplay,     // the Instant Replay switch changed
-    kBuffering,  // footage started or stopped being kept
-    kRecording,  // a recording started or stopped
-    kGame,       // a game started or ended
-    kEncoder,    // the encoder's preset changed, or whether it keeps up
-};
 
 class EngineEvents {
 public:
