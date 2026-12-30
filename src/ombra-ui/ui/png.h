@@ -1,6 +1,6 @@
 #pragma once
 
-// PNG files to pixels and back. One .cpp per platform: png_win.cpp here.
+// PNG files to pixels and back. One .cpp per platform: png_win.cpp, png_linux.cpp.
 // Pixels are BGRA, 8 bits each, straight alpha. On Windows the calling thread needs COM.
 
 #include <cstddef>

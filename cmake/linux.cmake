@@ -55,12 +55,40 @@ add_library(ombra_core STATIC
 target_link_libraries(ombra_core PUBLIC ombra_common)
 add_dependencies(ombra_core ombra_build_info)
 
-# The translations, where a program run from the build folder looks for them (i18n_linux.cpp).
+# The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(OMBRA_GTK REQUIRED IMPORTED_TARGET gtk4>=4.20 librsvg-2.0 pangocairo pangofc fontconfig harfbuzz)
+add_library(ombra_ui_core STATIC
+    src/ombra-ui/ui/attached_panel.cpp
+    src/ombra-ui/ui/canvas_gsk.cpp
+    src/ombra-ui/ui/color.cpp
+    src/ombra-ui/ui/containers.cpp
+    src/ombra-ui/ui/controls.cpp
+    src/ombra-ui/ui/disk_location.cpp
+    src/ombra-ui/ui/draw_probe.cpp
+    src/ombra-ui/ui/file_icon.cpp
+    src/ombra-ui/ui/file_icon_linux.cpp
+    src/ombra-ui/ui/flex.cpp
+    src/ombra-ui/ui/fonts.cpp
+    src/ombra-ui/ui/motion.cpp
+    src/ombra-ui/ui/navigation.cpp
+    src/ombra-ui/ui/notes_sheet.cpp
+    src/ombra-ui/ui/panel_view.cpp
+    src/ombra-ui/ui/picture_box.cpp
+    src/ombra-ui/ui/png_linux.cpp
+    src/ombra-ui/ui/system_linux.cpp
+    src/ombra-ui/ui/theme.cpp
+    src/ombra-ui/ui/widget.cpp)
+target_link_libraries(ombra_ui_core PUBLIC ombra_core PkgConfig::OMBRA_GTK)
+
+# What comes with the program, where one run from the build folder looks for it (ProgramFile, paths.h).
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/lang" "${CMAKE_CURRENT_BINARY_DIR}/lang" SYMBOLIC)
+file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts" "${CMAKE_CURRENT_BINARY_DIR}/fonts" SYMBOLIC)
 
 add_executable(ombra-tests
     tests/main_linux.cpp
     tests/support/test_env_linux.cpp
+    tests/canvas_gsk_tests.cpp
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
     tests/hotkey_spec_tests.cpp
@@ -71,6 +99,7 @@ add_executable(ombra-tests
     tests/log_tests.cpp
     tests/panel_layout_tests.cpp
     tests/paths_linux_tests.cpp
+    tests/ui_linux_tests.cpp
     tests/window_target_tests.cpp)
 target_include_directories(ombra-tests PRIVATE tests)
-target_link_libraries(ombra-tests PRIVATE ombra_core)
+target_link_libraries(ombra-tests PRIVATE ombra_ui_core)

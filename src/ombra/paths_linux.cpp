@@ -104,6 +104,17 @@ std::wstring FallbackClipsDir() {
     return videos.empty() ? std::wstring() : WideFromUtf8(videos + "/" OMBRA_PRODUCT_NAME);
 }
 
+std::string ProgramFile(const std::string& name) {
+    std::error_code             ec;
+    const std::filesystem::path program = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (ec) return {};
+    const std::filesystem::path dir = program.parent_path();
+    for (const std::filesystem::path& file : {dir / name, dir.parent_path() / "share/ombra" / name}) {
+        if (std::filesystem::is_regular_file(file, ec)) return file.string();
+    }
+    return {};
+}
+
 namespace paths_detail {
 
 std::wstring HomeOverride() { return WideFromUtf8(Env("OMBRA_HOME")); }

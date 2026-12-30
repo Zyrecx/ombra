@@ -1,0 +1,19 @@
+// What stands behind the canvas's own types on GTK: for the backend, its tests and the window's host.
+#pragma once
+#include "ombra-ui/ui/canvas.h"
+
+#include <gtk/gtk.h>
+
+namespace ombra_ui {
+
+struct Canvas::Native {
+    GtkSnapshot* s;
+};
+
+// For a frame being put together in `s`, one unit of it a physical pixel.
+Canvas CanvasOn(GtkSnapshot* s);
+
+// The font files that `text` is drawn with, in order, one for each stretch.
+std::vector<std::string> FontFilesForTest(const TextFont& font, const std::wstring& text);
+
+}  // namespace ombra_ui

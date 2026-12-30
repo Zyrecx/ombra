@@ -3,8 +3,9 @@
 // A program's icon, for widgets that draw a real app icon (the Games list) or
 // an add-on's picture. The source is a file on disk: an .exe/.dll/.ico gives its first icon resource
 // at the size asked for (SHDefExtractIconW picks the closest image the file has); anything else
-// (Steam's cached .jpg) is decoded by WIC, a bigger one scaled down. Decoding happens off the UI thread
-// (ScreenHost::RequestFileIconsAsync); an icon is drawn on the UI thread only.
+// (Steam's cached .jpg) is decoded by WIC, a bigger one scaled down. On Linux only pictures give one.
+// Decoding happens off the UI thread (ScreenHost::RequestFileIconsAsync); an icon is drawn on the UI
+// thread only. The loader is in file_icon_win.cpp and file_icon_linux.cpp.
 
 #include "ombra-ui/ui/canvas.h"
 
@@ -29,7 +30,7 @@ struct FileIcon {
 // over or paints nothing: what is behind it doesn't matter then.
 float PictureLuminance(const std::vector<uint8_t>& bgra);
 
-// Needs COM initialised on the calling thread (WIC). `px` is the wanted edge in device pixels.
+// On Windows it needs COM initialised on the calling thread (WIC). `px` is the wanted edge in device pixels.
 FileIcon LoadFileIcon(const std::wstring& path, unsigned px);
 
 }  // namespace ombra_ui

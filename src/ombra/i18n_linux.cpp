@@ -2,17 +2,15 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <sstream>
 
+#include "ombra/paths.h"
 #include "ombra/util.h"
 
 namespace ombra::i18n_detail {
 
 namespace {
-
-namespace fs = std::filesystem;
 
 std::string Env(const char* name) {
     const char* v = std::getenv(name);
@@ -20,16 +18,7 @@ std::string Env(const char* name) {
 }
 
 // Empty if there is none.
-fs::path PoFile(std::string_view code) {
-    std::error_code ec;
-    const fs::path  program = fs::read_symlink("/proc/self/exe", ec);
-    if (ec) return {};
-    const std::string name = std::string(code) + ".po";
-    for (const fs::path& dir : {program.parent_path() / "lang", program.parent_path().parent_path() / "share/ombra/lang"}) {
-        if (fs::is_regular_file(dir / name, ec)) return dir / name;
-    }
-    return {};
-}
+std::string PoFile(std::string_view code) { return ProgramFile("lang/" + std::string(code) + ".po"); }
 
 // "pt_BR.UTF-8@euro" -> "pt-BR"; empty for "C" and "POSIX", which name no language.
 std::string CodeOf(std::string locale) {
@@ -44,7 +33,7 @@ std::string CodeOf(std::string locale) {
 std::wstring EnvVar(const char* name) { return WideFromUtf8(Env(name)); }
 
 bool BuiltInPo(std::string_view code, std::string& out) {
-    const fs::path path = PoFile(code);
+    const std::string path = PoFile(code);
     if (path.empty()) return false;
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;

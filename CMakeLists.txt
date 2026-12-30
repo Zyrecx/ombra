@@ -308,6 +308,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/flex.cpp
     src/ombra-ui/ui/disk_location.cpp
     src/ombra-ui/ui/file_icon.cpp
+    src/ombra-ui/ui/file_icon_win.cpp
     src/ombra-ui/ui/keys_win.cpp
     src/ombra-ui/ui/picture_box.cpp
     src/ombra-ui/ui/png_win.cpp
