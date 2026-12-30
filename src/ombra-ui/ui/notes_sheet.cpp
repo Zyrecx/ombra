@@ -233,17 +233,17 @@ bool NotesSheet::OnMouseUp(Point pt) {
     return ModalDialog::OnMouseUp(pt);
 }
 
-bool NotesSheet::OnKeyDown(UINT vk) {
+bool NotesSheet::OnKeyDown(unsigned vk) {
     if (!visible) return false;
     const float page = (std::max)(0.0f, view_.bottom - view_.top - LineHeight(TypeRole::Body) * s_);
     switch (vk) {
-        case VK_DOWN:  SetScroll(scroll_ + 40.0f * s_); return true;
-        case VK_UP:    SetScroll(scroll_ - 40.0f * s_); return true;
-        case VK_NEXT:  SetScroll(scroll_ + page); return true;
-        case VK_PRIOR: SetScroll(scroll_ - page); return true;
-        case VK_HOME:  SetScroll(0); return true;
-        case VK_END:   SetScroll(MaxScroll()); return true;
-        default:       return ModalDialog::OnKeyDown(vk);
+        case kKeyDown:      SetScroll(scroll_ + 40.0f * s_); return true;
+        case kKeyUp:        SetScroll(scroll_ - 40.0f * s_); return true;
+        case kKeyPageDown:  SetScroll(scroll_ + page); return true;
+        case kKeyPageUp:    SetScroll(scroll_ - page); return true;
+        case kKeyHome:      SetScroll(0); return true;
+        case kKeyEnd:       SetScroll(MaxScroll()); return true;
+        default:            return ModalDialog::OnKeyDown(vk);
     }
 }
 

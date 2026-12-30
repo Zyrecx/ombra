@@ -172,24 +172,24 @@ const Theme& DefaultTheme() {
 // Space, the arrows (5 s, as YouTube and Medal), I/O and comma/period for frames (YouTube,
 // LosslessCut).
 const ClipShortcut kClipShortcuts[] = {
-    {VK_SPACE,      L"Space",  ClipAction::PlayPause, L"Play / pause"},
-    {VK_LEFT,       L"\u2190", ClipAction::Back5,     L"Back 5 s"},
-    {VK_RIGHT,      L"\u2192", ClipAction::Forward5,  L"Forward 5 s"},
-    {VK_OEM_COMMA,  L",",      ClipAction::PrevFrame, L"Previous frame"},
-    {VK_OEM_PERIOD, L".",      ClipAction::NextFrame, L"Next frame"},
+    {kKeySpace,     L"Space",  ClipAction::PlayPause, L"Play / pause"},
+    {kKeyLeft,      L"\u2190", ClipAction::Back5,     L"Back 5 s"},
+    {kKeyRight,     L"\u2192", ClipAction::Forward5,  L"Forward 5 s"},
+    {kKeyComma,     L",",      ClipAction::PrevFrame, L"Previous frame"},
+    {kKeyPeriod,    L".",      ClipAction::NextFrame, L"Next frame"},
     // Up/down: free here and the same key on every layout (DaVinci Resolve: Shift+Up/Down).
-    {VK_UP,         L"\u2191", ClipAction::PrevMarker, L"Previous marker"},
-    {VK_DOWN,       L"\u2193", ClipAction::NextMarker, L"Next marker"},
+    {kKeyUp,        L"\u2191", ClipAction::PrevMarker, L"Previous marker"},
+    {kKeyDown,      L"\u2193", ClipAction::NextMarker, L"Next marker"},
     {'I',           L"I",      ClipAction::StartHere, L"Start here"},
     {'O',           L"O",      ClipAction::EndHere,   L"End here"},
     {'S',           L"S",      ClipAction::Split,     L"Split here"},
-    {VK_DELETE,     L"Del",    ClipAction::DeletePart, L"Delete part"},
+    {kKeyDelete,    L"Del",    ClipAction::DeletePart, L"Delete part"},
     {'Z',           L"Ctrl+Z", ClipAction::Undo,      L"Undo", true},
     {'Y',           L"Ctrl+Y", ClipAction::Redo,      L"Redo", true},
     {'F',           L"F",      ClipAction::FullScreen, L"Full screen"},
-    {VK_PRIOR,      L"PgUp",   ClipAction::PrevClip,  L"Previous clip"},
-    {VK_NEXT,       L"PgDn",   ClipAction::NextClip,  L"Next clip"},
-    {VK_ESCAPE,     L"Esc",    ClipAction::Close,     L"Back to clips"},
+    {kKeyPageUp,    L"PgUp",   ClipAction::PrevClip,  L"Previous clip"},
+    {kKeyPageDown,  L"PgDn",   ClipAction::NextClip,  L"Next clip"},
+    {kKeyEscape,    L"Esc",    ClipAction::Close,     L"Back to clips"},
 };
 const size_t kClipShortcutCount = sizeof(kClipShortcuts) / sizeof(kClipShortcuts[0]);
 
@@ -3135,9 +3135,9 @@ bool ClipsScreen::OnMouseUp(Point pt) {
     return true;
 }
 
-bool ClipsScreen::OnKeyDown(UINT vk, bool ctrl, bool shift, bool held) {
+bool ClipsScreen::OnKeyDown(unsigned vk, bool ctrl, bool shift, bool held) {
     if (selected_ < 0) {
-        if (vk == VK_ESCAPE) {
+        if (vk == kKeyEscape) {
             if (host_) host_->CloseOverlay();
             return true;
         }
@@ -3148,7 +3148,7 @@ bool ClipsScreen::OnKeyDown(UINT vk, bool ctrl, bool shift, bool held) {
         return true;
     }
     for (const ClipShortcut& k : kClipShortcuts) {
-        if (k.vk == vk && (k.ctrl == ctrl || vk == VK_ESCAPE)) {
+        if (k.vk == vk && (k.ctrl == ctrl || vk == kKeyEscape)) {
             // One press, one clip: each opens a file.
             if (held && (k.action == ClipAction::Split || k.action == ClipAction::DeletePart || k.action == ClipAction::FullScreen ||
                          k.action == ClipAction::PrevClip || k.action == ClipAction::NextClip))

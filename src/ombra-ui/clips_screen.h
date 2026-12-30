@@ -37,7 +37,7 @@ namespace ombra_ui {
 // lists the keys draws from it, so the two can't disagree.
 enum class ClipAction { PlayPause, Back5, Forward5, PrevFrame, NextFrame, PrevMarker, NextMarker, StartHere, EndHere, Split, DeletePart, Undo, Redo, FullScreen, PrevClip, NextClip, Close };
 struct ClipShortcut {
-    UINT        vk;
+    unsigned    vk;
     const wchar_t* key;    // as drawn
     ClipAction  action;
     const wchar_t* label;
@@ -142,7 +142,7 @@ public:
     CursorKind CursorAt(Point pt) const;
     bool OnMouseDown(Point pt);
     bool OnMouseUp(Point pt);
-    bool OnKeyDown(UINT vk, bool ctrl = false, bool shift = false, bool held = false);
+    bool OnKeyDown(unsigned vk, bool ctrl = false, bool shift = false, bool held = false);
     void OnMouseWheel(float delta);
     // A right-click at `pt`, or the menu key / Shift+F10 (no point: the tile under the pointer):
     // the clip tile's menu. False when there's no tile there to open one for.

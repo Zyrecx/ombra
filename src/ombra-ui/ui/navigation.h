@@ -26,7 +26,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     Rect ItemRect(const Theme& theme, float s, int i) const;
     Rect ItemRect(int i) const { return theme_ ? ItemRect(*theme_, s_, i) : Rect{}; }  // after Measure
 
@@ -53,7 +53,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     Rect TabRect(int i) const;
 
 protected:
@@ -77,7 +77,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 };
 
 }  // namespace ombra_ui

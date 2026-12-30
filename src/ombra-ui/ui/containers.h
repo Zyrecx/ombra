@@ -68,7 +68,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
@@ -113,7 +113,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
@@ -145,7 +145,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
@@ -180,7 +180,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
@@ -211,7 +211,7 @@ public:
     std::function<void()> on_toggle;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -221,7 +221,7 @@ class RowButton : public Control {
 public:
     std::function<void()> on_click;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -247,7 +247,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
@@ -270,7 +270,7 @@ public:
     std::function<void(bool)> on_change;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -300,7 +300,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 
 private:
@@ -341,7 +341,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 
 private:
@@ -378,7 +378,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
@@ -429,7 +429,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 
@@ -494,7 +494,7 @@ public:
 
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -533,7 +533,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -558,7 +558,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     bool QueryTooltip(std::wstring* text, Point* anchor) const override;
 protected:
     void Press(Point pt) override;
@@ -714,7 +714,7 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(Point pt) const override { return IndexAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow; }
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -749,7 +749,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point) override { return visible; }
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     // The wheel, for a dialog with something to scroll (NotesSheet).
     virtual bool OnWheel(Point, float) { return false; }
 
@@ -782,7 +782,7 @@ public:
     bool OnMouseMove(Point pt) override { return tiles->OnMouseMove(pt); }
     bool OnMouseDown(Point pt) override { return tiles->OnMouseDown(pt); }
     bool OnMouseUp(Point pt) override { return tiles->OnMouseUp(pt); }
-    bool OnKeyDown(UINT vk) override { return tiles->OnKeyDown(vk); }
+    bool OnKeyDown(unsigned vk) override { return tiles->OnKeyDown(vk); }
     void AppendChildren(std::vector<Widget*>& out) const override { out.push_back(tiles.get()); }
 };
 
@@ -798,7 +798,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 };
 
@@ -818,7 +818,7 @@ public:
     std::function<void(bool)> on_change;
 
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -841,7 +841,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 private:
     struct Box { float l, t, r, b; };
@@ -866,7 +866,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override;
 private:
     float TileWidth(float w, const Sizes& z, float s) const;

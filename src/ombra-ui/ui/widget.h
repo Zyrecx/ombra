@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ombra-ui/ui/canvas.h"
+#include "ombra-ui/ui/keys.h"
 #include "ombra-ui/ui/layout.h"
 #include "ombra-ui/ui/scroll_bar.h"
 #include "ombra-ui/ui/theme.h"
@@ -163,7 +164,7 @@ public:
     virtual bool OnMouseMove(Point pt);
     virtual bool OnMouseDown(Point pt);
     virtual bool OnMouseUp(Point pt);
-    virtual bool OnKeyDown(UINT vk);
+    virtual bool OnKeyDown(unsigned vk);
     // Adds the widgets this one passes keys to, in the order it does.
     virtual void AppendChildren(std::vector<Widget*>& out) const { (void)out; }
 };
@@ -191,7 +192,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void OnMouseWheel(float delta);
 
 private:

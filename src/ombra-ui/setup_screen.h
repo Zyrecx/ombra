@@ -59,7 +59,7 @@ public:
 
     // A shortcut field is recording: the overlay sends it every key first.
     bool IsRecordingShortcut() const;
-    void OnShortcutKey(UINT vk, bool down);
+    void OnShortcutKey(unsigned vk, bool down);
     void CancelShortcutRecording();
 
     int Step() const { return step_; }

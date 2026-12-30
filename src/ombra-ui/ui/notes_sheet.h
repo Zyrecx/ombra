@@ -39,7 +39,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     bool OnWheel(Point pt, float delta) override;
 
     float MaxScroll() const { return (std::max)(0.0f, content_h_ - (view_.bottom - view_.top)); }

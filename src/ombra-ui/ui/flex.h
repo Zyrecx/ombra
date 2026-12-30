@@ -75,7 +75,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void AppendChildren(std::vector<Widget*>& out) const override {
         for (const auto& it : items) if (it.widget) out.push_back(it.widget.get());
     }

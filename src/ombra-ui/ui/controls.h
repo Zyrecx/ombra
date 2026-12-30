@@ -52,7 +52,7 @@ public:
     std::function<void(bool)> on_change;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -74,7 +74,7 @@ public:
     std::function<void()> on_click;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -91,7 +91,7 @@ public:
     bool ring_inside = false;  // on a plate too tight for the focus ring outside it (the header)
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -107,7 +107,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -131,7 +131,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -156,7 +156,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     Rect TileRect(int i) const;
 protected:
     void Press(Point pt) override;
@@ -196,7 +196,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -215,7 +215,7 @@ public:
     std::function<void(bool)> on_change;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -234,7 +234,7 @@ public:
     bool HitTest(Point pt) const override;
     bool OnMouseMove(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;  // Left/Right (Down/Up) step the level while focused
+    bool OnKeyDown(unsigned vk) override;  // Left/Right (Down/Up) step the level while focused
     bool Shown() const { return hovered || dragging_ || focus_visible; }
 protected:
     void Press(Point pt) override;
@@ -261,7 +261,7 @@ public:
     std::function<void(SelectControl&)> on_open;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -346,7 +346,7 @@ public:
     // it) until the pointer comes back over this menu. Left or Esc closes an open submenu first.
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void OnMouseWheel(float delta) override;
 
     // The open submenu (for the gallery and tests), or nullptr.
@@ -408,7 +408,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;     // Left/Down and Right/Up step while focused
+    bool OnKeyDown(unsigned vk) override;     // Left/Down and Right/Up step while focused
 protected:
     void Press(Point pt) override;
 private:
@@ -435,7 +435,7 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -458,7 +458,7 @@ public:
     std::function<void()> on_click;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -490,7 +490,7 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(Point pt) const override { return HitTest(pt) ? CursorKind::IBeam : CursorKind::Arrow; }
     // While `focused`: Backspace, Delete, Left/Right, Home/End and Enter; Esc is the owner's.
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     bool OnChar(wchar_t ch);
     bool Paste(const std::wstring& line);  // what of it the field takes, as one edit; false: not focused
     size_t Caret() const { return (std::min)(caret_, text.size()); }
@@ -537,7 +537,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     bool OnChar(wchar_t ch);
     bool Paste(const std::wstring& line);  // what of it the field takes, as one edit; false: not focused
     CursorKind CursorAt(Point pt) const override;
@@ -574,7 +574,7 @@ public:
     std::function<void()> on_browse;
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 };
@@ -600,32 +600,32 @@ public:
     void BeginRecording();
     void CancelRecording();
     // A key went down or up while recording. Always consumed.
-    void OnCaptureKey(UINT vk, bool down);
+    void OnCaptureKey(unsigned vk, bool down);
     // While recording: the last refusal ("Ctrl+A: ..."), shown by the row; empty otherwise.
     const std::wstring& Refusal() const { return error_; }
     // Refuse `candidate` as if it had been pressed (the reset button found the default taken).
     void Refuse(const std::wstring& why) { error_ = why; }
 
-    UINT HeldModsForTest() const { return held_mods_; }
-    void SetRecordingStateForSnapshot(UINT held_mods, const std::wstring& error);
+    unsigned HeldModsForTest() const { return held_mods_; }
+    void SetRecordingStateForSnapshot(unsigned held_mods, const std::wstring& error);
 
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseDown(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
     void EndRecording();
     bool recording_ = false;
-    UINT held_mods_ = 0;  // MOD_* while recording
+    unsigned held_mods_ = 0;  // kMod* while recording
     std::wstring error_;
 };
 
-// The modifiers held down (MOD_*), from the keyboard state. Every key handler asks here: the ui tests
+// The modifiers held down (kMod*), from the keyboard state. Every key handler asks here: the ui tests
 // set the source, so a key held on the machine running them can't change what they see.
-UINT HeldMods();
-void SetHeldModsSourceForTest(UINT (*source)());
+unsigned HeldMods();
+void SetHeldModsSourceForTest(unsigned (*source)());
 
 // Colour: preset swatches plus a custom one with its hex; the chosen one has a ring.
 // A colour near the danger red gets the note under it.
@@ -655,7 +655,7 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -704,7 +704,7 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     void Arrange(const Rect& rect, const LayoutContext& ctx) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
 protected:
     void Press(Point pt) override;
 private:
@@ -734,7 +734,7 @@ public:
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     CursorKind CursorAt(Point pt) const override;
     bool OnMouseDown(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     bool OnChar(wchar_t ch) override;
     void OnPaste(const std::wstring& line) override;
 
@@ -769,7 +769,7 @@ public:
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
     bool OnMouseUp(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     bool OnChar(wchar_t ch) override;
     void OnPaste(const std::wstring& line) override;
 
@@ -809,7 +809,7 @@ public:
     Size Measure(const LayoutConstraints& c, const LayoutContext& ctx) override;
     void Draw(Canvas& canvas, const Theme& theme, float s) override;
     bool OnMouseMove(Point pt) override;
-    bool OnKeyDown(UINT vk) override;  // an arrow moves the panel that way, through the middle
+    bool OnKeyDown(unsigned vk) override;  // an arrow moves the panel that way, through the middle
     CursorKind CursorAt(Point pt) const override { return ZoneAt(pt) >= 0 ? CursorKind::Hand : CursorKind::Arrow; }
 protected:
     void Press(Point pt) override;

@@ -259,7 +259,7 @@ bool FlexWidget::OnMouseUp(Point pt) {
     return used;
 }
 
-bool FlexWidget::OnKeyDown(UINT vk) {
+bool FlexWidget::OnKeyDown(unsigned vk) {
     for (auto& it : items) {
         if (it.widget && it.widget->OnKeyDown(vk)) return true;
     }

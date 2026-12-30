@@ -38,7 +38,7 @@ template <class V> bool RouteUp(const V& kids, Point pt) {
     for (const auto& k : kids) if (k) changed |= k->OnMouseUp(pt);
     return changed;
 }
-template <class V> bool RouteKey(const V& kids, UINT vk) {
+template <class V> bool RouteKey(const V& kids, unsigned vk) {
     for (const auto& k : kids) if (k && k->OnKeyDown(vk)) return true;
     return false;
 }
@@ -312,7 +312,7 @@ bool SettingRow::OnMouseDown(Point pt) {
     return RouteDown(controls, pt);
 }
 bool SettingRow::OnMouseUp(Point pt) { return RouteUp(controls, pt); }
-bool SettingRow::OnKeyDown(UINT vk) { return RouteKey(controls, vk); }
+bool SettingRow::OnKeyDown(unsigned vk) { return RouteKey(controls, vk); }
 void SettingRow::AppendChildren(std::vector<Widget*>& out) const { AppendAll(controls, out); }
 bool SettingRow::QueryTooltip(std::wstring* text, Point* anchor) const {
     if (tag_hovered_) {
@@ -483,7 +483,7 @@ bool AddonRow::OnMouseMove(Point pt) {
 }
 bool AddonRow::OnMouseDown(Point pt) { return RouteDown(controls, pt); }
 bool AddonRow::OnMouseUp(Point pt) { return RouteUp(controls, pt); }
-bool AddonRow::OnKeyDown(UINT vk) { return RouteKey(controls, vk); }
+bool AddonRow::OnKeyDown(unsigned vk) { return RouteKey(controls, vk); }
 void AddonRow::AppendChildren(std::vector<Widget*>& out) const { AppendAll(controls, out); }
 bool AddonRow::QueryTooltip(std::wstring* text, Point* anchor) const {
     if (visible && mouse_.x >= by_box_.left && mouse_.x < by_box_.right && mouse_.y >= by_box_.top && mouse_.y < by_box_.bottom) {
@@ -622,7 +622,7 @@ bool RowList::OnMouseUp(Point pt) {
     RouteMove(rows, Inside(pt));  // no row saw the press; hover picks up where the pointer is
     return true;
 }
-bool RowList::OnKeyDown(UINT vk) { return RouteKey(rows, vk); }
+bool RowList::OnKeyDown(unsigned vk) { return RouteKey(rows, vk); }
 void RowList::AppendChildren(std::vector<Widget*>& out) const { AppendAll(rows, out); }
 bool RowList::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(rows, text, anchor); }
 
@@ -840,7 +840,7 @@ bool SentList::OnMouseUp(Point pt) {
     OnMouseMove(pt);  // no button saw the press; hover picks up where the pointer is
     return true;
 }
-bool SentList::OnKeyDown(UINT vk) { return RouteKey(Stops(), vk); }
+bool SentList::OnKeyDown(unsigned vk) { return RouteKey(Stops(), vk); }
 void SentList::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Stops(), out); }
 bool SentList::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(Buttons(), text, anchor); }
 
@@ -967,7 +967,7 @@ bool SwitchTable::OnMouseMove(Point pt) {
 }
 bool SwitchTable::OnMouseDown(Point pt) { return RouteDown(cells_, pt); }
 bool SwitchTable::OnMouseUp(Point pt) { return RouteUp(cells_, pt); }
-bool SwitchTable::OnKeyDown(UINT vk) { return RouteKey(cells_, vk); }
+bool SwitchTable::OnKeyDown(unsigned vk) { return RouteKey(cells_, vk); }
 void SwitchTable::AppendChildren(std::vector<Widget*>& out) const { AppendAll(cells_, out); }
 bool SwitchTable::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(cells_, text, anchor); }
 
@@ -1105,7 +1105,7 @@ bool CardContainer::OnMouseUp(Point pt) {
     const bool a = RouteUp(actions, pt);
     return RouteUp(rows, pt) || a;
 }
-bool CardContainer::OnKeyDown(UINT vk) { return RouteKey(actions, vk) || RouteKey(rows, vk); }
+bool CardContainer::OnKeyDown(unsigned vk) { return RouteKey(actions, vk) || RouteKey(rows, vk); }
 void CardContainer::AppendChildren(std::vector<Widget*>& out) const {
     AppendAll(actions, out);
     AppendAll(rows, out);
@@ -1133,8 +1133,8 @@ void FoldRow::Draw(Canvas& canvas, const Theme& t, float s) {
     if (focus_visible) p.FocusInside(r, z.radius_control() * s);
 }
 
-bool FoldRow::OnKeyDown(UINT vk) {
-    if (!focused || !enabled || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool FoldRow::OnKeyDown(unsigned vk) {
+    if (!focused || !enabled || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -1155,8 +1155,8 @@ void RowButton::Press(Point) {
     if (f) f();
 }
 
-bool RowButton::OnKeyDown(UINT vk) {
-    if (!focused || !enabled || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool RowButton::OnKeyDown(unsigned vk) {
+    if (!focused || !enabled || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -1281,7 +1281,7 @@ bool GameSettingsRow::OnMouseDown(Point pt) {
     return on_line ? line->OnMouseDown(pt) : took;
 }
 bool GameSettingsRow::OnMouseUp(Point pt) { return RouteUp(Stops(), pt); }
-bool GameSettingsRow::OnKeyDown(UINT vk) { return RouteKey(Stops(), vk); }
+bool GameSettingsRow::OnKeyDown(unsigned vk) { return RouteKey(Stops(), vk); }
 void GameSettingsRow::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Stops(), out); }
 bool GameSettingsRow::QueryTooltip(std::wstring* text, Point* anchor) const { return RouteTooltip(Kids(), text, anchor); }
 
@@ -1444,8 +1444,8 @@ void TileControl::Choose() {
     if (on_change) { auto f = on_change; f(selected); }
 }
 
-bool TileControl::OnKeyDown(UINT vk) {
-    if (!focused || !enabled || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool TileControl::OnKeyDown(unsigned vk) {
+    if (!focused || !enabled || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Choose();
     return true;
 }
@@ -1594,9 +1594,9 @@ void ActionTileControl::Press(Point) {
     if (on_click) on_click();
 }
 
-bool ActionTileControl::OnKeyDown(UINT vk) {
+bool ActionTileControl::OnKeyDown(unsigned vk) {
     if (toggle.OnKeyDown(vk)) return true;
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -1731,8 +1731,8 @@ bool RecordTileControl::QueryTooltip(std::wstring* text, Point* anchor) const {
     return from.visible && from.QueryTooltip(text, anchor);
 }
 
-bool RecordTileControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool RecordTileControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -2032,8 +2032,8 @@ bool TileGrid::OnMouseDown(Point pt) {
     return took;
 }
 
-bool TileGrid::OnKeyDown(UINT vk) {
-    if (vk != VK_SPACE && vk != VK_RETURN) return false;
+bool TileGrid::OnKeyDown(unsigned vk) {
+    if (vk != kKeySpace && vk != kKeyEnter) return false;
     const auto kids = tiles;  // choosing one may rebuild the page and this grid with it
     for (const auto& k : kids) {
         if (!k->focused || !k->enabled || !k->visible) continue;
@@ -2105,7 +2105,7 @@ CursorKind RecordingSources::CursorAt(Point pt) const {
 bool RecordingSources::OnMouseMove(Point pt) { return displays && displays->OnMouseMove(pt); }
 bool RecordingSources::OnMouseDown(Point pt) { return displays && displays->OnMouseDown(pt); }
 bool RecordingSources::OnMouseUp(Point pt) { return displays && displays->OnMouseUp(pt); }
-bool RecordingSources::OnKeyDown(UINT vk) {
+bool RecordingSources::OnKeyDown(unsigned vk) {
     const auto d = displays;  // a key may rebuild the page
     return d && d->OnKeyDown(vk);
 }
@@ -2188,8 +2188,8 @@ void ScreenControl::Toggle() {
     if (on_change) { auto f = on_change; f(selected); }
 }
 
-bool ScreenControl::OnKeyDown(UINT vk) {
-    if (!focused || !enabled || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool ScreenControl::OnKeyDown(unsigned vk) {
+    if (!focused || !enabled || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Toggle();
     return true;
 }
@@ -2264,7 +2264,7 @@ CursorKind MonitorDiagram::CursorAt(Point pt) const { return RouteCursor(screens
 bool MonitorDiagram::OnMouseMove(Point pt) { return RouteMove(screens, pt); }
 bool MonitorDiagram::OnMouseDown(Point pt) { return RouteDown(screens, pt); }
 bool MonitorDiagram::OnMouseUp(Point pt) { return RouteUp(screens, pt); }
-bool MonitorDiagram::OnKeyDown(UINT vk) { return RouteKey(screens, vk); }
+bool MonitorDiagram::OnKeyDown(unsigned vk) { return RouteKey(screens, vk); }
 void MonitorDiagram::AppendChildren(std::vector<Widget*>& out) const { AppendAll(screens, out); }
 
 Size StatusStrip::Measure(const LayoutConstraints& c, const LayoutContext& ctx) {
@@ -2628,16 +2628,16 @@ void ToastPositionControl::Press(Point pt) {
 }
 
 // Left/Right step along the edge, Up/Down change it.
-bool ToastPositionControl::OnKeyDown(UINT vk) {
+bool ToastPositionControl::OnKeyDown(unsigned vk) {
     if (!focused || !enabled) return false;
     static constexpr ToastSpot kGrid[2][3] = {{ToastSpot::TopLeft, ToastSpot::TopCenter, ToastSpot::TopRight},
                                               {ToastSpot::BottomLeft, ToastSpot::BottomCenter, ToastSpot::BottomRight}};
     const auto at = static_cast<ToastSpot>(selected);
     int row = ToastSpotTop(at) ? 0 : 1, col = ToastSpotCenter(at) ? 1 : ToastSpotRight(at) ? 2 : 0;
-    if (vk == VK_LEFT) col = (std::max)(0, col - 1);
-    else if (vk == VK_RIGHT) col = (std::min)(2, col + 1);
-    else if (vk == VK_UP) row = 0;
-    else if (vk == VK_DOWN) row = 1;
+    if (vk == kKeyLeft) col = (std::max)(0, col - 1);
+    else if (vk == kKeyRight) col = (std::min)(2, col + 1);
+    else if (vk == kKeyUp) row = 0;
+    else if (vk == kKeyDown) row = 1;
     else return false;
     const int i = static_cast<int>(kGrid[row][col]);
     if (i == selected) return false;
@@ -2728,10 +2728,10 @@ bool ModalDialog::OnMouseDown(Point pt) {
     return true;
 }
 
-bool ModalDialog::OnKeyDown(UINT vk) {
+bool ModalDialog::OnKeyDown(unsigned vk) {
     if (!visible) return false;
-    if (vk == VK_ESCAPE) last_result = cancel_text.empty() ? Result::Confirm : Result::Cancel;  // one button: dismissing is its action
-    else if (vk == VK_RETURN) last_result = Result::Confirm;
+    if (vk == kKeyEscape) last_result = cancel_text.empty() ? Result::Confirm : Result::Cancel;  // one button: dismissing is its action
+    else if (vk == kKeyEnter) last_result = Result::Confirm;
     else return true;
     visible = false;
     return true;
@@ -2956,8 +2956,8 @@ void TickControl::Press(Point) {
     if (on_change) on_change(on);
 }
 
-bool TickControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool TickControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -3119,7 +3119,7 @@ bool AccessCard::OnMouseMove(Point pt) {
 }
 bool AccessCard::OnMouseDown(Point pt) { return RouteDown(Kids(), pt); }
 bool AccessCard::OnMouseUp(Point pt) { return RouteUp(Kids(), pt); }
-bool AccessCard::OnKeyDown(UINT vk) { return RouteKey(Kids(), vk); }
+bool AccessCard::OnKeyDown(unsigned vk) { return RouteKey(Kids(), vk); }
 void AccessCard::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Kids(), out); }
 
 // --- Access lines -------------------------------------------------------------------------------
@@ -3230,7 +3230,7 @@ CursorKind LinkPanel::CursorAt(Point pt) const { return RouteCursor(Kids(), pt);
 bool LinkPanel::OnMouseMove(Point pt) { return RouteMove(Kids(), pt); }
 bool LinkPanel::OnMouseDown(Point pt) { return RouteDown(Kids(), pt); }
 bool LinkPanel::OnMouseUp(Point pt) { return RouteUp(Kids(), pt); }
-bool LinkPanel::OnKeyDown(UINT vk) { return RouteKey(Kids(), vk); }
+bool LinkPanel::OnKeyDown(unsigned vk) { return RouteKey(Kids(), vk); }
 void LinkPanel::AppendChildren(std::vector<Widget*>& out) const { AppendAll(Kids(), out); }
 
 }  // namespace ombra_ui

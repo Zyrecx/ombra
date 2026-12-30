@@ -1575,12 +1575,12 @@ void HudScreen::MoveFocus(bool back) {
     }
 }
 
-bool HudScreen::OnKeyDown(UINT vk) {
+bool HudScreen::OnKeyDown(unsigned vk) {
     if (drag_) return false;
     if (!focused_) {
         const std::vector<Control*> live = live_;
         const auto                  keep = controls_;  // a button may leave this screen
-        if (TemplateFieldControl* field = TypingTemplate(); field && vk == VK_RETURN) {
+        if (TemplateFieldControl* field = TypingTemplate(); field && vk == kKeyEnter) {
             field->focused = field->focus_visible = false;
             field->selected_chip = -1;
             return true;
@@ -1590,29 +1590,29 @@ bool HudScreen::OnKeyDown(UINT vk) {
         return false;
     }
     const size_t i = *focused_;
-    if (vk == VK_RETURN || vk == VK_SPACE) {
+    if (vk == kKeyEnter || vk == kKeySpace) {
         Select(i);
         return true;
     }
     const bool toast = i == kToast;
-    if (vk == VK_DELETE) {
+    if (vk == kKeyDelete) {
         if (!toast) Hide(i);  // turning them off is a setting
         return true;
     }
     int at = IndexOf(toast ? ToastSpotNow() : SpotOf(edit_.Get(i)));
-    if (!toast && (vk == VK_UP || vk == VK_DOWN)) {
+    if (!toast && (vk == kKeyUp || vk == kKeyDown)) {
         // Past the next one in the stack; at its end, on to the other spot.
-        const bool to_edge = (vk == VK_UP) == (at % 2 == 0);
+        const bool to_edge = (vk == kKeyUp) == (at % 2 == 0);
         if (const auto next = Neighbour(i, to_edge)) {
             edit_.Swap(i, *next);
             return true;
         }
     }
-    if (vk == VK_LEFT && at >= 2) at -= 2;
-    else if (vk == VK_RIGHT && at < 4) at += 2;
-    else if (vk == VK_UP && at % 2) --at;
-    else if (vk == VK_DOWN && at % 2 == 0) ++at;
-    else return vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN;
+    if (vk == kKeyLeft && at >= 2) at -= 2;
+    else if (vk == kKeyRight && at < 4) at += 2;
+    else if (vk == kKeyUp && at % 2) --at;
+    else if (vk == kKeyDown && at % 2 == 0) ++at;
+    else return vk == kKeyLeft || vk == kKeyRight || vk == kKeyUp || vk == kKeyDown;
     if (toast) toast_.Set("ui.toast_position", JsonValue::MakeStr(kSpots[at].key));
     else edit_.Step(i, kSpots[at].key, kSpots[IndexOf(DefaultSpot())].key);
     return true;

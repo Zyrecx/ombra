@@ -13,14 +13,14 @@ using namespace paint;
 namespace {
 
 // Arrow keys step a selection through `n` entries; Home/End jump. False for any other key.
-bool StepSelection(UINT vk, int n, int& selected, bool horizontal) {
+bool StepSelection(unsigned vk, int n, int& selected, bool horizontal) {
     if (n <= 0) return false;
-    const UINT prev = horizontal ? VK_LEFT : VK_UP, next = horizontal ? VK_RIGHT : VK_DOWN;
+    const unsigned prev = horizontal ? kKeyLeft : kKeyUp, next = horizontal ? kKeyRight : kKeyDown;
     int to = selected;
     if (vk == prev) to = (std::max)(0, selected - 1);
     else if (vk == next) to = (std::min)(n - 1, selected + 1);
-    else if (vk == VK_HOME) to = 0;
-    else if (vk == VK_END) to = n - 1;
+    else if (vk == kKeyHome) to = 0;
+    else if (vk == kKeyEnd) to = n - 1;
     else return false;
     selected = to;
     return true;
@@ -119,7 +119,7 @@ void NavRail::Press(Point pt) {
     if (on_change) on_change(selected);
 }
 
-bool NavRail::OnKeyDown(UINT vk) {
+bool NavRail::OnKeyDown(unsigned vk) {
     if (!focused) return false;
     const int was = selected;
     if (!StepSelection(vk, static_cast<int>(items.size()), selected, horizontal)) return false;
@@ -179,7 +179,7 @@ void TabBar::Press(Point pt) {
     }
 }
 
-bool TabBar::OnKeyDown(UINT vk) {
+bool TabBar::OnKeyDown(unsigned vk) {
     if (!focused) return false;
     const int was = selected;
     if (!StepSelection(vk, static_cast<int>(tabs.size()), selected, true)) return false;
@@ -252,6 +252,6 @@ bool SaveBar::OnMouseUp(Point pt) {
     const bool a = discard.OnMouseUp(pt);
     return save.OnMouseUp(pt) || a;
 }
-bool SaveBar::OnKeyDown(UINT vk) { return visible && (discard.OnKeyDown(vk) || save.OnKeyDown(vk)); }
+bool SaveBar::OnKeyDown(unsigned vk) { return visible && (discard.OnKeyDown(vk) || save.OnKeyDown(vk)); }
 
 }  // namespace ombra_ui

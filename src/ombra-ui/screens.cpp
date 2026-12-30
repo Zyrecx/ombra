@@ -1435,8 +1435,8 @@ bool HomeScreen::OnMouseUp(Point pt) {
     return false;
 }
 
-bool HomeScreen::OnKeyDown(UINT vk) {
-    if (vk == VK_ESCAPE) {
+bool HomeScreen::OnKeyDown(unsigned vk) {
+    if (vk == kKeyEscape) {
         if (host_) host_->CloseOverlay();
         return true;
     }
@@ -5169,7 +5169,7 @@ void SettingsScreen::SeedHotkeyStatusForSnapshot(const char* backend, const char
     rows_dirty_ = true;
 }
 
-void SettingsScreen::SeedShortcutRecordingForSnapshot(const char* key, UINT held_mods, const std::wstring& error) {
+void SettingsScreen::SeedShortcutRecordingForSnapshot(const char* key, unsigned held_mods, const std::wstring& error) {
     // Picked up by BuildShortcutsPage, the same way a real recording survives a rebuild.
     recording_key_ = key;
     recording_restore_mods_ = held_mods;
@@ -5215,7 +5215,7 @@ void SettingsScreen::OnShortcutRecordingChanged(const std::shared_ptr<KeyCapture
     }
 }
 
-void SettingsScreen::OnShortcutKey(UINT vk, bool down) {
+void SettingsScreen::OnShortcutKey(unsigned vk, bool down) {
     if (auto capture = recording_row_.lock()) {
         const std::string key = recording_key_;
         capture->OnCaptureKey(vk, down);
@@ -7426,13 +7426,13 @@ bool SettingsScreen::OnChar(wchar_t ch) {
     return false;
 }
 
-bool SettingsScreen::OnKeyDown(UINT vk) {
-    if (vk == VK_TAB && !(HeldMods() & MOD_CONTROL)) return MoveFocus(HeldMods() & MOD_SHIFT);
+bool SettingsScreen::OnKeyDown(unsigned vk) {
+    if (vk == kKeyTab && !(HeldMods() & kModCtrl)) return MoveFocus(HeldMods() & kModShift);
     if (auto tf = FocusedTemplateField()) {
-        if (vk == VK_RETURN || vk == VK_ESCAPE) {
+        if (vk == kKeyEnter || vk == kKeyEscape) {
             key_place_ = PlaceOfFocus();  // Tab goes on from the field
             if (key_place_) key_place_->ring = false;
-            EndTemplateEdit(vk == VK_ESCAPE);
+            EndTemplateEdit(vk == kKeyEscape);
         } else if (!tf->OnKeyDown(vk)) return false;
         if (host_) host_->RequestRepaint();
         return true;
@@ -7440,9 +7440,9 @@ bool SettingsScreen::OnKeyDown(UINT vk) {
     if (auto tf = FocusedAddonTextField()) {
         // Enter submits a field that has something to submit; else it leaves the field, as Esc does,
         // and what was typed stays staged.
-        if (vk == VK_RETURN && tf->on_commit && !tf->text.empty()) {
+        if (vk == kKeyEnter && tf->on_commit && !tf->text.empty()) {
             tf->OnKeyDown(vk);
-        } else if (vk == VK_RETURN || vk == VK_ESCAPE) {
+        } else if (vk == kKeyEnter || vk == kKeyEscape) {
             key_place_ = PlaceOfFocus();
             if (key_place_) key_place_->ring = false;
             tf->focused = tf->focus_visible = false;
@@ -7453,11 +7453,11 @@ bool SettingsScreen::OnKeyDown(UINT vk) {
         if (host_) host_->RequestRepaint();
         return true;
     }
-    if (vk == VK_ESCAPE) {
+    if (vk == kKeyEscape) {
         if (host_) host_->SwitchScreen(ActiveScreen::Home);
         return true;
     }
-    if (vk == VK_SPACE || vk == VK_RETURN) RevealFocus();  // before a menu opens at the control
+    if (vk == kKeySpace || vk == kKeyEnter) RevealFocus();  // before a menu opens at the control
     if (!rail_.OnKeyDown(vk) && !(!tabs_.tabs.empty() && tabs_.OnKeyDown(vk)) && !scroll_area_.OnKeyDown(vk) &&
         !save_bar_.OnKeyDown(vk))
         return false;

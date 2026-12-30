@@ -46,7 +46,7 @@ bool Widget::OnMouseUp(Point) {
     return false;
 }
 
-bool Widget::OnKeyDown(UINT) {
+bool Widget::OnKeyDown(unsigned) {
     return false;
 }
 
@@ -128,7 +128,7 @@ bool ScrollAreaWidget::OnMouseUp(Point pt) {
     return false;
 }
 
-bool ScrollAreaWidget::OnKeyDown(UINT vk) {
+bool ScrollAreaWidget::OnKeyDown(unsigned vk) {
     const auto kids = children;
     for (auto& child : kids) {
         if (child && child->OnKeyDown(vk)) return true;

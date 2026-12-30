@@ -414,7 +414,7 @@ public:
     CursorKind CursorAt(Point pt) const;
     bool OnMouseDown(Point pt);
     bool OnMouseUp(Point pt);
-    bool OnKeyDown(UINT vk);
+    bool OnKeyDown(unsigned vk);
     // Tab and Shift+Tab over the tiles, the switch and the segment in them, and the offer's buttons.
     // False when there is no stop left that way. Never wraps: the header always follows Home.
     bool MoveFocus(bool back, TabEnds ends);
@@ -738,7 +738,7 @@ public:
     CursorKind CursorAt(Point pt) const;
     bool OnMouseDown(Point pt);
     bool OnMouseUp(Point pt);
-    bool OnKeyDown(UINT vk);
+    bool OnKeyDown(unsigned vk);
     // WM_CHAR, for the text field being edited (if any).
     bool OnChar(wchar_t ch);
     bool OnPaste(const std::wstring& line);  // into that field; false: none is being edited
@@ -752,14 +752,14 @@ public:
         auto r = recording_row_.lock();
         return r && r->Recording();
     }
-    void OnShortcutKey(UINT vk, bool down);
+    void OnShortcutKey(unsigned vk, bool down);
     // Overlay hidden or lost focus.
     void CancelShortcutRecording();
     // --snapshots only: what get_status would report for hotkeys; `failed_key` is left unregistered.
     void SeedHotkeyStatusForSnapshot(const char* backend, const char* failed_key = nullptr);
     void ApplyHotkeyStatusForTest(const ombra::JsonValue& status) { ApplyHotkeyStatus(status); rows_dirty_ = true; }
     // --snapshots only: the row for `key` shows recording with `held_mods` down and `error` under it.
-    void SeedShortcutRecordingForSnapshot(const char* key, UINT held_mods, const std::wstring& error);
+    void SeedShortcutRecordingForSnapshot(const char* key, unsigned held_mods, const std::wstring& error);
     struct ShortcutRowView {
         std::shared_ptr<SettingRow> row;
         std::shared_ptr<KeyCaptureControl> capture;
@@ -1273,7 +1273,7 @@ private:
     std::weak_ptr<KeyCaptureControl> recording_row_;
     std::string recording_key_;  // survives a rebuild: the new row for this key picks recording back up
     bool recording_restored_ = false;  // this rebuild put recording_key_'s row back
-    UINT recording_restore_mods_ = 0;  // --snapshots only: what that row shows once rebuilt
+    unsigned recording_restore_mods_ = 0;  // --snapshots only: what that row shows once rebuilt
     std::wstring recording_restore_error_;
     // get_status "hotkeys": what's registered right now, for the committed config.
     struct HotkeyBindingView {

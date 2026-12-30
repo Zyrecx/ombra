@@ -73,7 +73,7 @@ public:
     CursorKind CursorAt(Point pt) const override;
     bool OnMouseMove(Point pt) override;
     bool OnMouseDown(Point pt) override;
-    bool OnKeyDown(UINT vk) override;
+    bool OnKeyDown(unsigned vk) override;
     void OnMouseWheel(float delta) override;
 
     std::wstring KeyForTest() const;  // the ringed stop as "dismiss 7", empty for none

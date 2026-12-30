@@ -297,6 +297,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/flex.cpp
     src/ombra-ui/ui/disk_location.cpp
     src/ombra-ui/ui/file_icon.cpp
+    src/ombra-ui/ui/keys_win.cpp
     src/ombra-ui/ui/picture_box.cpp
     src/ombra-ui/ui/widget.cpp)
 target_link_libraries(ombra_ui_core PUBLIC

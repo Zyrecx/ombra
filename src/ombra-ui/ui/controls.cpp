@@ -78,8 +78,8 @@ void SwitchControl::Press(Point) {
     if (on_change) on_change(on);
 }
 
-bool SwitchControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool SwitchControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -147,8 +147,8 @@ void ButtonControl::Press(Point) {
     if (on_click) on_click();
 }
 
-bool ButtonControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool ButtonControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -206,8 +206,8 @@ void IconButtonControl::Press(Point) {
     if (on_click) on_click();
 }
 
-bool IconButtonControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool IconButtonControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -282,11 +282,11 @@ void ChipGroupControl::Press(Point pt) {
     if (on_change) on_change(i);
 }
 
-bool ChipGroupControl::OnKeyDown(UINT vk) {
+bool ChipGroupControl::OnKeyDown(unsigned vk) {
     if (!focused || options.empty()) return false;
     const int n = static_cast<int>(options.size());
-    if (vk == VK_LEFT && selected > 0) selected--;
-    else if (vk == VK_RIGHT && selected < n - 1) selected++;
+    if (vk == kKeyLeft && selected > 0) selected--;
+    else if (vk == kKeyRight && selected < n - 1) selected++;
     else return false;
     if (on_change) on_change(selected);
     return true;
@@ -327,8 +327,8 @@ void ToggleChipControl::Press(Point) {
     if (on_change) on_change(on);
 }
 
-bool ToggleChipControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool ToggleChipControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -417,12 +417,12 @@ bool VolumeControl::OnMouseUp(Point pt) {
     return Control::OnMouseUp(pt) || was;
 }
 
-bool VolumeControl::OnKeyDown(UINT vk) {
+bool VolumeControl::OnKeyDown(unsigned vk) {
     if (!focused) return false;
     double step = 0;
-    if (vk == VK_RIGHT || vk == VK_UP) step = 0.1;
-    else if (vk == VK_LEFT || vk == VK_DOWN) step = -0.1;
-    else if (vk == VK_SPACE || vk == VK_RETURN) {
+    if (vk == kKeyRight || vk == kKeyUp) step = 0.1;
+    else if (vk == kKeyLeft || vk == kKeyDown) step = -0.1;
+    else if (vk == kKeySpace || vk == kKeyEnter) {
         if (on_mute) on_mute();
         return true;
     } else {
@@ -505,11 +505,11 @@ void SegmentedControl::Press(Point pt) {
     if (on_change) on_change(i);
 }
 
-bool SegmentedControl::OnKeyDown(UINT vk) {
+bool SegmentedControl::OnKeyDown(unsigned vk) {
     if (!focused || options.empty()) return false;
     const int n = static_cast<int>(options.size());
-    if (vk == VK_LEFT && selected > 0) selected--;
-    else if (vk == VK_RIGHT && selected < n - 1) selected++;
+    if (vk == kKeyLeft && selected > 0) selected--;
+    else if (vk == kKeyRight && selected < n - 1) selected++;
     else return false;
     if (on_change) on_change(selected);
     return true;
@@ -610,10 +610,10 @@ bool LevelTilesControl::OnMouseMove(Point pt) {
     return was != hovered_index;
 }
 
-bool LevelTilesControl::OnKeyDown(UINT vk) {
+bool LevelTilesControl::OnKeyDown(unsigned vk) {
     if (!focused || options.empty()) return false;
-    if (vk == VK_LEFT && selected > 0) Pick(selected - 1);
-    else if (vk == VK_RIGHT && selected + 1 < static_cast<int>(options.size())) Pick(selected + 1);
+    if (vk == kKeyLeft && selected > 0) Pick(selected - 1);
+    else if (vk == kKeyRight && selected + 1 < static_cast<int>(options.size())) Pick(selected + 1);
     else return false;
     return true;
 }
@@ -658,8 +658,8 @@ void SelectControl::Press(Point) {
     on_open(*this);
 }
 
-bool SelectControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN && vk != VK_DOWN)) return false;
+bool SelectControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter && vk != kKeyDown)) return false;
     Press({});
     return true;
 }
@@ -793,7 +793,7 @@ void MenuPopup::OpenSubmenu(int i, bool enter) {
     keys_in_child_ = enter;
     if (enter) {
         child_->hovered_index = -1;
-        child_->OnKeyDown(VK_DOWN);  // the first pickable row
+        child_->OnKeyDown(kKeyDown);  // the first pickable row
     }
 }
 
@@ -1010,10 +1010,10 @@ bool MenuPopup::OnMouseDown(Point pt) {
     return true;
 }
 
-bool MenuPopup::OnKeyDown(UINT vk) {
+bool MenuPopup::OnKeyDown(unsigned vk) {
     const int n = static_cast<int>(rows_.size());
     if (child_ && child_->visible) {
-        if (vk == VK_LEFT || vk == VK_ESCAPE) {  // however it opened: back to this menu, on its row
+        if (vk == kKeyLeft || vk == kKeyEscape) {  // however it opened: back to this menu, on its row
             hovered_index = child_row_;
             CloseSubmenu();
             child_want_ = -1;
@@ -1025,7 +1025,7 @@ bool MenuPopup::OnKeyDown(UINT vk) {
             return true;
         }
     }
-    if (vk == VK_ESCAPE) {
+    if (vk == kKeyEscape) {
         if (on_select) on_select(-1);
         return true;
     }
@@ -1041,15 +1041,15 @@ bool MenuPopup::OnKeyDown(UINT vk) {
             return;
         }
     };
-    if (vk == VK_UP || vk == VK_DOWN) {
-        step(vk == VK_UP ? -1 : +1);
+    if (vk == kKeyUp || vk == kKeyDown) {
+        step(vk == kKeyUp ? -1 : +1);
         if (hovered_index != child_row_) {  // a submenu the pointer opened goes with its row
             CloseSubmenu();
             child_want_ = -1;
         }
-    } else if ((vk == VK_RIGHT || vk == VK_RETURN || vk == VK_SPACE) && HasSubmenu(from)) {
+    } else if ((vk == kKeyRight || vk == kKeyEnter || vk == kKeySpace) && HasSubmenu(from)) {
         OpenSubmenu(from, true);
-    } else if ((vk == VK_RETURN || vk == VK_SPACE) && on_select && (from < 0 || Pickable(from))) {
+    } else if ((vk == kKeyEnter || vk == kKeySpace) && on_select && (from < 0 || Pickable(from))) {
         on_select(from);
     }
     return true;  // modal: no key reaches the page under it
@@ -1182,10 +1182,10 @@ bool ChoiceTilesControl::OnMouseMove(Point pt) {
     return was != hovered_index;
 }
 
-bool ChoiceTilesControl::OnKeyDown(UINT vk) {
+bool ChoiceTilesControl::OnKeyDown(unsigned vk) {
     if (!focused || options.empty()) return false;
-    if (vk == VK_LEFT && selected > 0) Pick(selected - 1);
-    else if (vk == VK_RIGHT && selected + 1 < static_cast<int>(options.size())) Pick(selected + 1);
+    if (vk == kKeyLeft && selected > 0) Pick(selected - 1);
+    else if (vk == kKeyRight && selected + 1 < static_cast<int>(options.size())) Pick(selected + 1);
     else return false;
     return true;
 }
@@ -1265,10 +1265,10 @@ bool SliderControl::OnMouseUp(Point pt) {
     return was;
 }
 
-bool SliderControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_LEFT && vk != VK_RIGHT)) return false;
+bool SliderControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeyLeft && vk != kKeyRight)) return false;
     const double by = step > 0 ? step : (max - min) / 100.0;
-    const double v = Snap(value + (vk == VK_RIGHT ? by : -by));
+    const double v = Snap(value + (vk == kKeyRight ? by : -by));
     if (v == value) return true;
     value = v;
     if (on_change) on_change(value);
@@ -1310,8 +1310,8 @@ void LinkControl::Draw(Canvas& canvas, const Theme& t, float s) {
     if (focus_visible && focused) p.Focus(bounds, rad);
 }
 
-bool LinkControl::OnKeyDown(UINT vk) {
-    if (!focused || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool LinkControl::OnKeyDown(unsigned vk) {
+    if (!focused || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -1425,10 +1425,10 @@ void StepperControl::StepBy(int direction) {
     if (on_change) on_change(value);
 }
 
-bool StepperControl::OnKeyDown(UINT vk) {
+bool StepperControl::OnKeyDown(unsigned vk) {
     if (!focused) return false;
-    if (vk == VK_LEFT || vk == VK_DOWN) StepBy(-1);
-    else if (vk == VK_RIGHT || vk == VK_UP) StepBy(+1);
+    if (vk == kKeyLeft || vk == kKeyDown) StepBy(-1);
+    else if (vk == kKeyRight || vk == kKeyUp) StepBy(+1);
     else return false;
     return true;
 }
@@ -1471,7 +1471,7 @@ void TextFieldControl::Press(Point pt) {
     caret_ = std::wstring::npos;  // a click puts the caret at the end: fields here hold a few characters
 }
 
-bool TextFieldControl::OnKeyDown(UINT vk) {
+bool TextFieldControl::OnKeyDown(unsigned vk) {
     if (!focused) return false;
     size_t c = Caret();
     // A surrogate pair (an emoji) is one character: never step into it or delete half.
@@ -1479,23 +1479,23 @@ bool TextFieldControl::OnKeyDown(UINT vk) {
     const size_t before = c >= 2 && pair(c - 2) ? 2 : c > 0 ? 1 : 0;
     const size_t after  = pair(c) ? 2 : c < text.size() ? 1 : 0;
     switch (vk) {
-        case VK_LEFT:  c -= before; break;
-        case VK_RIGHT: c += after; break;
-        case VK_HOME:  c = 0; break;
-        case VK_END:   c = text.size(); break;
-        case VK_BACK:
+        case kKeyLeft:  c -= before; break;
+        case kKeyRight: c += after; break;
+        case kKeyHome:  c = 0; break;
+        case kKeyEnd:   c = text.size(); break;
+        case kKeyBackspace:
             if (c == 0) return true;
             c -= before;
             text.erase(c, before);
             caret_ = c;
             if (on_edit) on_edit(text);
             return true;
-        case VK_DELETE:
+        case kKeyDelete:
             if (c >= text.size()) return true;
             text.erase(c, after);
             if (on_edit) on_edit(text);
             return true;
-        case VK_RETURN:
+        case kKeyEnter:
             if (on_commit) on_commit(text);
             return true;
         default: return false;
@@ -1810,7 +1810,7 @@ void TemplateFieldControl::Press(Point pt) {
     SetCaret(best);
 }
 
-bool TemplateFieldControl::OnKeyDown(UINT vk) {
+bool TemplateFieldControl::OnKeyDown(unsigned vk) {
     if (!focused) return false;
     const std::vector<Chip> chips = Chips();
     auto chip_ending_at = [&](size_t pos) -> const Chip* {
@@ -1821,7 +1821,7 @@ bool TemplateFieldControl::OnKeyDown(UINT vk) {
         for (const Chip& ch : chips) if (ch.pos == pos) return &ch;
         return nullptr;
     };
-    if (selected_chip >= 0 && selected_chip < static_cast<int>(chips.size()) && (vk == VK_BACK || vk == VK_DELETE)) {
+    if (selected_chip >= 0 && selected_chip < static_cast<int>(chips.size()) && (vk == kKeyBackspace || vk == kKeyDelete)) {
         const Chip ch = chips[selected_chip];
         text.erase(ch.pos, ch.len);
         caret_ = ch.pos;
@@ -1835,21 +1835,21 @@ bool TemplateFieldControl::OnKeyDown(UINT vk) {
     const auto   pair   = [this](size_t i) { return i + 1 < text.size() && IS_SURROGATE_PAIR(text[i], text[i + 1]); };
     const size_t before = caret_ >= 2 && pair(caret_ - 2) ? 2 : 1, after = pair(caret_) ? 2 : 1;
     switch (vk) {
-        case VK_LEFT:
+        case kKeyLeft:
             if (caret_ > 0) { const Chip* ch = chip_ending_at(caret_); caret_ = ch ? ch->pos : caret_ - before; }
             return true;
-        case VK_RIGHT:
+        case kKeyRight:
             if (caret_ < text.size()) { const Chip* ch = chip_starting_at(caret_); caret_ = ch ? ch->pos + ch->len : caret_ + after; }
             return true;
-        case VK_HOME: caret_ = 0; return true;
-        case VK_END: caret_ = text.size(); return true;
-        case VK_BACK:
+        case kKeyHome: caret_ = 0; return true;
+        case kKeyEnd: caret_ = text.size(); return true;
+        case kKeyBackspace:
             if (caret_ == 0) return true;
             if (const Chip* ch = chip_ending_at(caret_)) { text.erase(ch->pos, ch->len); caret_ = ch->pos; }
             else { caret_ -= before; text.erase(caret_, before); }
             Changed();
             return true;
-        case VK_DELETE:
+        case kKeyDelete:
             if (caret_ >= text.size()) return true;
             if (const Chip* ch = chip_starting_at(caret_)) text.erase(ch->pos, ch->len);
             else text.erase(caret_, after);
@@ -1940,8 +1940,8 @@ void PathControl::Press(Point) {
     if (f) f();
 }
 
-bool PathControl::OnKeyDown(UINT vk) {
-    if (!focused || !enabled || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool PathControl::OnKeyDown(unsigned vk) {
+    if (!focused || !enabled || (vk != kKeySpace && vk != kKeyEnter)) return false;
     Press({});
     return true;
 }
@@ -1950,23 +1950,23 @@ bool PathControl::OnKeyDown(UINT vk) {
 
 namespace {
 
-UINT (*g_held_mods_source)() = nullptr;
+unsigned (*g_held_mods_source)() = nullptr;
 
 std::wstring Widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
 
 }  // namespace
 
-UINT HeldMods() {
+unsigned HeldMods() {
     if (g_held_mods_source) return g_held_mods_source();
-    UINT mods = 0;
-    if (GetKeyState(VK_CONTROL) & 0x8000) mods |= MOD_CONTROL;
-    if (GetKeyState(VK_MENU) & 0x8000)    mods |= MOD_ALT;
-    if (GetKeyState(VK_SHIFT) & 0x8000)   mods |= MOD_SHIFT;
-    if ((GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000)) mods |= MOD_WIN;
+    unsigned mods = 0;
+    if (GetKeyState(VK_CONTROL) & 0x8000) mods |= kModCtrl;
+    if (GetKeyState(VK_MENU) & 0x8000)    mods |= kModAlt;
+    if (GetKeyState(VK_SHIFT) & 0x8000)   mods |= kModShift;
+    if ((GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000)) mods |= kModWin;
     return mods;
 }
 
-void SetHeldModsSourceForTest(UINT (*source)()) { g_held_mods_source = source; }
+void SetHeldModsSourceForTest(unsigned (*source)()) { g_held_mods_source = source; }
 
 void KeyCaptureControl::BeginRecording() {
     if (recording_) return;
@@ -1986,19 +1986,19 @@ void KeyCaptureControl::EndRecording() {
 
 void KeyCaptureControl::CancelRecording() { EndRecording(); }
 
-void KeyCaptureControl::SetRecordingStateForSnapshot(UINT held_mods, const std::wstring& error) {
+void KeyCaptureControl::SetRecordingStateForSnapshot(unsigned held_mods, const std::wstring& error) {
     recording_ = true;
     held_mods_ = held_mods;
     error_ = error;
 }
 
-void KeyCaptureControl::OnCaptureKey(UINT vk, bool down) {
+void KeyCaptureControl::OnCaptureKey(unsigned vk, bool down) {
     if (!recording_) return;
     held_mods_ = HeldMods();
     if (!down || ombra::IsModifierVk(vk)) return;
-    if ((vk == VK_ESCAPE || (vk == VK_BACK && can_clear)) && held_mods_ == 0) {
+    if ((vk == kKeyEscape || (vk == kKeyBackspace && can_clear)) && held_mods_ == 0) {
         EndRecording();
-        if (vk == VK_BACK && !spec.empty() && on_commit) on_commit(L"");
+        if (vk == kKeyBackspace && !spec.empty() && on_commit) on_commit(L"");
         return;
     }
     const ombra::HotkeyCombo combo{held_mods_, vk};
@@ -2029,8 +2029,8 @@ bool KeyCaptureControl::OnMouseDown(Point pt) {
 
 void KeyCaptureControl::Press(Point) { BeginRecording(); }
 
-bool KeyCaptureControl::OnKeyDown(UINT vk) {
-    if (!focused || !enabled || recording_ || (vk != VK_SPACE && vk != VK_RETURN)) return false;
+bool KeyCaptureControl::OnKeyDown(unsigned vk) {
+    if (!focused || !enabled || recording_ || (vk != kKeySpace && vk != kKeyEnter)) return false;
     BeginRecording();
     return true;
 }
@@ -2053,10 +2053,10 @@ void KeyCaptureControl::Draw(Canvas& canvas, const Theme& t, float s) {
 
     std::vector<std::wstring> caps;
     if (recording_) {
-        if (held_mods_ & MOD_CONTROL) caps.push_back(L"Ctrl");
-        if (held_mods_ & MOD_ALT)     caps.push_back(L"Alt");
-        if (held_mods_ & MOD_SHIFT)   caps.push_back(L"Shift");
-        if (held_mods_ & MOD_WIN)     caps.push_back(L"Win");
+        if (held_mods_ & kModCtrl) caps.push_back(L"Ctrl");
+        if (held_mods_ & kModAlt)     caps.push_back(L"Alt");
+        if (held_mods_ & kModShift)   caps.push_back(L"Shift");
+        if (held_mods_ & kModWin)     caps.push_back(L"Win");
     } else {
         caps = SplitKeys(spec);
     }
@@ -2211,15 +2211,15 @@ int ColorPickerControl::KeyIndex() const {
     return std::clamp(cursor >= 0 ? cursor : selected, 0, static_cast<int>(presets.size()));
 }
 
-bool ColorPickerControl::OnKeyDown(UINT vk) {
+bool ColorPickerControl::OnKeyDown(unsigned vk) {
     if (!focused || !enabled) return false;
     const int at = KeyIndex(), last = static_cast<int>(presets.size());
-    if (vk == VK_SPACE || vk == VK_RETURN) {
+    if (vk == kKeySpace || vk == kKeyEnter) {
         Choose(at);
         return true;
     }
-    if (vk != VK_LEFT && vk != VK_RIGHT) return false;
-    const int to = at + (vk == VK_LEFT ? -1 : 1);
+    if (vk != kKeyLeft && vk != kKeyRight) return false;
+    const int to = at + (vk == kKeyLeft ? -1 : 1);
     if (to < 0 || to > last) return false;
     focus_visible = true;  // the custom swatch isn't chosen by getting there, so show where the keys are
     if (to == last) cursor = to;
@@ -2435,23 +2435,23 @@ int ThemePickerControl::KeyIndex() const {
     return std::clamp(cursor >= 0 ? cursor : selected, 0, (std::max)(0, parts - 1));
 }
 
-bool ThemePickerControl::OnKeyDown(UINT vk) {
+bool ThemePickerControl::OnKeyDown(unsigned vk) {
     const int n = static_cast<int>(tile_rects_.size()), parts = n + static_cast<int>(field_rects_.size());
     if (!focused || !enabled || parts == 0) return false;
     const int at = KeyIndex();
-    if (vk == VK_SPACE || vk == VK_RETURN) {
+    if (vk == kKeySpace || vk == kKeyEnter) {
         Choose(at);
         return true;
     }
     int to = -1;
-    if (vk == VK_LEFT || vk == VK_RIGHT) {
-        to = at + (vk == VK_LEFT ? -1 : 1);
-    } else if (vk == VK_UP || vk == VK_DOWN) {  // the nearest part of the next line that way
+    if (vk == kKeyLeft || vk == kKeyRight) {
+        to = at + (vk == kKeyLeft ? -1 : 1);
+    } else if (vk == kKeyUp || vk == kKeyDown) {  // the nearest part of the next line that way
         const Rect from = PartRect(at);
         float best_line = 0, best_x = 0;
         for (int i = 0; i < parts; ++i) {
             const Rect r = PartRect(i);
-            const float line = vk == VK_UP ? from.top - r.top : r.top - from.top;
+            const float line = vk == kKeyUp ? from.top - r.top : r.top - from.top;
             const float x = std::abs((r.left + r.right) - (from.left + from.right));
             if (line < 1.0f || (to >= 0 && (line > best_line + 1.0f || (line > best_line - 1.0f && x >= best_x)))) continue;
             to = i;
@@ -2733,8 +2733,8 @@ bool ColorEditorPopup::OnMouseUp(Point pt) {
     return true;
 }
 
-bool ColorEditorPopup::OnKeyDown(UINT vk) {
-    if (vk == VK_ESCAPE) {
+bool ColorEditorPopup::OnKeyDown(unsigned vk) {
+    if (vk == kKeyEscape) {
         if (hex_.focused && hex_.text != HexText(rgb_)) {  // first Esc: the half-typed hex
             hex_.text = HexText(rgb_);
             hex_.error_text.clear();
@@ -2746,7 +2746,7 @@ bool ColorEditorPopup::OnKeyDown(UINT vk) {
         Close();
         return true;
     }
-    if (vk == VK_RETURN && !hex_.focused) {
+    if (vk == kKeyEnter && !hex_.focused) {
         Commit();
         Close();
         return true;
@@ -2860,8 +2860,8 @@ bool TextPromptPopup::OnMouseDown(Point pt) {
     return true;
 }
 
-bool TextPromptPopup::OnKeyDown(UINT vk) {
-    if (vk == VK_ESCAPE) {
+bool TextPromptPopup::OnKeyDown(unsigned vk) {
+    if (vk == kKeyEscape) {
         Close();
         return true;
     }
@@ -2987,13 +2987,13 @@ void PanelPositionControl::Choose(int i) {
     if (on_change) on_change(i);
 }
 
-bool PanelPositionControl::OnKeyDown(UINT vk) {
+bool PanelPositionControl::OnKeyDown(unsigned vk) {
     if (!focused || !enabled || selected < 0 || selected >= static_cast<int>(options.size())) return false;
     const wchar_t *toward = nullptr, *away = nullptr;
-    if (vk == VK_LEFT) toward = L"left", away = L"right";
-    else if (vk == VK_RIGHT) toward = L"right", away = L"left";
-    else if (vk == VK_UP) toward = L"top", away = L"bottom";
-    else if (vk == VK_DOWN) toward = L"bottom", away = L"top";
+    if (vk == kKeyLeft) toward = L"left", away = L"right";
+    else if (vk == kKeyRight) toward = L"right", away = L"left";
+    else if (vk == kKeyUp) toward = L"top", away = L"bottom";
+    else if (vk == kKeyDown) toward = L"bottom", away = L"top";
     else return false;
     const auto it = std::find(options.begin(), options.end(), options[selected] == away ? L"center" : toward);
     if (it == options.end() || it - options.begin() == selected) return false;

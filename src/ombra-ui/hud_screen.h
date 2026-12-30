@@ -92,7 +92,7 @@ public:
     bool       OnChar(wchar_t ch);
     bool       OnPaste(const std::wstring& line);
     void       Escape();  // ends a drag or typing, else leaves; asks first with changes unsaved
-    bool       OnKeyDown(UINT vk);
+    bool       OnKeyDown(unsigned vk);
     void       MoveFocus(bool back);  // panels, then the card's controls, round
 
     // Saved: a config key (`ui.hud_layout`, `addons`) and the value it now has.

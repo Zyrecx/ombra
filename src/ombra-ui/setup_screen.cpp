@@ -267,7 +267,7 @@ KeyCaptureControl& SetupScreen::KeyField(const std::string& name, std::string* s
 }
 
 bool SetupScreen::IsRecordingShortcut() const { return recording_ != nullptr; }
-void SetupScreen::OnShortcutKey(UINT vk, bool down) { if (recording_) recording_->OnCaptureKey(vk, down); }
+void SetupScreen::OnShortcutKey(unsigned vk, bool down) { if (recording_) recording_->OnCaptureKey(vk, down); }
 void SetupScreen::CancelShortcutRecording() { if (recording_) recording_->CancelRecording(); }
 
 void SetupScreen::Recommend(bool keep_preferences) {

@@ -644,12 +644,12 @@ std::wstring NotificationsPanel::KeyForTest() const {
     return std::wstring(kNames[static_cast<int>(key_->part)]) + L" " + std::to_wstring(key_->id);
 }
 
-bool NotificationsPanel::OnKeyDown(UINT vk) {
-    if (vk == VK_ESCAPE) {
+bool NotificationsPanel::OnKeyDown(unsigned vk) {
+    if (vk == kKeyEscape) {
         Close();
-    } else if (vk == VK_TAB) {
-        if (const UINT mods = HeldMods(); !(mods & MOD_CONTROL)) MoveKey(mods & MOD_SHIFT);
-    } else if ((vk == VK_SPACE || vk == VK_RETURN) && key_) {
+    } else if (vk == kKeyTab) {
+        if (const unsigned mods = HeldMods(); !(mods & kModCtrl)) MoveKey(mods & kModShift);
+    } else if ((vk == kKeySpace || vk == kKeyEnter) && key_) {
         const Stop on = *key_;
         // The wheel or a new entry took it out of view: show it first, never act on it unseen.
         const size_t row = static_cast<size_t>(on.index);
