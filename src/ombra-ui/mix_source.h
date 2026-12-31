@@ -4,28 +4,16 @@
 // clock, its pitch at other speeds and its seeking, and a level changes without a new topology.
 #pragma once
 
+#include "ombra-ui/clip_mix.h"
+
 #include <windows.h>
 #include <mfidl.h>
 #include <mfmediaengine.h>
 #include <wrl/client.h>
 
-#include <array>
-#include <atomic>
-#include <cstddef>
 #include <memory>
 
 namespace ombra_ui {
-
-// One gain per audio track in file order, 1 as recorded. Written by the UI thread while Media
-// Foundation's threads read it; it holds across clips until written again.
-struct TrackGains {
-    static constexpr size_t kMax = 32;
-    std::array<std::atomic<float>, kMax> gain;
-    TrackGains() { Reset(); }
-    void Reset() {
-        for (auto& g : gain) g = 1.0f;
-    }
-};
 
 // Goes in the engine's MF_MEDIA_ENGINE_EXTENSION attribute: every file it opens then comes through
 // here. A clip without audio, or one whose audio can't be read, plays as the engine would play it.

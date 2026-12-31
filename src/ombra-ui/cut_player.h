@@ -9,10 +9,12 @@
 // UI thread only, as ClipPlayer, whose interface this has.
 
 #include "ombra-ui/clip_player.h"
-#include "ombra-ui/mix_source.h"
 #include "ombra/clip_ranges.h"
 
+#include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace ombra_ui {
 
@@ -46,7 +48,7 @@ public:
     // An audio track's level, file order, 1 as recorded, 0 silent. Heard within ~0.4 s, what is queued by then.
     void SetTrackGain(size_t index, float gain);
 
-    bool Tick(UINT max_w, UINT max_h);
+    bool Tick(uint32_t max_w, uint32_t max_h);
     Image* Frame() const { return Cur().Frame(); }
 
     bool SecondEngineForTest() const { return players_[1 - cur_] && players_[1 - cur_]->GetState() != State::Empty; }
@@ -57,10 +59,10 @@ private:
     bool   Joins() const { return kept_.size() > 1; }
     double PlayFrom(double at) const;    // where Play starts with the playhead at `at`
     size_t PartBefore(double at) const;  // the last kept part starting at or before `at`, 0 before them all
-    void   CueNext(double at, UINT max_w, UINT max_h);  // the other engine to the start of the part after `at`'s
+    void   CueNext(double at, uint32_t max_w, uint32_t max_h);  // the other engine to the start of the part after `at`'s
     void   StopJoin();
 
-    Microsoft::WRL::ComPtr<ID3D11Device> device_;
+    ID3D11Device*                 device_ = nullptr;  // the first player holds it
     std::unique_ptr<ClipPlayer>   players_[2];
     int                           cur_ = 0;
     uint32_t                      swaps_ = 0;

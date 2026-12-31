@@ -1,6 +1,5 @@
 #include "ombra-ui/mix_source.h"
 
-#include "ombra/limiter.h"
 #include "ombra/log.h"
 
 #include <mfapi.h>
@@ -24,11 +23,9 @@ using Microsoft::WRL::Make;
 using Microsoft::WRL::RuntimeClass;
 using Microsoft::WRL::RuntimeClassFlags;
 
-constexpr UINT32  kRate      = 48000;
-constexpr UINT32  kChannels  = 2;
-constexpr int64_t kChunk     = kRate / 50;            // 20 ms: how fine a level change lands
-constexpr int64_t kPreroll   = kRate / 20;            // an AAC frame needs the one before it
-constexpr float   kGainStep  = 1.0f / (kRate / 100);  // a level crosses 0..1 in 10 ms, or it clicks
+constexpr UINT32  kRate     = static_cast<UINT32>(ClipMixer::kRate);
+constexpr UINT32  kChannels = static_cast<UINT32>(ClipMixer::kChannels);
+constexpr int64_t kChunk    = kRate / 50;  // 20 ms: how fine a level change lands
 
 int64_t ToFrames(LONGLONG hns) { return static_cast<int64_t>(std::llround(static_cast<double>(hns) * kRate / 1e7)); }
 LONGLONG ToHns(int64_t frames) { return static_cast<LONGLONG>(frames) * 10'000'000 / kRate; }
@@ -52,11 +49,12 @@ bool IsKind(IMFStreamDescriptor* sd, const GUID& kind) {
     return SUCCEEDED(sd->GetMediaTypeHandler(&types)) && SUCCEEDED(types->GetMajorType(&major)) && major == kind;
 }
 
-// The clip's tracks decoded and mixed from any time on. One caller at a time.
-class Mixer {
+// The clip's tracks as Media Foundation decodes them.
+class Mixer final : public ClipMixer {
 public:
-    HRESULT Open(const std::wstring& path, std::shared_ptr<TrackGains> gains) {
-        gains_ = std::move(gains);
+    explicit Mixer(std::shared_ptr<TrackGains> gains) : ClipMixer(std::move(gains)) {}
+
+    HRESULT Open(const std::wstring& path) {
         HRESULT hr = MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader_);
         if (FAILED(hr)) return hr;
         reader_->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
@@ -72,99 +70,55 @@ public:
             BOOL on = FALSE;
             ComPtr<IMFStreamDescriptor> sd;
             if (FAILED(pd->GetStreamDescriptorByIndex(i, &on, &sd)) || !IsKind(sd.Get(), MFMediaType_Audio)) continue;
-            Track t;
-            t.stream = i;
-            sd->GetStreamIdentifier(&t.id);
+            Stream s;
+            s.index = i;
+            sd->GetStreamIdentifier(&s.id);
             ComPtr<IMFMediaType> pcm;
             HRESULT opened = PcmType(pcm);
             if (SUCCEEDED(opened)) opened = reader_->SetCurrentMediaType(i, nullptr, pcm.Get());
-            t.ended = t.broken = FAILED(opened);  // silent, but it keeps its place
-            if (!t.broken) reader_->SetStreamSelection(i, TRUE);
+            s.broken = FAILED(opened);
+            if (!s.broken) reader_->SetStreamSelection(i, TRUE);
             if (FAILED(hr)) hr = opened;
-            tracks_.push_back(std::move(t));
+            streams_.push_back(s);
         }
         // Media Foundation numbers them from the last in the file to the first.
-        std::sort(tracks_.begin(), tracks_.end(), [](const Track& a, const Track& b) { return a.id > b.id; });
-        for (size_t i = 0; i < tracks_.size() && i < TrackGains::kMax; ++i) tracks_[i].gain = gains_->gain[i];
+        std::sort(streams_.begin(), streams_.end(), [](const Stream& a, const Stream& b) { return a.id > b.id; });
+        for (const Stream& s : streams_) AddTrack(s.broken);
         return hr;
     }
 
-    void Seek(int64_t frame) {
+private:
+    struct Stream {
+        DWORD index = 0, id = 0;
+        bool  broken = false;
+    };
+
+    void Rewind(int64_t frame) override {
         PROPVARIANT at;
         PropVariantInit(&at);
         at.vt = VT_I8;
-        at.hVal.QuadPart = ToHns((std::max<int64_t>)(0, frame - kPreroll));
+        at.hVal.QuadPart = ToHns(frame);
         reader_->SetCurrentPosition(GUID_NULL, at);
-        for (size_t i = 0; i < tracks_.size(); ++i) {
-            tracks_[i].pcm.clear();
-            tracks_[i].ended = tracks_[i].broken;
-            if (i < TrackGains::kMax) tracks_[i].gain = gains_->gain[i];
-        }
-        limiter_.Reset();
-        next_ = frame;
     }
 
-    int64_t Next() const { return next_; }
-
-    // `count` frames from Next() on, silence where a track has nothing.
-    void Read(float* out, int64_t count) {
-        std::fill(out, out + count * kChannels, 0.0f);
-        for (size_t i = 0; i < tracks_.size(); ++i) {
-            Track& t = tracks_[i];
-            Fill(t, next_ + count);
-            const float to = i < TrackGains::kMax ? gains_->gain[i].load() : 1.0f;
-            const int64_t have = static_cast<int64_t>(t.pcm.size() / kChannels);
-            for (int64_t k = 0; k < count; ++k) {
-                t.gain += std::clamp(to - t.gain, -kGainStep, kGainStep);
-                const int64_t p = next_ + k - t.start;
-                if (p < 0 || p >= have) continue;
-                for (UINT32 c = 0; c < kChannels; ++c) out[k * kChannels + c] += t.pcm[static_cast<size_t>(p) * kChannels + c] * t.gain;
-            }
-            const int64_t used = std::clamp<int64_t>(next_ + count - t.start, 0, have);
-            t.pcm.erase(t.pcm.begin(), t.pcm.begin() + used * kChannels);
-            t.start += used;
-        }
-        limiter_.Run(out, static_cast<size_t>(count), kChannels);
-        next_ += count;
+    bool Decode(size_t track, int64_t) override {
+        DWORD flags = 0;
+        LONGLONG time = 0;
+        ComPtr<IMFSample> sample;
+        if (FAILED(reader_->ReadSample(streams_[track].index, 0, nullptr, &flags, &time, &sample)) || (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)))
+            End(track);
+        if (!sample) return true;
+        ComPtr<IMFMediaBuffer> buffer;
+        BYTE* p = nullptr;
+        DWORD bytes = 0;
+        if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&p, nullptr, &bytes))) return true;
+        Append(track, ToFrames(time), reinterpret_cast<const float*>(p), bytes / sizeof(float) / kChannels);
+        buffer->Unlock();
+        return true;
     }
 
-private:
-    struct Track {
-        DWORD              stream = 0, id = 0;
-        std::vector<float> pcm;        // decoded, not yet mixed
-        int64_t            start = 0;  // the frame pcm begins at
-        bool               ended = false, broken = false;
-        float              gain  = 1.0f;  // on its way to the one asked for
-    };
-
-    void Fill(Track& t, int64_t until) {
-        while (!t.ended && (t.pcm.empty() || t.start + static_cast<int64_t>(t.pcm.size() / kChannels) < until)) {
-            DWORD flags = 0;
-            LONGLONG time = 0;
-            ComPtr<IMFSample> sample;
-            if (FAILED(reader_->ReadSample(t.stream, 0, nullptr, &flags, &time, &sample)) || (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)))
-                t.ended = true;
-            if (!sample) continue;
-            ComPtr<IMFMediaBuffer> buffer;
-            BYTE* p = nullptr;
-            DWORD bytes = 0;
-            if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&p, nullptr, &bytes))) continue;
-            const int64_t at = ToFrames(time);
-            if (t.pcm.empty()) t.start = at;
-            // Placed by its own time where that differs by more than rounding (a gap in the track).
-            const int64_t end = t.start + static_cast<int64_t>(t.pcm.size() / kChannels);
-            if (at > end + 2) t.pcm.resize(static_cast<size_t>(at - t.start) * kChannels, 0.0f);
-            const auto* f = reinterpret_cast<const float*>(p);
-            t.pcm.insert(t.pcm.end(), f, f + bytes / sizeof(float));
-            buffer->Unlock();
-        }
-    }
-
-    std::shared_ptr<TrackGains> gains_;
-    ComPtr<IMFSourceReader>     reader_;
-    std::vector<Track>          tracks_;
-    ombra::PeakLimiter          limiter_;  // as a save's (clip_audio_join.cpp)
-    int64_t                     next_ = 0;
+    ComPtr<IMFSourceReader> reader_;
+    std::vector<Stream>     streams_;  // by track
 };
 
 class MixSource;
@@ -462,11 +416,11 @@ HRESULT OpenMixed(const std::wstring& path, const std::shared_ptr<TrackGains>& g
     UINT64 duration = 0;
     if (FAILED(hr = clip->CreatePresentationDescriptor(&pd))) return hr;
     pd->GetUINT64(MF_PD_DURATION, &duration);
-    auto mixer = std::make_unique<Mixer>();
+    auto mixer = std::make_unique<Mixer>(gains);
     ComPtr<MixSource> mix;
     ComPtr<IMFCollection> both;
     ComPtr<IMFMediaSource> joined;
-    if (FAILED(hr = mixer->Open(path, gains)) ||
+    if (FAILED(hr = mixer->Open(path)) ||
         FAILED(hr = Microsoft::WRL::MakeAndInitialize<MixSource>(&mix, std::move(mixer), static_cast<LONGLONG>(duration))) || FAILED(hr = MFCreateCollection(&both)) ||
         FAILED(hr = both->AddElement(static_cast<IMFMediaSource*>(mix.Get()))) || FAILED(hr = both->AddElement(static_cast<IMFMediaSource*>(Make<PictureOnly>(clip).Get()))) ||
         FAILED(hr = MFCreateAggregateSource(both.Get(), &joined))) {

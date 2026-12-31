@@ -1,23 +1,122 @@
 #include "ombra-ui/clip_player.h"
 
+#include "ombra-ui/mix_source.h"
 #include "ombra-ui/ui/canvas_d2d.h"
 
 #include "ombra/i18n.h"
 #include "ombra/log.h"
 
+#include <windows.h>
+#include <d3d11.h>
 #include <mfapi.h>
 #include <mferror.h>
+#include <mfmediaengine.h>
+#include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 namespace ombra_ui {
 
 using Microsoft::WRL::ComPtr;
 
+// Media Foundation's IMFMediaEngine in frame-server mode, drawing into a texture on the overlay's own
+// D3D11 device (so Direct2D draws it with no copy). It demuxes, decodes (DXVA where the GPU can) and
+// keeps sound and picture in sync; this class only pumps frames out of it. One engine per overlay
+// session, reused for every clip: creating and destroying one per clip leaked ~3 MB each time (probe,
+// 2026-10-19), switching sources didn't.
+//
+// On the UI thread, but for a worker that takes the frames due between two Ticks (Pull).
+class MediaPlayer final : public ClipPlayer {
+public:
+    ~MediaPlayer() override;
+
+    bool Init(ID3D11Device* device, std::shared_ptr<TrackGains> gains) override;
+    bool Initialized() const override { return engine_ != nullptr; }
+    void Open(const std::wstring& path) override;
+    void Close() override;
+    State GetState() const override { return state_; }
+    const std::wstring& Error() const override { return error_; }
+    void Play() override;
+    void Pause() override;
+    bool Playing() const override;
+    void Seek(double seconds) override;
+    double Position() const override;
+    bool Seeking() const override { return engine_ && state_ == State::Ready && engine_->IsSeeking(); }
+    bool Ended() const override { return engine_ && state_ == State::Ready && engine_->IsEnded(); }
+    double Duration() const override;
+    void SetMuted(bool muted) override;
+    bool Muted() const override { return muted_; }
+    void SetVolume(double volume) override;
+    double Volume() const override { return volume_; }
+    void SetRate(double rate) override;
+    double Rate() const override { return rate_; }
+    void SetLoop(double start, double end) override { loop_start_ = start; loop_end_ = end; }
+    bool Tick(uint32_t max_w, uint32_t max_h) override;
+    Image* Frame() const override { return image_.get(); }  // sized to fit Tick's box, aspect kept
+    uint32_t VideoWidth() const override { return video_w_; }
+    uint32_t VideoHeight() const override { return video_h_; }
+
+private:
+    class Notify;
+    bool EnsureFrame(UINT max_w, UINT max_h);
+    void Pull(bool on);
+    void PullFrames();  // the worker
+    void ForgetPulled();
+    void NotePacing(LONGLONG pts);
+    void LogPacing();
+
+    ComPtr<ID3D11Device>         device_;
+    ComPtr<IMFDXGIDeviceManager> manager_;
+    ComPtr<IMFMediaEngine>       engine_;
+    ComPtr<IMFMediaEngineEx>     engine_ex_;
+    ComPtr<ID3D11Texture2D>      frame_;
+    std::shared_ptr<Image>       image_;  // frame_, to draw
+    Notify*                      notify_ = nullptr;
+    bool                         mf_started_ = false;
+
+    State        state_ = State::Empty;
+    std::wstring error_;
+    UINT         video_w_ = 0, video_h_ = 0;
+    bool         muted_ = false;
+    bool         have_frame_ = false;       // a frame was transferred since the last Open/Seek
+    bool         play_when_ready_ = false;  // Play() arrived while loading
+    double       volume_ = 1.0;
+    double       rate_ = 1.0;
+    double       start_at_ = 0.0;           // a seek asked for while loading
+    double       loop_start_ = 0.0, loop_end_ = 0.0;
+
+    // A clip with more frames than the screen has refreshes: left untaken, they put Media Foundation
+    // behind and it skips to the next keyframe, a freeze of up to 2 s. A worker takes them while the clip
+    // plays (its own thread, as the UI's can spend a whole refresh in Present); Tick draws the latest.
+    std::thread         puller_;  // from the first Play on
+    HANDLE              pull_on_ = nullptr, pull_quit_ = nullptr;
+    std::mutex          pull_mu_;           // held while either thread takes a frame
+    std::atomic<double> pull_rate_{1.0};    // rate_, for the worker
+    bool                pulling_ = false;   // under pull_mu_
+    LONGLONG            pulled_pts_ = -1;   // under pull_mu_: the frame taken since the last Tick, or -1
+
+    // Playback pacing, logged when a stretch of playback ends (pause, seek, close): frames shown,
+    // frames the clock skipped (a pts step over 1.5x the clip's frame step) and how evenly the
+    // shown frames were spaced in wall time.
+    struct Pacing {
+        LONGLONG last_pts = -1;
+        LONGLONG frame_step = 0;     // smallest pts step seen (100 ns)
+        int64_t  last_qpc = 0;
+        uint32_t frames = 0, skipped = 0;
+        std::vector<float> wall_ms;  // interval before each shown frame
+    } pacing_;
+};
+
+std::unique_ptr<ClipPlayer> ClipPlayer::Make() { return std::make_unique<MediaPlayer>(); }
+
 // The engine requires a callback; Tick polls GetReadyState/GetError instead of trusting events,
 // which can belong to the previous source.
-class ClipPlayer::Notify final : public IMFMediaEngineNotify {
+class MediaPlayer::Notify final : public IMFMediaEngineNotify {
 public:
     STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
         if (riid == __uuidof(IUnknown) || riid == __uuidof(IMFMediaEngineNotify)) {
@@ -40,9 +139,7 @@ private:
     std::atomic<ULONG> refs_{1};
 };
 
-ClipPlayer::ClipPlayer() = default;
-
-ClipPlayer::~ClipPlayer() {
+MediaPlayer::~MediaPlayer() {
     if (puller_.joinable()) {
         SetEvent(pull_quit_);
         puller_.join();
@@ -60,7 +157,7 @@ ClipPlayer::~ClipPlayer() {
     if (mf_started_) MFShutdown();
 }
 
-bool ClipPlayer::Init(ID3D11Device* device, std::shared_ptr<TrackGains> gains) {
+bool MediaPlayer::Init(ID3D11Device* device, std::shared_ptr<TrackGains> gains) {
     if (engine_) return true;
     if (!device || FAILED(MFStartup(MF_VERSION))) return false;
     mf_started_ = true;
@@ -96,7 +193,7 @@ bool ClipPlayer::Init(ID3D11Device* device, std::shared_ptr<TrackGains> gains) {
     return true;
 }
 
-void ClipPlayer::Pull(bool on) {
+void MediaPlayer::Pull(bool on) {
     if (on && !puller_.joinable()) {
         if (!pull_on_) pull_on_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!pull_quit_) pull_quit_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -111,12 +208,12 @@ void ClipPlayer::Pull(bool on) {
     else ResetEvent(pull_on_);
 }
 
-void ClipPlayer::ForgetPulled() {
+void MediaPlayer::ForgetPulled() {
     std::lock_guard lock(pull_mu_);
     pulled_pts_ = -1;
 }
 
-void ClipPlayer::PullFrames() {
+void MediaPlayer::PullFrames() {
     ombra::Log::SetThreadName("clip-frames");
     constexpr double kEvery = 20000.0;  // 2 ms, in 100 ns: half a 240 fps clip's frame; as long as one still froze
     const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
@@ -134,7 +231,7 @@ void ClipPlayer::PullFrames() {
     CloseHandle(timer);
 }
 
-void ClipPlayer::Open(const std::wstring& path) {
+void MediaPlayer::Open(const std::wstring& path) {
     if (!engine_) return;
     Pull(false);
     ForgetPulled();
@@ -151,7 +248,7 @@ void ClipPlayer::Open(const std::wstring& path) {
     SysFreeString(url);
 }
 
-void ClipPlayer::Close() {
+void MediaPlayer::Close() {
     if (!engine_) return;
     Pull(false);
     ForgetPulled();
@@ -163,7 +260,7 @@ void ClipPlayer::Close() {
     have_frame_ = false;
 }
 
-void ClipPlayer::Play() {
+void MediaPlayer::Play() {
     if (!engine_) return;
     if (state_ == State::Loading) {  // Space right after opening a clip: play once it's loaded
         play_when_ready_ = true;
@@ -175,19 +272,19 @@ void ClipPlayer::Play() {
     Pull(true);  // not left to Tick: the engine waiting at a cut's join plays before it is ticked
 }
 
-void ClipPlayer::Pause() {
+void MediaPlayer::Pause() {
     play_when_ready_ = false;
     Pull(false);  // a frame it took stays for the next Tick to draw: it is the one paused on
     if (engine_) engine_->Pause();
     LogPacing();
 }
 
-bool ClipPlayer::Playing() const {
+bool MediaPlayer::Playing() const {
     if (engine_ && state_ == State::Loading) return play_when_ready_;
     return engine_ && state_ == State::Ready && !engine_->IsPaused() && !engine_->IsEnded();
 }
 
-void ClipPlayer::Seek(double seconds) {
+void MediaPlayer::Seek(double seconds) {
     if (state_ == State::Loading) start_at_ = (std::max)(0.0, seconds);
     if (!engine_ || state_ != State::Ready) return;
     LogPacing();
@@ -198,25 +295,25 @@ void ClipPlayer::Seek(double seconds) {
     ForgetPulled();
 }
 
-double ClipPlayer::Position() const { return engine_ && state_ == State::Ready ? engine_->GetCurrentTime() : 0.0; }
+double MediaPlayer::Position() const { return engine_ && state_ == State::Ready ? engine_->GetCurrentTime() : 0.0; }
 
-double ClipPlayer::Duration() const {
+double MediaPlayer::Duration() const {
     if (!engine_ || state_ != State::Ready) return 0.0;
     const double d = engine_->GetDuration();
     return std::isfinite(d) ? d : 0.0;
 }
 
-void ClipPlayer::SetMuted(bool muted) {
+void MediaPlayer::SetMuted(bool muted) {
     muted_ = muted;
     if (engine_) engine_->SetMuted(muted);
 }
 
-void ClipPlayer::SetVolume(double volume) {
+void MediaPlayer::SetVolume(double volume) {
     volume_ = std::clamp(volume, 0.0, 1.0);
     if (engine_) engine_->SetVolume(volume_);
 }
 
-void ClipPlayer::SetRate(double rate) {
+void MediaPlayer::SetRate(double rate) {
     rate_ = rate;
     pull_rate_ = rate;
     pacing_.last_pts = -1;
@@ -226,7 +323,7 @@ void ClipPlayer::SetRate(double rate) {
     engine_->SetPlaybackRate(rate_);
 }
 
-bool ClipPlayer::EnsureFrame(UINT max_w, UINT max_h) {
+bool MediaPlayer::EnsureFrame(UINT max_w, UINT max_h) {
     if (!video_w_ || !video_h_ || !max_w || !max_h) return false;
     const double scale = (std::min)({1.0, double(max_w) / video_w_, double(max_h) / video_h_});
     const UINT w = (std::max)(2u, static_cast<UINT>(std::lround(video_w_ * scale)));
@@ -258,7 +355,7 @@ bool ClipPlayer::EnsureFrame(UINT max_w, UINT max_h) {
     return true;
 }
 
-bool ClipPlayer::Tick(UINT max_w, UINT max_h) {
+bool MediaPlayer::Tick(uint32_t max_w, uint32_t max_h) {
     if (!engine_ || state_ == State::Empty) return false;
     bool changed = false;
 
@@ -336,7 +433,7 @@ bool ClipPlayer::Tick(UINT max_w, UINT max_h) {
     return changed;
 }
 
-void ClipPlayer::NotePacing(LONGLONG pts) {
+void MediaPlayer::NotePacing(LONGLONG pts) {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     Pacing& p = pacing_;
@@ -353,7 +450,7 @@ void ClipPlayer::NotePacing(LONGLONG pts) {
     p.last_qpc = now.QuadPart;
 }
 
-void ClipPlayer::LogPacing() {
+void MediaPlayer::LogPacing() {
     Pacing& p = pacing_;
     if (p.frames >= 30 && p.frame_step > 0) {
         std::vector<float> w = p.wall_ms;
@@ -370,7 +467,10 @@ void ClipPlayer::LogPacing() {
     p = Pacing{};
 }
 
-bool ClipPlayer::HasDecoder(const GUID& subtype) {
+bool ClipPlayer::HasDecoder(ombra::VideoCodec codec) {
+    const GUID& subtype = codec == ombra::VideoCodec::AV1    ? MFVideoFormat_AV1
+                          : codec == ombra::VideoCodec::HEVC ? MFVideoFormat_HEVC
+                                                             : MFVideoFormat_H264;
     MFT_REGISTER_TYPE_INFO in{MFMediaType_Video, subtype};
     IMFActivate** acts = nullptr;
     UINT32 count = 0;

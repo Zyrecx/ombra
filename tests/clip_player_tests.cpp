@@ -1,4 +1,4 @@
-// The Clips preview's player (clip_player.cpp) on a real Media Foundation engine, on the hardware
+// The Clips preview's player (clip_player_win.cpp) on a real Media Foundation engine, on the hardware
 // adapter (WARP has no video decode), so that runs with --gpu; the audio mix is checked without one. The clip is ffmpeg's, with two audio
 // tracks in one alternate group like a save's Desktop + Mic, and no B-frames like a save (with
 // them, a seek right after loading didn't land in this test).
@@ -10,6 +10,7 @@
 #include "support/test_env.h"
 
 #include "ombra-ui/clip_player.h"
+#include "ombra-ui/mix_source.h"
 
 #include <d3d11.h>
 #include <mfapi.h>
@@ -57,7 +58,8 @@ TEST_CASE("clip player: the first Play after a seek starts there, not over from 
     REQUIRE(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
                                         D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
                                         nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)));
-    ombra_ui::ClipPlayer player;
+    const std::unique_ptr<ombra_ui::ClipPlayer> made_player = ombra_ui::ClipPlayer::Make();
+    ombra_ui::ClipPlayer& player = *made_player;
     const auto gains = std::make_shared<ombra_ui::TrackGains>();
     REQUIRE(player.Init(device.Get(), gains));
     player.SetMuted(true);
@@ -96,7 +98,8 @@ TEST_CASE("clip player: a clip faster than the screen doesn't freeze after a see
     REQUIRE(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
                                         D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
                                         nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)));
-    ombra_ui::ClipPlayer player;
+    const std::unique_ptr<ombra_ui::ClipPlayer> made_player = ombra_ui::ClipPlayer::Make();
+    ombra_ui::ClipPlayer& player = *made_player;
     REQUIRE(player.Init(device.Get()));
     player.SetMuted(true);
     player.Open(clip);

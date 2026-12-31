@@ -8,15 +8,15 @@
 namespace ombra_ui {
 
 namespace {
-// How long before a join the waiting engine starts: about what one takes from Play to its first new
-// frame. Measured over cuts of a 1080p60 and a 1440p120 clip; the picture then holds ~40 ms.
-constexpr double kJoinLeadS = 0.045;
+// How long before a join the waiting engine starts. Windows, measured over cuts of a 1080p60 and a
+// 1440p120 clip: the picture then holds ~40 ms.
+constexpr double kJoinLeadS = ClipPlayer::kStartS;
 constexpr double kEnd = (std::numeric_limits<double>::max)();
 }  // namespace
 
 bool CutPlayer::Init(ID3D11Device* device) {
     device_ = device;
-    players_[0] = std::make_unique<ClipPlayer>();
+    players_[0] = ClipPlayer::Make();
     return players_[0]->Init(device, gains_);
 }
 
@@ -126,12 +126,12 @@ void CutPlayer::SetTrackGain(size_t index, float gain) {
     if (index < TrackGains::kMax) gains_->gain[index] = gain;
 }
 
-void CutPlayer::CueNext(double at, UINT max_w, UINT max_h) {
+void CutPlayer::CueNext(double at, uint32_t max_w, uint32_t max_h) {
     if (no_second_ || joining_) return;
     std::unique_ptr<ClipPlayer>& next = players_[1 - cur_];
     if (!next) {
-        next = std::make_unique<ClipPlayer>();
-        if (!next->Init(device_.Get(), gains_)) {
+        next = ClipPlayer::Make();
+        if (!next->Init(device_, gains_)) {
             next.reset();
             no_second_ = true;
             return;
@@ -166,7 +166,7 @@ void CutPlayer::CueNext(double at, UINT max_w, UINT max_h) {
     if (!seeking) cued_ = true;
 }
 
-bool CutPlayer::Tick(UINT max_w, UINT max_h) {
+bool CutPlayer::Tick(uint32_t max_w, uint32_t max_h) {
     if (!Joins() || GetState() != State::Ready) return Cur().Tick(max_w, max_h);
 
     const bool ended = Cur().Ended();
@@ -190,6 +190,7 @@ bool CutPlayer::Tick(UINT max_w, UINT max_h) {
     // The part is over: nothing after its end is drawn or heard.
     if (!next) {
         Cur().Seek(kept_[(part + 1) % kept_.size()].start_s);
+        if (ended) Cur().Play();  // the clip's end stopped it
         return Cur().Tick(max_w, max_h);
     }
     if (!cued_) {

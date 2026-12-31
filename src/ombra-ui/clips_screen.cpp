@@ -16,7 +16,6 @@
 #include "ombra/paths.h"
 #include "ombra/util.h"
 
-#include <mfapi.h>
 #include <shellapi.h>
 #include <wrl/implements.h>
 
@@ -992,8 +991,8 @@ void ClipsScreen::OpenClip(int index) {
     redo_.clear();
     DropStripPictures();  // another clip's, also when this one can't be played
     if (player_) {
-        const bool av1 = info.codec == ombra::VideoCodec::AV1, hevc = info.codec == ombra::VideoCodec::HEVC;
-        if (info_ok && (av1 || hevc) && !ClipPlayer::HasDecoder(av1 ? MFVideoFormat_AV1 : MFVideoFormat_HEVC)) {
+        const bool hevc = info.codec == ombra::VideoCodec::HEVC;
+        if (info_ok && info.codec != ombra::VideoCodec::H264 && !ClipPlayer::HasDecoder(info.codec)) {
             needs_extension_ = info.codec;
             store_btn_.label = Tr(hevc ? L"Get the HEVC Video Extensions" : L"Get the AV1 Video Extension");
             player_->Close();
@@ -2631,7 +2630,7 @@ void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
         else if (needs_extension_) msg = Tr(L"This clip is AV1. Windows plays it with Microsoft's free AV1 Video Extension.");
         else if (!player_) msg = Tr(L"Preview isn't available on this graphics device.");
         else if (st == ClipPlayer::State::Failed) {
-            // clip_player.cpp's two: "Playback stopped with an error", "This clip can't be played (error N, 0x...)".
+            // The player's two: "Playback stopped with an error", "This clip can't be played (error N...)".
             const std::wstring& e = player_->Error();
             const std::wstring head = N_(L"This clip can't be played");
             msg = e.rfind(head, 0) == 0 ? Tr(head) + e.substr(head.size()) : Tr(e);

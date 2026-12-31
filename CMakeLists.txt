@@ -288,7 +288,8 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/drives.cpp
     src/ombra-ui/drives_win.cpp
     src/ombra-ui/setup_screen.cpp
-    src/ombra-ui/clip_player.cpp
+    src/ombra-ui/clip_mix.cpp
+    src/ombra-ui/clip_player_win.cpp
     src/ombra-ui/mix_source.cpp
     src/ombra-ui/cut_player.cpp
     src/ombra-ui/strip_thumbs.cpp
