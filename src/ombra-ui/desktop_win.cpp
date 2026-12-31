@@ -92,9 +92,15 @@ bool CopyTextToClipboard(const std::wstring& text, void* owner) {
 
 // Owned by the overlay so it stacks above the topmost overlay window. COM is already initialised on the UI
 // thread (OverlayWindow).
-void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked) {
+void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked,
+                std::function<void(FolderRefused)> refused) {
+    const auto no_dialog = [&](HRESULT hr) {
+        ombra::Log::Warn("desktop: no folder dialog: 0x%08lx", static_cast<unsigned long>(hr));
+        refused(FolderRefused::NoDialog);
+    };
     ComPtr<IFileOpenDialog> dlg;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return;
+    if (const HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)); FAILED(hr))
+        return no_dialog(hr);
     DWORD opts = 0;
     dlg->GetOptions(&opts);
     dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
@@ -104,14 +110,19 @@ void PickFolder(const std::wstring& initial, void* owner, std::function<void(con
             dlg->SetFolder(start.Get());
         }
     }
-    if (FAILED(dlg->Show(static_cast<HWND>(owner)))) return;
+    if (const HRESULT hr = dlg->Show(static_cast<HWND>(owner)); FAILED(hr)) {
+        if (hr != HRESULT_FROM_WIN32(ERROR_CANCELLED)) no_dialog(hr);
+        return;
+    }
     ComPtr<IShellItem> item;
-    if (FAILED(dlg->GetResult(&item))) return;
-    PWSTR raw = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw))) return;
-    const std::wstring folder = raw;
+    PWSTR              raw = nullptr;
+    HRESULT            hr  = dlg->GetResult(&item);
+    if (SUCCEEDED(hr)) hr = item->GetDisplayName(SIGDN_FILESYSPATH, &raw);
+    const std::wstring folder = SUCCEEDED(hr) && raw ? raw : L"";
     CoTaskMemFree(raw);
-    if (!folder.empty()) picked(folder);
+    if (!folder.empty()) return picked(folder);
+    ombra::Log::Warn("desktop: the folder chosen has no path: 0x%08lx", static_cast<unsigned long>(hr));
+    refused(FolderRefused::NotLocal);
 }
 
 }  // namespace desktop_detail

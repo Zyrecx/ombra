@@ -989,6 +989,14 @@ private:
     // Replay -> Buffer storage, file mode: the folder and whether the file fits there; `on_browse`
     // gets the picker that stages a new folder.
     std::optional<DiskLocation> RingFileLocation(std::function<void()>* on_browse);
+    // The folder dialog for one place of a page (a setting's key). When its folder is no use, that place
+    // says why (FolderRefusedAt) until the next Browse, edit, Discard or page.
+    // By value: clearing the last message rebuilds the page, and with it the button that asked.
+    void BrowseFolder(std::string place, std::wstring initial, std::function<void(const std::wstring&)> picked);
+    void SetFolderRefused(const std::string& place, const std::wstring& why);  // draws again when it changes
+    std::wstring FolderRefusedAt(const std::string& place) const { return place == folder_refused_at_ ? folder_refused_ : std::wstring(); }
+    std::string  folder_refused_at_;
+    std::wstring folder_refused_;
     // The values a preset or enum key offers, plus the staged one when it's off that list (165 fps on
     // a 165 Hz panel, a hand-edited 90 s), and which one is staged (-1: none).
     struct Choices { std::vector<std::string> values; int selected = -1; };
@@ -1100,7 +1108,8 @@ private:
     void DropAddonOffer();
     void OrphanLinkLookup();
     void ForgetLinkUpdateError(const std::string& id);
-    std::shared_ptr<Widget> MakeAddonAccessCard();
+    std::shared_ptr<Widget> MakeAddonAccessCard();   // addon_offer_'s
+    std::shared_ptr<Widget> MakeAddonFolderError();  // addon_folder_error_, with its OK
     // Uninstall asks first, in place; then addon_uninstall.
     void UninstallAddon(const std::string& id);
     std::shared_ptr<Widget> MakeUninstallAsk(const AddonView& a);

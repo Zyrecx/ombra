@@ -696,6 +696,10 @@ msgid_plural "{0} off"
 msgstr[0] "{0} 项关闭"
 
 #: src/ombra-ui/addons_page.cpp
+msgid "No add-on was installed"
+msgstr "未安装插件"
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Couldn't install from that folder"
 msgstr "无法从该文件夹安装"
 
@@ -1307,6 +1311,7 @@ msgid "Next clip"
 msgstr "下一个片段"
 
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.cpp
 msgid "Show in folder"
 msgstr "在文件夹中显示"
 
@@ -1732,6 +1737,18 @@ msgstr "约 {0}"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Replacing {0}%"
 msgstr "正在替换 {0}%"
+
+#: src/ombra-ui/desktop.cpp
+msgid "That folder isn't on this computer."
+msgstr "该文件夹不在这台电脑上。"
+
+#: src/ombra-ui/desktop.cpp
+msgid "Ombra can't read that folder's name."
+msgstr "Ombra 无法读取该文件夹的名称。"
+
+#: src/ombra-ui/desktop.cpp
+msgid "The folder dialog didn't open."
+msgstr "文件夹选择窗口未能打开。"
 
 #: src/ombra-ui/drives.cpp
 msgid "A hard drive, with the most room."
@@ -3452,6 +3469,10 @@ msgid "Remove"
 msgstr "移除"
 
 #: src/ombra-ui/screens.cpp
+msgid "No game was added"
+msgstr "未添加游戏"
+
+#: src/ombra-ui/screens.cpp
 msgid "Done"
 msgstr "完成"
 
@@ -4702,6 +4723,10 @@ msgstr "其他文件夹也无法保存片段。请另选一个。"
 #: src/ombra-ui/setup_screen.cpp
 msgid "Pick another folder."
 msgstr "请选择其他文件夹。"
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "The folder above stays as it was."
+msgstr "上面的文件夹保持不变。"
 
 #: src/ombra-ui/setup_screen.cpp
 msgid "Allow Ombra"

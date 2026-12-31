@@ -216,8 +216,7 @@ void SetupScreen::Recommend(bool keep_preferences) {
 }
 
 void SetupScreen::Open(const JsonValue* status, const JsonValue* config) {
-    step_ = 0;
-    open_row_ = -1;
+    GoToStep(0);
 
     // The monitor Ombra records first: the primary. preview_config would answer only for a built
     // pipeline, and this is the display the recommendation is about.
@@ -321,6 +320,7 @@ void SetupScreen::SetFactsForTest(const ombra::SetupFacts& facts, std::vector<Gp
 
 void SetupScreen::SetStorage(const std::string& storage) {
     plan_.storage = storage;
+    ring_refused_.clear();
     if (storage == "file" && plan_.file_path.empty()) {
         plan_.file_path = NarrowUtf8(SuggestRingFile(ListDrives(), ombra::SetupDiskFileBytes(plan_, facts_), &disk_note_));
     }
@@ -449,7 +449,7 @@ void SetupScreen::DrawHeader() {
         // A finished step can be gone back to from the header too.
         if (done) {
             const int target = i;
-            zones_.push_back({R(x, y, 2 * r + pad + label_w[i], 2 * r), [this, target] { step_ = target; open_row_ = -1; }});
+            zones_.push_back({R(x, y, 2 * r + pad + label_w[i], 2 * r), [this, target] { GoToStep(target); }});
         }
         x += 2 * r + pad + label_w[i] + margin;
         if (i + 1 < n) {
@@ -717,7 +717,7 @@ void SetupScreen::DrawFootButtons(const std::wstring& primary, std::function<voi
     float right = W - 24 - go.Measure(LayoutConstraints{}, ctx).width / s_;
     Put(go, right, by);
     if (back) {
-        auto& b = Button("back", Tr(L"Back"), ButtonControl::Kind::Secondary, [this] { --step_; open_row_ = -1; });
+        auto& b = Button("back", Tr(L"Back"), ButtonControl::Kind::Secondary, [this] { GoToStep(step_ - 1); });
         right -= 8 + b.Measure(LayoutConstraints{}, ctx).width / s_;
         Put(b, right, by);
     }
@@ -820,13 +820,12 @@ void SetupScreen::DrawRecording() {
     }
 
     DrawKeysFoot();
-    DrawFootButtons(Tr(L"Next"), [this] { step_ = 1; open_row_ = -1; }, false);
+    DrawFootButtons(Tr(L"Next"), [this] { GoToStep(1); }, false);
     const LayoutContext ctx{s_, theme_};
     // A clip folder that refuses files stops it on Clips, where the warning says so.
     auto& rec = Button("recommended", Tr(L"Use recommended"), ButtonControl::Kind::Secondary, [this] {
         Recommend(true);
-        step_ = folder_.writable && !folder_pending_ ? 3 : 1;
-        open_row_ = -1;
+        GoToStep(folder_.writable && !folder_pending_ ? 3 : 1);
     });
     const float ch = theme_->size.control(), by = (bounds_.bottom - bounds_.top) / s_ - 24 - ch;
     const float next_w = Get<ButtonControl>("primary").Measure(LayoutConstraints{}, ctx).width / s_;
@@ -926,9 +925,30 @@ std::wstring FolderWarnBody(const SetupScreen::FolderCheck& check, const std::fu
 
 }  // namespace
 
-// Under the clip folder's row while the engine says that folder refuses a file; 0 otherwise.
+// `refused` says why when the dialog's folder is no use; the folder there was stays.
+void SetupScreen::Browse(const std::wstring& initial, std::wstring& refused, std::function<void(const std::wstring&)> picked) {
+    refused.clear();
+    host_->RequestRepaint();
+    PickFolder(initial, host_->OwnerWindow(), [this, picked = std::move(picked)](const std::wstring& folder) {
+        picked(folder);
+        host_->RequestRepaint();
+    }, [this, &refused](FolderRefused why) {
+        refused = FolderRefusedText(why);
+        host_->RequestRepaint();
+    });
+}
+
+void SetupScreen::GoToStep(int step) {
+    step_ = step;
+    open_row_ = -1;
+    output_refused_.clear();
+    ring_refused_.clear();
+}
+
+// Under the clip folder's row while the engine says that folder refuses a file, or after a Browse
+// that got none; 0 otherwise.
 float SetupScreen::FolderWarnHeight() const {
-    if (folder_.writable) return 0.0f;
+    if (folder_.writable && output_refused_.empty()) return 0.0f;
     return kWarnPad + LineHeight(TypeRole::Label) + 2 + LineHeight(TypeRole::Body) + kWarnPad + kWarnPad;
 }
 
@@ -954,6 +974,12 @@ void SetupScreen::DrawFolderWarn(float x, float y, float w) {
     const float tx = x + kWarnPad + ic + gap;
     float tw = w - kWarnPad - ic - gap - kWarnPad;
     const TextOpts one_line{TextAlign::Leading, false, true};
+    if (folder_.writable) {  // only the Browse was refused
+        p.Text(output_refused_, TypeRole::Label, R(tx, y + kWarnPad, tw, lh_label), c.warning, one_line);
+        p.Text(Tr(L"The folder above stays as it was."), TypeRole::Body,
+               R(tx, y + kWarnPad + lh_label + 2, tw, lh_body), c.text2, one_line);
+        return;
+    }
     if (folder_.cfa) {  // the way out is Windows Security's, so the strip offers it
         auto& b = Button("cfa_allow", Tr(L"Allow Ombra"), ButtonControl::Kind::Secondary, [this] { OpenWindowsSecurity(); });
         b.in_row = true;
@@ -963,7 +989,9 @@ void SetupScreen::DrawFolderWarn(float x, float y, float w) {
     }
     p.Text(FolderWarnTitle(folder_), TypeRole::Label, R(tx, y + kWarnPad, tw, lh_label), c.warning, one_line);
     const auto fits = [&](const std::wstring& text) { return p.TextW(text, TypeRole::Body) <= tw * s_; };
-    p.Text(FolderWarnBody(folder_, fits), TypeRole::Body, R(tx, y + kWarnPad + lh_label + 2, tw, lh_body), c.text2, one_line);
+    // A refused Browse answers in the second line: why the folder there is no good still heads the strip.
+    const std::wstring body = output_refused_.empty() ? FolderWarnBody(folder_, fits) : output_refused_ + L" " + Tr(L"The folder above stays as it was.");
+    p.Text(body, TypeRole::Body, R(tx, y + kWarnPad + lh_label + 2, tw, lh_body), c.text2, one_line);
 }
 
 void SetupScreen::DrawClips() {
@@ -990,12 +1018,11 @@ void SetupScreen::DrawClips() {
     folder.path = output_root_shown_;
     folder.width_dip = line_x - 16 - path_x;
     folder.on_browse = [this] {
-        PickFolder(output_root_shown_, host_->OwnerWindow(), [this](const std::wstring& picked) {
+        Browse(output_root_shown_, output_refused_, [this](const std::wstring& picked) {
             output_root_shown_ = picked;
             plan_.output_root = NarrowUtf8(picked);
             output_free_ = FreeSpaceText(picked);
             CheckFolderAsync(true);
-            host_->RequestRepaint();
         });
     };
     PutMid(folder, path_x, top, kFolderRowH);
@@ -1027,14 +1054,14 @@ void SetupScreen::DrawClips() {
         ring.path = ombra::WideFromUtf8(plan_.file_path);
         ring.width_dip = tw;
         ring.on_browse = [this] {
-            PickFolder(L"", host_->OwnerWindow(), [this](const std::wstring& picked) {
+            Browse(L"", ring_refused_, [this](const std::wstring& picked) {
                 plan_.file_path = NarrowUtf8(ombra::JoinPath(picked, L"ring.dat"));
                 disk_note_.clear();
-                host_->RequestRepaint();
             });
         };
         PutMid(ring, 24 + 16, py, 32);
-        p.Text(disk_note_, TypeRole::Caption, R(24 + 16, py + 34, tw, 16), c.text2, one_line);
+        const bool refused = !ring_refused_.empty();
+        p.Text(refused ? ring_refused_ : disk_note_, TypeRole::Caption, R(24 + 16, py + 34, tw, 16), refused ? c.warning : c.text2, one_line);
     }
 
     const float rx = 24 + lw + gap;
@@ -1047,7 +1074,7 @@ void SetupScreen::DrawClips() {
     DrawNotifyPicture(rx + (rw - screen_w) * 0.5f, sy + 56, screen_w, screen_h);
     p.Text(Tr(L"Click a place to move it."), TypeRole::Caption, R(rx + 16, sy + sh - 28, rw - 32, 24), c.text2, TextOpts{TextAlign::Center});
 
-    DrawFootButtons(Tr(L"Next"), [this] { step_ = 2; open_row_ = -1; }, true);
+    DrawFootButtons(Tr(L"Next"), [this] { GoToStep(2); }, true);
 }
 
 // -- Step 3 ---------------------------------------------------------------------------------------
@@ -1173,7 +1200,7 @@ void SetupScreen::DrawAppearance() {
     };
     Put(panel, rx + 16 + (rw - 32 - panel.max_width_dip) * 0.5f, top + 122);
 
-    DrawFootButtons(Tr(L"Next"), [this] { step_ = 3; open_row_ = -1; }, true);
+    DrawFootButtons(Tr(L"Next"), [this] { GoToStep(3); }, true);
 }
 
 // -- Step 4 ---------------------------------------------------------------------------------------

@@ -31,6 +31,8 @@
 //     the overlay, commands left in a script file are a failure)
 //     ("hold" keeps the button down so a snap shows the drag in progress; release lets go there)
 //     (scroll: positive NOTCHES scroll down, negative up)
+//   refusefolder dialog|remote|name: the next Browse is answered as if no dialog opened, or with a folder that
+//     isn't on this computer or whose name can't be read
 //   type "text" | retype "text" (empties the focused field first) | wait MS | waitfor "text" [MS]
 //   set KEY JSON | commit KEY JSON (set, as if saved; no engine)
 //     (set/commit fail on a key Settings doesn't know or before Settings loaded: `fixture settings`
@@ -900,6 +902,11 @@ private:
             return Settle();
         }
         if (c == "key") return Key(arg(1));
+        if (c == "refusefolder") {
+            if (arg(1) != "dialog" && arg(1) != "remote" && arg(1) != "name") return Fail("refusefolder dialog|remote|name");
+            return RefuseNextFolderForTest(arg(1) == "remote" ? FolderRefused::NotLocal
+                                           : arg(1) == "name" ? FolderRefused::BadName : FolderRefused::NoDialog);
+        }
         if (c == "type" || c == "retype") {
             if (c == "retype") {  // the fields have no selection, so empty the focused one by key
                 Window().SendKey(kKeyEnd, true);

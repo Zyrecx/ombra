@@ -710,6 +710,10 @@ msgstr[0] "{0} desligado"
 msgstr[1] "{0} desligados"
 
 #: src/ombra-ui/addons_page.cpp
+msgid "No add-on was installed"
+msgstr "Nenhum complemento foi instalado"
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Couldn't install from that folder"
 msgstr "Não foi possível instalar dessa pasta"
 
@@ -1321,6 +1325,7 @@ msgid "Next clip"
 msgstr "Próximo clipe"
 
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.cpp
 msgid "Show in folder"
 msgstr "Mostrar na pasta"
 
@@ -1748,6 +1753,18 @@ msgstr "cerca de {0}"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Replacing {0}%"
 msgstr "Substituindo {0}%"
+
+#: src/ombra-ui/desktop.cpp
+msgid "That folder isn't on this computer."
+msgstr "Essa pasta não está neste computador."
+
+#: src/ombra-ui/desktop.cpp
+msgid "Ombra can't read that folder's name."
+msgstr "O Ombra não consegue ler o nome dessa pasta."
+
+#: src/ombra-ui/desktop.cpp
+msgid "The folder dialog didn't open."
+msgstr "A janela para escolher a pasta não abriu."
 
 #: src/ombra-ui/drives.cpp
 msgid "A hard drive, with the most room."
@@ -3472,6 +3489,10 @@ msgid "Remove"
 msgstr "Remover"
 
 #: src/ombra-ui/screens.cpp
+msgid "No game was added"
+msgstr "Nenhum jogo foi adicionado"
+
+#: src/ombra-ui/screens.cpp
 msgid "Done"
 msgstr "Concluído"
 
@@ -4728,6 +4749,10 @@ msgstr "Nenhuma outra pasta aceita clipes. Escolha outra."
 #: src/ombra-ui/setup_screen.cpp
 msgid "Pick another folder."
 msgstr "Escolha outra pasta."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "The folder above stays as it was."
+msgstr "A pasta acima continua como estava."
 
 #: src/ombra-ui/setup_screen.cpp
 msgid "Allow Ombra"

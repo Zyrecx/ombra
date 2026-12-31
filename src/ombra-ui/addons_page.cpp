@@ -439,7 +439,15 @@ void SettingsScreen::ApplyAddonOfferReply(const JsonValue* resp) {
 
 void SettingsScreen::PickAddonFolder() {
     if (!host_ || addon_offer_busy_) return;
-    PickFolder(L"", host_->OwnerWindow(), [this](const std::wstring& folder) { OfferAddonFolder(folder); });
+    PickFolder(L"", host_->OwnerWindow(), [this](const std::wstring& folder) { OfferAddonFolder(folder); },
+               [this](FolderRefused why) {
+                   if (addon_offer_busy_) return;  // an install asked for meanwhile answers for itself
+                   // An offer still open keeps its card: nothing was picked to replace it.
+                   addon_folder_error_ = FolderRefusedText(why);
+                   addon_offer_reveal_ = true;
+                   RebuildGroupRows(current_dpi_scale_);
+                   if (host_) host_->RequestRepaint();
+               });
 }
 
 void SettingsScreen::OfferAddonFolder(const std::wstring& folder) {
@@ -756,28 +764,30 @@ std::wstring EventSummary(const AddonView& a, const AddonView::Game& g, const Js
 
 }  // namespace
 
-std::shared_ptr<Widget> SettingsScreen::MakeAddonAccessCard() {
-    if (!addon_offer_) {
-        auto row = std::make_shared<SettingRow>();
-        row->title = Tr(L"Couldn't install from that folder");
-        row->note = addon_folder_error_;
-        row->note_tone = SettingRow::Tone::Error;
-        auto close = std::make_shared<ButtonControl>();
-        close->id = "addon-folder-error-ok";
-        close->label = Tr(L"OK");
-        close->in_row = true;
-        close->on_click = [this] {
-            addon_folder_error_.clear();
-            RebuildGroupRows(current_dpi_scale_);
-            if (host_) host_->RequestRepaint();
-        };
-        row->controls.push_back(close);
-        if (addon_offer_reveal_) {
-            reveal_ = row;
-            addon_offer_reveal_ = false;
-        }
-        return row;
+std::shared_ptr<Widget> SettingsScreen::MakeAddonFolderError() {
+    auto row = std::make_shared<SettingRow>();
+    const bool no_folder = addon_folder_error_ == FolderRefusedText(FolderRefused::NoDialog);
+    row->title = no_folder ? Tr(L"No add-on was installed") : Tr(L"Couldn't install from that folder");
+    row->note = addon_folder_error_;
+    row->note_tone = SettingRow::Tone::Error;
+    auto close = std::make_shared<ButtonControl>();
+    close->id = "addon-folder-error-ok";
+    close->label = Tr(L"OK");
+    close->in_row = true;
+    close->on_click = [this] {
+        addon_folder_error_.clear();
+        RebuildGroupRows(current_dpi_scale_);
+        if (host_) host_->RequestRepaint();
+    };
+    row->controls.push_back(close);
+    if (addon_offer_reveal_) {
+        reveal_ = row;
+        addon_offer_reveal_ = false;
     }
+    return row;
+}
+
+std::shared_ptr<Widget> SettingsScreen::MakeAddonAccessCard() {
     const AddonOffer& o = *addon_offer_;
     const bool update = !o.replaces.empty();
     // An update warns about full access only when it newly asks for it.
@@ -914,9 +924,8 @@ void SettingsScreen::BuildAddonsPage() {
         install->on_click = [this] { PickAddonFolder(); };
         card->actions = {install};
         // A catalog offer's card opens on Browse, under its row.
-        if ((addon_offer_ && addon_offer_->catalog_id.empty() && addon_offer_->link.empty()) ||
-            (!addon_offer_ && !addon_folder_error_.empty()))
-            card->rows.push_back(MakeAddonAccessCard());
+        if (!addon_folder_error_.empty()) card->rows.push_back(MakeAddonFolderError());
+        if (addon_offer_ && addon_offer_->catalog_id.empty() && addon_offer_->link.empty()) card->rows.push_back(MakeAddonAccessCard());
         size_t n = 0;
         for (const auto& a : addons_) {
             if (a.dev) continue;

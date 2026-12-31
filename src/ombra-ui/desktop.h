@@ -40,7 +40,13 @@ bool OpenRansomwareProtection();   // Windows Security's page; false: it didn't 
 // gets the folder the user chose, and isn't called when they chose none. Windows: before this returns. Linux:
 // later, and not if the overlay has closed by then, which also closes the dialog; `owner` is its GtkWindow,
 // hidden while the dialog is open because nothing else can be in front of it.
-void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked);
+// `refused` comes instead of `picked`, at the same time, when that folder is no use to Ombra or there was no dialog.
+enum class FolderRefused { NoDialog, NotLocal, BadName };
+void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked,
+                std::function<void(FolderRefused)> refused);
+std::wstring FolderRefusedText(FolderRefused why);  // a sentence for the screen that asked
+// --drive and tests: the next PickFolder the sink stops is refused with this.
+void RefuseNextFolderForTest(FolderRefused why);
 
 // For the end of the program, once its window is closed: returns when the above has reached the desktop. On
 // Linux what was copied is served by this program, so that is when something else is copied.

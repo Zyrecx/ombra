@@ -4,6 +4,7 @@
 
 #include "ombra-ui/desktop.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,9 +23,16 @@ TEST_CASE("desktop: while a sink is set nothing opens and nothing is copied, and
     OpenTextFile(L"no-such-folder/a.txt");
     CHECK(CopyFileToClipboard(L"no-such-folder/b.mp4", nullptr));  // as if copied, for what the screen says next
     CHECK(CopyTextToClipboard(L"some text", nullptr));
-    PickFolder(L"no-such-folder", nullptr, [](const std::wstring&) { FAIL("no folder was chosen"); });
+    PickFolder(L"no-such-folder", nullptr, [](const std::wstring&) { FAIL("no folder was chosen"); },
+               [](FolderRefused) { FAIL("nor refused"); });
+    std::optional<FolderRefused> why;
+    RefuseNextFolderForTest(FolderRefused::BadName);
+    PickFolder(L"no-such-folder", nullptr, [](const std::wstring&) { FAIL("no folder was chosen"); },
+               [&](FolderRefused w) { why = w; });
+    CHECK(why == FolderRefused::BadName);
     CHECK(sink.told == std::vector<std::wstring>{L"Explorer selecting no-such-folder/a.mp4", L"Explorer at no-such-folder",
                                                  L"the browser at no-such-scheme:a", L"Notepad with no-such-folder/a.txt",
-                                                 L"clipboard: no-such-folder/b.mp4", L"clipboard: text", L"folder picker"});
+                                                 L"clipboard: no-such-folder/b.mp4", L"clipboard: text", L"folder picker",
+                                                 L"folder picker"});
     FinishDesktopRequests();  // nothing was asked of anyone: returns at once
 }

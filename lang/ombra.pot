@@ -710,6 +710,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/ombra-ui/addons_page.cpp
+msgid "No add-on was installed"
+msgstr ""
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Couldn't install from that folder"
 msgstr ""
 
@@ -1321,6 +1325,7 @@ msgid "Next clip"
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.cpp
 msgid "Show in folder"
 msgstr ""
 
@@ -1747,6 +1752,18 @@ msgstr ""
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Replacing {0}%"
+msgstr ""
+
+#: src/ombra-ui/desktop.cpp
+msgid "That folder isn't on this computer."
+msgstr ""
+
+#: src/ombra-ui/desktop.cpp
+msgid "Ombra can't read that folder's name."
+msgstr ""
+
+#: src/ombra-ui/desktop.cpp
+msgid "The folder dialog didn't open."
 msgstr ""
 
 #: src/ombra-ui/drives.cpp
@@ -3464,6 +3481,10 @@ msgid "Remove"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
+msgid "No game was added"
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
 msgid "Done"
 msgstr ""
 
@@ -4716,6 +4737,10 @@ msgstr ""
 
 #: src/ombra-ui/setup_screen.cpp
 msgid "Pick another folder."
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "The folder above stays as it was."
 msgstr ""
 
 #: src/ombra-ui/setup_screen.cpp

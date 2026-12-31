@@ -92,6 +92,8 @@ private:
     void Recommend(bool keep_preferences);
     void Finish();
     void CheckFolderAsync(bool keep_shown = false);  // keep_shown: the old answer stays until the new one
+    void Browse(const std::wstring& initial, std::wstring& refused, std::function<void(const std::wstring&)> picked);
+    void GoToStep(int step);
     float FolderWarnHeight() const;
     float ClipsCardsHeight() const;
     void DrawFolderWarn(float x, float y, float w);
@@ -148,6 +150,8 @@ private:
     double ram_gb_ = 0.0;
     std::string output_root_raw_;  // as the config holds it (%USERPROFILE%...), sent back unchanged
     std::wstring output_root_shown_, output_free_, disk_note_;
+    // Why the last Browse changed nothing, for the clip folder and the replay's; "" once that is answered or left.
+    std::wstring output_refused_, ring_refused_;
     FolderCheck folder_;
     uint64_t folder_gen_ = 0;  // a newer check wins over one still on its way
     bool folder_pending_ = false;  // a check is on its way: "Use recommended" stops on Clips

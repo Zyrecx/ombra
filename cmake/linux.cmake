@@ -189,6 +189,7 @@ add_executable(ombra-tests
     tests/clip_ranges_tests.cpp
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
+    tests/desktop_linux_tests.cpp
     tests/desktop_tests.cpp
     tests/diagnostics_linux_tests.cpp
     tests/draw_gpu_linux_tests.cpp

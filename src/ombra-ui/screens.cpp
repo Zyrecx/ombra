@@ -1468,7 +1468,10 @@ void SettingsScreen::ShowPage(int rail, int subtab) {
     if (rail < 0 || rail >= kRailCount) return;
     addon_ask_.clear();
     const auto& tabs = kSettingsPages[rail].tabs;
-    if (rail != rail_.selected || subtab != subtab_[static_cast<size_t>(rail)]) theme_gallery_open_ = false;
+    if (rail != rail_.selected || subtab != subtab_[static_cast<size_t>(rail)]) {
+        theme_gallery_open_ = false;
+        folder_refused_.clear();
+    }
     const bool left_rail = rail != rail_.selected;
     if (left_rail || (rail == kRailAddons && subtab != subtab_[static_cast<size_t>(rail)])) {
         addon_page_.clear();
@@ -1837,6 +1840,7 @@ void SettingsScreen::InitSchema(const std::vector<FieldSpec>& specs, const ombra
     ++addon_check_seq_;
     DropAddonOffer();  // the last open's card: its copy waits in the engine's staging folder
     addon_folder_error_.clear();
+    folder_refused_.clear();
     addon_uninstall_ask_.clear();
     addon_uninstall_error_.clear();
     addon_uninstall_busy_ = false;  // nor does an uninstall sent from it, and if it does it's ignored
@@ -3342,6 +3346,8 @@ void SettingsScreen::BuildReplayQualityPage() {
                 path->width_dip = 280.0f;
                 auto folder = row_of(L"Folder", loc->Caption(), {path});
                 if (!loc->Fits()) folder->help_tone = SettingRow::Tone::Error;
+                folder->note = FolderRefusedAt("buffer.file_path");  // under the help: that may say the file doesn't fit
+                folder->note_tone = SettingRow::Tone::Error;
                 controls_by_key_["buffer.file_path"] = path;
                 card->rows.push_back(folder);
             }
@@ -3487,11 +3493,26 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
 
     const FieldSpec s = *spec;
     if (on_browse) *on_browse = [this, s, folder = loc.folder]() {
-        PickFolder(folder, host_ ? host_->OwnerWindow() : nullptr, [this, s](const std::wstring& picked) {
+        BrowseFolder(s.key, folder, [this, s](const std::wstring& picked) {
             ApplySettingChange(s, ombra::JsonValue::MakeStr(ombra::NarrowUtf8(ombra::JoinPath(picked, kRingFile))));
         });
     };
     return loc;
+}
+
+void SettingsScreen::SetFolderRefused(const std::string& place, const std::wstring& why) {
+    if (folder_refused_at_ == place && folder_refused_ == why) return;
+    folder_refused_at_ = place;
+    folder_refused_ = why;
+    RebuildGroupRows(current_dpi_scale_);
+    if (host_) host_->RequestRepaint();
+}
+
+void SettingsScreen::BrowseFolder(std::string place, std::wstring initial,
+                                  std::function<void(const std::wstring&)> picked) {
+    if (!folder_refused_.empty()) SetFolderRefused({}, {});
+    PickFolder(initial, host_ ? host_->OwnerWindow() : nullptr, std::move(picked),
+               [this, place](FolderRefused why) { SetFolderRefused(place, FolderRefusedText(why)); });
 }
 
 // Output: where clips go, and what they're called. One card of rows, like Replay & Quality's.
@@ -3526,12 +3547,15 @@ void SettingsScreen::BuildOutputPage() {
             path->width_dip = 280.0f;
             const FieldSpec s = *spec;
             path->on_browse = [this, s, root]() {
-                PickFolder(root, host_ ? host_->OwnerWindow() : nullptr, [this, s](const std::wstring& picked) {
+                BrowseFolder(s.key, root, [this, s](const std::wstring& picked) {
                     ApplySettingChange(s, ombra::JsonValue::MakeStr(ombra::NarrowUtf8(picked)));
                 });
             };
             controls_by_key_[spec->key] = path;
-            card->rows.push_back(row_of(L"Folder", L"Where a save puts its clip.", {path}));
+            auto folder = row_of(L"Folder", L"Where a save puts its clip.", {path});
+            folder->note = FolderRefusedAt(s.key);
+            folder->note_tone = SettingRow::Tone::Error;
+            card->rows.push_back(folder);
         }
         if (const FieldSpec* spec = FindSpecIn(specs_, "output.per_game_folders")) {
             auto sw = std::make_shared<SwitchControl>();
@@ -3684,6 +3708,7 @@ void SettingsScreen::StageGameDecisions(const std::vector<ombra::GameEntry>& dec
     const auto saved = committed ? ombra::ParseGamesList(*committed) : std::vector<ombra::GameEntry>{};
     if (SameDecisions(decisions, saved) && pending_changes_.count("games.list")) {
         pending_changes_.erase("games.list");
+        folder_refused_.clear();
         RebuildGroupRows(current_dpi_scale_);
         if (host_) host_->RequestRepaint();
         return;
@@ -3925,7 +3950,7 @@ void SettingsScreen::OpenAddGamePicker(const Rect& anchor) {
             ombra::GameEntry e;
             e.source = ombra::GameSource::User;
             if (i == 0) {
-                PickFolder(L"", host_ ? host_->OwnerWindow() : nullptr, [this, e](const std::wstring& folder) mutable {
+                BrowseFolder("games.list", L"", [this, e](const std::wstring& folder) mutable {
                     e.path = folder;
                     e.name = folder.substr(folder.find_last_of(L"\\/") + 1);
                     if (e.name.empty()) e.name = folder;
@@ -4067,6 +4092,19 @@ void SettingsScreen::BuildGamesPage() {
         list->on_scroll = [this](float y) { games_list_scroll_ = y; };
         games_list_ = list;
         card->rows = {list};
+        if (const std::wstring why = FolderRefusedAt("games.list"); !why.empty()) {
+            auto row = std::make_shared<SettingRow>();
+            row->title = ombra::Tr(L"No game was added");
+            row->note = why;
+            row->note_tone = SettingRow::Tone::Error;
+            auto close = std::make_shared<ButtonControl>();
+            close->id = "games-folder-error-ok";
+            close->label = ombra::Tr(L"OK");
+            close->in_row = true;
+            close->on_click = [this] { SetFolderRefused({}, {}); };
+            row->controls.push_back(close);
+            card->rows.insert(card->rows.begin(), row);
+        }
 
         // ⋯: Add game, Rescan, Edit list; Done while editing.
         if (games_edit_list_) {
@@ -6805,6 +6843,7 @@ void SettingsScreen::ApplySettingChange(const FieldSpec& spec, const ombra::Json
     // An edit put back to the saved value is no edit: it leaves staging, and
     // the bar goes once nothing else is staged.
     save_error_.clear();
+    folder_refused_.clear();
     // Not while a Save of this key is on its way: its reply moves the saved value, and this edit would
     // be gone. The reply settles it.
     if (const auto* saved = current_config_.Find(spec.key);
@@ -6998,6 +7037,7 @@ void SettingsScreen::SyncUiTheme() {
 void SettingsScreen::DiscardAll() {
     ++bitrate_sync_generation_;  // an in-flight derived bitrate belongs to the edit being thrown away
     save_error_.clear();
+    folder_refused_.clear();
     pending_changes_.clear();
     pending_worst_apply_ = ApplyKind::Free;
     replay_length_custom_ = false;

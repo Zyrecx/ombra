@@ -100,6 +100,7 @@ void AskFileManager(const char* method, const std::string& uri, const std::strin
 struct FolderAsk {
     GtkWindow*                               window;  // the overlay; null without one, or once it has closed
     std::function<void(const std::wstring&)> picked;
+    std::function<void(FolderRefused)>       refused;
     GCancellable*                            cancel = g_cancellable_new();
     gulong                                   closed = 0;
 };
@@ -108,6 +109,7 @@ void OverlayClosed(GtkWidget*, gpointer p) {
     auto* const ask = static_cast<FolderAsk*>(p);
     ask->window     = nullptr;
     ask->picked     = nullptr;
+    ask->refused    = nullptr;
     g_cancellable_cancel(ask->cancel);  // closes the dialog; FolderAnswered still comes
 }
 
@@ -117,21 +119,22 @@ void FolderAnswered(GObject* dialog, GAsyncResult* result, gpointer p) {
     GFile*                           folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(dialog), result, &error);
     --g_unanswered;
     g_object_unref(ask->cancel);
-    if (error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
-        !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_CANCELLED))
-        Log::Warn("desktop: no folder dialog: %s", error->message);
+    const bool failed = error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+                        !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_CANCELLED);
+    if (failed) Log::Warn("desktop: no folder dialog: %s", error->message);
     g_clear_error(&error);
     if (ask->window) {
         g_signal_handler_disconnect(ask->window, ask->closed);
         gtk_window_present(ask->window);
     }
-    const char* const path = folder ? g_file_peek_path(folder) : nullptr;
-    if (folder && !path) Log::Warn("desktop: the folder chosen isn't on this computer");
-    // Ombra keeps paths as text: any other name would come back as a different folder.
-    const bool text = path && g_utf8_validate(path, -1, nullptr);
-    if (path && !text) Log::Warn("desktop: the name of the folder chosen isn't valid UTF-8");
-    if (text && ask->picked) ask->picked(WideFromUtf8(path));
+    FolderRefused      why  = FolderRefused::NoDialog;
+    const std::wstring path = folder ? desktop_detail::FolderPath(folder, why) : std::wstring();
     g_clear_object(&folder);
+    if (!path.empty()) {
+        if (ask->picked) ask->picked(path);
+    } else if ((failed || why != FolderRefused::NoDialog) && ask->refused) {
+        ask->refused(why);
+    }
 }
 
 // `path`, or the folder above it that exists; null for "". Unref it.
@@ -206,8 +209,25 @@ bool CopyTextToClipboard(const std::wstring& text, void*) {
     return clipboard != nullptr;
 }
 
-void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked) {
-    auto* const          ask    = new FolderAsk{owner ? GTK_WINDOW(owner) : nullptr, std::move(picked)};
+std::wstring FolderPath(GFile* folder, FolderRefused& why) {
+    const char* const path = g_file_peek_path(folder);
+    if (!path) {
+        Log::Warn("desktop: the folder chosen isn't on this computer");
+        why = FolderRefused::NotLocal;
+        return {};
+    }
+    // Ombra keeps paths as text: any other name would come back as a different folder.
+    if (!g_utf8_validate(path, -1, nullptr)) {
+        Log::Warn("desktop: the name of the folder chosen isn't valid UTF-8");
+        why = FolderRefused::BadName;
+        return {};
+    }
+    return WideFromUtf8(path);
+}
+
+void PickFolder(const std::wstring& initial, void* owner, std::function<void(const std::wstring&)> picked,
+                std::function<void(FolderRefused)> refused) {
+    auto* const          ask    = new FolderAsk{owner ? GTK_WINDOW(owner) : nullptr, std::move(picked), std::move(refused)};
     GtkFileDialog* const dialog = gtk_file_dialog_new();
     if (GFile* const start = NearestFolder(initial)) {
         gtk_file_dialog_set_initial_folder(dialog, start);

@@ -724,6 +724,10 @@ msgstr[1] "{0} выкл"
 msgstr[2] "{0} выкл"
 
 #: src/ombra-ui/addons_page.cpp
+msgid "No add-on was installed"
+msgstr "Дополнение не установлено"
+
+#: src/ombra-ui/addons_page.cpp
 msgid "Couldn't install from that folder"
 msgstr "Не удалось установить из этой папки"
 
@@ -1335,6 +1339,7 @@ msgid "Next clip"
 msgstr "Следующий клип"
 
 #: src/ombra-ui/clips_screen.cpp
+#: src/ombra-ui/ui/containers.cpp
 msgid "Show in folder"
 msgstr "Показать в папке"
 
@@ -1764,6 +1769,18 @@ msgstr "около {0}"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Replacing {0}%"
 msgstr "Замена {0}%"
+
+#: src/ombra-ui/desktop.cpp
+msgid "That folder isn't on this computer."
+msgstr "Эта папка не на этом компьютере."
+
+#: src/ombra-ui/desktop.cpp
+msgid "Ombra can't read that folder's name."
+msgstr "Ombra не может прочитать имя этой папки."
+
+#: src/ombra-ui/desktop.cpp
+msgid "The folder dialog didn't open."
+msgstr "Окно выбора папки не открылось."
 
 #: src/ombra-ui/drives.cpp
 msgid "A hard drive, with the most room."
@@ -3492,6 +3509,10 @@ msgid "Remove"
 msgstr "Удалить"
 
 #: src/ombra-ui/screens.cpp
+msgid "No game was added"
+msgstr "Игра не добавлена"
+
+#: src/ombra-ui/screens.cpp
 msgid "Done"
 msgstr "Готово"
 
@@ -4754,6 +4775,10 @@ msgstr "В другие папки сохранить тоже нельзя. В�
 #: src/ombra-ui/setup_screen.cpp
 msgid "Pick another folder."
 msgstr "Выберите другую папку."
+
+#: src/ombra-ui/setup_screen.cpp
+msgid "The folder above stays as it was."
+msgstr "Папка выше осталась прежней."
 
 #: src/ombra-ui/setup_screen.cpp
 msgid "Allow Ombra"
