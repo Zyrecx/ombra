@@ -408,6 +408,7 @@ add_executable(ombra-tests
     tests/clip_player_tests.cpp
     tests/save_context_tests.cpp
     tests/save_tests.cpp
+    tests/folders_win_tests.cpp
     tests/clip_tests.cpp
     tests/recording_tests.cpp
     tests/mux_tests.cpp

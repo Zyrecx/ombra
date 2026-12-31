@@ -29,6 +29,16 @@ bool SamePath(const std::wstring& a, const std::wstring& b) { return SameIgnorin
 
 bool NamesSameFile(const std::wstring& a, const std::wstring& b) { return SamePath(a, b); }
 
+std::wstring FitFileName(std::wstring name, size_t spare) {
+    const size_t room = 255 - (std::min)(spare, size_t{255});
+    if (name.size() <= room) return name;
+    name.resize(room);
+    if (!name.empty() && IS_HIGH_SURROGATE(name.back())) name.pop_back();
+    return name;
+}
+
+size_t FileNameLength(const std::wstring& name) { return name.size(); }
+
 int LastFileError() { return static_cast<int>(GetLastError()); }
 
 bool RemoveFile(const std::wstring& path) { return DeleteFileW(path.c_str()) != 0; }

@@ -2,10 +2,13 @@
 
 #include "ombra/audio_tracks.h"
 #include "ombra/crash_upload.h"
+#include "ombra/display_id.h"
 #include "ombra/events.h"
+#include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/marker.h"
 #include "ombra/mux.h"
+#include "ombra/paths.h"
 #include "ombra/ring.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
@@ -15,6 +18,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
+#include <cwctype>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -136,9 +141,7 @@ std::vector<SavePiece> TakePieces(SaveContext* ctx, int64_t t_start_min, int64_t
 // `part` 1 on: "<name> part N.mp4", as a cut recording's files are named.
 std::wstring PartPath(const std::wstring& path, size_t part) {
     const std::filesystem::path file(path);
-    const std::wstring name =
-        file.stem().wstring() + L" part " + std::to_wstring(part) + file.extension().wstring();
-    return (file.parent_path() / name).wstring();
+    return PathText(file.parent_path() / (PathText(file.stem()) + L" part " + std::to_wstring(part) + PathText(file.extension())));
 }
 
 // Muxes one piece to `path` and lets go of its footage. Adds to `timing`.
@@ -203,12 +206,9 @@ bool WritePiece(SaveContext* ctx, SavePiece& piece, const std::wstring& path, Sa
                    "than the ring's headroom, or the buffer's drive was removed (after writing for %lld ms)",
                    static_cast<long long>(mux_ms));
 
-    WIN32_FILE_ATTRIBUTE_DATA file_info{};
-    const bool have_file_size = ok && GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &file_info);
-    const double output_mb = have_file_size
-        ? static_cast<double>((static_cast<uint64_t>(file_info.nFileSizeHigh) << 32) | file_info.nFileSizeLow) /
-              (1024.0 * 1024.0)
-        : 0.0;
+    const std::optional<FileFacts> file = ok ? LookAtFile(path) : std::nullopt;
+    const bool   have_file_size = file.has_value();
+    const double output_mb      = file ? static_cast<double>(file->bytes) / (1024.0 * 1024.0) : 0.0;
 
     std::printf("  access units     %zu  (target ~%.0f for a %.1fs buffer)\n", count,
                 ctx->buffer_seconds * piece.fps, ctx->buffer_seconds);
@@ -227,7 +227,7 @@ bool WritePiece(SaveContext* ctx, SavePiece& piece, const std::wstring& path, Sa
     std::printf("  mux              %s\n", ok           ? "ok"
                                              : pin_broken ? "FAILED — the ring overwrote the footage"
                                                           : "FAILED — could not write output file");
-    std::wprintf(L"  output           %s\n\n", path.c_str());
+    std::printf("  output           %s\n\n", NarrowUtf8(path).c_str());
 
     timing.mux_ms += mux_ms;
     timing.output_mb += output_mb;
@@ -351,7 +351,8 @@ std::vector<std::wstring>& ReservedNames() {
     return names;
 }
 
-bool SamePath(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
+// What may still follow a clip's name: " part 12", "_001" and the extension.
+constexpr size_t kNameSpare = 20;
 
 // Moves `full` (ending in `ext`) to the first name neither on disk nor reserved, `_001` on, and
 // reserves it until the returned token is destroyed.
@@ -359,14 +360,14 @@ std::shared_ptr<void> ReserveFreeName(std::wstring& full, const std::wstring& ex
     std::lock_guard<std::mutex> lock(ReservedNamesMutex());
     auto& names = ReservedNames();
     const auto taken = [&](const std::wstring& p) {
-        return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES ||
+        return LookAtFile(p) ||
                std::any_of(names.begin(), names.end(), [&](const std::wstring& n) { return SamePath(n, p); });
     };
     if (taken(full)) {
         const std::wstring base = full.substr(0, full.size() - ext.size());
         for (int i = 1;; ++i) {
             wchar_t suffix[16];
-            swprintf_s(suffix, L"_%03d", i);
+            std::swprintf(suffix, std::size(suffix), L"_%03d", i);
             std::wstring candidate = base + suffix + ext;
             if (!taken(candidate)) {
                 full = std::move(candidate);
@@ -393,64 +394,80 @@ std::wstring ClipTitleForName(const std::wstring& title) {
     std::wstring name = SanitizeFileName(title);
     if (name.size() > 64) {
         name.resize(64);
-        if (IS_HIGH_SURROGATE(name.back())) name.pop_back();  // never half an emoji
+        if (name.back() >= 0xD800 && name.back() <= 0xDBFF) name.pop_back();  // never half an emoji
     }
     while (!name.empty() && (name.back() == L' ' || name.back() == L'.')) name.pop_back();
     return name;
 }
 
+// What `title` adds to a name. Cut only where 64 characters are too many bytes, so the name keeps some room too.
+static std::wstring TitleSuffix(const std::wstring& title) {
+    const std::wstring titled = ClipTitleForName(title);
+    return titled.empty() ? L"" : FitFileName(L" - " + titled, 100);
+}
+
+std::wstring TitledName(std::wstring name, const std::wstring& title) {
+    const std::wstring suffix = TitleSuffix(title);
+    return FitFileName(std::move(name), kNameSpare + FileNameLength(suffix)) + suffix;
+}
+
 void RetitleClips(std::vector<std::wstring>& paths, bool folder, const std::wstring& from, const std::wstring& to) {
-    const std::wstring old_title = ClipTitleForName(from), new_title = ClipTitleForName(to);
-    if (new_title.empty() || new_title == old_title) return;
-    const std::wstring old_suffix = old_title.empty() ? L"" : L" - " + old_title;
+    const std::wstring old_suffix = TitleSuffix(from), new_suffix = TitleSuffix(to);
+    if (new_suffix.empty() || new_suffix == old_suffix) return;
     // `name` without its old title (and the `_001` that kept that name free), with the new one.
     const auto retitled = [&](std::wstring name) {
         if (!old_suffix.empty()) {
             const size_t at = name.rfind(old_suffix);
             if (at != std::wstring::npos) name.resize(at);
         }
-        return name + L" - " + new_title;
+        return TitledName(std::move(name), to);
     };
     const std::wstring ext = folder ? L"" : L".mp4";
     std::vector<bool>  done(paths.size());
     for (size_t i = 0; i < paths.size(); ++i) {
         if (done[i]) continue;
-        const size_t slash = paths[i].find_last_of(L"\\/");
+        const size_t slash = paths[i].find_last_of(kPathSeparators);
         if (slash == std::wstring::npos) continue;
         const std::wstring from_path = folder ? paths[i].substr(0, slash) : paths[i];
-        const size_t       parent    = from_path.find_last_of(L"\\/");
+        const size_t       parent    = from_path.find_last_of(kPathSeparators);
         if (parent == std::wstring::npos) continue;
         const std::wstring stem = from_path.substr(parent + 1, from_path.size() - ext.size() - parent - 1);
         std::wstring       to_path = from_path.substr(0, parent + 1) + retitled(stem) + ext;
         // Only the case differs: the name is taken by the clip itself.
-        const bool same     = SamePath(from_path, to_path);
+        const bool same     = NamesSameFile(from_path, to_path);
         const auto reserved = same ? nullptr : ReserveClipName(to_path, ext);
         // The clips this move takes along: every one in the folder, or the one file.
         std::vector<size_t> own;
         for (size_t k = i; k < paths.size(); ++k)
-            if (k == i || (folder && paths[k].find_last_of(L"\\/") == from_path.size() &&
+            if (k == i || (folder && paths[k].find_last_of(kPathSeparators) == from_path.size() &&
                            SamePath(paths[k].substr(0, from_path.size()), from_path)))
                 own.push_back(k);
         for (const size_t k : own) done[k] = true;
         const auto new_path = [&](size_t k) { return to_path + paths[k].substr(from_path.size()); };
-        DWORD error = 0;
+        bool            failed = false;
+        int             error  = 0;  // for the log: 0 when the name was taken after all
+        std::error_code ec;
+        const auto      moves = [](const std::wstring& a, const std::wstring& b) { return RenameNew(a, b) == Renamed::kDone; };
         if (!folder || same) {
-            if (!MoveFileW(from_path.c_str(), to_path.c_str())) error = GetLastError();
-        } else if (!CreateDirectoryW(to_path.c_str(), nullptr)) {
-            error = GetLastError();
+            failed = !moves(from_path, to_path);
+            if (failed) error = LastFileError();
+        } else if (!std::filesystem::create_directory(to_path, ec)) {
+            failed = true;
+            error  = ec.value();
         } else {
             // File by file: a save of the same second may share the old folder, and stays there.
             size_t moved = 0;
-            while (moved < own.size() && MoveFileW(paths[own[moved]].c_str(), new_path(own[moved]).c_str())) ++moved;
+            while (moved < own.size() && moves(paths[own[moved]], new_path(own[moved]))) ++moved;
             if (moved < own.size()) {
-                error = GetLastError();
+                failed = true;
+                error  = LastFileError();
                 while (moved-- > 0)
-                    if (!MoveFileW(new_path(own[moved]).c_str(), paths[own[moved]].c_str())) paths[own[moved]] = new_path(own[moved]);
+                    if (!moves(new_path(own[moved]), paths[own[moved]])) paths[own[moved]] = new_path(own[moved]);
             }
-            RemoveDirectoryW((error ? to_path : from_path).c_str());  // only when empty
+            std::filesystem::remove(failed ? to_path : from_path, ec);  // only when empty
         }
-        if (error) {
-            Log::Warn("save: \"%ls\" keeps its name, renaming it to \"%ls\" failed (err=%lu)", from_path.c_str(),
+        if (failed) {
+            Log::Warn("save: \"%ls\" keeps its name, renaming it to \"%ls\" failed (err=%d)", from_path.c_str(),
                       to_path.c_str(), error);
             continue;
         }
@@ -483,7 +500,7 @@ ClipDestination PickClipPath(SaveContext* ctx, int64_t t_end, const std::wstring
     auto templated_path = [&](std::wstring root_dir, std::shared_ptr<void>& reservation) {
         std::wstring game_name = (ctx->controller) ? ctx->controller->CurrentGameFolder() : L"";
         if (per_game_folders && !game_name.empty()) {
-            root_dir += L"\\" + game_name;
+            root_dir = JoinPath(root_dir, game_name);
         }
 
         std::wstring fn;
@@ -493,22 +510,19 @@ ClipDestination PickClipPath(SaveContext* ctx, int64_t t_end, const std::wstring
             // its label ("DISPLAY1.mp4", "Primary.mp4", ...) instead of a flat filename with
             // {monitor_suffix} appended -- easier to browse "one save, N files" as a unit than N
             // look-alike filenames sharing one folder.
-            root_dir += L"\\" + *group_folder_name;
+            root_dir = JoinPath(root_dir, FitFileName(*group_folder_name, 0));
             fn = (ctx->monitor_label.empty() ? L"capture" : ctx->monitor_label) + L".mp4";
         } else {
             const std::tm pressed = LocalTimeAtQpc(t_end);
             fn = SanitizeFileName(FormatFilename(
                 output_filename.empty() ? "{game} {date} {time}{monitor_suffix}" : output_filename,
                 game_name, ctx->monitor_suffix, &pressed));
-            const std::wstring titled = ClipTitleForName(title);
-            if (!titled.empty()) {
-                // The template may already end in the extension: the title goes before it.
-                if (fn.size() >= ext.size() && _wcsicmp(fn.c_str() + fn.size() - ext.size(), ext.c_str()) == 0)
-                    fn.resize(fn.size() - ext.size());
-                fn += L" - " + titled;
-            }
+            // The template may already end in the extension: the title goes before it.
+            if (fn.size() >= ext.size() && SameIgnoringCase(fn.substr(fn.size() - ext.size()), ext))
+                fn.resize(fn.size() - ext.size());
+            fn = TitledName(std::move(fn), title) + ext;
         }
-        std::wstring full = WithContainerExtension(root_dir + L"\\" + fn, ext);
+        std::wstring full = WithContainerExtension(JoinPath(root_dir, fn), ext);
         reservation = ReserveFreeName(full, ext);
         return full;
     };
@@ -519,7 +533,7 @@ ClipDestination PickClipPath(SaveContext* ctx, int64_t t_end, const std::wstring
     if (main.refusal.empty()) return dest;
 
     const bool has_fallback     = templated && !ctx->fallback_root.empty();
-    const bool fallback_is_main = has_fallback && _wcsicmp(ctx->fallback_root.c_str(), root.c_str()) == 0;
+    const bool fallback_is_main = has_fallback && SamePath(ctx->fallback_root, root);
     const bool can_fall_back    = has_fallback && !fallback_is_main;
     std::wstring elsewhere;
     std::shared_ptr<void> elsewhere_reservation;
@@ -536,12 +550,12 @@ ClipDestination PickClipPath(SaveContext* ctx, int64_t t_end, const std::wstring
         dest.fallback_is_main = fallback_is_main;
         dest.needed_bytes     = room_needed;
         Log::Error("%s: \"%ls\" can't take this clip (%s %lu, %s MB free, %llu MB needed; fallback: %s)", log_tag,
-                   dest.path.c_str(), main.refusal.c_str(), main.error, FreeMb(main).c_str(),
+                   dest.path.c_str(), main.refusal.c_str(), static_cast<unsigned long>(main.error), FreeMb(main).c_str(),
                    static_cast<unsigned long long>(room_needed >> 20),
                    can_fall_back ? fallback.refusal.c_str() : fallback_is_main ? "same folder" : "none");
         if (templated && ctx->last_resorts) {
             for (const std::wstring& dir : ctx->last_resorts(room_needed)) {
-                if (_wcsicmp(dir.c_str(), root.c_str()) == 0 || _wcsicmp(dir.c_str(), ctx->fallback_root.c_str()) == 0)
+                if (SamePath(dir, root) || SamePath(dir, ctx->fallback_root))
                     continue;  // it has just refused
                 std::wstring path = templated_path(dir, elsewhere_reservation);
                 if (!CheckFolder(path, room_needed).refusal.empty()) continue;
@@ -586,7 +600,8 @@ void ReportNoRoom(const ClipDestination& dest, const char* code, const char* det
 }
 
 std::wstring WithContainerExtension(const std::wstring& path, const std::wstring& ext) {
-    const size_t name_start = path.find_last_of(L"\\/") == std::wstring::npos ? 0 : path.find_last_of(L"\\/") + 1;
+    const size_t slash      = path.find_last_of(kPathSeparators);
+    const size_t name_start = slash == std::wstring::npos ? 0 : slash + 1;
     if (path.size() >= name_start + 4) {
         std::wstring tail = path.substr(path.size() - 4);
         for (auto& c : tail) c = static_cast<wchar_t>(towlower(c));
@@ -653,12 +668,7 @@ RecordingDown RecordingDownNow(const std::vector<SaveContext*>& contexts) {
         d.waiting = ctx->supervisor->WaitingForTarget();
         d.outage  = ctx->supervisor->CurrentOutage();
         if (d.outage) {
-            if (primary.empty()) {
-                MONITORINFOEXW info{};
-                info.cbSize = sizeof(info);
-                if (GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &info))
-                    primary = NarrowUtf8(info.szDevice);
-            }
+            if (primary.empty()) primary = PrimaryDisplayDevice();
             const std::string& device = ctx->monitor_device;
             constexpr std::string_view kPrefix = "\\\\.\\DISPLAY";
             d.primary = device == "primary" || device == primary;

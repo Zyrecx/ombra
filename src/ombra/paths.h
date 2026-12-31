@@ -20,9 +20,11 @@
 namespace ombra {
 
 #ifdef _WIN32
-inline constexpr wchar_t kPathSeparator = L'\\';
+inline constexpr wchar_t kPathSeparator    = L'\\';
+inline constexpr wchar_t kPathSeparators[] = L"\\/";  // all that end a folder's name, for find_last_of
 #else
-inline constexpr wchar_t kPathSeparator = L'/';
+inline constexpr wchar_t kPathSeparator    = L'/';
+inline constexpr wchar_t kPathSeparators[] = L"/";  // a backslash is part of a name here
 #endif
 
 // `name` inside `dir`, which has no trailing separator.

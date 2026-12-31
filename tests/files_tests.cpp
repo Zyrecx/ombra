@@ -195,4 +195,24 @@ TEST_CASE("clip file: a clip written, read back and trimmed at its keyframe") {
     CHECK_FALSE(MuxWriteMp4(TestOutputPath(L"no_such_folder") + kPathSeparator + L"x.mp4", fx.sps_pps, fx.width, fx.height, fx.fps, aus));
 }
 
+TEST_CASE("files: a name is cut to what the disk takes, never through a character") {
+    CHECK(FitFileName(L"clip", 20) == L"clip");
+    CHECK(FitFileName(std::wstring(255, L'a'), 0).size() == 255);
+    CHECK(FitFileName(std::wstring(300, L'a'), 20).size() == 235);
+
+    const std::wstring character = L"\U0001F3AE";  // two units on Windows, four bytes on Linux
+    std::wstring       name      = L"x";
+    while (name.size() < 600) name += character;
+    const std::wstring cut = FitFileName(name, 20);
+    REQUIRE(cut.size() > 1);
+    CHECK((cut.size() - 1) % character.size() == 0);
+    CHECK(name.starts_with(cut));
+
+#ifndef _WIN32  // there the whole path is limited to 260 characters, which such a name passes by itself
+    const std::wstring path = TestOutputPath(FitFileName(name, 4)) + L".mp4";
+    Put(path, "x");
+    CHECK(LookAtFile(path));
+#endif
+}
+
 }  // namespace ombra::test

@@ -72,6 +72,21 @@ bool NamesSameFile(const std::wstring& a, const std::wstring& b) {
            x.st_dev == y.st_dev && x.st_ino == y.st_ino;
 }
 
+std::wstring FitFileName(std::wstring name, size_t spare) {
+    const size_t room  = 255 - std::min(spare, size_t{255});
+    size_t       bytes = 0;
+    for (size_t i = 0; i < name.size(); ++i) {
+        bytes += NarrowUtf8(name.substr(i, 1)).size();
+        if (bytes > room) {
+            name.resize(i);
+            break;
+        }
+    }
+    return name;
+}
+
+size_t FileNameLength(const std::wstring& name) { return NarrowUtf8(name).size(); }
+
 int LastFileError() { return errno; }
 
 bool RemoveFile(const std::wstring& path) { return unlink(NarrowUtf8(path).c_str()) == 0; }

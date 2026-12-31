@@ -46,6 +46,10 @@ inline uint64_t ClipRoomNeeded(uint64_t video_bytes) { return video_bytes + vide
 // (SanitizeFolderName's cap), so a long one can't push the name past NTFS's limit.
 std::wstring ClipTitleForName(const std::wstring& title);
 
+// "name - title" for a file or folder, `name` alone without a title. A name too long for the disk is cut
+// before the title, which RetitleClips must find again.
+std::wstring TitledName(std::wstring name, const std::wstring& title);
+
 // Where a clip asked for at `t_end` is written: the output.filename template under output.root (or
 // ctx->out_path when a test set one), never over an existing file or a name another save or clip
 // holds (`reservation`, until the destination is destroyed). `group_folder_name` as for DoSave;

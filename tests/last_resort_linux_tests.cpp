@@ -48,6 +48,16 @@ TEST_CASE("last resort: a drive that isn't mounted is missing, a closed folder i
     CHECK(RefusalOf(blocked) == FolderRefusal::kBlocked);
 }
 
+TEST_CASE("last resort: a link to a folder that is gone is missing") {
+    const std::filesystem::path link(TestOutputPath(L"last-resort-link"));
+    std::filesystem::remove(link);
+    std::filesystem::create_directory_symlink(TestOutputPath(L"last-resort-unplugged"), link);
+    const FolderCheck check = CheckFolder(WideFromUtf8(link.string()) + L"/clip.mp4", 1);
+    REQUIRE(check.refusal == "no_folder");
+    CHECK(check.error == ENOENT);
+    CHECK(RefusalOf(check) == FolderRefusal::kMissing);
+}
+
 TEST_CASE("last resort: a folder that is really a file is blocked, with no more to say about its drive") {
     const std::wstring file = TestOutputPath(L"last-resort-file");
     std::ofstream(std::filesystem::path(file)) << "x";

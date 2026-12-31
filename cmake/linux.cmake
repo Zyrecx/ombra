@@ -57,6 +57,7 @@ add_library(ombra_core STATIC
     src/ombra/diagnostics.cpp
     src/ombra/diagnostics_linux.cpp
     src/ombra/display_id.cpp
+    src/ombra/display_id_linux.cpp
     src/ombra/events.cpp
     src/ombra/exit_watchdog.cpp
     src/ombra/files_linux.cpp
@@ -85,6 +86,7 @@ add_library(ombra_core STATIC
     src/ombra/paths_linux.cpp
     src/ombra/ring.cpp
     src/ombra/ring_storage_linux.cpp
+    src/ombra/save.cpp
     src/ombra/save_context.cpp
     src/ombra/sent_records.cpp
     src/ombra/setup_plan.cpp
@@ -241,6 +243,7 @@ add_executable(ombra-tests
     tests/ring_storage_linux_tests.cpp
     tests/ring_tests.cpp
     tests/save_context_tests.cpp
+    tests/save_tests.cpp
     tests/setup_tests.cpp
     tests/telemetry_tests.cpp
     tests/ui_linux_tests.cpp

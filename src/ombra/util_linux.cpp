@@ -127,10 +127,13 @@ bool EnsureParentDir(const std::wstring& path, OsError* error, std::wstring* fai
         const std::wstring prefix = dir.substr(0, pos);
         const std::string  narrow = NarrowUtf8(prefix);
         if (mkdir(narrow.c_str(), 0777) == 0) continue;
-        const int   why = errno;
+        int         why = errno;
         struct stat st{};
+        const bool  there = stat(narrow.c_str(), &st) == 0;
         // A folder that is already there will do, whatever refused the attempt to create it.
-        if (stat(narrow.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) continue;
+        if (there && S_ISDIR(st.st_mode)) continue;
+        // Something has that name: a file, or a link or mount whose target is gone, which stat explains.
+        if (why == EEXIST) why = there ? ENOTDIR : errno;
         Log::Warn("could not create output directory \"%ls\" for \"%ls\" (error %d)", prefix.c_str(), path.c_str(), why);
         if (error) *error = why;
         if (failed_dir) *failed_dir = prefix;

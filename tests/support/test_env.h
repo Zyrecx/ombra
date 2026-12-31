@@ -12,6 +12,7 @@ namespace ombra::test {
 void InitTestEnvironment();
 
 const std::wstring& TestRoot();
+// `relative` with a backslash between folders, on both systems.
 std::wstring TestOutputPath(const std::wstring& relative);
 
 // Sets an environment variable of this process; empty unsets it.

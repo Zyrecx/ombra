@@ -24,6 +24,9 @@ struct ActiveDisplay {
 // Windows only (display_id_win.cpp).
 std::vector<ActiveDisplay> ActiveDisplays();
 
+// The main display's `device`. Empty if the system has none to name: always on Linux, where Wayland doesn't say.
+std::string PrimaryDisplayDevice();
+
 // The display `id` names, or -1. On another port a monitor's id differs: the only one of its model stands for it
 // then, unless `alike`: it had a twin (HasTwin), which would be taken for it.
 int FindDisplay(const std::vector<ActiveDisplay>& displays, const std::string& id, bool alike = false);

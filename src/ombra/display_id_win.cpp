@@ -12,6 +12,13 @@ static bool IsInternal(DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY t) {
            t == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED || t == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
 }
 
+std::string PrimaryDisplayDevice() {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &info)) return {};
+    return NarrowUtf8(info.szDevice);
+}
+
 std::vector<ActiveDisplay> ActiveDisplays() {
     std::vector<DISPLAYCONFIG_PATH_INFO> paths;
     std::vector<DISPLAYCONFIG_MODE_INFO> modes;

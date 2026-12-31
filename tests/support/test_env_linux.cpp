@@ -44,7 +44,12 @@ void InitTestEnvironment() {
 
 const std::wstring& TestRoot() { return g_root; }
 
-std::wstring TestOutputPath(const std::wstring& relative) { return JoinPath(g_root, relative); }
+std::wstring TestOutputPath(const std::wstring& relative) {
+    std::wstring path = JoinPath(g_root, relative);
+    for (wchar_t& c : path)
+        if (c == L'\\') c = kPathSeparator;
+    return path;
+}
 
 void SetEnvVar(const char* name, const std::wstring& value) {
     value.empty() ? unsetenv(name) : setenv(name, NarrowUtf8(value).c_str(), 1);

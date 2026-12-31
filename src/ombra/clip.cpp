@@ -442,10 +442,8 @@ std::wstring GroupFolderName(const std::vector<SaveContext*>& contexts, int64_t 
     if (contexts.size() < 2) return {};
     const auto* controller = contexts.front()->controller;
     const std::tm at = LocalTimeAtQpc(at_qpc);  // as a single monitor's file is named
-    std::wstring folder = FormatFilename("{game} {date} {time}", controller ? controller->CurrentGameFolder() : L"", L"", &at);
-    const std::wstring titled = ClipTitleForName(title);
-    if (!titled.empty()) folder += L" - " + titled;
-    return SanitizeFileName(folder);
+    const std::wstring game = controller ? controller->CurrentGameFolder() : L"";
+    return TitledName(SanitizeFileName(FormatFilename("{game} {date} {time}", game, L"", &at)), title);
 }
 
 // One request on every monitor, from its start to its one result.

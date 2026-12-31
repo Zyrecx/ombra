@@ -26,6 +26,12 @@ bool SamePath(const std::wstring& a, const std::wstring& b);
 // SamePath, or on Linux two spellings of one existing file, in a folder that ignores case. Asks the disk there.
 bool NamesSameFile(const std::wstring& a, const std::wstring& b);
 
+// `name` cut to what a file or folder name may hold with `spare` more ASCII characters after it: 255 UTF-16 units
+// on Windows, 255 bytes on Linux, where a Japanese character takes three. Never half a character.
+std::wstring FitFileName(std::wstring name, size_t spare);
+// How much of that room `name` takes.
+size_t FileNameLength(const std::wstring& name);
+
 // The error of the last call here that failed, for the log: GetLastError on Windows, errno on Linux.
 int LastFileError();
 

@@ -12,19 +12,21 @@
 #include "support/test_env.h"
 
 #include "ombra/audio_tracks.h"
+#include "ombra/files.h"
 #include "ombra/last_resort.h"
+#include "ombra/marker.h"
 #include "ombra/paths.h"
-#include "ombra/reconfig.h"
 #include "ombra/ring.h"
 #include "ombra/save.h"
+#include "ombra/save_context.h"
 #include "ombra/save_toast.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -192,10 +194,22 @@ double ToneAt(const Pcm& pcm, double freq_hz, double from_s) {
 }
 
 double FileSizeMb(const std::wstring& file) {
-    WIN32_FILE_ATTRIBUTE_DATA info{};
-    if (!GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info)) return 0.0;
-    return static_cast<double>((static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow) / (1024.0 * 1024.0);
+    const auto facts = LookAtFile(file);
+    return facts ? static_cast<double>(facts->bytes) / (1024.0 * 1024.0) : 0.0;
 }
+
+// A supervisor that is armed and may have lost its display.
+class FakePipeline : public PipelineStatus {
+public:
+    std::optional<RecordingOutage> outage;
+
+    PipelineParams                 CurrentParams() const override { return {}; }
+    std::optional<RecordingOutage> CurrentOutage() const override { return outage; }
+    bool                           WaitingForTarget() const override { return false; }
+    bool                           Armed() const override { return true; }
+};
+
+std::wstring FolderOf(const std::wstring& path) { return path.substr(0, path.find_last_of(kPathSeparator)); }
 
 void CheckDecodesCleanly(const std::wstring& file) {
     const std::string errors = DecodeErrors(file);
@@ -223,10 +237,10 @@ TEST_CASE("save: replay fans out with one timestamp, grouped files and one compl
     second.ctx.monitor_label = L"second";
     if (fail_second) {
         const auto blocker = TestOutputPath(L"replay-blocker");
-        std::ofstream file(blocker);
+        std::ofstream file{std::filesystem::path(blocker)};
         file << "this is a file, not a directory";
         file.close();
-        second.ctx.out_path = blocker + L"\\clip.mp4";
+        second.ctx.out_path = JoinPath(blocker, L"clip.mp4");
     }
     int starts = 0, finishes = 0;
     std::vector<std::wstring> told;  // for the add-ons that run on saved clips
@@ -262,7 +276,7 @@ TEST_CASE("save: replay fans out with one timestamp, grouped files and one compl
         CHECK(b.empty());
     } else {
         CHECK(first.ctx.last_save_qpc == second.ctx.last_save_qpc);
-        CHECK(a.substr(0, a.find_last_of(L'\\')) == b.substr(0, b.find_last_of(L'\\')));
+        CHECK(FolderOf(a) == FolderOf(b));
         CHECK(a != b);
         CheckDecodesCleanly(b);
     }
@@ -337,22 +351,6 @@ TEST_CASE("save: a recording's toast names its length, in hours past one") {
     REQUIRE(LastResortText(L"save_elsewhere", ToastLastResort(elsewhere), &text));
     CHECK(text.title == L"Clip saved to D:\\Ombra");
     CHECK(text.detail == L"Output folder blocked");
-    FolderCheck check;
-    check.refusal = "no_folder";
-    check.error = ERROR_ACCESS_DENIED;
-    CHECK(RefusalOf(check) == FolderRefusal::kBlocked);
-    check.error = ERROR_PATH_NOT_FOUND;
-    CHECK(RefusalOf(check) == FolderRefusal::kMissing);
-    // Write-protected on a volume that says it is writable: something blocks the folder.
-    check.error = ERROR_WRITE_PROTECT;
-    CHECK(RefusalOf(check) == FolderRefusal::kReadOnly);  // volume unknown
-    check.volume_read_only = 0;
-    CHECK(RefusalOf(check) == FolderRefusal::kBlocked);
-    check.volume_read_only = 1;
-    CHECK(RefusalOf(check) == FolderRefusal::kReadOnly);
-    check.volume_read_only = -1;
-    check.error = ERROR_FILE_NOT_FOUND;  // what Controlled Folder Access gives
-    CHECK(RefusalOf(check) == FolderRefusal::kBlocked);
     SetToastLastResort(elsewhere, {L"D:\\Ombra", FolderRefusal::kFull});
     REQUIRE(LastResortText(L"record_saved", ToastLastResort(elsewhere), &text));
     CHECK(text.title == L"Recording saved to D:\\Ombra");
@@ -386,9 +384,8 @@ TEST_CASE("save: with nothing to save because recording is down, the answer says
     CHECK(SaveRecordingDownText(0).detail.empty());
 
     SaveRig rig(L"save-down");  // an empty ring
-    PipelineSupervisor supervisor(60, 10000, 2, &rig.ring);
+    FakePipeline supervisor;
     rig.ctx.supervisor = &supervisor;
-    supervisor.SetArmed(true);
     double told = -1;
     const auto save = [&] {
         return SaveReplay({&rig.ctx}, [&]() -> SaveFeedback {
@@ -397,7 +394,7 @@ TEST_CASE("save: with nothing to save because recording is down, the answer says
     };
     CHECK(save().outcome == SaveOutcome::kNothingNew);
     CHECK(told == 0);
-    supervisor.TestSetOutage(RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true});
+    supervisor.outage = RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true};
     CHECK(save().outcome == SaveOutcome::kNothingNew);
     CHECK(told >= 200);
     CHECK(told < 230);
@@ -406,13 +403,11 @@ TEST_CASE("save: with nothing to save because recording is down, the answer says
 
 TEST_CASE("save: with one display of two down, the clip says which, and nothing new isn't blamed on it") {
     SaveRig works(L"some-down-a"), broken(L"some-down-b");
-    PipelineSupervisor works_sup(60, 10000, 2, &works.ring), broken_sup(60, 10000, 2, &broken.ring);
+    FakePipeline works_sup, broken_sup;
     works.ctx.supervisor      = &works_sup;
     broken.ctx.supervisor     = &broken_sup;
     broken.ctx.monitor_device = "\\\\.\\DISPLAY98";
-    works_sup.SetArmed(true);
-    broken_sup.SetArmed(true);
-    broken_sup.TestSetOutage(RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true});
+    broken_sup.outage = RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true};
     ReplaySaveResults told;
     const auto save = [&] {
         return SaveReplay({&works.ctx, &broken.ctx}, [&]() -> SaveFeedback {
@@ -447,14 +442,15 @@ TEST_CASE("save: the toast carries the asking app's name, bounded") {
     for (int i = 0; i < 16; ++i) astral += L"\U0001F3AE";
     SetToastApp(info, astral);
     CHECK(ToastApp(info) == astral);
-    astral += astral;
+    while (astral.size() < kToastAppUnits) astral += astral;  // a character is two units on Windows, one on Linux
     REQUIRE(astral.size() == kToastAppUnits);
     SetToastApp(info, astral);
     CHECK(ToastApp(info) == astral);
 
     // Longer than the buffer (no valid hello sends this): cut, never through a surrogate pair.
     SetToastApp(info, L"x" + astral);
-    CHECK(ToastApp(info) == L"x" + astral.substr(0, kToastAppUnits - 2));
+    const size_t character = std::wstring_view(L"\U0001F3AE").size();
+    CHECK(ToastApp(info) == L"x" + astral.substr(0, kToastAppUnits - character));
 
     // A mapping without its terminator (another process wrote it) still reads in bounds.
     std::fill(std::begin(info.app), std::end(info.app), L'a');
@@ -500,7 +496,7 @@ TEST_CASE("save: a clip's toast names every app that asked, bounded") {
     CHECK(ToastAppNames({long_name, L"Other", L"Third"}) == long_name + L" and 2 more");
     // Even the first doesn't fit beside "and N more": cut, never through a surrogate pair.
     std::wstring astral;
-    for (int i = 0; i < 32; ++i) astral += L"\U0001F3AE";
+    while (astral.size() < kToastAppUnits) astral += L"\U0001F3AE";
     const std::wstring named = ToastAppNames({astral, L"Other"});
     CHECK(named.size() <= kToastAppUnits);
     CHECK(named.ends_with(L" and 1 more"));
@@ -959,7 +955,7 @@ TEST_CASE("save: under a second of new footage writes nothing and doesn't cut th
     const std::wstring skipped = TestOutputPath(L"save\\short-skipped.mp4");
     rig.ctx.out_path = skipped;
     CHECK(rig.SaveAt(4.25) == SaveOutcome::kNothingNew);
-    CHECK(GetFileAttributesW(skipped.c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK_FALSE(LookAtFile(skipped));
 
     // A skipped save must not drop a barrier, or the next real clip loses footage: still 4..6 s.
     rig.ctx.out_path = TestOutputPath(L"save\\short-next.mp4");
@@ -969,8 +965,6 @@ TEST_CASE("save: under a second of new footage writes nothing and doesn't cut th
     CHECK(ProbeVideoFrames(rig.SavedPath()).count == 120);
 }
 
-// '?' is reserved on NTFS regardless of which drives exist, so CreateDirectoryW fails for real (a
-// control character, tried first in the old faulttest, is accepted and creates the folder).
 TEST_CASE("save: an output folder that can't be created fails the save and leaves the buffer intact") {
     SaveRig rig(L"bad-folder");
     rig.ctx.save_overlap_policy = "truncate";  // a failed save must not cut the next one either
@@ -978,7 +972,8 @@ TEST_CASE("save: an output folder that can't be created fails the save and leave
     rig.ring.Truncate(1);  // an earlier save's cut, which the failed one must leave alone
     const int64_t cut = rig.ring.TruncateQpc();
 
-    rig.ctx.out_path = TestOutputPath(L"save\\bad?folder\\clip.mp4");
+    std::ofstream(std::filesystem::path(TestOutputPath(L"save-bad-folder"))) << "a file, not a folder";
+    rig.ctx.out_path = TestOutputPath(L"save-bad-folder\\clip.mp4");
     CHECK(rig.SaveAt(4.0) == SaveOutcome::kFailed);
     CHECK(rig.ring.TruncateQpc() == cut);
 
@@ -1152,7 +1147,7 @@ TEST_CASE("save: a clip that fails to write leaves its footage for a retry under
     // A folder at the clip's own path: the folder check passes and the file can't be opened, the
     // same path through the mux as a disk that fills up.
     const std::wstring blocked = TestOutputPath(L"save\\failed-write-blocked.mp4");
-    CreateDirectoryW(blocked.c_str(), nullptr);
+    std::filesystem::create_directories(blocked);
     rig.ctx.out_path = blocked;
     CHECK(rig.SaveAt(4.0) == SaveOutcome::kFailed);
     CHECK(rig.ring.TruncateQpc() == cut);
@@ -1169,8 +1164,8 @@ namespace {
 // An output.root that can't be created, as a drive letter with nothing on it: a file in its path.
 std::string UnreachableRoot(const wchar_t* name) {
     const std::wstring blocker = TestOutputPath(name);
-    std::ofstream(blocker) << "a file, not a folder";
-    return NarrowUtf8(blocker + L"\\clips");
+    std::ofstream(std::filesystem::path(blocker)) << "a file, not a folder";
+    return NarrowUtf8(JoinPath(blocker, L"clips"));
 }
 
 void FeedRecent(SaveRig& rig) {
@@ -1183,35 +1178,11 @@ void FeedRecent(SaveRig& rig) {
 }
 }  // namespace
 
-TEST_CASE("EnsureParentDir: a network share's root is never created, what's under it is") {
-    CHECK(FirstCreatableDirOffset(L"C:\\Videos\\Ombra") == 2);
-    CHECK(FirstCreatableDirOffset(L"Videos\\Ombra") == 0);
-    CHECK(FirstCreatableDirOffset(L"\\\\nas\\clips") == std::wstring::npos);
-    CHECK(FirstCreatableDirOffset(L"\\\\nas") == std::wstring::npos);
-    CHECK(FirstCreatableDirOffset(L"\\\\nas\\clips\\Game") == 11);
-    CHECK(FirstCreatableDirOffset(L"//nas/clips/Game") == 11);
-    CHECK(FirstCreatableDirOffset(L"\\\\?\\UNC\\nas\\clips") == std::wstring::npos);
-    CHECK(FirstCreatableDirOffset(L"\\\\?\\UNC\\nas\\clips\\Game") == 17);
-    CHECK(FirstCreatableDirOffset(L"\\\\?\\C:\\Videos") == 6);
-
-    // For real where the admin share answers, always under %TEMP%.
-    const std::wstring local = TestOutputPath(L"save\\unc\\sub\\clip.mp4");
-    if (local.size() > 3 && local[1] == L':') {
-        const std::wstring share = std::wstring(L"\\\\localhost\\") + local[0] + L"$";
-        if (GetFileAttributesW(share.c_str()) != INVALID_FILE_ATTRIBUTES) {
-            CHECK(EnsureParentDir(share + local.substr(2)));
-            CHECK(GetFileAttributesW((share + local.substr(2, local.find_last_of(L'\\') - 2)).c_str()) != INVALID_FILE_ATTRIBUTES);
-        } else {
-            MESSAGE("no admin share here: only the offsets were checked");
-        }
-    }
-}
-
 TEST_CASE("PickWritablePath: the wanted folder, else the fallback, else nothing") {
     const std::wstring good = TestOutputPath(L"pick\\good\\shot.png");
     const std::wstring other = TestOutputPath(L"pick\\other\\shot.png");
     const std::string  dead_root = UnreachableRoot(L"pick-blocker");
-    const std::wstring dead = std::wstring(dead_root.begin(), dead_root.end()) + L"\\shot.png";
+    const std::wstring dead = JoinPath(WideFromUtf8(dead_root), L"shot.png");
 
     CHECK(PickWritablePath(good, other, 1024) == good);
     CHECK(PickWritablePath(dead, other, 1024) == other);
@@ -1232,67 +1203,18 @@ TEST_CASE("CheckFolder: says why a folder can't take a file, with the room it ha
     const FolderCheck full = CheckFolder(good, UINT64_MAX);
     CHECK(full.refusal == "full");
     CHECK(full.free_bytes != UINT64_MAX);  // read before refusing
-    const FolderCheck missing = CheckFolder(std::wstring(dead_root.begin(), dead_root.end()) + L"\\clip.mp4", 1024);
+    const FolderCheck missing = CheckFolder(JoinPath(WideFromUtf8(dead_root), L"clip.mp4"), 1024);
     CHECK(missing.refusal == "no_folder");
+#ifdef _WIN32
     CHECK(missing.error == ERROR_PATH_NOT_FOUND);  // the reason reaches the log and the report
+    CHECK(missing.failed_dir == WideFromUtf8(dead_root));  // the first folder that wouldn't come
+#else
+    CHECK(missing.error == ENOTDIR);
+    CHECK(missing.failed_dir == FolderOf(WideFromUtf8(dead_root)));  // Linux stops at the file itself
+#endif
     CHECK(full.error == 0);
     CHECK(missing.free_bytes == UINT64_MAX);  // unknown, never a 0 that reads as a full disk
-    CHECK(missing.failed_dir == WideFromUtf8(dead_root));  // the first folder that wouldn't come
     CHECK(takes.failed_dir.empty());
-}
-
-TEST_CASE("FolderRefusalContext: places the refused folder without naming a path") {
-    const std::wstring videos = L"C:\\Users\\a\\Videos";
-    CHECK(std::string(FailedDirPlace(L"", videos)).empty());
-    CHECK(std::string(FailedDirPlace(L"C:\\Users\\a\\Videos", videos)) == "videos");
-    CHECK(std::string(FailedDirPlace(L"c:/users/a/videos/", videos)) == "videos");
-    CHECK(std::string(FailedDirPlace(L"C:\\Users\\a\\Videos\\Ombra", videos)) == "in_videos");
-    CHECK(std::string(FailedDirPlace(L"C:\\Users\\a", videos)) == "above_videos");
-    CHECK(std::string(FailedDirPlace(L"C:\\Users\\a\\Videos2", videos)) == "elsewhere");  // a prefix, not a parent
-    CHECK(std::string(FailedDirPlace(L"D:\\Clips", videos)) == "elsewhere");
-    CHECK(std::string(FailedDirPlace(L"D:\\Clips", L"")) == "elsewhere");
-    CHECK(std::string(FailedDirPlace(L"\\\\?\\C:\\Users\\a\\Videos\\Ombra", videos)) == "in_videos");
-    CHECK(std::string(FailedDirPlace(L"\\\\?\\UNC\\nas\\v\\x", L"\\\\nas\\v")) == "in_videos");
-
-    const std::vector<std::wstring> onedrive = {L"C:\\Users\\a\\OneDrive", L""};
-    CHECK(std::string(VideosPlace(L"C:\\Users\\a\\Videos", L"C:\\Users\\a", onedrive)) == "profile");
-    CHECK(std::string(VideosPlace(L"C:\\Users\\a\\OneDrive\\Videos", L"C:\\Users\\a", onedrive)) == "onedrive");
-    CHECK(std::string(VideosPlace(L"D:\\Videos", L"C:\\Users\\a", onedrive)) == "elsewhere");
-    CHECK(std::string(VideosPlace(L"", L"C:\\Users\\a", onedrive)) == "unknown");
-
-    const std::string mode = ControlledFolderAccessMode();  // this machine's: any of the documented answers
-    CHECK_FALSE(mode.empty());
-
-    FolderCheck refused;
-    CHECK(FolderRefusalContext(refused).empty());
-    refused.refusal    = "no_folder";
-    refused.failed_dir = L"Z:\\nowhere";
-    const auto context = FolderRefusalContext(refused);
-    REQUIRE(context.size() == 5);
-    CHECK(context[0] == std::pair<std::string, std::string>{"failed_dir", "elsewhere"});
-    CHECK(context[4] == std::pair<std::string, std::string>{"volume_read_only", "unknown"});
-    for (const auto& [key, value] : context) CHECK(value.find('\\') == std::string::npos);  // never a path
-    refused.refusal          = "not_writable";  // a folder that exists but refuses the file: same context
-    refused.volume_read_only = 0;
-    const auto not_writable = FolderRefusalContext(refused);
-    REQUIRE(not_writable.size() == 5);
-    CHECK(not_writable[4].second == "0");
-    refused.refusal = "full";
-    CHECK(FolderRefusalContext(refused).empty());
-}
-
-TEST_CASE("CheckFolder: asks the volume only for a write-protect refusal") {
-    // A file in place of the folder to create: refused with another error, so the volume isn't asked.
-    const std::wstring blocker = TestOutputPath(L"checkfolder-volume\\blocker");
-    REQUIRE(EnsureParentDir(blocker));
-    HANDLE h = CreateFileW(blocker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    REQUIRE(h != INVALID_HANDLE_VALUE);
-    CloseHandle(h);
-    const FolderCheck check = CheckFolder(blocker + L"\\sub\\clip.mp4", 1);
-    CHECK(check.refusal == "no_folder");
-    CHECK(check.error != ERROR_WRITE_PROTECT);
-    CHECK(check.volume_read_only == -1);
-    CHECK(CheckFolder(TestOutputPath(L"checkfolder-volume\\ok\\clip.mp4"), 1).refusal.empty());
 }
 
 TEST_CASE("save: an output folder that can't take the clip writes it to the fallback and says so") {
@@ -1313,7 +1235,7 @@ TEST_CASE("save: an output folder that can't take the clip writes it to the fall
     CHECK(result.monitors[0].path.rfind(rig.ctx.fallback_root, 0) == 0);
     CheckDecodesCleanly(result.monitors[0].path);
     // The probe leaves nothing beside the clip.
-    CHECK(GetFileAttributesW((result.monitors[0].path + L".probe").c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK_FALSE(LookAtFile(result.monitors[0].path + L".probe"));
 }
 
 TEST_CASE("save: a last-resort folder takes the clip only when the output folder and the fallback refuse it") {
@@ -1326,7 +1248,7 @@ TEST_CASE("save: a last-resort folder takes the clip only when the output folder
     const std::wstring last = TestOutputPath(L"save\\last-resort-root");
     // The tests share one OMBRA_HOME: a folder left remembered is one more the Clips screen lists.
     struct Forget {
-        static void Now() { DeleteFileW((Instance().data_dir + L"\\last_resort_folders.txt").c_str()); }
+        static void Now() { RemoveFile(JoinPath(Instance().data_dir, L"last_resort_folders.txt")); }
         Forget() { Now(); }
         ~Forget() { Now(); }
     } forget;
@@ -1350,7 +1272,7 @@ TEST_CASE("save: a last-resort folder takes the clip only when the output folder
         REQUIRE(result.outcome == SaveOutcome::kSaved);
         CHECK(result.monitors[0].fell_back);
         CHECK(result.monitors[0].last_resort.folder == last);
-        CHECK(result.monitors[0].path.rfind(last + L"\\", 0) == 0);
+        CHECK(result.monitors[0].path.rfind(last + kPathSeparator, 0) == 0);
         CheckDecodesCleanly(result.monitors[0].path);
         RememberLastResortDir(last);  // twice is once
         const std::vector<std::wstring> used = UsedLastResortDirs();
@@ -1446,21 +1368,21 @@ TEST_CASE("save: per_game_folders nests the save under the controller's current 
         rig.ctx.controller       = &folder;
         rig.ctx.per_game_folders = true;
         REQUIRE(rig.Save(4.0));
-        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(root) + "\\League of Legends\\clip.mp4");
+        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(JoinPath(JoinPath(root, L"League of Legends"), L"clip.mp4")));
     }
     SUBCASE("per_game_folders on, no game armed (empty folder): saves flat, not into a stray folder") {
         FakeGameFolderSource folder(L"");
         rig.ctx.controller       = &folder;
         rig.ctx.per_game_folders = true;
         REQUIRE(rig.Save(4.0));
-        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(root) + "\\clip.mp4");
+        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(JoinPath(root, L"clip.mp4")));
     }
     SUBCASE("per_game_folders off: saves flat even with a game armed") {
         FakeGameFolderSource folder(L"League of Legends");
         rig.ctx.controller       = &folder;
         rig.ctx.per_game_folders = false;
         REQUIRE(rig.Save(4.0));
-        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(root) + "\\clip.mp4");
+        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(JoinPath(root, L"clip.mp4")));
     }
     CheckDecodesCleanly(rig.SavedPath());
 }
@@ -1473,7 +1395,7 @@ TEST_CASE("save: templated output paths create missing folders and never overwri
 
     static int pass = 0;  // doctest re-enters the case once per SUBCASE; each needs fresh folders
     const std::wstring root = TestOutputPath(L"paths" + std::to_wstring(pass++) + L"\\missing1\\missing2");
-    REQUIRE(GetFileAttributesW(root.c_str()) == INVALID_FILE_ATTRIBUTES);
+    REQUIRE_FALSE(LookAtFile(root));
     rig.ctx.out_path         = L"out\\ombra.mp4";
     rig.ctx.output_root      = NarrowUtf8(root);
     rig.ctx.output_filename  = "clip{monitor_suffix}.mp4";
@@ -1483,19 +1405,30 @@ TEST_CASE("save: templated output paths create missing folders and never overwri
         const char* expected[] = {"clip - DISPLAY2.mp4", "clip - DISPLAY2_001.mp4", "clip - DISPLAY2_002.mp4"};
         for (const char* name : expected) {
             REQUIRE(rig.Save(4.0));
-            CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(root) + "\\" + name);
+            CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(JoinPath(root, WideFromUtf8(name))));
         }
         for (const char* name : expected) {
             CAPTURE(name);
-            CHECK(GetFileAttributesW((root + L"\\" + WideFromUtf8(name)).c_str()) != INVALID_FILE_ATTRIBUTES);
+            CHECK(LookAtFile(JoinPath(root, WideFromUtf8(name))));
         }
     }
     SUBCASE("N>1 monitors: one folder per press, file named by monitor label") {
         rig.ctx.monitor_label = L"DISPLAY2";
         const std::wstring group = L"press 2026-09-13 22-00-00";
         REQUIRE(rig.Save(4.0, &group));
-        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(root + L"\\" + group + L"\\DISPLAY2.mp4"));
+        CHECK(NarrowUtf8(rig.SavedPath()) == NarrowUtf8(JoinPath(JoinPath(root, group), L"DISPLAY2.mp4")));
     }
+#ifndef _WIN32  // there the whole path is limited to 260 characters, which such a name passes by itself
+    SUBCASE("a name longer than the disk takes is cut, and still never overwrites") {
+        rig.ctx.output_filename = NarrowUtf8(std::wstring(300, L'\x3042'));  // three bytes each
+        REQUIRE(rig.Save(4.0));
+        const std::wstring first = rig.SavedPath();
+        REQUIRE(rig.Save(4.0));
+        CHECK(rig.SavedPath() != first);
+        CHECK(first.ends_with(L"\x3042.mp4"));
+        CHECK(rig.SavedPath().ends_with(L"\x3042_001.mp4"));
+    }
+#endif
     CheckDecodesCleanly(rig.SavedPath());
 }
 
@@ -1555,7 +1488,7 @@ TEST_CASE("save: a large clip is streamed from the ring, never copied whole") {
         while (!done) {
             double w = 0, p = 0;
             if (GetProcessRssMb(w, p) && p > peak) peak = p;
-            Sleep(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     });
     const bool saved = rig.Save(5.0);
@@ -1583,13 +1516,12 @@ TEST_CASE("save: telemetry event carries mux/pin timing and a real output size")
     rig.FeedVideo(0, 240);
     REQUIRE(rig.Save(4.0));
 
-    SYSTEMTIME st{};
-    GetLocalTime(&st);
-    wchar_t day[16];
-    swprintf_s(day, L"%04u%02u%02u", st.wYear, st.wMonth, st.wDay);
-    const std::wstring csv_path = Telemetry::Directory() + L"\\events-" + day + L".csv";
+    const std::tm now = LocalTimeOf(std::chrono::system_clock::now());
+    char          name[32];
+    std::strftime(name, sizeof(name), "events-%Y%m%d.csv", &now);
+    const std::wstring csv_path = JoinPath(Telemetry::Directory(), WideFromUtf8(name));
 
-    std::ifstream file(csv_path);
+    std::ifstream file{std::filesystem::path(csv_path)};
     REQUIRE_MESSAGE(file.good(), "could not open " << NarrowUtf8(csv_path));
     std::string line, last_save_line;
     while (std::getline(file, line)) {
@@ -1605,10 +1537,34 @@ TEST_CASE("save: telemetry event carries mux/pin timing and a real output size")
 
     const size_t output_pos = last_save_line.find("output_mb=");
     REQUIRE(output_pos != std::string::npos);
-    // A real value, not the -1 "size unavailable" sentinel: this save wrote a real file that
-    // GetFileAttributesExW can read back.
+    // A real value, not the -1 "size unavailable" sentinel: this save wrote a real file.
     const double output_mb = std::stod(last_save_line.substr(output_pos + std::strlen("output_mb=")));
     CHECK(output_mb > 0.0);
+}
+
+TEST_CASE("save: a name too long for the disk gives way to the clip's title, also when that changes") {
+    const std::wstring game(300, L'\x3042'), title(64, L'\x30A2');
+    CHECK(TitledName(L"Game 1", L"Ace") == L"Game 1 - Ace");
+    CHECK(TitledName(L"Game 1", L"") == L"Game 1");
+    const std::wstring named = TitledName(game, L"3K");
+    CHECK(named.ends_with(L"\x3042 - 3K"));
+    CHECK(FileNameLength(named) <= 235);
+    const std::wstring both = TitledName(game, title);  // the title alone nearly fills a name on Linux
+    CHECK(both.starts_with(L"\x3042"));
+    CHECK(both.find(L" - \x30A2") != std::wstring::npos);
+    CHECK(FileNameLength(both) <= 235);
+
+#ifndef _WIN32  // there the whole path is limited to 260 characters
+    std::vector<std::wstring> paths{TestOutputPath(named + L".mp4")};
+    std::ofstream(std::filesystem::path(paths[0])) << "x";
+    RetitleClips(paths, false, L"3K", title);
+    CHECK(paths[0].find(L" - \x30A2") != std::wstring::npos);
+    CHECK(paths[0].find(L"3K") == std::wstring::npos);
+    RetitleClips(paths, false, title, L"Ace");
+    CHECK(paths[0].ends_with(L"\x3042 - Ace.mp4"));
+    CHECK(paths[0].find(L'\x30A2') == std::wstring::npos);
+    CHECK(LookAtFile(paths[0]));
+#endif
 }
 
 // The extension used to be cut at the last '.' anywhere in the path, so a template without one
@@ -1616,6 +1572,7 @@ TEST_CASE("save: telemetry event carries mux/pin timing and a real output size")
 TEST_CASE("save: only a trailing .mp4 on the file name is replaced") {
     CHECK(WithContainerExtension(L"C:\\Users\\john.doe\\Clips\\Game 2026-09-25", L".mp4") ==
           L"C:\\Users\\john.doe\\Clips\\Game 2026-09-25.mp4");
+    CHECK(WithContainerExtension(L"/home/john.mp4/abc", L".mp4") == L"/home/john.mp4/abc.mp4");
     CHECK(WithContainerExtension(L"C:\\v\\Some.Game clip", L".mp4") == L"C:\\v\\Some.Game clip.mp4");
     CHECK(WithContainerExtension(L"C:\\v\\old template.MP4", L".mp4") == L"C:\\v\\old template.mp4");
 }
