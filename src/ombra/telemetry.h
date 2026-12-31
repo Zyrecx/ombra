@@ -13,8 +13,7 @@
 #pragma once
 
 #include "ombra/latency.h"
-
-#include <windows.h>
+#include "ombra/log.h"  // OMBRA_PRINTF
 
 #include <atomic>
 #include <chrono>
@@ -25,6 +24,7 @@
 
 namespace ombra {
 
+// This process's memory: what is resident, and what it alone holds (Windows: committed; Linux: written to).
 bool GetProcessRssMb(double& ws_mb, double& private_mb);
 
 class Telemetry {
@@ -34,7 +34,7 @@ public:
     // Appends a row to today's events file. `type` is a short snake_case tag; `fmt` builds the
     // detail column, key=value pairs by convention. Always writes an INFO log line too; the row is
     // skipped while disabled.
-    static void Event(const char* type, const char* fmt, ...);
+    static void Event(const char* type, const char* fmt, ...) OMBRA_PRINTF(2, 3);
     static std::wstring Directory();
     // The engine's own dedicated GPU memory (MB) from the sampler's last PDH read, up to one
     // interval old. -1 until the first sample, and always while telemetry is off.
@@ -46,7 +46,7 @@ public:
 struct EngineSample {
     bool         armed = false;
     std::string  game;  // UTF-8, empty when no game is armed
-    DWORD        game_pid = 0;
+    uint32_t     game_pid = 0;
     uint32_t     pipelines = 0;
     uint64_t     video_ring_bytes = 0;      // live footage
     uint64_t     video_ring_committed = 0;  // private memory the rings hold for it
@@ -63,6 +63,7 @@ struct EngineSample {
     uint64_t     saves = 0;
 };
 
+// Windows only so far (telemetry_win.cpp).
 class TelemetrySampler {
 public:
     using Probe = std::function<EngineSample()>;

@@ -53,6 +53,7 @@ add_library(ombra_core STATIC
     src/ombra/config.cpp
     src/ombra/config_linux.cpp
     src/ombra/crash_linux.cpp
+    src/ombra/crash_upload_linux.cpp
     src/ombra/diagnostics.cpp
     src/ombra/diagnostics_linux.cpp
     src/ombra/display_id.cpp
@@ -69,6 +70,7 @@ add_library(ombra_core STATIC
     src/ombra/i18n_linux.cpp
     src/ombra/json.cpp
     src/ombra/last_resort.cpp
+    src/ombra/last_resort_linux.cpp
     src/ombra/log.cpp
     src/ombra/log_linux.cpp
     src/ombra/loopback_stamps.cpp
@@ -86,6 +88,8 @@ add_library(ombra_core STATIC
     src/ombra/save_context.cpp
     src/ombra/sent_records.cpp
     src/ombra/setup_plan.cpp
+    src/ombra/telemetry.cpp
+    src/ombra/telemetry_linux.cpp
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
@@ -222,6 +226,7 @@ add_executable(ombra-tests
     tests/i18n_linux_tests.cpp
     tests/i18n_tests.cpp
     tests/json_tests.cpp
+    tests/last_resort_linux_tests.cpp
     tests/log_tests.cpp
     tests/marker_tests.cpp
     tests/notice_log_tests.cpp
@@ -237,6 +242,7 @@ add_executable(ombra-tests
     tests/ring_tests.cpp
     tests/save_context_tests.cpp
     tests/setup_tests.cpp
+    tests/telemetry_tests.cpp
     tests/ui_linux_tests.cpp
     tests/wake_event_tests.cpp
     tests/window_target_tests.cpp)

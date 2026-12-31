@@ -119,6 +119,7 @@ add_library(ombra_core STATIC
     src/ombra/i18n.cpp
     src/ombra/i18n_win.cpp
     src/ombra/telemetry.cpp
+    src/ombra/telemetry_win.cpp
     src/ombra/json.cpp
     src/ombra/pipe.cpp
     src/ombra/events.cpp
@@ -427,6 +428,7 @@ add_executable(ombra-tests
     tests/ring_storage_win_tests.cpp
     tests/config_tests.cpp
     tests/setup_tests.cpp
+    tests/telemetry_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp
     tests/aac_bench_tests.cpp

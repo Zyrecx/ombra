@@ -9,9 +9,7 @@
 #include "ombra/log.h"
 #include "ombra/log_platform.h"
 #include "ombra/paths.h"
-#ifdef _WIN32
 #include "ombra/telemetry.h"
-#endif
 
 #include <clocale>
 #include <filesystem>
@@ -188,7 +186,6 @@ TEST_CASE("log: DEBUG lines appear only at log.level debug") {
     CHECK(text.find(shown) != std::string::npos);
 }
 
-#ifdef _WIN32  // telemetry.h isn't on Linux yet
 TEST_CASE("log: a telemetry event is a log line even with telemetry off") {
     const std::wstring path = Log::Init();
     REQUIRE_FALSE(path.empty());
@@ -199,6 +196,5 @@ TEST_CASE("log: a telemetry event is a log line even with telemetry off") {
     Telemetry::SetEnabled(before);
     CHECK(ReadAll(path).find("event log_test marker=" + marker) != std::string::npos);
 }
-#endif
 
 }  // namespace ombra::test

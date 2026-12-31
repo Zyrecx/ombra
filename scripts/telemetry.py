@@ -6,7 +6,7 @@
 
 One block per engine run (uptime_s resets) and per day. Tick counters (ticks, late_ticks,
 resyncs, encode_*) are per sample row; rebuilds, resolution_changes, saves and audio_* are
-cumulative per run (telemetry.cpp). Memory growth is measured after warm-up (one buffer length
+cumulative per run (telemetry_win.cpp). Memory growth is measured after warm-up (one buffer length
 + 60 s); ring commit follows live footage (video_ring_committed_mb, absent before 2026-10-20,
 when it grew to the whole arena), so read growth against capacity + overshoot. Standard library only.
 """

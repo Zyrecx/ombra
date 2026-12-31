@@ -93,7 +93,7 @@ using namespace ombra;
 namespace {
 
 // A labelled memory snapshot at each stage of startup, so the startup cost is attributed rather
-// than a single number. GetProcessRssMb lives in telemetry.cpp, shared with get_status and the
+// than a single number. GetProcessRssMb (telemetry.h) is shared with get_status and the
 // periodic sampler.
 void LogRssStage(const char* stage) {
     double ws_mb = 0, private_mb = 0;

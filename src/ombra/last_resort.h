@@ -20,6 +20,7 @@ FolderRefusal RefusalOf(const FolderCheck& check);
 const char*   RefusalName(FolderRefusal r);
 FolderRefusal RefusalFromName(const std::string& s);  // an unknown name is "blocked"
 
+// Windows only (last_resort_win.cpp), down to ControlledFolderAccessMode.
 // Where a folder that couldn't be created sits against the Videos folder, for a report that
 // carries no paths: "videos" (Videos itself), "in_videos" (below it), "above_videos" (one of its
 // parents), "elsewhere"; "" when `failed_dir` is empty.
@@ -34,7 +35,7 @@ const char* VideosPlace(const std::wstring& videos, const std::wstring& profile,
 std::string ControlledFolderAccessMode();
 // Why a folder refused, past its error code, as path-free key/value pairs for an error report:
 // where the refusing folder sits, whether Videos is there, where it lives, Controlled folder
-// access and whether the volume is read-only. Empty unless `check` refused for "no_folder" or
+// access and whether the volume is read-only (on Linux only that). Empty unless `check` refused for "no_folder" or
 // "not_writable".
 std::vector<std::pair<std::string, std::string>> FolderRefusalContext(const FolderCheck& check);
 
@@ -46,7 +47,7 @@ struct LastResort {
 };
 
 // The product's folder at the root of each fixed drive with `bytes` free, most room first (inside
-// OMBRA_HOME for an isolated instance).
+// OMBRA_HOME for an isolated instance). On Linux only drives this user can write to.
 std::vector<std::wstring> LastResortClipsDirs(uint64_t bytes);
 
 // The last-resort folders that have taken a clip, kept in data_dir so the Clips screen lists them

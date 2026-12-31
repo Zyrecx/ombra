@@ -16,13 +16,13 @@
 // A DSN is compiled in only by release builds (CMake OMBRA_SENTRY_DSN), so a development build never
 // uploads. An isolated instance (OMBRA_HOME) ignores that DSN and sends only to a 127.0.0.1 DSN in
 // OMBRA_TEST_SENTRY_DSN, for tests; only an isolated instance reads that variable.
+//
+// Linux sends nothing so far: there ReportError only writes to the log (crash_upload_linux.cpp).
 #pragma once
 
 #include "ombra/crash.h"
 #include "ombra/json.h"
 #include "ombra/latency.h"
-
-#include <windows.h>
 
 #include <condition_variable>
 #include <cstdint>
@@ -433,7 +433,7 @@ private:
     std::condition_variable wake_;
     bool                    stopping_ = false;
     bool                    error_queued_ = false;
-    HANDLE                  stop_event_ = nullptr;  // ends a running child's wait
+    void*                   stop_event_ = nullptr;  // an event's HANDLE: ends a running child's wait
 };
 
 }  // namespace ombra::crash_upload

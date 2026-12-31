@@ -1,5 +1,5 @@
-// What log.cpp asks of the system. log_win.cpp and log_linux.cpp each answer it; only they and the log's
-// tests include this.
+// What log.cpp and telemetry.cpp ask of the system. log_win.cpp and log_linux.cpp each answer it; only
+// these and their tests include this.
 // None of these may log: they run under the log's own mutex.
 #pragma once
 
