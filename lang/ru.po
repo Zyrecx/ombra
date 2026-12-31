@@ -2357,6 +2357,10 @@ msgid "It crashed before setup was finished. Send the crash report to the develo
 msgstr "Сбой случился до завершения настройки. Отправить отчёт разработчику? В нём ошибка, версия Windows, видеокарты и снимок памяти, где могут быть личные данные."
 
 #: src/ombra-ui/overlay_host.cpp
+msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Linux version and GPUs, and a memory snapshot that may hold personal details."
+msgstr "Сбой случился до завершения настройки. Отправить отчёт разработчику? В нём ошибка, версия Linux, видеокарты и снимок памяти, где могут быть личные данные."
+
+#: src/ombra-ui/overlay_host.cpp
 msgid "Send"
 msgstr "Отправить"
 
@@ -3007,6 +3011,10 @@ msgid "System: follows Windows' light or dark mode."
 msgstr "Светлая или тёмная, как в Windows."
 
 #: src/ombra-ui/screens.cpp
+msgid "System: follows the desktop's light or dark mode."
+msgstr "Светлая или тёмная, как в системе."
+
+#: src/ombra-ui/screens.cpp
 msgid "Selected controls, the Save button and focus rings."
 msgstr "Выбранные элементы, кнопка «Сохранить» и рамка фокуса."
 
@@ -3019,12 +3027,20 @@ msgid "Auto follows Windows. Applies the next time the overlay opens."
 msgstr "«Авто» — как в Windows. Применится при следующем открытии оверлея."
 
 #: src/ombra-ui/screens.cpp
+msgid "Auto follows the system. Applies the next time the overlay opens."
+msgstr "«Авто» — как в системе. Применится при следующем открытии оверлея."
+
+#: src/ombra-ui/screens.cpp
 msgid "Font"
 msgstr "Шрифт"
 
 #: src/ombra-ui/screens.cpp
 msgid "Inter and Geist ship with Ombra; System is Windows' own."
 msgstr "Inter и Geist идут с Ombra, «Как в системе» — шрифт Windows."
+
+#: src/ombra-ui/screens.cpp
+msgid "Inter and Geist ship with Ombra; System is the desktop's own."
+msgstr "Inter и Geist идут с Ombra, «Как в системе» — шрифт рабочего стола."
 
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
@@ -3067,6 +3083,10 @@ msgstr "Готовые"
 #: src/ombra-ui/screens.cpp
 msgid "System follows Windows' light or dark mode."
 msgstr "«Как в системе» берёт светлый или тёмный режим из Windows."
+
+#: src/ombra-ui/screens.cpp
+msgid "System follows the desktop's light or dark mode."
+msgstr "«Как в системе» берёт светлый или тёмный режим рабочего стола."
 
 #: src/ombra-ui/screens.cpp
 msgid "Your themes"
@@ -3321,12 +3341,16 @@ msgid "Plays in every app"
 msgstr "Открывается везде"
 
 #: src/ombra-ui/screens.cpp
+msgid "Sharper at the same bitrate"
+msgstr "Чётче при том же битрейте"
+
+#: src/ombra-ui/screens.cpp
 msgid "Smaller than H.264, needs Windows' HEVC Video Extensions"
 msgstr "Меньше, чем H.264, нужно расширение HEVC для Windows"
 
 #: src/ombra-ui/screens.cpp
-msgid "Sharper at the same bitrate"
-msgstr "Чётче при том же битрейте"
+msgid "Smaller than H.264, but some apps can't play it"
+msgstr "Меньше, чем H.264, но открывается не везде"
 
 #: src/ombra-ui/screens.cpp
 msgid "This GPU can't record HEVC, so it falls back to H.264"
@@ -3704,6 +3728,11 @@ msgstr "Запуск"
 #: src/ombra-ui/setup_screen.cpp
 msgid "Start with Windows"
 msgstr "Запуск вместе с Windows"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Start when you sign in"
+msgstr "Запуск при входе в систему"
 
 #: src/ombra-ui/screens.cpp
 msgid "Ombra starts in the background when you sign in, so the replay buffer is ready before your first game."
@@ -4613,12 +4642,16 @@ msgid "Sharper clips at the same size"
 msgstr "Чётче при том же размере"
 
 #: src/ombra-ui/setup_screen.cpp
+msgid "Plays on anything"
+msgstr "Воспроизводится везде"
+
+#: src/ombra-ui/setup_screen.cpp
 msgid "Smaller clips; Windows needs the HEVC Video Extensions"
 msgstr "Клипы меньше, но Windows нужны HEVC Video Extensions"
 
 #: src/ombra-ui/setup_screen.cpp
-msgid "Plays on anything"
-msgstr "Воспроизводится везде"
+msgid "Smaller clips, but some apps can't play them"
+msgstr "Клипы меньше, но открываются не везде"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/setup_screen.cpp

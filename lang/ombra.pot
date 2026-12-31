@@ -2333,6 +2333,10 @@ msgid "It crashed before setup was finished. Send the crash report to the develo
 msgstr ""
 
 #: src/ombra-ui/overlay_host.cpp
+msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Linux version and GPUs, and a memory snapshot that may hold personal details."
+msgstr ""
+
+#: src/ombra-ui/overlay_host.cpp
 msgid "Send"
 msgstr ""
 
@@ -2979,6 +2983,10 @@ msgid "System: follows Windows' light or dark mode."
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
+msgid "System: follows the desktop's light or dark mode."
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
 msgid "Selected controls, the Save button and focus rings."
 msgstr ""
 
@@ -2991,11 +2999,19 @@ msgid "Auto follows Windows. Applies the next time the overlay opens."
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
+msgid "Auto follows the system. Applies the next time the overlay opens."
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
 msgid "Font"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
 msgid "Inter and Geist ship with Ombra; System is Windows' own."
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
+msgid "Inter and Geist ship with Ombra; System is the desktop's own."
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
@@ -3038,6 +3054,10 @@ msgstr ""
 
 #: src/ombra-ui/screens.cpp
 msgid "System follows Windows' light or dark mode."
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
+msgid "System follows the desktop's light or dark mode."
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
@@ -3293,11 +3313,15 @@ msgid "Plays in every app"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
+msgid "Sharper at the same bitrate"
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
 msgid "Smaller than H.264, needs Windows' HEVC Video Extensions"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
-msgid "Sharper at the same bitrate"
+msgid "Smaller than H.264, but some apps can't play it"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
@@ -3675,6 +3699,11 @@ msgstr ""
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
 msgid "Start with Windows"
+msgstr ""
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Start when you sign in"
 msgstr ""
 
 #: src/ombra-ui/screens.cpp
@@ -4578,11 +4607,15 @@ msgid "Sharper clips at the same size"
 msgstr ""
 
 #: src/ombra-ui/setup_screen.cpp
+msgid "Plays on anything"
+msgstr ""
+
+#: src/ombra-ui/setup_screen.cpp
 msgid "Smaller clips; Windows needs the HEVC Video Extensions"
 msgstr ""
 
 #: src/ombra-ui/setup_screen.cpp
-msgid "Plays on anything"
+msgid "Smaller clips, but some apps can't play them"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order

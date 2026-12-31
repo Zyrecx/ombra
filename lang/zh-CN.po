@@ -2325,6 +2325,10 @@ msgid "It crashed before setup was finished. Send the crash report to the develo
 msgstr "Ombra 在完成初始设置前崩溃了。是否将崩溃报告发送给开发者？报告包含错误信息、你的 Windows 版本和显卡，以及可能包含个人信息的内存快照。"
 
 #: src/ombra-ui/overlay_host.cpp
+msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Linux version and GPUs, and a memory snapshot that may hold personal details."
+msgstr "Ombra 在完成初始设置前崩溃了。是否将崩溃报告发送给开发者？报告包含错误信息、你的 Linux 版本和显卡，以及可能包含个人信息的内存快照。"
+
+#: src/ombra-ui/overlay_host.cpp
 msgid "Send"
 msgstr "发送"
 
@@ -2967,6 +2971,10 @@ msgid "System: follows Windows' light or dark mode."
 msgstr "跟随系统：随 Windows 的浅色或深色模式切换。"
 
 #: src/ombra-ui/screens.cpp
+msgid "System: follows the desktop's light or dark mode."
+msgstr "跟随系统：随桌面环境的浅色或深色模式切换。"
+
+#: src/ombra-ui/screens.cpp
 msgid "Selected controls, the Save button and focus rings."
 msgstr "选中的控件、保存按钮和焦点框。"
 
@@ -2979,12 +2987,20 @@ msgid "Auto follows Windows. Applies the next time the overlay opens."
 msgstr "“自动”跟随 Windows。下次打开浮层时生效。"
 
 #: src/ombra-ui/screens.cpp
+msgid "Auto follows the system. Applies the next time the overlay opens."
+msgstr "“自动”跟随系统。下次打开浮层时生效。"
+
+#: src/ombra-ui/screens.cpp
 msgid "Font"
 msgstr "字体"
 
 #: src/ombra-ui/screens.cpp
 msgid "Inter and Geist ship with Ombra; System is Windows' own."
 msgstr "Inter 和 Geist 随 Ombra 自带；“系统”使用 Windows 自带字体。"
+
+#: src/ombra-ui/screens.cpp
+msgid "Inter and Geist ship with Ombra; System is the desktop's own."
+msgstr "Inter 和 Geist 随 Ombra 自带；“系统”使用桌面环境的字体。"
 
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
@@ -3027,6 +3043,10 @@ msgstr "预设"
 #: src/ombra-ui/screens.cpp
 msgid "System follows Windows' light or dark mode."
 msgstr "跟随系统：随 Windows 的浅色或深色模式切换。"
+
+#: src/ombra-ui/screens.cpp
+msgid "System follows the desktop's light or dark mode."
+msgstr "跟随系统：随桌面环境的浅色或深色模式切换。"
 
 #: src/ombra-ui/screens.cpp
 msgid "Your themes"
@@ -3281,12 +3301,16 @@ msgid "Plays in every app"
 msgstr "所有应用都能播放"
 
 #: src/ombra-ui/screens.cpp
+msgid "Sharper at the same bitrate"
+msgstr "同码率下更清晰"
+
+#: src/ombra-ui/screens.cpp
 msgid "Smaller than H.264, needs Windows' HEVC Video Extensions"
 msgstr "比 H.264 更小，需要 Windows 的 HEVC 视频扩展"
 
 #: src/ombra-ui/screens.cpp
-msgid "Sharper at the same bitrate"
-msgstr "同码率下更清晰"
+msgid "Smaller than H.264, but some apps can't play it"
+msgstr "比 H.264 更小，但部分应用无法播放"
 
 #: src/ombra-ui/screens.cpp
 msgid "This GPU can't record HEVC, so it falls back to H.264"
@@ -3664,6 +3688,11 @@ msgstr "启动"
 #: src/ombra-ui/setup_screen.cpp
 msgid "Start with Windows"
 msgstr "随 Windows 启动"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Start when you sign in"
+msgstr "登录时启动"
 
 #: src/ombra-ui/screens.cpp
 msgid "Ombra starts in the background when you sign in, so the replay buffer is ready before your first game."
@@ -4565,12 +4594,16 @@ msgid "Sharper clips at the same size"
 msgstr "相同体积下更清晰"
 
 #: src/ombra-ui/setup_screen.cpp
+msgid "Plays on anything"
+msgstr "任何设备都能播放"
+
+#: src/ombra-ui/setup_screen.cpp
 msgid "Smaller clips; Windows needs the HEVC Video Extensions"
 msgstr "体积更小；Windows 需要 HEVC 视频扩展"
 
 #: src/ombra-ui/setup_screen.cpp
-msgid "Plays on anything"
-msgstr "任何设备都能播放"
+msgid "Smaller clips, but some apps can't play them"
+msgstr "体积更小，但部分应用无法播放"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/setup_screen.cpp

@@ -2195,8 +2195,10 @@ void OverlayHost::ShowCrashAsk() {
     if (base.empty()) return;
     crash_ask_shown_ = true;
     ShowModal(ombra::Tr(L"" OMBRA_PRODUCT_NAME " crashed"),
-              ombra::Tr(L"It crashed before setup was finished. Send the crash report to the developer? It has the error, your Windows version and GPUs, "
-                        L"and a memory snapshot that may hold personal details."),
+              kOnWindows ? ombra::Tr(L"It crashed before setup was finished. Send the crash report to the developer? It has the error, your Windows version and GPUs, "
+                                     L"and a memory snapshot that may hold personal details.")
+                         : ombra::Tr(L"It crashed before setup was finished. Send the crash report to the developer? It has the error, your Linux version and GPUs, "
+                                     L"and a memory snapshot that may hold personal details."),
               false,
               [this, base] {
                   ombra::crash::AnswerCrash(base, true);

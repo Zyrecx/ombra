@@ -2341,6 +2341,10 @@ msgid "It crashed before setup was finished. Send the crash report to the develo
 msgstr "Ele travou antes de terminar a configuração. Enviar o relatório de erro ao desenvolvedor? Ele contém o erro, sua versão do Windows e suas GPUs, e uma cópia da memória que pode conter dados pessoais."
 
 #: src/ombra-ui/overlay_host.cpp
+msgid "It crashed before setup was finished. Send the crash report to the developer? It has the error, your Linux version and GPUs, and a memory snapshot that may hold personal details."
+msgstr "Ele travou antes de terminar a configuração. Enviar o relatório de erro ao desenvolvedor? Ele contém o erro, sua versão do Linux e suas GPUs, e uma cópia da memória que pode conter dados pessoais."
+
+#: src/ombra-ui/overlay_host.cpp
 msgid "Send"
 msgstr "Enviar"
 
@@ -2987,6 +2991,10 @@ msgid "System: follows Windows' light or dark mode."
 msgstr "Sistema: segue o modo claro ou escuro do Windows."
 
 #: src/ombra-ui/screens.cpp
+msgid "System: follows the desktop's light or dark mode."
+msgstr "Sistema: segue o modo claro ou escuro do ambiente de trabalho."
+
+#: src/ombra-ui/screens.cpp
 msgid "Selected controls, the Save button and focus rings."
 msgstr "Controles selecionados, o botão Salvar e os contornos de foco."
 
@@ -2999,12 +3007,20 @@ msgid "Auto follows Windows. Applies the next time the overlay opens."
 msgstr "Auto segue o Windows. Vale a partir da próxima vez que a sobreposição abrir."
 
 #: src/ombra-ui/screens.cpp
+msgid "Auto follows the system. Applies the next time the overlay opens."
+msgstr "Auto segue o sistema. Vale a partir da próxima vez que a sobreposição abrir."
+
+#: src/ombra-ui/screens.cpp
 msgid "Font"
 msgstr "Fonte"
 
 #: src/ombra-ui/screens.cpp
 msgid "Inter and Geist ship with Ombra; System is Windows' own."
 msgstr "Inter e Geist vêm com o Ombra; Sistema é a do próprio Windows."
+
+#: src/ombra-ui/screens.cpp
+msgid "Inter and Geist ship with Ombra; System is the desktop's own."
+msgstr "Inter e Geist vêm com o Ombra; Sistema é a do próprio ambiente de trabalho."
 
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
@@ -3047,6 +3063,10 @@ msgstr "Predefinições"
 #: src/ombra-ui/screens.cpp
 msgid "System follows Windows' light or dark mode."
 msgstr "Sistema segue o modo claro ou escuro do Windows."
+
+#: src/ombra-ui/screens.cpp
+msgid "System follows the desktop's light or dark mode."
+msgstr "Sistema segue o modo claro ou escuro do ambiente de trabalho."
 
 #: src/ombra-ui/screens.cpp
 msgid "Your themes"
@@ -3301,12 +3321,16 @@ msgid "Plays in every app"
 msgstr "Reproduz em qualquer app"
 
 #: src/ombra-ui/screens.cpp
+msgid "Sharper at the same bitrate"
+msgstr "Mais nítido com a mesma taxa de bits"
+
+#: src/ombra-ui/screens.cpp
 msgid "Smaller than H.264, needs Windows' HEVC Video Extensions"
 msgstr "Menor que H.264, precisa das Extensões de Vídeo HEVC do Windows"
 
 #: src/ombra-ui/screens.cpp
-msgid "Sharper at the same bitrate"
-msgstr "Mais nítido com a mesma taxa de bits"
+msgid "Smaller than H.264, but some apps can't play it"
+msgstr "Menor que H.264, mas alguns apps não reproduzem"
 
 #: src/ombra-ui/screens.cpp
 msgid "This GPU can't record HEVC, so it falls back to H.264"
@@ -3684,6 +3708,11 @@ msgstr "Inicialização"
 #: src/ombra-ui/setup_screen.cpp
 msgid "Start with Windows"
 msgstr "Iniciar com o Windows"
+
+#: src/ombra-ui/screens.cpp
+#: src/ombra-ui/setup_screen.cpp
+msgid "Start when you sign in"
+msgstr "Iniciar ao entrar na sessão"
 
 #: src/ombra-ui/screens.cpp
 msgid "Ombra starts in the background when you sign in, so the replay buffer is ready before your first game."
@@ -4589,12 +4618,16 @@ msgid "Sharper clips at the same size"
 msgstr "Clipes mais nítidos com o mesmo tamanho"
 
 #: src/ombra-ui/setup_screen.cpp
+msgid "Plays on anything"
+msgstr "Reproduz em qualquer lugar"
+
+#: src/ombra-ui/setup_screen.cpp
 msgid "Smaller clips; Windows needs the HEVC Video Extensions"
 msgstr "Clipes menores; o Windows precisa das Extensões de Vídeo HEVC"
 
 #: src/ombra-ui/setup_screen.cpp
-msgid "Plays on anything"
-msgstr "Reproduz em qualquer lugar"
+msgid "Smaller clips, but some apps can't play them"
+msgstr "Clipes menores, mas alguns apps não os reproduzem"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/setup_screen.cpp

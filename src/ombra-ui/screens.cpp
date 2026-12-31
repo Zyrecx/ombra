@@ -2866,7 +2866,10 @@ void SettingsScreen::BuildAppearanceLookPage() {
         more->label = ombra::Tr(L"All themes");
         more->in_row = true;
         more->on_click = [this] { OpenThemeGallery(true); };
-        auto row = AppearanceRow(L"Theme", sel >= 0 && StagedThemeKey() == "system" ? L"System: follows Windows' light or dark mode." : name, chips);
+        const bool system = sel >= 0 && StagedThemeKey() == "system";
+        auto row = AppearanceRow(L"Theme", !system      ? name
+                                           : kOnWindows ? L"System: follows Windows' light or dark mode."
+                                                        : L"System: follows the desktop's light or dark mode.", chips);
         row->help_one_line = true;
         row->controls.push_back(more);
         card->rows.push_back(row);
@@ -2878,8 +2881,10 @@ void SettingsScreen::BuildAppearanceLookPage() {
         card->rows.push_back(row);
     }
     if (auto sel = MakeLanguageSelect())
-        AddRow(*card, AppearanceRow(L"Language", L"Auto follows Windows. Applies the next time the overlay opens.", sel));
-    AddRow(*card, AppearanceRow(L"Font", L"Inter and Geist ship with Ombra; System is Windows' own.", seg("ui.font")));
+        AddRow(*card, AppearanceRow(L"Language", kOnWindows ? L"Auto follows Windows. Applies the next time the overlay opens."
+                                                            : L"Auto follows the system. Applies the next time the overlay opens.", sel));
+    AddRow(*card, AppearanceRow(L"Font", kOnWindows ? L"Inter and Geist ship with Ombra; System is Windows' own."
+                                                    : L"Inter and Geist ship with Ombra; System is the desktop's own.", seg("ui.font")));
     AddRow(*card, AppearanceRow(L"Corners", L"How round every card, button and menu is.", seg("ui.corners")));
     AddRow(*card, AppearanceRow(L"Density", L"How much space rows and controls get.", seg("ui.density")));
     if (const FieldSpec* s = FindSpec("ui.card_borders"))
@@ -2909,7 +2914,8 @@ void SettingsScreen::BuildThemeGalleryPage() {
     back->on_click = [this] { OpenThemeGallery(false); };
     presets->actions = {back};
     if (auto tiles = BuildThemePicker(ThemeTiles::Presets)) {
-        auto row = AppearanceRow(L"Presets", L"System follows Windows' light or dark mode.", tiles);
+        auto row = AppearanceRow(L"Presets", kOnWindows ? L"System follows Windows' light or dark mode."
+                                                        : L"System follows the desktop's light or dark mode.", tiles);
         row->controls_below = true;
         presets->rows.push_back(row);
     }
@@ -3376,8 +3382,9 @@ void SettingsScreen::BuildReplayQualityPage() {
         if (const FieldSpec* spec = FindSpecIn(specs_, "encode.video_codec")) {
             // Same bitrate either way (the preset has no codec input), so AV1 buys sharpness, not size.
             auto row = row_of(L"Codec", ombra::Tr(codec == "h264"   ? L"Plays in every app"
-                                                  : codec == "hevc" ? L"Smaller than H.264, needs Windows' HEVC Video Extensions"
-                                                                    : L"Sharper at the same bitrate"),
+                                                  : codec != "hevc" ? L"Sharper at the same bitrate"
+                                                  : kOnWindows      ? L"Smaller than H.264, needs Windows' HEVC Video Extensions"
+                                                                    : L"Smaller than H.264, but some apps can't play it"),
                               {MakeSegmented(*spec, plain(spec->key))});
             // A codec the staged encoder can't record: say so here; Advanced > Encoder explains why.
             const RecordingGpu* gpu = StagedRecordingGpu();
@@ -4441,7 +4448,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
     if (const FieldSpec* spec = FindSpecIn(specs_, "engine.autostart"); spec && spec->implemented) {
         auto card = std::make_shared<CardContainer>();
         card->title = ombra::Tr(L"Startup");
-        card->rows.push_back(row_of(L"Start with Windows",
+        card->rows.push_back(row_of(kOnWindows ? L"Start with Windows" : L"Start when you sign in",
                                     L"" OMBRA_PRODUCT_NAME " starts in the background when you sign in, so the replay buffer is ready before your first game.",
                                     {switch_for(*spec, false)}));
         sec.AddRow(card);

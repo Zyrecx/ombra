@@ -757,8 +757,9 @@ void SetupScreen::DrawRecording() {
     const std::wstring quality_desc = plan_.rate_control == "cqp" ? Tr(L"Quality stays fixed, so a busy scene can shorten the replay")
                                     : plan_.preset == "custom" ? Tr(L"Your bitrate: it won't follow size or frame rate")
                                     : plan_.codec == "av1"  ? Tr(L"Sharper clips at the same size")
-                                    : plan_.codec == "hevc" ? Tr(L"Smaller clips; Windows needs the HEVC Video Extensions")
-                                                            : Tr(L"Plays on anything");
+                                    : plan_.codec != "hevc" ? Tr(L"Plays on anything")
+                                    : kOnWindows            ? Tr(L"Smaller clips; Windows needs the HEVC Video Extensions")
+                                                            : Tr(L"Smaller clips, but some apps can't play them");
     const int secs = static_cast<int>(plan_.seconds);
     const std::wstring length =
         secs < 60 ? ombra::TrNF(secs, L"Last {0} second", L"Last {0} seconds", {std::to_wstring(secs)})
@@ -787,7 +788,7 @@ void SetupScreen::DrawRecording() {
     {
         const auto a = R(24 + 16, y, lw - 32, 0);
         p.Line(a.left, a.top, a.right, a.top, c.line, 1.0f);
-        DrawRow(24, y, lw, -1, IconType::Power, Tr(L"Start with Windows"), Tr(L"Ready when a game starts"));
+        DrawRow(24, y, lw, -1, IconType::Power, kOnWindows ? Tr(L"Start with Windows") : Tr(L"Start when you sign in"), Tr(L"Ready when a game starts"));
         PutMid(Switch("autostart", plan_.autostart, [this](bool on) { plan_.autostart = on; }), 24 + lw - 16 - 36, y, kRowH);
     }
 
