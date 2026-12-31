@@ -15,6 +15,7 @@
 #include "ombra/frame_scaler.h"
 #include "ombra/flight_recorder.h"
 #include "ombra/latency.h"
+#include "ombra/pacer_timer.h"
 
 #include <atomic>
 #include <chrono>
@@ -23,13 +24,6 @@
 #include <thread>
 
 namespace ombra {
-
-// Which wait mechanism the pacer actually used — logged once at startup (never on the tick path)
-// so a fresh session can tell which path is live without re-deriving it.
-enum class PacerTimerBackend {
-    kHighResWaitableTimer,  // CreateWaitableTimerExW(..., CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, ...)
-    kTimeBeginPeriod,       // fallback: timeBeginPeriod(1) + sleep_until (pre-Windows 10 1803)
-};
 
 // p50/p99 of two disjoint per-tick durations, split so a caller can tell whether a pacing problem
 // is the wait mechanism overshooting its deadline or the encode itself eating the frame budget —
@@ -110,10 +104,9 @@ public:
     uint64_t LateTicks() const { return late_ticks_.load(); }
     uint64_t ResyncCount() const { return resync_count_.load(); }
     // How many ticks had to fall back
-    // to a plain sleep_until because SetWaitableTimerEx itself failed (rare -- resource exhaustion,
+    // to a plain sleep_until because PacerTimer's own wait failed (rare -- resource exhaustion,
     // a handle gone bad across a sleep/resume). Expected to stay 0 forever in practice; exposed so a
-    // real occurrence is visible in telemetry rather than only inferable from the hang it used to
-    // cause. See WaitUntilNextTick's own comment for why this can't log on the tick path.
+    // real occurrence is visible in telemetry, since the tick path can't log it.
     uint64_t TimerArmFailures() const { return timer_arm_failures_.load(); }
     // Ticks skipped at the start waiting for the source's first frame (kFirstFrameWait).
     uint64_t FirstFrameWaitTicks() const { return first_frame_wait_ticks_.load(); }
@@ -130,7 +123,6 @@ public:
 private:
     void Run(ICaptureSource* capture, IVideoEncoder* encoder, uint32_t fps, AuCallback cb,
               PreEncodeCallback pre_encode_cb, FrameScaler* scaler);
-    void WaitUntilNextTick(std::chrono::steady_clock::time_point target);
 
     FlightRecorder*   recorder_ = nullptr;
     const std::atomic<int>* preset_wanted_ = nullptr;
@@ -147,9 +139,6 @@ private:
     std::atomic<uint64_t> timer_arm_failures_{0};
     std::atomic<uint64_t> first_frame_wait_ticks_{0};
 
-    // Windows HANDLE, kept as void* so this header doesn't have to pull in <windows.h> for
-    // consumers that only want the counters (gputest, faulttest, etc. don't need it).
-    void*             timer_handle_ = nullptr;
     PacerTimerBackend backend_used_ = PacerTimerBackend::kTimeBeginPeriod;
 
     LatencyHistogram wait_overshoot_ms_;

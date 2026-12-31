@@ -27,14 +27,14 @@ public:
 
     std::atomic<bool> healthy{true};
 
-    bool Open(bool, const CaptureTarget&, const LUID&) override { return true; }
-    bool TryOpen(bool, const CaptureTarget&, const LUID&) override { return true; }
+    bool Open(bool, const CaptureTarget&, const AdapterId&) override { return true; }
+    bool TryOpen(bool, const CaptureTarget&, const AdapterId&) override { return true; }
     const std::string& FaultReason() const override { return reason_; }
     void StartCapture() override {}
     void Close() override {}
     void SetCursorCaptureEnabled(bool) override {}
-    ID3D11Device* Device() const override { return nullptr; }
-    ID3D11Texture2D* SlotTexture(uint32_t) const override { return nullptr; }
+    GpuDevice* Device() const override { return nullptr; }
+    GpuTexture* SlotTexture(uint32_t) const override { return nullptr; }
     uint32_t Width() const override { return 64; }
     uint32_t Height() const override { return 64; }
     SlotClaim ClaimSlotForEncoding() override {
@@ -78,11 +78,11 @@ struct Encoded {
 
 class FakeEncoder final : public IVideoEncoder {
 public:
-    bool Open(ID3D11Device*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, const EncoderOptions&) override { return true; }
-    bool TryOpen(ID3D11Device*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, const EncoderOptions&) override { return true; }
+    bool Open(GpuDevice*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, const EncoderOptions&) override { return true; }
+    bool TryOpen(GpuDevice*, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, const EncoderOptions&) override { return true; }
     VideoCodec Codec() const override { return VideoCodec::H264; }
     const std::vector<uint8_t>& SequenceParams() const override { return params_; }
-    bool RegisterSlot(ID3D11Texture2D*, uint32_t, uint32_t) override { return true; }
+    bool RegisterSlot(GpuTexture*, uint32_t, uint32_t) override { return true; }
     AccessUnit EncodeSlot(uint32_t slot, uint32_t, uint32_t, uint64_t timestamp) override {
         if (encode_time.count() > 0) std::this_thread::sleep_for(encode_time);
         std::lock_guard<std::mutex> lock(mutex_);

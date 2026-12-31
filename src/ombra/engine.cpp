@@ -2511,10 +2511,7 @@ int RunEngine(int argc, wchar_t** argv) {
     std::printf("  tick spacing     avg %.3f ms (target %.3f)  max %.3f ms  stdev %.3f ms\n",
                 avg_ms, 1000.0 / fps, max_ms, std::sqrt(var_ms2));
     const PacerLatencyStats& lat = pacer_stats.latency;
-    const char* timer_backend_str =
-        pacer_stats.timer_backend == PacerTimerBackend::kHighResWaitableTimer
-            ? "high-res waitable timer"
-            : "timeBeginPeriod(1) fallback";
+    const char* timer_backend_str = PacerTimerBackendName(pacer_stats.timer_backend);
     std::printf("  pacer timer      %s\n", timer_backend_str);
     std::printf("  wait overshoot   p50 %.3f ms  p99 %.3f ms\n", lat.wait_overshoot_p50_ms,
                 lat.wait_overshoot_p99_ms);

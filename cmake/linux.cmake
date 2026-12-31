@@ -54,6 +54,7 @@ add_library(ombra_core STATIC
     src/ombra/display_id.cpp
     src/ombra/files_linux.cpp
     src/ombra/flight_recorder.cpp
+    src/ombra/frame_scaler_linux.cpp
     src/ombra/games.cpp
     src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
@@ -67,6 +68,8 @@ add_library(ombra_core STATIC
     src/ombra/marker.cpp
     src/ombra/mux.cpp
     src/ombra/notice_log.cpp
+    src/ombra/pacer.cpp
+    src/ombra/pacer_timer_linux.cpp
     src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
     src/ombra/paths.cpp
@@ -209,6 +212,7 @@ add_executable(ombra-tests
     tests/marker_tests.cpp
     tests/notice_log_tests.cpp
     tests/overlay_window_gtk_tests.cpp
+    tests/pacer_tests.cpp
     tests/panel_layout_tests.cpp
     tests/panel_stack_tests.cpp
     tests/panel_window_tests.cpp

@@ -154,6 +154,7 @@ add_library(ombra_core STATIC
     src/ombra/gpuwatch.cpp
     src/ombra/capturebench.cpp
     src/ombra/pacer.cpp
+    src/ombra/pacer_timer_win.cpp
     src/ombra/flight_recorder.cpp
     src/ombra/frame_scaler.cpp
     ${OMBRA_SHADER_HEADERS}
@@ -476,7 +477,7 @@ add_dependencies(ombra-tests ombra-addon-stub)
 # the MF_MT_*/MFMediaType_*/MFAudioFormat_* GUID definitions those calls reference.
 # nvEncodeAPI64.dll is loaded with LoadLibrary at runtime — no import library on purpose.
 # winmm supplies timeBeginPeriod/timeEndPeriod, the pacer's fallback path when the high-resolution
-# waitable timer flag is not supported (pre-Windows 10 1803) -- pacer.cpp.
+# waitable timer flag is not supported (pre-Windows 10 1803) -- pacer_timer_win.cpp.
 # version supplies GetFileVersionInfoSizeW/GetFileVersionInfoW/VerQueryValueW — controller.cpp's
 # per-game-folder name resolution.
 # windowscodecs supplies WIC (screenshot.cpp's PNG encode/decode) -- an OS API,

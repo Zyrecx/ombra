@@ -2,9 +2,6 @@
 #include "ombra/log.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-#include <mmsystem.h>  // timeBeginPeriod/timeEndPeriod (winmm) — the timer fallback path
-
 #include <algorithm>
 #include <chrono>
 
@@ -22,39 +19,6 @@ void Pacer::Stop() {
     if (thread_.joinable()) thread_.join();
 }
 
-void Pacer::WaitUntilNextTick(std::chrono::steady_clock::time_point target) {
-    using clock = std::chrono::steady_clock;
-    if (timer_handle_) {
-        const auto now = clock::now();
-        if (target > now) {
-            const auto rel_ns =
-                std::chrono::duration_cast<std::chrono::nanoseconds>(target - now).count();
-            LARGE_INTEGER due;
-            // Negative due time = relative, in 100ns units. Must be non-zero or the timer is
-            // treated as already-expired-and-cancel, which on some builds fires immediately
-            // without actually waiting — round up to at least 1 tick (100ns).
-            due.QuadPart = -(static_cast<LONGLONG>(rel_ns / 100));
-            if (due.QuadPart == 0) due.QuadPart = -1;
-            // The return value used to
-            // go unchecked -- on failure the MANUAL_RESET timer stays in whatever state it was
-            // already in (unsignaled on the very first tick, since it was just created), so the
-            // unconditional WaitForSingleObject(..., INFINITE) below would block forever, and so
-            // would Stop()'s thread_.join() waiting on this thread to notice running_ went false. No
-            // log/lock on this path (this file's own per-tick rule) -- count it and fall back to a
-            // plain sleep for this one tick instead, same as the no-high-res-timer branch below.
-            if (SetWaitableTimerEx(static_cast<HANDLE>(timer_handle_), &due, 0, nullptr, nullptr,
-                                    nullptr, 0)) {
-                WaitForSingleObject(static_cast<HANDLE>(timer_handle_), INFINITE);
-            } else {
-                ++timer_arm_failures_;
-                std::this_thread::sleep_until(target);
-            }
-        }
-    } else {
-        std::this_thread::sleep_until(target);
-    }
-}
-
 void Pacer::Run(ICaptureSource* capture, IVideoEncoder* encoder, uint32_t fps, AuCallback cb,
                  PreEncodeCallback pre_encode_cb, FrameScaler* scaler) {
     Log::SetThreadName("pacer");
@@ -62,33 +26,15 @@ void Pacer::Run(ICaptureSource* capture, IVideoEncoder* encoder, uint32_t fps, A
     const auto period = std::chrono::nanoseconds(1'000'000'000ULL / fps);
 
     // A wake-up that waits for a core shows as a held frame in the clip, at the moments a game is
-    // busiest. 1080p60, normal-priority load on all 16 threads, 30 s, three runs each (2026-11-03):
+    // busiest. Windows, 1080p60, normal-priority load on all 16 threads, 30 s, three runs each (2026-11-03):
     // late ticks 559/597/96 -> 1/5/1, wait overshoot p99 ~15 -> 0.75 ms, no measurable loss of the
     // load's own throughput. The thread sleeps most of each tick.
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    RaisePacerPriority();
 
     // Timer setup happens once, before the tick loop — this is startup cost, not per-tick cost,
     // so logging here is fine even though nothing in the loop below may log (the hot-loop rule).
-    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr,
-                                          CREATE_WAITABLE_TIMER_MANUAL_RESET |
-                                              CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                                          TIMER_ALL_ACCESS);
-    bool used_time_begin_period = false;
-    if (timer) {
-        timer_handle_ = timer;
-        backend_used_ = PacerTimerBackend::kHighResWaitableTimer;
-        Log::Info("pacer timer backend: high-resolution waitable timer");
-    } else {
-        // Pre-Windows 10 1803, or the flag is otherwise unsupported. timeBeginPeriod(1) raises
-        // the *global* system timer resolution to ~1ms, which sleep_until's underlying wait then
-        // inherits — coarser than the waitable timer path and it affects the whole system for as
-        // long as this process holds it, but it's a real fallback, not a silent no-op.
-        timeBeginPeriod(1);
-        used_time_begin_period = true;
-        backend_used_ = PacerTimerBackend::kTimeBeginPeriod;
-        Log::Info("pacer timer backend: timeBeginPeriod(1) fallback "
-                  "(CreateWaitableTimerExW high-res flag unsupported)");
-    }
+    PacerTimer timer;
+    backend_used_ = timer.Backend();
 
     uint64_t   last_frame = 0;  // SlotClaim::frame of the previous claim; 0 = nothing published
     uint64_t   tick_index = 0;
@@ -139,7 +85,7 @@ void Pacer::Run(ICaptureSource* capture, IVideoEncoder* encoder, uint32_t fps, A
             rec.flags |= FlightRecord::kResync;
             rec.skipped = static_cast<uint8_t>(std::min<int64_t>(skipped, 255));
         }
-        WaitUntilNextTick(next_tick);
+        if (!timer.WaitUntil(next_tick)) ++timer_arm_failures_;
 
         const auto woke = clock::now();
         const double overshoot_ms = std::chrono::duration<double, std::milli>(woke - next_tick).count();
@@ -231,9 +177,6 @@ void Pacer::Run(ICaptureSource* capture, IVideoEncoder* encoder, uint32_t fps, A
     Log::Info("pacer stopped  first-frame wait %llu ticks%s",
               static_cast<unsigned long long>(first_frame_wait_ticks_.load()),
               waiting_for_first_frame ? " (no frame yet)" : "");
-    if (timer) CloseHandle(timer);
-    if (used_time_begin_period) timeEndPeriod(1);
-    timer_handle_ = nullptr;
 }
 
 PacerLatencyStats Pacer::ComputeLatencyStats() const {
