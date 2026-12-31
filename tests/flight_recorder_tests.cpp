@@ -3,10 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include "support/test_env.h"
+
+#include "ombra/files.h"
 #include "ombra/flight_recorder.h"
+#include "ombra/util.h"
 
-#include <windows.h>
-
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -16,28 +19,24 @@
 namespace ombra::test {
 
 namespace {
-int64_t Freq() {
-    LARGE_INTEGER f{};
-    QueryPerformanceFrequency(&f);
-    return f.QuadPart;
-}
+int64_t Freq() { return QpcFrequency(); }
 
 // OMBRA_FLIGHT_DIR set to a fresh folder that doesn't exist yet, and cleared again.
 struct FlightDir {
     std::filesystem::path dir;
     explicit FlightDir(const wchar_t* name)
         : dir(std::filesystem::temp_directory_path() / L"ombra-tests" /
-              (std::wstring(name) + L"-" + std::to_wstring(GetCurrentProcessId()))) {
+              (std::wstring(name) + L"-" + std::to_wstring(OwnProcessId()))) {
         std::filesystem::remove_all(dir);
-        SetEnvironmentVariableW(L"OMBRA_FLIGHT_DIR", dir.c_str());
+        SetEnvVar("OMBRA_FLIGHT_DIR", PathText(dir));
     }
     ~FlightDir() {
-        SetEnvironmentVariableW(L"OMBRA_FLIGHT_DIR", nullptr);
+        SetEnvVar("OMBRA_FLIGHT_DIR", L"");
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
     }
     std::vector<std::string> Lines(const std::string& name) const {
-        std::ifstream            in(dir / (name + "-" + std::to_string(GetCurrentProcessId()) + ".csv"));
+        std::ifstream            in(dir / (name + "-" + std::to_string(OwnProcessId()) + ".csv"));
         std::vector<std::string> lines;
         for (std::string l; std::getline(in, l);) lines.push_back(l);
         return lines;
@@ -179,16 +178,14 @@ TEST_CASE("flight recorder: a CSV that falls behind loses the oldest records, ne
 TEST_CASE("flight recorder: Push costs nanoseconds") {
     FlightRecorder r("bench");
     constexpr int  kN = 1'000'000;
-    LARGE_INTEGER  a{}, b{};
-    QueryPerformanceCounter(&a);
+    const auto     start = std::chrono::steady_clock::now();
     for (int i = 0; i < kN; ++i) {
         FlightRecord rec;
         rec.qpc       = i;
         rec.encode_us = static_cast<uint32_t>(i);
         r.Push(rec);
     }
-    QueryPerformanceCounter(&b);
-    const double ns = static_cast<double>(b.QuadPart - a.QuadPart) * 1e9 / static_cast<double>(Freq()) / kN;
+    const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / kN;
     MESSAGE("FlightRecorder::Push: " << ns << " ns per call");
     CHECK(ns < 1000.0);
 }

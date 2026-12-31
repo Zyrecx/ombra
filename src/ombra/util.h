@@ -31,6 +31,9 @@ inline bool  SameIgnoringCase(const std::string& a, const std::string& b) { retu
 int64_t QpcNow();
 int64_t QpcFrequency();
 
+std::wstring  EnvVar(const char* name);  // empty when unset
+unsigned long OwnProcessId();
+
 #ifdef _WIN32
 // The exe a process was started from, of any length; empty when it can't be asked. By id it opens
 // the process with PROCESS_QUERY_LIMITED_INFORMATION, which Windows also grants for a game under

@@ -30,8 +30,6 @@ std::string CodeOf(std::string locale) {
 
 }  // namespace
 
-std::wstring EnvVar(const char* name) { return WideFromUtf8(Env(name)); }
-
 bool BuiltInPo(std::string_view code, std::string& out) {
     const std::string path = PoFile(code);
     if (path.empty()) return false;

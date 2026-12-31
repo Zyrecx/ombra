@@ -50,12 +50,6 @@ HRSRC FindPo(HMODULE module, std::string_view code) {
 
 }  // namespace
 
-std::wstring EnvVar(const char* name) {
-    wchar_t buf[MAX_PATH] = {};
-    const DWORD n = GetEnvironmentVariableW(WideFromUtf8(name).c_str(), buf, MAX_PATH);
-    return n > 0 && n < MAX_PATH ? std::wstring(buf, n) : std::wstring();
-}
-
 bool BuiltInPo(std::string_view code, std::string& out) {
     const TranslationsModule holder;  // `out` is a copy: the mapping goes when this returns
     const HMODULE module = holder.get();

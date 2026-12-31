@@ -49,6 +49,17 @@ int64_t QpcFrequency() {
     return li.QuadPart;
 }
 
+std::wstring EnvVar(const char* name) {
+    const std::wstring wide = WideFromUtf8(name);
+    std::wstring       value(GetEnvironmentVariableW(wide.c_str(), nullptr, 0), L'\0');
+    if (value.empty()) return value;
+    const DWORD n = GetEnvironmentVariableW(wide.c_str(), value.data(), static_cast<DWORD>(value.size()));
+    value.resize(n < value.size() ? n : 0);  // more: another thread set a longer one meanwhile
+    return value;
+}
+
+unsigned long OwnProcessId() { return GetCurrentProcessId(); }
+
 std::wstring ProcessImagePath(HANDLE process) {
     wchar_t path[MAX_PATH];
     DWORD   n = MAX_PATH;

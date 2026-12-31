@@ -110,9 +110,12 @@ Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk
 }
 
 DiskFile::DiskFile(const std::wstring& path, Mode mode) {
-    const int flags = mode == Mode::kRead ? O_RDONLY : mode == Mode::kCreate ? O_WRONLY | O_CREAT : O_RDWR;
+    const int flags = mode == Mode::kRead     ? O_RDONLY
+                      : mode == Mode::kCreate ? O_WRONLY | O_CREAT
+                      : mode == Mode::kNew    ? O_WRONLY | O_CREAT | O_EXCL
+                                              : O_RDWR;
     int       fd    = open(NarrowUtf8(path).c_str(), flags | O_CLOEXEC, 0666);
-    if (fd < 0) problem_ = errno == ENOENT || errno == ENOTDIR ? Problem::kMissing : Problem::kOther;
+    if (fd < 0) problem_ = errno == ENOENT || errno == ENOTDIR ? Problem::kMissing : errno == EEXIST ? Problem::kTaken : Problem::kOther;
     // A file system without locks (some network ones) refuses with another error: then there is none to respect.
     if (fd >= 0 && flock(fd, (mode == Mode::kRead ? LOCK_SH : LOCK_EX) | LOCK_NB) != 0 && errno == EWOULDBLOCK) {
         problem_ = Problem::kInUse;

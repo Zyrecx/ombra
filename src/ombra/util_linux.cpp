@@ -99,6 +99,13 @@ int64_t QpcNow() {
 
 int64_t QpcFrequency() { return 1000000000; }
 
+std::wstring EnvVar(const char* name) {
+    const char* value = std::getenv(name);
+    return value ? WideFromUtf8(value) : std::wstring();
+}
+
+unsigned long OwnProcessId() { return static_cast<unsigned long>(getpid()); }
+
 size_t FirstCreatableDirOffset(const std::wstring&) { return 0; }
 
 bool EnsureParentDir(const std::wstring& path, OsError* error, std::wstring* failed_dir) {

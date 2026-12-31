@@ -46,14 +46,17 @@ Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk
 }
 
 DiskFile::DiskFile(const std::wstring& path, Mode mode) {
-    const DWORD access = mode == Mode::kRead ? GENERIC_READ : mode == Mode::kCreate ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;
-    const DWORD share  = mode == Mode::kRead ? FILE_SHARE_READ | FILE_SHARE_DELETE : mode == Mode::kCreate ? FILE_SHARE_READ : 0;
-    handle_ = CreateFileW(path.c_str(), access, share, nullptr, mode == Mode::kCreate ? CREATE_ALWAYS : OPEN_EXISTING,
+    const bool  makes  = mode == Mode::kCreate || mode == Mode::kNew;
+    const DWORD access = mode == Mode::kRead ? GENERIC_READ : makes ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;
+    const DWORD share  = mode == Mode::kRead ? FILE_SHARE_READ | FILE_SHARE_DELETE : makes ? FILE_SHARE_READ : 0;
+    const DWORD how    = mode == Mode::kCreate ? CREATE_ALWAYS : mode == Mode::kNew ? CREATE_NEW : OPEN_EXISTING;
+    handle_ = CreateFileW(path.c_str(), access, share, nullptr, how,
                           mode == Mode::kUpdate ? FILE_ATTRIBUTE_NORMAL : FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (IsOpen()) return;
     const DWORD e = GetLastError();
     problem_ = e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND       ? Problem::kMissing
              : e == ERROR_SHARING_VIOLATION || e == ERROR_LOCK_VIOLATION ? Problem::kInUse
+             : e == ERROR_FILE_EXISTS                                    ? Problem::kTaken
                                                                          : Problem::kOther;
 }
 

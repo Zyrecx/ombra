@@ -44,9 +44,10 @@ public:
     enum class Mode {
         kRead,    // an existing file, unless someone is writing it
         kCreate,  // a new file, or an old one emptied; others may only read it
+        kNew,     // the same, but never an old one
         kUpdate,  // an existing file, read and written; no one else may open it
     };
-    enum class Problem { kNone, kMissing, kInUse, kOther };
+    enum class Problem { kNone, kMissing, kInUse, kTaken, kOther };  // kTaken: kNew found a file there
 
     DiskFile(const std::wstring& path, Mode mode);
     // One someone else opened and keeps: a HANDLE, or a file descriptor cast to a pointer (not 0:

@@ -167,7 +167,7 @@ std::map<std::string, std::unique_ptr<State>> g_loaded;  // never erased: Tr's p
 
 // <code>.po in OMBRA_LANG_DIR; empty when that isn't set.
 std::filesystem::path OverridePo(std::string_view code) {
-    const std::wstring dir = i18n_detail::EnvVar("OMBRA_LANG_DIR");
+    const std::wstring dir = EnvVar("OMBRA_LANG_DIR");
     if (dir.empty()) return {};
     return std::filesystem::path(dir) / (std::string(code) + ".po");
 }
@@ -342,7 +342,7 @@ std::string AutoLanguage(const std::vector<std::string>& available) {
 
 std::string ResolveUiLanguage(const std::string& setting) {
     std::string want = setting.empty() ? "auto" : setting;
-    if (const std::wstring env = i18n_detail::EnvVar("OMBRA_UI_LANG"); !env.empty()) want = NarrowUtf8(env);
+    if (const std::wstring env = EnvVar("OMBRA_UI_LANG"); !env.empty()) want = NarrowUtf8(env);
     return ResolveLanguage(want, i18n_detail::PreferredUiLanguages(), AvailableLanguages());
 }
 

@@ -9,8 +9,6 @@
 
 namespace ombra::i18n_detail {
 
-std::wstring EnvVar(const char* name);  // empty when unset
-
 // The translations Ombra ships with. Linux: <code>.po files in lang/ beside the program (a build
 // folder) or in ../share/ombra/lang (installed).
 bool BuiltInPo(std::string_view code, std::string& out);

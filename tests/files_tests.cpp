@@ -117,6 +117,7 @@ TEST_CASE("files: a file being written is in use for others, one being read isn'
         CHECK(DiskFile(path, Mode::kCreate).problem() == Problem::kInUse);
         CHECK(DiskFile(path, Mode::kUpdate).problem() == Problem::kInUse);
     }
+    CHECK(DiskFile(path, Mode::kNew).problem() == Problem::kTaken);
     CHECK(BytesOf(path) == "kept");
     const DiskFile one(path, Mode::kRead), two(path, Mode::kRead);
     CHECK(one.IsOpen());

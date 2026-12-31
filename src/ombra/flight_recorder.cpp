@@ -1,15 +1,17 @@
 #include "ombra/flight_recorder.h"
+#include "ombra/files.h"
 #include "ombra/log.h"
+#include "ombra/paths.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
+#include <optional>
 #include <system_error>
 #include <thread>
 
@@ -22,14 +24,10 @@ std::atomic<FlightRecorder*>      g_registry[kMaxRecorders];
 
 // OMBRA_FLIGHT_DIR as a full path, empty when unset.
 std::wstring CsvDir() {
-    std::wstring dir(GetEnvironmentVariableW(L"OMBRA_FLIGHT_DIR", nullptr, 0), L'\0');
+    const std::wstring dir = EnvVar("OMBRA_FLIGHT_DIR");
     if (dir.empty()) return dir;
-    dir.resize(GetEnvironmentVariableW(L"OMBRA_FLIGHT_DIR", dir.data(), static_cast<DWORD>(dir.size())));
-    if (dir.empty()) return dir;
-    std::wstring full(GetFullPathNameW(dir.c_str(), 0, nullptr, nullptr), L'\0');
-    if (full.empty()) return full;
-    full.resize(GetFullPathNameW(dir.c_str(), static_cast<DWORD>(full.size()), full.data(), nullptr));
-    return full;
+    std::error_code ec;
+    return PathText(std::filesystem::absolute(dir, ec));
 }
 
 // The letters both the summary and the CSV use. `out` holds at least 7 chars.
@@ -52,24 +50,23 @@ public:
     CsvWriter(const FlightRecorder& rec, const std::wstring& dir) : rec_(rec) {
         // The process id keeps a restarted engine, which inherits the variable, off this file; the
         // number after it separates two recorders with one name.
-        std::wstring base = dir + L"\\";
+        std::wstring base = dir + kPathSeparator;
         for (const char* p = rec.name_; *p; ++p) {
             const bool plain = (*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z');
             base += plain ? static_cast<wchar_t>(*p) : L'_';
         }
-        base += L"-" + std::to_wstring(GetCurrentProcessId());
+        base += L"-" + std::to_wstring(OwnProcessId());
         if (!EnsureParentDir(base)) return;  // logged there
         std::wstring path;
-        DWORD        error = 0;
+        int          error = 0;
         for (int n = 1; n < 100; ++n) {
-            path  = base + (n == 1 ? L"" : L"-" + std::to_wstring(n)) + L".csv";
-            file_ = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
-                                FILE_ATTRIBUTE_NORMAL, nullptr);
-            error = GetLastError();
-            if (file_ != INVALID_HANDLE_VALUE || error != ERROR_FILE_EXISTS) break;
+            path = base + (n == 1 ? L"" : L"-" + std::to_wstring(n)) + L".csv";
+            file_.emplace(path, DiskFile::Mode::kNew);
+            error = LastFileError();
+            if (file_->problem() != DiskFile::Problem::kTaken) break;
         }
-        if (file_ == INVALID_HANDLE_VALUE) {
-            Log::WarnW(L"flight recorder: can't create %ls (error %lu), no CSV", path.c_str(), error);
+        if (!file_->IsOpen()) {
+            Log::WarnW(L"flight recorder: can't create %ls (error %d), no CSV", path.c_str(), error);
             return;
         }
         try {
@@ -86,7 +83,6 @@ public:
         }
         wake_.notify_one();
         if (thread_.joinable()) thread_.join();
-        if (file_ != INVALID_HANDLE_VALUE) CloseHandle(file_);
     }
     CsvWriter(const CsvWriter&) = delete;
     CsvWriter& operator=(const CsvWriter&) = delete;
@@ -113,24 +109,22 @@ private:
             char marks[8];
             FormatMarks(r.flags, marks);
             char      line[160];
-            const int n = _snprintf_s(line, sizeof(line), _TRUNCATE, "%llu,%lld,%.3f,%u,%u,%u,%u,%s\n",
-                                      static_cast<unsigned long long>(next_), static_cast<long long>(r.qpc),
-                                      static_cast<double>(r.qpc - first_qpc_) * 1000.0 / static_cast<double>(QpcFrequency()),
-                                      r.overshoot_us, r.encode_us, r.au_bytes, r.skipped, marks);
-            if (n > 0) text_.append(line, static_cast<size_t>(n));
+            const int n = std::snprintf(line, sizeof(line), "%llu,%lld,%.3f,%u,%u,%u,%u,%s\n",
+                                        static_cast<unsigned long long>(next_), static_cast<long long>(r.qpc),
+                                        static_cast<double>(r.qpc - first_qpc_) * 1000.0 / static_cast<double>(QpcFrequency()),
+                                        r.overshoot_us, r.encode_us, r.au_bytes, r.skipped, marks);
+            if (n > 0) text_.append(line, std::min(static_cast<size_t>(n), sizeof(line) - 1));
         }
         if (text_.empty()) return true;
-        DWORD       written = 0;
-        const DWORD size    = static_cast<DWORD>(text_.size());
-        const DWORD error   = WriteFile(file_, text_.data(), size, &written, nullptr) ? 0 : GetLastError();
+        const bool ok    = file_->Write(text_.data(), text_.size());
+        const int  error = ok ? 0 : LastFileError();
         text_.clear();
-        if (error == 0 && written == size) return true;
-        Log::Warn("flight recorder: writing the CSV failed (error %lu, %lu of %lu bytes), stopped", error, written, size);
-        return false;
+        if (!ok) Log::Warn("flight recorder: writing the CSV failed (error %d), stopped", error);
+        return ok;
     }
 
     const FlightRecorder&   rec_;
-    HANDLE                  file_ = INVALID_HANDLE_VALUE;
+    std::optional<DiskFile> file_;
     uint64_t                next_ = 0;
     int64_t                 first_qpc_ = 0;
     std::string             text_;
@@ -182,8 +176,8 @@ size_t FlightRecorder::FormatSummary(char* out, size_t cap, double seconds) cons
     const uint64_t head = head_.load(std::memory_order_acquire);
     FlightRecord   newest;
     if (head == 0 || !Read(head - 1, newest)) {
-        const int n = _snprintf_s(out, cap, _TRUNCATE, "flight recorder %s: no ticks recorded", name_);
-        return n < 0 ? std::strlen(out) : static_cast<size_t>(n);
+        const int n = std::snprintf(out, cap, "flight recorder %s: no ticks recorded", name_);
+        return n < 0 ? 0 : std::min(static_cast<size_t>(n), cap - 1);
     }
     const int64_t from_qpc = newest.qpc - static_cast<int64_t>(seconds * static_cast<double>(QpcFrequency()));
 
@@ -234,8 +228,8 @@ size_t FlightRecorder::FormatSummary(char* out, size_t cap, double seconds) cons
     size_t len = 0;
     auto   put = [&](const char* fmt, auto... args) {
         if (len + 1 >= cap) return;
-        const int w = _snprintf_s(out + len, cap - len, _TRUNCATE, fmt, args...);
-        len         = w < 0 ? cap - 1 : len + static_cast<size_t>(w);
+        const int w = std::snprintf(out + len, cap - len, fmt, args...);
+        len         = w < 0 ? cap - 1 : std::min(len + static_cast<size_t>(w), cap - 1);
     };
     put("flight recorder %s, last %.1f s: %zu ticks, %zu late, %zu duplicate, %zu resyncs (%zu ticks dropped), "
         "%zu keyframes; encode ms p50 %.1f p99 %.1f max %.1f at %.2f s; AU avg %.1f KB max %.1f KB; encode ms per tick:",
