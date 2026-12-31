@@ -310,8 +310,9 @@ private:
         return bgra;
     }
 
-    bool Jump(double to) {
-        if (av_seek_frame(file_, video_->index, Ticks(to + kNear), AVSEEK_FLAG_BACKWARD) < 0) return false;
+    bool Jump(double to) { return JumpTo(Ticks(to + kNear)); }
+    bool JumpTo(int64_t ticks) {
+        if (av_seek_frame(file_, video_->index, ticks, AVSEEK_FLAG_BACKWARD) < 0) return false;
         avcodec_flush_buffers(codec_);
         ended_ = false;
         last_ = {};
@@ -325,6 +326,15 @@ private:
         const int          i = av_index_search_timestamp(video_, Ticks(to + kNear), AVSEEK_FLAG_BACKWARD);
         const AVIndexEntry* e = i < 0 ? nullptr : avformat_index_get_entry(video_, i);
         return e && e->timestamp > read_to_;
+    }
+
+    // To the keyframe before the one that a jump to `ticks` begins at, whose place then goes to `ticks`. False without one.
+    bool JumpBefore(int64_t& ticks) {
+        const int i = av_index_search_timestamp(video_, ticks, AVSEEK_FLAG_BACKWARD);
+        const int before = i < 0 ? -1 : av_index_search_timestamp(video_, avformat_index_get_entry(video_, i)->timestamp - 1, AVSEEK_FLAG_BACKWARD);
+        if (before < 0) return false;
+        ticks = avformat_index_get_entry(video_, before)->timestamp;
+        return JumpTo(ticks);
     }
 
     // The picture showing at `to`; the ones decoded past it go to ahead_.
@@ -346,8 +356,11 @@ private:
             if (!Jump(to)) return showing;
         }
         if (showing.frame && showing.length > 0.0 && showing.at + showing.length > to + kNear) return showing;
+        int64_t from = Ticks(to + kNear);
         while (Next(next)) {
             if (next.at > to + kNear) {
+                // Pictures shown just before a keyframe can lie behind it in the file, and need the one before it.
+                if (!showing.frame && !on && JumpBefore(from)) continue;
                 if (!showing.frame) return next;
                 Keep(std::move(next));
                 return showing;

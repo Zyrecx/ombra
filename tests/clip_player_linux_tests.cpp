@@ -313,6 +313,21 @@ TEST_CASE("clip player: every kind of picture has the clip's colours and size") 
     }
 }
 
+TEST_CASE("clip player: a seek to just before a keyframe that later pictures are sorted in front of") {
+    const Quiet quiet;
+    // Pictures 28 and 29 come after keyframe 30 in the file and need the one before it too.
+    const std::wstring clip = Made("open_gop", "-f lavfi -i testsrc2=size=320x180:rate=30:duration=4 -vf scale=out_color_matrix=bt709 -colorspace bt709 "
+                                               "-color_primaries bt709 -color_trc bt709 -c:v libx265 -x265-params log-level=none:keyint=30:open-gop=1:bframes=3 -pix_fmt yuv420p");
+    const auto p = Opened(clip);
+    for (const int frame : {100, 29, 28, 27, 59, 30, 89, 0}) {
+        CAPTURE(frame);
+        SeekTo(*p, frame / 30.0);
+        const double off = Off(*p, clip, frame / 30.0);
+        CAPTURE(off);
+        CHECK(off < 2.0);
+    }
+}
+
 TEST_CASE("clip player: a clip faster than the screen plays evenly after a seek") {
     const Quiet quiet;
     const auto p = Opened(Made("fast", "-f lavfi -i testsrc2=size=1280x720:rate=120:duration=5 -c:v libx264 -preset ultrafast -bf 0 -g 240 -pix_fmt yuv420p"));
