@@ -439,6 +439,11 @@ void SettingsScreen::ApplyAddonOfferReply(const JsonValue* resp) {
 
 void SettingsScreen::PickAddonFolder() {
     if (!host_ || addon_offer_busy_) return;
+    if (!addon_folder_error_.empty()) {  // the last try's: cancelling this one says nothing
+        addon_folder_error_.clear();
+        RebuildGroupRows(current_dpi_scale_);
+        host_->RequestRepaint();
+    }
     PickFolder(L"", host_->OwnerWindow(), [this](const std::wstring& folder) { OfferAddonFolder(folder); },
                [this](FolderRefused why) {
                    if (addon_offer_busy_) return;  // an install asked for meanwhile answers for itself
@@ -484,6 +489,7 @@ void SettingsScreen::InstallAddonOffer() {
     if (!host_ || !addon_offer_ || addon_offer_busy_) return;
     addon_offer_busy_ = true;
     addon_offer_error_.clear();
+    addon_folder_error_.clear();
     JsonValue req = JsonValue::MakeObject();
     req.Set("type", JsonValue::MakeStr("addon_install"));
     req.Set("token", JsonValue::MakeStr(addon_offer_->token));
