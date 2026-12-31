@@ -12,7 +12,7 @@ struct ExitWatchdog::State {
     bool                                  stop = false;
 };
 
-ExitWatchdog::ExitWatchdog(DWORD step_limit_ms, std::function<void(const char*)> on_hung)
+ExitWatchdog::ExitWatchdog(unsigned long step_limit_ms, std::function<void(const char*)> on_hung)
     : state_(std::make_shared<State>()) {
     const auto limit = std::chrono::milliseconds(step_limit_ms);
     // The thread shares the state, so a leaked watchdog (the engine's) never reads freed memory.

@@ -29,8 +29,7 @@
 
 #include "ombra/audio_track_sizes.h"
 #include "ombra/mux.h"
-
-#include <windows.h>
+#include "ombra/wake_event.h"
 
 #include <algorithm>
 #include <atomic>
@@ -201,7 +200,7 @@ private:
     int64_t QpcAt(int64_t frame) const;       // QPC for a timeline frame
     // Returns whether the hub is suspended with nothing left to release: no pass is needed until Wake().
     bool    EncodeThrough(int64_t target_qpc, bool hold_idle_cursors);
-    void    Wake() { SetEvent(wake_); }
+    void    Wake() { wake_.Set(); }
     void    EncodeTrackLocked(Track& t, int64_t target_frame, bool hold_idle_cursor);
     void    DropAheadLocked(bool resumed);  // `resumed`: what came while suspended isn't a loss
     void    RebuildTracksLocked();
@@ -236,7 +235,7 @@ private:
 
     std::thread       thread_;
     std::atomic<bool> running_{false};
-    const HANDLE      wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    WakeEvent         wake_;
 };
 
 }  // namespace ombra

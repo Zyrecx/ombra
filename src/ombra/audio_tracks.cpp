@@ -5,8 +5,6 @@
 #include "ombra/ring.h"
 #include "ombra/util.h"
 
-#include <objbase.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -92,10 +90,7 @@ void AudioTrackHub::ProbeEncoderLocked() {
     if (silent_frame_.empty()) Log::Error("audio: AAC encoder unavailable, clips will have no audio");
 }
 
-AudioTrackHub::~AudioTrackHub() {
-    Stop();
-    if (wake_) CloseHandle(wake_);
-}
+AudioTrackHub::~AudioTrackHub() { Stop(); }
 
 int64_t AudioTrackHub::FrameAt(int64_t qpc) const {
     return Scale(qpc - origin_qpc_, kSampleRate, qpc_freq_, qpc_freq_ / 2);
@@ -593,24 +588,21 @@ void AudioTrackHub::Start() {
     if (running_.exchange(true)) return;
     thread_ = std::thread([this] {
         Log::SetThreadName("audio-encode");
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // the AAC MFT is a COM object
+        const ComInit com;  // Windows' AAC encoder is a COM object
         const int64_t lag = static_cast<int64_t>(kLagSeconds * static_cast<double>(qpc_freq_));
         bool settled = false;
         while (running_.load()) {
-            WaitForSingleObject(wake_, settled ? INFINITE : 20);
+            wake_.Wait(settled ? WakeEvent::kForever : 20);
             settled = EncodeThrough(QpcNow() - lag, /*hold_idle_cursors=*/false);
         }
-        {
-            std::lock_guard<std::mutex> lock(encode_mutex_);
-            for (auto& t : tracks_) t->encoder.reset();  // COM objects die on their own apartment
-        }
-        CoUninitialize();
+        std::lock_guard<std::mutex> lock(encode_mutex_);
+        for (auto& t : tracks_) t->encoder.reset();  // COM objects die on their own apartment, before `com`
     });
 }
 
 void AudioTrackHub::Stop() {
     if (!running_.exchange(false)) return;
-    SetEvent(wake_);
+    Wake();
     if (thread_.joinable()) thread_.join();
 }
 

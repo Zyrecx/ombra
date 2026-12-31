@@ -52,6 +52,8 @@ add_library(ombra_core STATIC
     src/ombra/diagnostics.cpp
     src/ombra/diagnostics_linux.cpp
     src/ombra/display_id.cpp
+    src/ombra/events.cpp
+    src/ombra/exit_watchdog.cpp
     src/ombra/files_linux.cpp
     src/ombra/flight_recorder.cpp
     src/ombra/frame_scaler_linux.cpp
@@ -81,6 +83,7 @@ add_library(ombra_core STATIC
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
+    src/ombra/wake_event_linux.cpp
     src/ombra/window_target.cpp
     src/ombra/zip_writer.cpp)
 target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO)
@@ -201,6 +204,8 @@ add_executable(ombra-tests
     tests/draw_gpu_linux_tests.cpp
     tests/drives_linux_tests.cpp
     tests/drives_tests.cpp
+    tests/events_tests.cpp
+    tests/exit_watchdog_tests.cpp
     tests/files_tests.cpp
     tests/flight_recorder_tests.cpp
     tests/hotkey_spec_tests.cpp
@@ -223,6 +228,7 @@ add_executable(ombra-tests
     tests/ring_tests.cpp
     tests/setup_tests.cpp
     tests/ui_linux_tests.cpp
+    tests/wake_event_tests.cpp
     tests/window_target_tests.cpp)
 target_include_directories(ombra-tests PRIVATE tests)
 target_compile_definitions(ombra-tests PRIVATE

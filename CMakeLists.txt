@@ -122,6 +122,7 @@ add_library(ombra_core STATIC
     src/ombra/json.cpp
     src/ombra/pipe.cpp
     src/ombra/events.cpp
+    src/ombra/wake_event_win.cpp
     src/ombra/tray.cpp
     src/ombra/config.cpp
     src/ombra/config_win.cpp
@@ -383,6 +384,7 @@ add_executable(ombra-tests
     tests/panel_buttons_tests.cpp
     tests/perf_feed_tests.cpp
     tests/events_tests.cpp
+    tests/wake_event_tests.cpp
     tests/log_tests.cpp
     tests/exit_watchdog_tests.cpp
     tests/i18n_tests.cpp

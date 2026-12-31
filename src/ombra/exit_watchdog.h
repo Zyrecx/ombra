@@ -8,8 +8,6 @@
 // limit until the next named step.
 #pragma once
 
-#include <windows.h>
-
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -20,7 +18,7 @@ namespace ombra {
 
 class ExitWatchdog {
 public:
-    ExitWatchdog(DWORD step_limit_ms, std::function<void(const char* step)> on_hung);
+    ExitWatchdog(unsigned long step_limit_ms, std::function<void(const char* step)> on_hung);
     // Joins the thread. The engine never destroys its watchdog: it keeps watching through the
     // destructors after RunEngine returns, and the process exit ends it.
     ~ExitWatchdog();

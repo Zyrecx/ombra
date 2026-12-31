@@ -1,19 +1,18 @@
 #include "ombra/events.h"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 namespace ombra {
 
 Subscription::Subscription(EventHub& hub, bool privileged, std::string addon)
-    : hub_(hub), privileged_(privileged), addon_(std::move(addon)), wake_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
+    : hub_(hub), privileged_(privileged), addon_(std::move(addon)) {
     hub_.Add(this);
 }
 
-Subscription::~Subscription() {
-    hub_.Remove(this);
-    if (wake_) CloseHandle(wake_);
-}
+Subscription::~Subscription() { hub_.Remove(this); }
 
 std::vector<std::string> Subscription::Set(const std::vector<std::string>& names) {
     std::set<std::string> wanted;
@@ -53,7 +52,7 @@ void Subscription::Queue(const std::string& name, const std::string& line, Own o
             if (!queued.starts_with(prefix)) continue;
             if (own == Own::kLatest) {
                 queued = line;
-                SetEvent(wake_);
+                wake_.Set();
                 return;
             }
             if (++waiting == kMaxWaitingEach) return;
@@ -67,7 +66,7 @@ void Subscription::Queue(const std::string& name, const std::string& line, Own o
         queue_.push_back(line);
         ++unsent_;
     }
-    SetEvent(wake_);
+    wake_.Set();
 }
 
 void EventHub::Publish(const char* name, const JsonValue& fields, const JsonValue& private_fields) {
@@ -124,8 +123,8 @@ void EventHub::Close() {
     closed_ = true;
 }
 
-bool EventHub::WaitDrained(DWORD timeout_ms) {
-    const ULONGLONG deadline = GetTickCount64() + timeout_ms;
+bool EventHub::WaitDrained(unsigned long timeout_ms) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     for (;;) {
         bool drained = true;
         {
@@ -136,8 +135,8 @@ bool EventHub::WaitDrained(DWORD timeout_ms) {
             }
         }
         if (drained) return true;
-        if (GetTickCount64() >= deadline) return false;
-        Sleep(10);
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
 

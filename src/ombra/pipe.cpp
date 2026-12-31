@@ -549,7 +549,7 @@ void PipeServer::ServeClient(HANDLE pipe, const PipeCaller* addon) {
         // A client that never says hello would hold this thread and its pipe instance forever.
         const ULONGLONG deadline = surface || caller.addon_dev ? 0 : GetTickCount64() + kHelloTimeoutMs;
         if (!ReadLine(pipe, read_io, stop_event_, pending, line, max_bytes, deadline,
-                      subscription && surface ? subscription->Wake() : nullptr, &send_events))
+                      subscription && surface ? subscription->Wake().Native() : nullptr, &send_events))
             break;
         if (line.empty()) continue;
 

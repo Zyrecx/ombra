@@ -7,8 +7,7 @@
 #pragma once
 
 #include "ombra/json.h"
-
-#include <windows.h>
+#include "ombra/wake_event.h"
 
 #include <atomic>
 #include <cstddef>
@@ -46,8 +45,8 @@ public:
     // this engine doesn't raise are left out, not refused: a newer client may ask for more.
     std::vector<std::string> Set(const std::vector<std::string>& names);
 
-    // Auto-reset; signalled when a line is queued or the queue overflowed.
-    HANDLE Wake() const { return wake_; }
+    // Set when a line is queued or the queue overflowed.
+    WakeEvent& Wake() { return wake_; }
     // Moves the queued lines into `out` (each one JSON line, no newline). False: the queue
     // overflowed and the connection should close.
     bool Take(std::vector<std::string>& out);
@@ -63,7 +62,7 @@ private:
     EventHub&             hub_;
     const bool            privileged_;
     const std::string     addon_;
-    HANDLE                wake_;
+    WakeEvent             wake_;
     std::mutex            mutex_;
     std::set<std::string> wanted_;
     std::deque<std::string> queue_;
@@ -97,7 +96,7 @@ public:
     // Nothing is raised after this (a destructor's late change, say).
     void Close();
     // Waits up to `timeout_ms` for every queued line to be written; false on timeout.
-    bool WaitDrained(DWORD timeout_ms);
+    bool WaitDrained(unsigned long timeout_ms);
 
 private:
     void PublishOwn(const std::string& addon, const char* name, const JsonValue& fields, Subscription::Own own);

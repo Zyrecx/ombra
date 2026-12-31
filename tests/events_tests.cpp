@@ -92,7 +92,7 @@ TEST_CASE("events: a subscription that falls behind is told to close, and the wa
     Subscription sub(hub, false);
     sub.Set({"replay"});
     for (size_t i = 0; i <= kMaxQueuedEvents; ++i) hub.Publish("replay", Field("replay", i % 2 == 0));
-    CHECK(WaitForSingleObject(sub.Wake(), 0) == WAIT_OBJECT_0);
+    CHECK(sub.Wake().Wait(0));
     std::vector<std::string> lines;
     CHECK(!sub.Take(lines));
     CHECK(hub.WaitDrained(0));  // a dropped queue holds nothing to wait for
