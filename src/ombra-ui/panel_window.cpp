@@ -1,9 +1,9 @@
 #include "ombra-ui/panel_window.h"
 
+#include "ombra-ui/panel_buttons.h"
 #include "ombra-ui/popup_window.h"
 #include "ombra-ui/toast_window.h"
 #include "ombra-ui/ui/canvas_d2d.h"
-#include "ombra/addon_path.h"
 #include "ombra/brand.h"
 #include "ombra/config.h"
 #include "ombra/display_id.h"
@@ -26,8 +26,6 @@ namespace ombra_ui {
 
 namespace {
 
-constexpr UINT  kPicturePx   = 256;   // the long side a picture is kept at
-constexpr size_t kRefusedMax = 64;
 constexpr DWORD kFollowMs    = 1000;  // how often the game's window is looked at
 constexpr DWORD kSettleMs    = 200;   // and once this soon after the panels came: its window may be on its way back
 constexpr DWORD kCoveredMs   = 500;   // how often a display a program fills is looked at
@@ -60,157 +58,6 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     }
     return DefWindowProcW(hwnd, msg, wparam, lparam);
 }
-
-bool PictureAllowed(const std::wstring& path) {
-    const std::wstring given_dir = ombra::AddonPicturesDir();
-    const bool         given     = !given_dir.empty() && path.starts_with(given_dir + L"\\");
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    std::string error = "it can't be opened";
-    bool        ok    = false;
-    if (file != INVALID_HANDLE_VALUE) {
-        std::string   head(given ? ombra::kGivenPictureMaxBytes + 1 : ombra::kAddonIconHeadBytes, '\0');
-        LARGE_INTEGER size{};
-        DWORD         got = 0;
-        if (GetFileSizeEx(file, &size) && ReadFile(file, head.data(), static_cast<DWORD>(head.size()), &got, nullptr)) {
-            head.resize(got);
-            ok = given ? ombra::CheckGivenPicture(head, error) : ombra::CheckAddonPicture(head, static_cast<uint64_t>(size.QuadPart), error);
-        }
-        CloseHandle(file);
-    }
-    if (!ok) ombra::Log::Warn("panels: %ls isn't shown: %s", path.c_str(), error.c_str());
-    return ok;
-}
-
-}  // namespace
-
-std::shared_ptr<const FileIcon> PanelBoard::Load(const std::wstring& path) {
-    WIN32_FILE_ATTRIBUTE_DATA file{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &file)) {
-        // One an add-on handed over goes with its run, while the HUD editor can still show the panel.
-        if (const auto had = pictures_.find(path); had != pictures_.end()) return had->second.icon;
-        file = {};
-    }
-    const uint64_t size    = static_cast<uint64_t>(file.nFileSizeHigh) << 32 | file.nFileSizeLow;
-    const uint64_t written = FileTimeOf(file.ftLastWriteTime);
-    const auto [it, added] = pictures_.try_emplace(path);
-    Picture& p             = it->second;
-    if (added || p.size != size || p.written != written)
-        p = {size, written, PictureAllowed(path) ? std::make_shared<const FileIcon>(LoadFileIcon(path, kPicturePx)) : nullptr};
-    return p.icon;
-}
-
-void PanelBoard::Set(const ombra::PanelFeed& feed) {
-    std::vector<Panel> next;
-    for (const ombra::PanelFeed::Item& item : feed.panels) {
-        auto old = std::find_if(panels_.begin(), panels_.end(), [&](const Panel& p) {
-            return p.view && p.item.addon == item.addon && p.item.id == item.id;
-        });
-        Panel panel;
-        if (old != panels_.end() && old->item.dir == item.dir && ombra::JsonEquals(old->item.panel, item.panel) &&
-            old->item.scale == item.scale && old->item.opacity == item.opacity &&
-            old->item.content_opacity == item.content_opacity) {
-            panel = std::move(*old);
-        } else {
-            std::string error;
-            auto        layout = ombra::ParsePanelLayout(item.panel, error);
-            if (!layout) {  // the engine checked it already
-                ombra::Log::Warn("panels: %s/%s isn't shown: %s", item.addon.c_str(), item.id.c_str(), error.c_str());
-                continue;
-            }
-            if (item.opacity) SetCardOpacity(*layout, *item.opacity);
-            if (item.content_opacity) layout->root.opacity = *item.content_opacity;
-            // The same view: a button stays under the pointer.
-            panel.view = old != panels_.end() ? std::move(old->view) : std::make_unique<PanelView>();
-            panel.view->Set(std::move(*layout), [&](const std::string& path) {
-                return Load(ombra::PanelPicturePath(item.dir, path));
-            });
-            panel.revision = ++revisions_;
-        }
-        panel.item = item;
-        next.push_back(std::move(panel));
-    }
-    panels_ = std::move(next);
-    windows_.clear();  // they index the panels before
-    no_room_.clear();
-    // What no panel shows any more goes; a refused one is remembered, up to a point, to be logged once.
-    std::erase_if(pictures_, [&](const auto& p) { return p.second.icon ? p.second.icon.use_count() == 1 : pictures_.size() > kRefusedMax; });
-}
-
-void PanelBoard::Place(const Theme& t, const RECT& area, float s, const std::vector<RECT>& keep_clear) {
-    std::vector<StackPanel> stack;
-    for (const Panel& p : panels_) {
-        const Size size = p.view->Measure(t, s * static_cast<float>(p.item.scale));
-        stack.push_back({ParseToastSpot(p.item.spot), p.item.attached, p.item.in_clips, static_cast<int>(size.width),
-                         static_cast<int>(size.height)});
-    }
-    StackResult placed = StackPanels(stack, area, ToastCard::EdgeRadius(t, s), s, keep_clear);
-    windows_ = std::move(placed.windows);
-    no_room_ = std::move(placed.hidden);
-}
-
-void PanelBoard::Draw(Canvas& canvas, const Theme& t, float s, const StackWindow& w) {
-    const auto rect = [](const RECT& r) {
-        return Rect{static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right),
-                    static_cast<float>(r.bottom)};
-    };
-    Path shape;
-    if (w.attached) {
-        std::vector<AttachedBand> bands;
-        for (const StackWindow::Item& i : w.items)
-            bands.push_back({static_cast<float>(i.rect.top), static_cast<float>(i.rect.bottom), panels_[i.panel].view->Surface(t, true)});
-        shape = DrawAttachedShape(canvas, w.spot, rect(w.shape), ToastCard::EdgeRadius(t, s), bands);
-    }
-    for (const StackWindow::Item& i : w.items) {
-        const Panel& p = panels_[i.panel];
-        p.view->Draw(canvas, t, s * static_cast<float>(p.item.scale), rect(i.rect), w.attached ? &shape : nullptr);
-    }
-}
-
-std::vector<PanelButtonAt> PanelBoard::Buttons(const Theme& t, float s, const StackWindow& w) {
-    std::vector<PanelButtonAt> out;
-    for (const StackWindow::Item& i : w.items) {
-        const Panel&      p    = panels_[i.panel];
-        const Rect card{static_cast<float>(i.rect.left), static_cast<float>(i.rect.top),
-                        static_cast<float>(i.rect.right), static_cast<float>(i.rect.bottom)};
-        PanelCard         on{w.attached ? w.shape : i.rect,
-                             w.attached ? ToastCard::EdgeRadius(t, s) : p.view->Radius(t, s * static_cast<float>(p.item.scale), card),
-                             w.attached ? static_cast<int>(w.spot) : -1};
-        OffsetRect(&on.at, w.bounds.left, w.bounds.top);
-        for (PanelView::Button& b : p.view->Buttons(t, s * static_cast<float>(p.item.scale), card)) {
-            RECT at{static_cast<LONG>(std::lround(b.rect.left)), static_cast<LONG>(std::lround(b.rect.top)),
-                    static_cast<LONG>(std::lround(b.rect.right)), static_cast<LONG>(std::lround(b.rect.bottom))};
-            OffsetRect(&at, w.bounds.left, w.bounds.top);
-            if (!IsRectEmpty(&at)) out.push_back({{p.item.addon, p.item.id, std::move(b.id)}, at, nullptr, on});
-        }
-    }
-    return out;
-}
-
-bool PanelBoard::SetPointed(const PanelButtonId& pointed, bool down) {
-    bool changed = false;
-    for (Panel& p : panels_) {
-        const bool here = !pointed.None() && p.item.addon == pointed.addon && p.item.id == pointed.panel;
-        if (p.view->SetPointed(here ? pointed.button : std::string(), here && down)) {
-            p.revision = ++revisions_;
-            changed    = true;
-        }
-    }
-    return changed;
-}
-
-std::vector<int64_t> PanelBoard::Look(const StackWindow& w) const {
-    std::vector<int64_t> look{w.bounds.right - w.bounds.left, w.bounds.bottom - w.bounds.top};
-    const auto           add = [&](const RECT& r) { look.insert(look.end(), {r.left, r.top, r.right, r.bottom}); };
-    add(w.shape);
-    for (const StackWindow::Item& i : w.items) {
-        look.push_back(panels_[i.panel].revision);
-        add(i.rect);
-    }
-    return look;
-}
-
-namespace {
 
 // The last line that came over the feed. Read on a thread of its own, which ends the process if the
 // drawing never takes it: the engine then starts another.
@@ -813,7 +660,8 @@ void WakePanels() { PostToPanels(WM_NULL); }
 // A property each, its four sides in 16 bits: another process reads it without asking.
 static std::wstring HeaderProp(size_t i) { return L"OmbraHeader" + std::to_wstring(i); }
 
-void SetHeaderParts(HWND overlay, const std::vector<RECT>& parts) {
+void SetHeaderParts(void* window, const std::vector<PixelRect>& parts) {
+    const HWND overlay = static_cast<HWND>(window);
     const auto side = [](LONG v) { return static_cast<uint64_t>(std::clamp<LONG>(v, 0, 0xFFFF)); };
     for (size_t i = 0; i < kHeaderParts; ++i) {
         const RECT r = i < parts.size() ? parts[i] : RECT{};

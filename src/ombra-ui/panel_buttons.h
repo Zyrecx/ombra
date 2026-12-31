@@ -2,6 +2,8 @@
 // (popup_window.h), so each button gets an invisible window of its own over it, for as long as it can be pressed.
 #pragma once
 
+#include "ombra-ui/desktop_panels.h"
+
 #include <windows.h>
 
 #include <functional>
@@ -10,35 +12,6 @@
 #include <vector>
 
 namespace ombra_ui {
-
-struct PanelButtonId {
-    std::string addon, panel, button;
-    bool operator==(const PanelButtonId&) const = default;
-    bool None() const { return button.empty(); }
-};
-
-// The surface a button stands on. The overlay doesn't dim it.
-struct PanelCard {
-    RECT  at{};       // on the desktop; an attached one's without its fillets
-    float radius = 0;
-    int   spot   = -1;  // attached: the ToastSpot its shape grows from
-    // On its way to `at` (PopupSlide): how far off it began, and when (motion::NowMs, one clock for all processes).
-    POINT  from{};
-    double since_ms = 0;
-    bool   Moving(double now_ms) const;
-    RECT   Now(double now_ms) const;
-    bool   operator==(const PanelCard& o) const {
-        return EqualRect(&at, &o.at) && radius == o.radius && spot == o.spot && from.x == o.from.x && from.y == o.from.y &&
-               since_ms == o.since_ms;
-    }
-};
-
-struct PanelButtonAt {
-    PanelButtonId id;
-    RECT          at{};            // on the desktop
-    HWND          over = nullptr;  // the window it is drawn in: its own goes right above that one, never higher
-    PanelCard     card{};
-};
 
 class PanelButtons {
 public:
@@ -80,23 +53,6 @@ private:
     bool                              warned_ = false;
 };
 
-// The pointer over the open overlay, which covers the panels and so gets their clicks: hands on to a button's
-// window what is meant for it. `free`: the overlay has nothing of its own there. Points are the desktop's.
-class PanelButtonPointer {
-public:
-    void Move(POINT at, bool free);
-    bool Down(POINT at, bool free);  // true: a press on a button began, the overlay leaves it alone
-    bool Up(POINT at);               // true: it was that press
-    void Leave();
-    bool Over() const { return over_ != nullptr; }
-    bool Pressing() const { return pressed_ != nullptr; }
-
-private:
-    HWND over_ = nullptr, pressed_ = nullptr;
-};
-
-// The cards of all buttons that can be pressed now, whichever process shows them.
-std::vector<PanelCard> PanelCardsWithButtons();
 // Sent to the overlay's window when they may have changed.
 UINT PanelCardsMessage();
 

@@ -205,12 +205,6 @@ bool SlidePopup(const PopupGraphics& g, const PopupSurface& surface, ToastSpot s
     return SUCCEEDED(g.dcomp->Commit());
 }
 
-float CurveAt(float from, float to, double sec, bool ease_out, double t) {
-    if (t >= sec) return to;
-    const double s = t <= 0 ? 0 : t / sec, left = 1 - s;
-    return from + (to - from) * static_cast<float>(ease_out ? 1 - left * left * left : s * s * s);
-}
-
 namespace {
 double AwaySec(float to) { return to > 0 ? kPopupLeaveSec : kPopupEnterSec; }
 // From its place to where nothing of an attached popup is left in its window.

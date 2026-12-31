@@ -5,7 +5,7 @@
 #include "ombra-ui/hud_screen.h"
 #include "ombra-ui/notifications_panel.h"
 #include "ombra-ui/overlay_window.h"
-#include "ombra-ui/panel_buttons.h"
+#include "ombra-ui/desktop_panels.h"
 #include "ombra-ui/pipe_client.h"
 #include "ombra-ui/screens.h"
 #include "ombra-ui/setup_screen.h"

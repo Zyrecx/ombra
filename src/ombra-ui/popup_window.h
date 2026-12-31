@@ -2,6 +2,8 @@
 // a click-through window that never takes the focus, and the composition surface drawn into it.
 #pragma once
 
+#include "ombra-ui/popup_curve.h"
+
 #include <windows.h>
 #include <d2d1_1.h>
 #include <d3d11.h>
@@ -58,11 +60,6 @@ private:
 // `g.dcomp`. An attached popup comes out of the edge whole, solid; a floating one travels a little
 // and fades. DWM runs it: no frame is drawn here meanwhile.
 bool SlidePopup(const PopupGraphics& g, const PopupSurface& surface, ToastSpot spot, bool attached, bool enter, float scale);
-inline constexpr double kPopupEnterSec = 0.24;
-inline constexpr double kPopupLeaveSec = 0.18;
-
-// `from` to `to` over `sec`, `t` seconds in: the cubic these slides run on.
-float CurveAt(float from, float to, double sec, bool ease_out, double t);
 
 // A popup that makes way for another and comes back: an attached one out through its edge, a floating
 // one by fading. Its window stays where it is.

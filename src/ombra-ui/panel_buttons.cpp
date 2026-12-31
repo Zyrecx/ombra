@@ -1,7 +1,6 @@
 #include "ombra-ui/panel_buttons.h"
 
 #include "ombra-ui/pipe_client.h"
-#include "ombra-ui/popup_window.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/protocol.h"
@@ -34,7 +33,9 @@ UINT SentMessage() {
     return message;
 }
 
-void Send(HWND hwnd, WPARAM what, POINT at = {}) { PostMessageW(hwnd, SentMessage(), what, MAKELPARAM(at.x, at.y)); }
+void Send(void* window, WPARAM what, POINT at = {}) {
+    PostMessageW(static_cast<HWND>(window), SentMessage(), what, MAKELPARAM(at.x, at.y));
+}
 
 HWND ButtonWindowAt(POINT at) {
     for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, kButtonWindowClass, nullptr)) != nullptr;) {
@@ -78,15 +79,6 @@ HWND MakeWindow(WNDPROC proc, const RECT& at) {
 }
 
 }  // namespace
-
-bool PanelCard::Moving(double now_ms) const { return (from.x || from.y) && now_ms < since_ms + kPopupEnterSec * 1000; }
-
-RECT PanelCard::Now(double now_ms) const {
-    const float left = CurveAt(1, 0, kPopupEnterSec, /*ease_out=*/true, (now_ms - since_ms) / 1000);
-    RECT        r    = at;
-    OffsetRect(&r, std::lround(static_cast<float>(from.x) * left), std::lround(static_cast<float>(from.y) * left));
-    return r;
-}
 
 LRESULT CALLBACK PanelButtons::Proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
@@ -206,7 +198,7 @@ void PanelButtons::Set(const std::vector<PanelButtonAt>& buttons) {
             Label(hit.hwnd, b.card);
             changed = true;
         }
-        if (b.over) PlaceOver(hit, b.over);
+        if (b.over) PlaceOver(hit, static_cast<HWND>(b.over));
         if (added) ShowWindow(hit.hwnd, SW_SHOWNOACTIVATE);
     }
     if (!changed) return;

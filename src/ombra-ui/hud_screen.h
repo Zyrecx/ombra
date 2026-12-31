@@ -9,7 +9,7 @@
 #include "ombra-ui/ui/canvas.h"
 #include "ombra-ui/addon_settings.h"
 #include "ombra-ui/hud_edit.h"
-#include "ombra-ui/panel_window.h"
+#include "ombra-ui/panel_board.h"
 #include "ombra-ui/screens.h"
 #include "ombra-ui/ui/controls.h"
 #include "ombra-ui/ui/scroll_bar.h"

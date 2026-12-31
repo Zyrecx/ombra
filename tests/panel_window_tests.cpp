@@ -1,14 +1,12 @@
 // The on-screen panels' feed (ombra/panel_feed.h) and what the drawing process makes of it
-// (ombra-ui/panel_window.h), without a window.
+// (ombra-ui/panel_board.h), without a window.
 
 #include <doctest/doctest.h>
 
-#include "ombra-ui/panel_window.h"
+#include "ombra-ui/panel_board.h"
 #include "ombra/addon_path.h"
 #include "ombra/json.h"
 #include "ombra/panel_feed.h"
-
-#include <wrl/client.h>
 
 #include <string>
 
@@ -29,7 +27,7 @@ struct Fonts {
 
 PanelFeed Feed(std::vector<PanelFeed::Item> panels) { return {1, std::move(panels)}; }
 
-constexpr RECT kArea{0, 0, 1920, 1080};
+constexpr PixelRect kArea{0, 0, 1920, 1080};
 
 }  // namespace
 
@@ -104,7 +102,7 @@ TEST_CASE("a panel's buttons are found on the desktop, and the pointer stays on 
         return board.Look(board.Windows()[0]);
     };
     place("play");
-    const RECT window  = board.Windows()[0].bounds;
+    const PixelRect window = board.Windows()[0].bounds;
     const auto buttons = board.Buttons(fonts.theme, 1.0f, board.Windows()[0]);
     REQUIRE(buttons.size() == 2);
     CHECK(buttons[0].id == PanelButtonId{"an-addon", "player", "play"});
@@ -137,7 +135,7 @@ TEST_CASE("the user's size and opacity for a panel redraw it, and its size chang
     };
     const auto width  = [&] { return board.Windows()[0].bounds.right - board.Windows()[0].bounds.left; };
     const auto before = place();
-    const LONG w      = width();
+    const auto w      = width();
     CHECK(place() == before);
     feed.panels[0].opacity = 0.4;
     const auto card = place();
