@@ -16,6 +16,8 @@
 // then: a port replaced since, or an add-on switched on since, needs CS2 to restart.
 #pragma once
 
+#include "ombra/games.h"
+
 #include <windows.h>
 
 #include <atomic>
@@ -28,7 +30,6 @@
 namespace ombra {
 
 inline constexpr char kCs2SteamAppId[] = "730";
-inline constexpr char kCs2Exe[]        = "cs2.exe";
 
 // The config file's name for add-on `id`, and its text.
 std::wstring Cs2ConfigName(const std::string& id);

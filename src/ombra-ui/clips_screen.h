@@ -21,8 +21,6 @@
 #include "ombra-ui/ui/theme.h"
 #include "ombra-ui/ui/widget.h"
 
-#include <windows.h>
-
 #include <atomic>
 #include <cmath>
 #include <cstdint>

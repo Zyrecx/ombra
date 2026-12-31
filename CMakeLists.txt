@@ -130,6 +130,7 @@ add_library(ombra_core STATIC
     src/ombra/window_target_win.cpp
     src/ombra/games.cpp
     src/ombra/display_id.cpp
+    src/ombra/display_id_win.cpp
     src/ombra/hud_layout.cpp
     src/ombra/game_library.cpp
     src/ombra/encoder.cpp
@@ -288,6 +289,8 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/desktop_win.cpp
     src/ombra-ui/drives.cpp
     src/ombra-ui/drives_win.cpp
+    src/ombra-ui/engine_child_win.cpp
+    src/ombra-ui/machine_win.cpp
     src/ombra-ui/setup_screen.cpp
     src/ombra-ui/clip_mix.cpp
     src/ombra-ui/clip_player_win.cpp
@@ -514,6 +517,7 @@ add_executable(ombra-ui WIN32
     src/ombra/window_target_win.cpp
     src/ombra/games.cpp
     src/ombra/display_id.cpp
+    src/ombra/display_id_win.cpp
     src/ombra/hud_layout.cpp
     src/ombra/clip_edits.cpp
     src/ombra/clip_ranges.cpp

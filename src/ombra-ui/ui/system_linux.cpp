@@ -28,6 +28,15 @@ unsigned SystemHeldMods() {
 
 int SystemMenuDelayMs(int fallback) { return fallback; }  // no desktop has one for every program
 
+DoubleClick SystemDoubleClick() {
+    int                ms = 400, distance = 5;  // GTK's own defaults
+    GdkDisplay* const display = gdk_display_get_default();
+    if (display)
+        g_object_get(gtk_settings_get_for_display(display), "gtk-double-click-time", &ms, "gtk-double-click-distance", &distance,
+                     nullptr);
+    return {static_cast<double>(ms), static_cast<float>(distance), static_cast<float>(distance)};
+}
+
 // GTK read it from the desktop when it connected, and follows it: nothing is asked here.
 bool SystemThemeIsLight() {
     GdkDisplay* const display = gdk_display_get_default();

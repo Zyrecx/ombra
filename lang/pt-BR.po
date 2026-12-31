@@ -205,7 +205,7 @@ msgstr "Fim da rodada"
 #: src/ombra/save_toast.h
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saved"
 msgstr "Clipe salvo"
 
@@ -225,7 +225,7 @@ msgstr[0] "{0} e mais {1}"
 msgstr[1] "{0} e mais {1}"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Saving clip…"
 msgstr "Salvando clipe…"
 
@@ -247,12 +247,12 @@ msgid "{0} left"
 msgstr "faltam {0}"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saves by itself"
 msgstr "O clipe é salvo automaticamente"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "No need to press anything"
 msgstr "Não precisa apertar nada"
 
@@ -288,7 +288,7 @@ msgid "{0} h"
 msgstr "{0} h"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to save"
 msgstr "Nada para salvar"
 
@@ -298,7 +298,7 @@ msgid "Recording has been down for {0}"
 msgstr "A gravação está parada há {0}"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording saved"
 msgstr "Gravação salva"
 
@@ -310,7 +310,7 @@ msgstr[0] "{0} gravação recuperada"
 msgstr[1] "{0} gravações recuperadas"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording recovered"
 msgstr "Gravação recuperada"
 
@@ -322,7 +322,7 @@ msgstr[0] "{0} clipe recuperado"
 msgstr[1] "{0} clipes recuperados"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip recovered"
 msgstr "Clipe recuperado"
 
@@ -359,7 +359,7 @@ msgstr "Salve de novo para tentar o resto"
 #: src/ombra/save_toast.h
 #: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/notifications_panel.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "See the log"
 msgstr "Veja o log"
 
@@ -1216,7 +1216,7 @@ msgstr "Remover esta lista"
 msgid "No add-ons match “{0}”."
 msgstr "Nenhum complemento corresponde a “{0}”."
 
-#: src/ombra-ui/clip_player.cpp
+#: src/ombra-ui/clip_player_win.cpp
 msgid "Playback stopped with an error"
 msgstr "A reprodução parou com um erro"
 
@@ -1425,6 +1425,11 @@ msgstr "Substituir o original?"
 msgid "The edited clip takes the name {0}. The original goes to the Recycle Bin."
 msgstr "O clipe editado fica com o nome {0}. O original vai para a Lixeira."
 
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "The edited clip takes the name {0}. The original goes to the trash."
+msgstr "O clipe editado fica com o nome {0}. O original vai para a lixeira."
+
 #: src/ombra-ui/clips_screen.cpp
 msgid "Replace"
 msgstr "Substituir"
@@ -1460,8 +1465,18 @@ msgstr "Original substituído ({0}); o antigo está na Lixeira"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+msgid "Replaced the original ({0}); the old one is in the trash"
+msgstr "Original substituído ({0}); o antigo está na lixeira"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
 msgid "Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept"
 msgstr "Salvo como {0}: o original não pôde ir para a Lixeira, então foi mantido"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saved as {0}: the original couldn't go to the trash, so it's kept"
+msgstr "Salvo como {0}: o original não pôde ir para a lixeira, então foi mantido"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
@@ -1489,6 +1504,11 @@ msgstr "Excluir este clipe?"
 #: src/ombra-ui/clips_screen.cpp
 msgid "{0} goes to the Recycle Bin."
 msgstr "{0} vai para a Lixeira."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0} goes to the trash."
+msgstr "{0} vai para a lixeira."
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Couldn't delete the clip"
@@ -1585,6 +1605,11 @@ msgstr "{0}, {1} após os cortes"
 msgid "Restore"
 msgstr "Restaurar"
 
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "This clip is {0}. The FFmpeg on this PC can't play it."
+msgstr "Este clipe é {0}. O FFmpeg deste PC não consegue reproduzi-lo."
+
 #: src/ombra-ui/clips_screen.cpp
 msgid "This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions."
 msgstr "Este clipe é HEVC. O Windows o reproduz com as Extensões de Vídeo HEVC da Microsoft."
@@ -1662,7 +1687,7 @@ msgid "Working on another clip"
 msgstr "Trabalhando em outro clipe"
 
 #: src/ombra-ui/clips_sidebar.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Add-on failed"
 msgstr "Complemento falhou"
 
@@ -1723,6 +1748,34 @@ msgstr "cerca de {0}"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Replacing {0}%"
 msgstr "Substituindo {0}%"
+
+#: src/ombra-ui/drives.cpp
+msgid "A hard drive, with the most room."
+msgstr "Um HD, com mais espaço."
+
+#: src/ombra-ui/drives.cpp
+msgid "Most free space. All your drives are SSDs."
+msgstr "Mais espaço livre. Todas as suas unidades são SSDs."
+
+#: src/ombra-ui/drives.cpp
+msgid "Your only drive, an SSD."
+msgstr "Sua única unidade, um SSD."
+
+#: src/ombra-ui/drives.cpp
+msgid "Most free space."
+msgstr "Mais espaço livre."
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/drives.cpp
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free"
+msgstr "{0} livres"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/drives.cpp
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free on {1}"
+msgstr "{0} livres em {1}"
 
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/screens.cpp
@@ -2115,7 +2168,7 @@ msgstr "Está em tela cheia exclusiva."
 
 #: src/ombra-ui/notifications_panel.cpp
 #: src/ombra-ui/screens.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Not recording"
 msgstr "Não está gravando"
 
@@ -4437,28 +4490,6 @@ msgstr "Alterações não salvas"
 msgid "Saving reallocates the replay buffer."
 msgstr "Salvar realoca o buffer de replay."
 
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/setup_screen.cpp
-#: src/ombra-ui/ui/disk_location.cpp
-msgid "{0} free on {1}"
-msgstr "{0} livres em {1}"
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "A hard drive, with the most room."
-msgstr "Um HD, com mais espaço."
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Most free space. All your drives are SSDs."
-msgstr "Mais espaço livre. Todas as suas unidades são SSDs."
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Your only drive, an SSD."
-msgstr "Sua única unidade, um SSD."
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Most free space."
-msgstr "Mais espaço livre."
-
 #: src/ombra-ui/setup_screen.cpp
 #: src/ombra-ui/ui/controls.cpp
 msgid "Not set"
@@ -4759,171 +4790,171 @@ msgstr "Os logs e o monitoramento de recursos ficam sempre neste PC, para você 
 msgid "Start Instant Replay"
 msgstr "Iniciar o Replay instantâneo"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip not saved"
 msgstr "Clipe não salvo"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing new to save"
 msgstr "Nada novo para salvar"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Already in the last clip"
 msgstr "Já está no último clipe"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saved to Videos\\Ombra"
 msgstr "Clipe salvo em Vídeos\\Ombra"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Output folder unavailable"
 msgstr "Pasta de saída indisponível"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Trim saved"
 msgstr "Corte salvo"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Replaced the original"
 msgstr "Original substituído"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Original kept"
 msgstr "Original mantido"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Trim not saved"
 msgstr "Corte não salvo"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "New clip saved"
 msgstr "Novo clipe salvo"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Add-on finished"
 msgstr "Complemento concluído"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot saved"
 msgstr "Captura de tela salva"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot not saved"
 msgstr "Captura de tela não salva"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot saved to Videos\\Ombra"
 msgstr "Captura de tela salva em Vídeos\\Ombra"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffering to RAM"
 msgstr "Buffer na RAM"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer drive unavailable"
 msgstr "Unidade do buffer indisponível"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer on"
 msgstr "Buffer ligado"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer off"
 msgstr "Buffer desligado"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording started"
 msgstr "Gravação iniciada"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Not recording yet"
 msgstr "Ainda não está gravando"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Starts when the picture is back"
 msgstr "Começa quando a imagem voltar"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to record"
 msgstr "Nada para gravar"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Disk nearly full"
 msgstr "Disco quase cheio"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording cut short"
 msgstr "Gravação interrompida"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: AMD driver changed"
 msgstr "Terminou antes: o driver da AMD mudou"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: GPU stopped responding"
 msgstr "Terminou antes: a GPU parou de responder"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: displays changed"
 msgstr "Terminou antes: as telas mudaram"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording not saved"
 msgstr "Gravação não salva"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Bookmark added"
 msgstr "Marcador adicionado"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Shows as a chapter when you save"
 msgstr "Aparece como capítulo quando você salvar"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to mark"
 msgstr "Nada para marcar"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing is being recorded"
 msgstr "Nada está sendo gravado"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Bookmark not added"
 msgstr "Marcador não adicionado"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Too many markers in the buffer"
 msgstr "Marcadores demais no buffer"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording on the CPU"
 msgstr "Gravando na CPU"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "The GPU encoder failed"
 msgstr "O codificador da GPU falhou"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "NVIDIA driver too old"
 msgstr "Driver NVIDIA antigo demais"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "This GPU has no video encoder"
 msgstr "Esta GPU não tem codificador de vídeo"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer restarted"
 msgstr "Buffer reiniciado"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "The GPU stopped responding"
 msgstr "A GPU parou de responder"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Capture keeps failing"
 msgstr "A captura continua falhando"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Some displays aren't recording"
 msgstr "Algumas telas não estão sendo gravadas"
 
@@ -5085,11 +5116,6 @@ msgstr "Espaço livre desconhecido"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/ui/disk_location.cpp
-msgid "{0} free"
-msgstr "{0} livres"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/ui/disk_location.cpp
 msgid "Needs {0}, only {1} free on {2}"
 msgstr "Precisa de {0}, só há {1} livres em {2}"
 
@@ -5176,6 +5202,3 @@ msgstr "Ontem {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
-
-#~ msgid "Copied"
-#~ msgstr "Copiado"

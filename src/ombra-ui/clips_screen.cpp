@@ -16,9 +16,6 @@
 #include "ombra/paths.h"
 #include "ombra/util.h"
 
-#include <shellapi.h>
-#include <wrl/implements.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -307,12 +304,7 @@ ClipsScreen::ClipsScreen(ScreenHost* host) : host_(host) {
     store_btn_.label = Tr(L"Get the AV1 Video Extension");  // OpenClip relabels it for HEVC
     store_btn_.kind = ButtonControl::Kind::Primary;
     store_btn_.on_click = [this] {
-        const bool hevc = needs_extension_ == ombra::VideoCodec::HEVC;
-        const wchar_t* url = hevc ? L"ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7"
-                                  : L"ms-windows-store://pdp/?ProductId=9MVZQVXJBQ9V";
-        if (!NativeWindowBlocked(hevc ? L"Microsoft Store (HEVC Video Extensions)"
-                                      : L"Microsoft Store (AV1 Video Extension)"))
-            ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+        OpenDecoderStore(needs_extension_ == ombra::VideoCodec::HEVC);
         if (host_) host_->CloseOverlay();
     };
 }
@@ -1330,7 +1322,8 @@ void ClipsScreen::ReplaceOriginal() {
     }
     const std::wstring name = std::filesystem::path(clips_[selected_].path).filename().wstring();
     host_->ShowModal(Tr(L"Replace the original?"),
-                     TrF(L"The edited clip takes the name {0}. The original goes to the Recycle Bin.", {name}), true,
+                     TrF(kOnWindows ? L"The edited clip takes the name {0}. The original goes to the Recycle Bin."
+                                    : L"The edited clip takes the name {0}. The original goes to the trash.", {name}), true,
                      [this] { SaveTrimmed(SaveMode::Replace); }, nullptr, ModalButtons{N_(L"Replace"), N_(L"Cancel")});
 }
 
@@ -1483,12 +1476,14 @@ void ClipsScreen::SaveFinished(const SaveDone& d) {
                 if (on_src) OpenClip(selected_);
                 else if (selected_ >= 0) UpdatePlace();  // the grid can be sorted by size or length
             }
-            SetStatus(TrF(L"Replaced the original ({0}); the old one is in the Recycle Bin", {length}));
+            SetStatus(TrF(kOnWindows ? L"Replaced the original ({0}); the old one is in the Recycle Bin"
+                                     : L"Replaced the original ({0}); the old one is in the trash", {length}));
             return;
         }
         // Both files stay when the original couldn't go: the trim under its own name.
         if (on_src) LoadPlayer();
-        SetStatus(TrF(L"Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept", {name}));
+        SetStatus(TrF(kOnWindows ? L"Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept"
+                                 : L"Saved as {0}: the original couldn't go to the trash, so it's kept", {name}));
     } else {
         last_save_ = d;
         // Saved, so no longer kept, unless it was changed while the save ran.
@@ -1631,7 +1626,7 @@ void ClipsScreen::ShowInFolder(const std::wstring& path) {
 void ClipsScreen::DeleteClip(const std::wstring& path) {
     if (!host_) return;
     const std::wstring name = std::filesystem::path(path).filename().wstring();
-    host_->ShowModal(Tr(L"Delete this clip?"), TrF(L"{0} goes to the Recycle Bin.", {name}), true, [this, path] {
+    host_->ShowModal(Tr(L"Delete this clip?"), TrF(kOnWindows ? L"{0} goes to the Recycle Bin." : L"{0} goes to the trash.", {name}), true, [this, path] {
         if (RunOn(path) || ombra::ClipBusy(path)) {  // since the question came up
             SetStatus(Tr(L"The clip is in use"));
             return;
@@ -2096,7 +2091,7 @@ void ClipsScreen::Layout(const Rect& outer, float dpi_scale) {
     reset_btn_.visible = Edited();
     reset_btn_.bounds = Rect{tools_box_.right + sm, cy, tools_box_.right + sm + reset_w, cy + bh};
 
-    store_btn_.visible = needs_extension_.has_value();
+    store_btn_.visible = kOnWindows && needs_extension_.has_value();  // no store has FFmpeg's decoders
     const Size sb = store_btn_.Measure(LayoutConstraints{}, ctx);
     const float scx = (video_rect_.left + video_rect_.right) * 0.5f;
     const float scy = (video_rect_.top + video_rect_.bottom) * 0.5f + LineHeight(TypeRole::Body) * s + z.space_md() * s;
@@ -2625,6 +2620,9 @@ void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
         // On the black video box in either theme: light text, not a theme colour.
         std::wstring msg;
         if (export_.active && export_.replace && export_.src == clips_[selected_].path) msg = Tr(L"Replacing the original…");
+        else if (needs_extension_ && !kOnWindows)
+            msg = TrF(L"This clip is {0}. The FFmpeg on this PC can't play it.",
+                      {needs_extension_ == ombra::VideoCodec::HEVC ? L"HEVC" : L"AV1"});
         else if (needs_extension_ == ombra::VideoCodec::HEVC)
             msg = Tr(L"This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions.");
         else if (needs_extension_) msg = Tr(L"This clip is AV1. Windows plays it with Microsoft's free AV1 Video Extension.");
@@ -2638,7 +2636,7 @@ void ClipsScreen::DrawVideo(Canvas& canvas, const Theme& theme, float radius) {
         const float cy = paint::Cy(video_rect_), m = z.space_lg() * s;
         p.Text(msg, TypeRole::Body, Rect{video_rect_.left + m, cy - LineHeight(TypeRole::Body) * s, video_rect_.right - m, cy},
                Color{1, 1, 1, 0.75f}, {TextAlign::Center});
-        if (needs_extension_) store_btn_.Draw(canvas, theme, s);
+        if (store_btn_.visible) store_btn_.Draw(canvas, theme, s);
     }
     DrawCrop(canvas, theme);
 }
@@ -2881,9 +2879,9 @@ CursorKind ClipsScreen::CursorAt(Point pt) const {
 void ClipsScreen::PressVideo(Point pt) {
     // The first press acts at once; a second one undoes it, so a double-click only changes the size.
     const double now = motion::NowMs();
-    const bool twice = now - video_press_ms_ <= GetDoubleClickTime() &&
-                       std::abs(pt.x - video_press_at_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) * 0.5f &&
-                       std::abs(pt.y - video_press_at_.y) <= GetSystemMetrics(SM_CYDOUBLECLK) * 0.5f;
+    const DoubleClick near_enough = SystemDoubleClick();
+    const bool twice = now - video_press_ms_ <= near_enough.ms && std::abs(pt.x - video_press_at_.x) <= near_enough.dx &&
+                       std::abs(pt.y - video_press_at_.y) <= near_enough.dy;
     video_press_ms_ = twice ? -1e9 : now;  // a third press starts over
     video_press_at_ = pt;
     TogglePlay();

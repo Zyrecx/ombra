@@ -133,11 +133,14 @@ void DropUnfit(const AddonView& a, JsonValue& values) {
 }
 
 std::optional<std::string> TextWithin(const std::wstring& text, size_t max) {
+    // UTF-16's two halves of a character. A Linux wchar_t holds the whole one.
+    const auto first  = [](wchar_t c) { return c >= 0xD800 && c <= 0xDBFF; };
+    const auto second = [](wchar_t c) { return c >= 0xDC00 && c <= 0xDFFF; };
     size_t halves = 0;
     for (size_t i = 0; i < text.size(); ++i) {
-        if (IS_LOW_SURROGATE(text[i])) return std::nullopt;
-        if (!IS_HIGH_SURROGATE(text[i])) continue;
-        if (i + 1 < text.size() && IS_LOW_SURROGATE(text[i + 1])) ++i;
+        if (second(text[i])) return std::nullopt;
+        if (!first(text[i])) continue;
+        if (i + 1 < text.size() && second(text[i + 1])) ++i;
         else ++halves;  // three bytes on its own, four with the other
     }
     std::string utf8 = ombra::NarrowUtf8(text);

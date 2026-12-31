@@ -200,7 +200,7 @@ msgstr "回合结束"
 #: src/ombra/save_toast.h
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saved"
 msgstr "片段已保存"
 
@@ -219,7 +219,7 @@ msgid_plural "{0} and {1} more"
 msgstr[0] "{0} 以及另外 {1} 项"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Saving clip…"
 msgstr "正在保存片段…"
 
@@ -241,12 +241,12 @@ msgid "{0} left"
 msgstr "剩余 {0}"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saves by itself"
 msgstr "片段会自动保存"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "No need to press anything"
 msgstr "无需按任何键"
 
@@ -282,7 +282,7 @@ msgid "{0} h"
 msgstr "{0} 小时"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to save"
 msgstr "没有可保存的内容"
 
@@ -292,7 +292,7 @@ msgid "Recording has been down for {0}"
 msgstr "录制已中断 {0}"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording saved"
 msgstr "录制已保存"
 
@@ -303,7 +303,7 @@ msgid_plural "{0} recordings recovered"
 msgstr[0] "已恢复 {0} 个录制"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording recovered"
 msgstr "录制已恢复"
 
@@ -314,7 +314,7 @@ msgid_plural "{0} clips recovered"
 msgstr[0] "已恢复 {0} 个片段"
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip recovered"
 msgstr "片段已恢复"
 
@@ -348,7 +348,7 @@ msgstr "再次保存以重试其余部分"
 #: src/ombra/save_toast.h
 #: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/notifications_panel.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "See the log"
 msgstr "查看日志"
 
@@ -1202,7 +1202,7 @@ msgstr "移除此列表"
 msgid "No add-ons match “{0}”."
 msgstr "没有与“{0}”匹配的插件。"
 
-#: src/ombra-ui/clip_player.cpp
+#: src/ombra-ui/clip_player_win.cpp
 msgid "Playback stopped with an error"
 msgstr "播放因错误而停止"
 
@@ -1411,6 +1411,11 @@ msgstr "替换原文件？"
 msgid "The edited clip takes the name {0}. The original goes to the Recycle Bin."
 msgstr "编辑后的剪辑将使用名称 {0}。原文件会移到回收站。"
 
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "The edited clip takes the name {0}. The original goes to the trash."
+msgstr "编辑后的剪辑将使用名称 {0}。原文件会移到回收站。"
+
 #: src/ombra-ui/clips_screen.cpp
 msgid "Replace"
 msgstr "替换"
@@ -1446,7 +1451,17 @@ msgstr "已替换原文件（{0}）；旧文件在回收站中"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+msgid "Replaced the original ({0}); the old one is in the trash"
+msgstr "已替换原文件（{0}）；旧文件在回收站中"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
 msgid "Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept"
+msgstr "已另存为 {0}：原文件无法移入回收站，因此予以保留"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saved as {0}: the original couldn't go to the trash, so it's kept"
 msgstr "已另存为 {0}：原文件无法移入回收站，因此予以保留"
 
 #. {0}, {1}... are filled in; keep them, in any order
@@ -1474,6 +1489,11 @@ msgstr "删除此片段？"
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
 msgid "{0} goes to the Recycle Bin."
+msgstr "{0} 会移到回收站。"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0} goes to the trash."
 msgstr "{0} 会移到回收站。"
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1570,6 +1590,11 @@ msgstr "{0}，剪辑后 {1}"
 msgid "Restore"
 msgstr "恢复"
 
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "This clip is {0}. The FFmpeg on this PC can't play it."
+msgstr "此片段为 {0} 编码，这台电脑上的 FFmpeg 无法播放。"
+
 #: src/ombra-ui/clips_screen.cpp
 msgid "This clip is HEVC. Windows plays it with Microsoft's HEVC Video Extensions."
 msgstr "此片段为 HEVC 编码，Windows 需要 Microsoft 的 HEVC 视频扩展才能播放。"
@@ -1646,7 +1671,7 @@ msgid "Working on another clip"
 msgstr "正在处理其他剪辑"
 
 #: src/ombra-ui/clips_sidebar.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Add-on failed"
 msgstr "插件运行失败"
 
@@ -1707,6 +1732,34 @@ msgstr "约 {0}"
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Replacing {0}%"
 msgstr "正在替换 {0}%"
+
+#: src/ombra-ui/drives.cpp
+msgid "A hard drive, with the most room."
+msgstr "机械硬盘，可用空间最大。"
+
+#: src/ombra-ui/drives.cpp
+msgid "Most free space. All your drives are SSDs."
+msgstr "可用空间最大。你的硬盘都是固态硬盘。"
+
+#: src/ombra-ui/drives.cpp
+msgid "Your only drive, an SSD."
+msgstr "你唯一的硬盘（固态硬盘）。"
+
+#: src/ombra-ui/drives.cpp
+msgid "Most free space."
+msgstr "可用空间最大。"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/drives.cpp
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free"
+msgstr "可用 {0}"
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/drives.cpp
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free on {1}"
+msgstr "{1} 上可用 {0}"
 
 #: src/ombra-ui/hud_screen.cpp
 #: src/ombra-ui/screens.cpp
@@ -2099,7 +2152,7 @@ msgstr "该游戏正在独占全屏模式下运行。"
 
 #: src/ombra-ui/notifications_panel.cpp
 #: src/ombra-ui/screens.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Not recording"
 msgstr "未在录制"
 
@@ -4413,28 +4466,6 @@ msgstr "未保存的更改"
 msgid "Saving reallocates the replay buffer."
 msgstr "保存会重新分配回放缓冲。"
 
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/setup_screen.cpp
-#: src/ombra-ui/ui/disk_location.cpp
-msgid "{0} free on {1}"
-msgstr "{1} 上可用 {0}"
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "A hard drive, with the most room."
-msgstr "机械硬盘，可用空间最大。"
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Most free space. All your drives are SSDs."
-msgstr "可用空间最大。你的硬盘都是固态硬盘。"
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Your only drive, an SSD."
-msgstr "你唯一的硬盘（固态硬盘）。"
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Most free space."
-msgstr "可用空间最大。"
-
 #: src/ombra-ui/setup_screen.cpp
 #: src/ombra-ui/ui/controls.cpp
 msgid "Not set"
@@ -4733,171 +4764,171 @@ msgstr "日志和资源跟踪始终保存在本机，你可以自行随问题反
 msgid "Start Instant Replay"
 msgstr "开始即时回放"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip not saved"
 msgstr "片段未保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing new to save"
 msgstr "没有新的内容可保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Already in the last clip"
 msgstr "已包含在上一个片段中"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saved to Videos\\Ombra"
 msgstr "片段已保存至 Videos\\Ombra"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Output folder unavailable"
 msgstr "输出文件夹不可用"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Trim saved"
 msgstr "裁剪结果已保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Replaced the original"
 msgstr "已替换原文件"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Original kept"
 msgstr "已保留原文件"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Trim not saved"
 msgstr "裁剪结果未保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "New clip saved"
 msgstr "新片段已保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Add-on finished"
 msgstr "插件运行完成"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot saved"
 msgstr "截图已保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot not saved"
 msgstr "截图未保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot saved to Videos\\Ombra"
 msgstr "截图已保存至 Videos\\Ombra"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffering to RAM"
 msgstr "缓冲到内存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer drive unavailable"
 msgstr "缓冲磁盘不可用"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer on"
 msgstr "缓冲已开启"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer off"
 msgstr "缓冲已关闭"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording started"
 msgstr "录制已开始"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Not recording yet"
 msgstr "尚未开始录制"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Starts when the picture is back"
 msgstr "画面恢复后开始"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to record"
 msgstr "没有可录制的内容"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Disk nearly full"
 msgstr "磁盘即将写满"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording cut short"
 msgstr "录制提前结束"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: AMD driver changed"
 msgstr "提前结束：AMD 驱动已更改"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: GPU stopped responding"
 msgstr "提前结束：GPU 停止响应"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: displays changed"
 msgstr "提前结束：显示器已更改"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording not saved"
 msgstr "录制未保存"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Bookmark added"
 msgstr "书签已添加"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Shows as a chapter when you save"
 msgstr "保存时会显示为章节"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to mark"
 msgstr "没有可标记的内容"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing is being recorded"
 msgstr "当前没有在录制"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Bookmark not added"
 msgstr "书签未添加"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Too many markers in the buffer"
 msgstr "缓冲中的标记过多"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording on the CPU"
 msgstr "正在使用 CPU 录制"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "The GPU encoder failed"
 msgstr "GPU 编码器发生故障"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "NVIDIA driver too old"
 msgstr "NVIDIA 驱动版本过旧"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "This GPU has no video encoder"
 msgstr "此显卡没有视频编码器"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer restarted"
 msgstr "缓冲已重启"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "The GPU stopped responding"
 msgstr "GPU 停止响应"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Capture keeps failing"
 msgstr "捕获持续失败"
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Some displays aren't recording"
 msgstr "部分显示器未在录制"
 
@@ -5059,11 +5090,6 @@ msgstr "可用空间未知"
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/ui/disk_location.cpp
-msgid "{0} free"
-msgstr "可用 {0}"
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/ui/disk_location.cpp
 msgid "Needs {0}, only {1} free on {2}"
 msgstr "需要 {0}，但 {2} 上仅可用 {1}"
 
@@ -5150,6 +5176,3 @@ msgstr "昨天 {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{0} {1} {2}"
-
-#~ msgid "Copied"
-#~ msgstr "已复制"

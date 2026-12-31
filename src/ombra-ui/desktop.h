@@ -8,6 +8,13 @@
 
 namespace ombra_ui {
 
+// For what a screen calls things ("Recycle Bin" or "trash"), not for what it does.
+#ifdef _WIN32
+inline constexpr bool kOnWindows = true;
+#else
+inline constexpr bool kOnWindows = false;
+#endif
+
 // While set, the UI opens no native window (folder pickers, the file manager) and tells the sink what it
 // would have opened instead. `ombra-ui --drive` sets it: its clicks must never put a window on
 // the user's screen.
@@ -24,6 +31,10 @@ void OpenTextFile(const std::wstring& path);  // in the text editor, whatever it
 // False: the clipboard couldn't be had. `owner`: the overlay's HWND; unused on Linux.
 bool CopyFileToClipboard(const std::wstring& path, void* owner);  // the file itself, to paste as an attachment
 bool CopyTextToClipboard(const std::wstring& text, void* owner);
+
+// Windows only; on Linux they do nothing, and no screen offers them.
+void OpenDecoderStore(bool hevc);  // the Store's page of the HEVC or AV1 decoder
+bool OpenRansomwareProtection();   // Windows Security's page; false: it didn't open
 
 // The system's folder dialog, starting in `initial` ("": wherever it likes) and in front of the overlay. `picked`
 // gets the folder the user chose, and isn't called when they chose none. Windows: before this returns. Linux:

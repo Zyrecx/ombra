@@ -111,7 +111,7 @@ public:
 
     // ScreenHost implementation
     void RequestRepaint() override;
-    HWND OwnerWindow() const override { return window_.Hwnd(); }
+    void* OwnerWindow() const override { return window_.Hwnd(); }
     void OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) override;
     void SwitchScreen(ActiveScreen screen) override;
     void OpenNotificationSettings() override;
@@ -462,11 +462,11 @@ private:
     // What the overlay's own boxes cover, as last drawn; elsewhere a click may be a panel's under it.
     std::vector<Rect> boxes_;
     bool                     OverPanels(Point pt) const;
-    POINT                    OnDesktop(Point pt) const;
+    PixelPoint               OnDesktop(Point pt) const;
     PanelButtonPointer       panel_pointer_;
     std::vector<PanelCard>   bright_;  // panels to press, as last drawn: the scrim leaves them out
     std::vector<PanelCard>   CardsToPress() const;
-    std::vector<RECT>        header_told_;  // to the panels (SetHeaderParts)
+    std::vector<PixelRect>   header_told_;  // to the panels (SetHeaderParts)
     void                     TellHeader();
     void                     DrawScrim(Canvas& canvas, float view_w, float view_h);
     uint64_t home_refresh_generation_ = 0;

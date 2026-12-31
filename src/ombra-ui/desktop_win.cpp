@@ -1,6 +1,8 @@
 #include "ombra-ui/desktop.h"
 #include "ombra-ui/desktop_platform.h"
 
+#include "ombra/log.h"
+
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -28,6 +30,19 @@ void OpenWebPage(const std::wstring& url) { ShellExecuteW(nullptr, L"open", url.
 
 void OpenTextFile(const std::wstring& path) {
     ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+}
+
+void OpenDecoderStore(bool hevc) {
+    ShellExecuteW(nullptr, L"open",
+                  hevc ? L"ms-windows-store://pdp/?ProductId=9NMZLZ57R3T7" : L"ms-windows-store://pdp/?ProductId=9MVZQVXJBQ9V",
+                  nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+bool OpenRansomwareProtection() {
+    const auto r = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(nullptr, L"open", L"windowsdefender://ransomwareprotection/", nullptr, nullptr, SW_SHOWNORMAL));
+    if (r <= 32) ombra::Log::Warn("setup: Windows Security didn't open (%lld)", static_cast<long long>(r));
+    return r > 32;
 }
 
 bool CopyFileToClipboard(const std::wstring& path, void* owner) {

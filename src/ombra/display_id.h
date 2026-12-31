@@ -2,7 +2,7 @@
 // handed out anew and may be another display's next time.
 #pragma once
 
-#include <windows.h>
+#include "ombra/pixels.h"
 
 #include <string>
 #include <vector>
@@ -14,13 +14,14 @@ struct ActiveDisplay {
     std::string name;    // what the monitor calls itself ("Q27G4"); a laptop's own often has none
     std::string device;  // "\\.\DISPLAY1", for now only
     bool        internal = false;  // the laptop's own
-    RECT        bounds{};          // on the desktop
+    PixelRect   bounds{};          // on the desktop
     bool operator==(const ActiveDisplay& o) const {
-        return id == o.id && name == o.name && device == o.device && internal == o.internal && EqualRect(&bounds, &o.bounds);
+        return id == o.id && name == o.name && device == o.device && internal == o.internal && SameRect(bounds, o.bounds);
     }
 };
 
 // By place on the desktop, left to right. Two that show the same picture share a `device`. Empty if Windows won't say.
+// Windows only (display_id_win.cpp).
 std::vector<ActiveDisplay> ActiveDisplays();
 
 // The display `id` names, or -1. On another port a monitor's id differs: the only one of its model stands for it

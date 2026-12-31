@@ -5,6 +5,8 @@
 #include "support/scoped_env_linux.h"
 #include "support/test_env.h"
 
+#include "ombra-ui/engine_child.h"
+#include "ombra-ui/machine.h"
 #include "ombra-ui/ui/controls.h"
 #include "ombra-ui/ui/file_icon.h"
 #include "ombra-ui/ui/notes_sheet.h"
@@ -39,6 +41,31 @@ TEST_CASE("system: free space is asked of the nearest folder that exists") {
     HoldFreeBytes(42);
     CHECK(FreeBytesNear(folder) == 42u);
     HoldFreeBytes(0);
+}
+
+TEST_CASE("engine child: its exit code comes back, or that it still runs, or why it didn't start") {
+    using namespace std::chrono_literals;
+    const EngineChildResult ended = RunEngineChild(L"/bin/sh", {L"-c", L"exit 7"}, 10s);
+    CHECK(ended.error.empty());
+    CHECK_FALSE(ended.running);
+    CHECK(ended.exit_code == 7);
+
+    const EngineChildResult slow = RunEngineChild(L"/bin/sh", {L"-c", L"sleep 1"}, 50ms);
+    CHECK(slow.running);
+    CHECK_FALSE(slow.exit_code);
+
+    const EngineChildResult missing = RunEngineChild(TestRoot() + L"/no-such-program", {}, 10s);
+    CHECK_FALSE(missing.error.empty());
+    CHECK_FALSE(missing.running);
+}
+
+TEST_CASE("machine: a runtime every program shares is told from one a launcher brought") {
+    const ScopedEnv java("JAVA_HOME", "/home/someone/jdk/");
+    CHECK(IsSharedRuntimeLocation(L"/usr/lib/jvm/java-21/bin/java"));
+    CHECK(IsSharedRuntimeLocation(L"/home/someone/jdk/bin/java"));
+    CHECK_FALSE(IsSharedRuntimeLocation(L"/home/someone/jdk-of-a-launcher/bin/java"));
+    CHECK_FALSE(IsSharedRuntimeLocation(L"/home/someone/.minecraft/runtime/bin/java"));
+    CHECK(MemoryGb() > 0);
 }
 
 TEST_CASE("system: a date takes the offset it had, summer time in summer") {

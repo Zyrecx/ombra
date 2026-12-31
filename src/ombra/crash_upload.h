@@ -18,6 +18,7 @@
 // OMBRA_TEST_SENTRY_DSN, for tests; only an isolated instance reads that variable.
 #pragma once
 
+#include "ombra/crash.h"
 #include "ombra/json.h"
 #include "ombra/latency.h"
 
@@ -356,7 +357,7 @@ std::string BuildLogsEnvelope(const std::string& event_id, const std::string& fe
 // The file names in a zip's central directory, in order; empty if it isn't a zip.
 std::vector<std::string> ZipEntryNames(const std::string& zip);
 
-enum class SendLogsResult : int { Sent = 0, Failed = 1, NoDsn = 2, Unreadable = 3, TooMany = 4 };
+using crash::SendLogsResult;
 // The child's body; its exit code. `event_id` comes from the overlay (crash::NewReportId). Failed:
 // the post didn't get a 2xx (the record has the answer). Whatever the outcome it deletes the zip if
 // it is the overlay's own copy (data_dir\<crash::kSendLogsZipPrefix>...).

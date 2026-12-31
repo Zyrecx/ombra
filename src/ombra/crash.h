@@ -65,6 +65,7 @@ std::string NewReportId();
 // The overlay's zip for one Send logs, in data_dir: this + the id's first 8 + ".zip". The child
 // (crash_upload.h RunSendLogs) deletes it after posting.
 inline constexpr wchar_t kSendLogsZipPrefix[] = L"send-logs-";
+enum class SendLogsResult : int { Sent = 0, Failed = 1, NoDsn = 2, Unreadable = 3, TooMany = 4 };  // the child's exit code
 
 // Exit codes a crash ends with (an SEH crash exits with its exception code instead).
 constexpr unsigned kExitDie   = 1;

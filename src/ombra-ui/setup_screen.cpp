@@ -2,6 +2,7 @@
 
 #include "ombra-ui/desktop.h"
 #include "ombra-ui/drives.h"
+#include "ombra-ui/machine.h"
 #include "ombra-ui/ui/containers.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra-ui/ui/system.h"
@@ -13,9 +14,6 @@
 #include "ombra/paths.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-#include <shellapi.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -25,6 +23,7 @@
 
 namespace ombra_ui {
 
+using ombra::NarrowUtf8;
 using ombra::Tr;
 using ombra::TrF;
 
@@ -69,14 +68,6 @@ void NoteFirstRunShown() {
 }
 
 namespace {
-
-std::string Narrow(const std::wstring& s) {
-    if (s.empty()) return "";
-    const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(n, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
 
 std::string StrOf(const JsonValue* obj, const char* key, const std::string& fallback) {
     if (!obj) return fallback;
@@ -184,7 +175,7 @@ KeyCaptureControl& SetupScreen::KeyField(const std::string& name, std::string* s
                                  : measure.Keys(paint::SplitKeys(c.spec), 0, 0, theme_->size.control_xs() * s_, false) / s_ + 8;
     c.validate = [this, other](const std::wstring& candidate) -> std::wstring {
         ombra::HotkeyCombo want, theirs;
-        if (!ombra::ParseHotkeySpec(Narrow(candidate), want)) return Tr(L"" OMBRA_PRODUCT_NAME " can't bind that.");
+        if (!ombra::ParseHotkeySpec(NarrowUtf8(candidate), want)) return Tr(L"" OMBRA_PRODUCT_NAME " can't bind that.");
         if (ombra::ParseHotkeySpec(*other, theirs) && theirs == want) return Tr(L"already used by the other shortcut.");
         for (const char* key : {"hotkeys.toggle_buffer", "hotkeys.toggle_record", "hotkeys.bookmark", "hotkeys.screenshot"}) {
             const std::string taken = StrOf(&ui_config_, key, "");
@@ -192,7 +183,7 @@ KeyCaptureControl& SetupScreen::KeyField(const std::string& name, std::string* s
         }
         return L"";
     };
-    c.on_commit = [spec](const std::wstring& v) { *spec = Narrow(v); };
+    c.on_commit = [spec](const std::wstring& v) { *spec = NarrowUtf8(v); };
     KeyCaptureControl* self = &c;
     c.on_recording_changed = [this, self](bool on) {
         recording_ = on ? self : nullptr;
@@ -230,12 +221,10 @@ void SetupScreen::Open(const JsonValue* status, const JsonValue* config) {
 
     // The monitor Ombra records first: the primary. preview_config would answer only for a built
     // pipeline, and this is the display the recommendation is about.
-    DEVMODEW mode{};
-    mode.dmSize = sizeof(mode);
-    if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode)) {
-        facts_.width = static_cast<int>(mode.dmPelsWidth);
-        facts_.height = static_cast<int>(mode.dmPelsHeight);
-        facts_.display_hz = static_cast<int>(mode.dmDisplayFrequency);
+    if (const auto display = FindMainDisplay()) {
+        facts_.width = display->width;
+        facts_.height = display->height;
+        facts_.display_hz = display->hz;
     }
     facts_.gpus.clear();
     gpus_.clear();
@@ -257,11 +246,7 @@ void SetupScreen::Open(const JsonValue* status, const JsonValue* config) {
         display_owner_ = ombra::WideFromUtf8(StrOf(status, "gpu_display_owner", ""));
         if (const JsonValue* v = status->Find("sys_mem_total_mb"); v && v->type == JsonValue::Type::Number) ram_gb_ = v->num / 1024.0;
     }
-    if (ram_gb_ <= 0.0) {
-        MEMORYSTATUSEX mem{};
-        mem.dwLength = sizeof(mem);
-        if (GlobalMemoryStatusEx(&mem)) ram_gb_ = static_cast<double>(mem.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
-    }
+    if (ram_gb_ <= 0.0) ram_gb_ = MemoryGb();
 
     const JsonValue defaults = ombra::SerializeConfigFlat(ombra::Config{});
     const JsonValue* cfg = config ? config->Find("config") : nullptr;
@@ -337,7 +322,7 @@ void SetupScreen::SetFactsForTest(const ombra::SetupFacts& facts, std::vector<Gp
 void SetupScreen::SetStorage(const std::string& storage) {
     plan_.storage = storage;
     if (storage == "file" && plan_.file_path.empty()) {
-        plan_.file_path = Narrow(SuggestRingFile(ListDrives(), ombra::SetupDiskFileBytes(plan_, facts_), &disk_note_));
+        plan_.file_path = NarrowUtf8(SuggestRingFile(ListDrives(), ombra::SetupDiskFileBytes(plan_, facts_), &disk_note_));
     }
 }
 
@@ -951,14 +936,7 @@ float SetupScreen::FolderWarnHeight() const {
 // check. The folder is tested again when the user comes back, since only a write can tell.
 void SetupScreen::OpenWindowsSecurity() {
     if (NativeWindowBlocked(L"Windows Security (Ransomware protection)")) return;
-    host_->OpenExternalWindow(
-        [] {
-            const auto r = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"windowsdefender://ransomwareprotection/",
-                                                                   nullptr, nullptr, SW_SHOWNORMAL));
-            if (r <= 32) ombra::Log::Warn("setup: Windows Security didn't open (%lld)", static_cast<long long>(r));
-            return r > 32;
-        },
-        [this] { CheckFolderAsync(true); });
+    host_->OpenExternalWindow([] { return OpenRansomwareProtection(); }, [this] { CheckFolderAsync(true); });
 }
 
 // Why the folder refuses and where clips go instead; the text lines up with the row's label.
@@ -1013,7 +991,7 @@ void SetupScreen::DrawClips() {
     folder.on_browse = [this] {
         PickFolder(output_root_shown_, host_->OwnerWindow(), [this](const std::wstring& picked) {
             output_root_shown_ = picked;
-            plan_.output_root = Narrow(picked);
+            plan_.output_root = NarrowUtf8(picked);
             output_free_ = FreeSpaceText(picked);
             CheckFolderAsync(true);
             host_->RequestRepaint();
@@ -1049,7 +1027,7 @@ void SetupScreen::DrawClips() {
         ring.width_dip = tw;
         ring.on_browse = [this] {
             PickFolder(L"", host_->OwnerWindow(), [this](const std::wstring& picked) {
-                plan_.file_path = Narrow(ombra::JoinPath(picked, L"ring.dat"));
+                plan_.file_path = NarrowUtf8(ombra::JoinPath(picked, L"ring.dat"));
                 disk_note_.clear();
                 host_->RequestRepaint();
             });

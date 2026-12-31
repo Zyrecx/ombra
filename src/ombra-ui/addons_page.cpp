@@ -12,7 +12,7 @@
 #include "ombra-ui/screens.h"
 
 #include "ombra/brand.h"
-#include "ombra/cs2_data.h"
+#include "ombra/games.h"
 #include "ombra/i18n.h"
 #include "ombra/log.h"
 #include "ombra/util.h"
@@ -25,12 +25,12 @@ namespace ombra_ui {
 using ombra::JsonValue;
 using ombra::Tr;
 
-FileIcon SampleAddonPicture(const std::wstring& path, UINT px) {
+FileIcon SampleAddonPicture(const std::wstring& path, uint32_t px) {
     std::vector<uint8_t> bgra(static_cast<size_t>(px) * px * 4);
     const bool  full = path == L"sample:full";
     const float ink = path == L"sample:white" ? 255.0f : 24.0f, mid = px * 0.5f;
-    for (UINT y = 0; y < px; ++y)
-        for (UINT x = 0; x < px; ++x) {
+    for (uint32_t y = 0; y < px; ++y)
+        for (uint32_t x = 0; x < px; ++x) {
             const float d = std::hypot(x + 0.5f - mid, y + 0.5f - mid) / mid;  // 1 at the edge's middle
             const auto  disc = [&](float r) { return std::clamp((r - d) * mid + 0.5f, 0.0f, 1.0f); };
             const float a = disc(0.95f) - disc(0.65f) + disc(0.3f), k = static_cast<float>(x + y) / (2 * px);
@@ -2352,7 +2352,7 @@ void SettingsScreen::SeedAddonsForSnapshot() {
         cs2.Set("settings", ids);
         // A file every Windows install has: a snapshot never pumps the async load, so it is loaded here.
         cs2.Set("icon", JsonValue::MakeStr("C:\\Windows\\explorer.exe"));
-        const UINT px = IconPixels(Sizes{}.control_lg());
+        const uint32_t px = IconPixels(Sizes{}.control_lg());
         game_icons_[{L"C:\\Windows\\explorer.exe", px}] =
             std::make_shared<const FileIcon>(LoadFileIcon(L"C:\\Windows\\explorer.exe", px));
         for (const wchar_t* sample : {L"sample:full", L"sample:dark", L"sample:white"})
@@ -2492,7 +2492,7 @@ bool SettingsScreen::SeedAddonsReplyForSnapshot(const JsonValue& reply) {
     if (!Flag(reply, "ok") || !list || list->type != JsonValue::Type::Array) return false;
     ++addons_generation_;
     ApplyAddonsReply(&reply);
-    const UINT px = IconPixels(Sizes{}.control_lg());
+    const uint32_t px = IconPixels(Sizes{}.control_lg());
     const auto load = [&](const std::wstring& icon) {
         if (!icon.empty()) game_icons_[{icon, px}] = std::make_shared<const FileIcon>(LoadFileIcon(icon, px));
     };

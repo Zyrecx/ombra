@@ -1425,6 +1425,11 @@ msgstr ""
 msgid "The edited clip takes the name {0}. The original goes to the Recycle Bin."
 msgstr ""
 
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "The edited clip takes the name {0}. The original goes to the trash."
+msgstr ""
+
 #: src/ombra-ui/clips_screen.cpp
 msgid "Replace"
 msgstr ""
@@ -1460,7 +1465,17 @@ msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
+msgid "Replaced the original ({0}); the old one is in the trash"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
 msgid "Saved as {0}: the original couldn't go to the Recycle Bin, so it's kept"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "Saved as {0}: the original couldn't go to the trash, so it's kept"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
@@ -1488,6 +1503,11 @@ msgstr ""
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_screen.cpp
 msgid "{0} goes to the Recycle Bin."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "{0} goes to the trash."
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
@@ -1583,6 +1603,11 @@ msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp
 msgid "Restore"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/clips_screen.cpp
+msgid "This clip is {0}. The FFmpeg on this PC can't play it."
 msgstr ""
 
 #: src/ombra-ui/clips_screen.cpp

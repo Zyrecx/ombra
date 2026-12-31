@@ -1,34 +1,22 @@
-// Whole physical pixels: where windows and what stands on the desktop are. ui/canvas.h's Rect is for drawing.
+// Working with whole physical pixels (ombra/pixels.h). ui/canvas.h's Rect is for drawing.
 #pragma once
 
 #include "ombra-ui/ui/canvas.h"
+#include "ombra/pixels.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace ombra_ui {
 
-#ifdef _WIN32  // the system's own, so what calls it needs no conversion
-using PixelRect  = RECT;
-using PixelPoint = POINT;
-using PixelSize  = SIZE;
-#else
-struct PixelRect  { int32_t left, top, right, bottom; };
-struct PixelPoint { int32_t x, y; };
-struct PixelSize  { int32_t cx, cy; };
-#endif
+using ombra::PixelPoint;
+using ombra::PixelRect;
+using ombra::PixelSize;
+using ombra::SameRect;
 using Pixel = decltype(PixelRect::left);
 
 inline Pixel ToPixel(float v) { return static_cast<Pixel>(std::lround(v)); }
 
-inline bool SameRect(const PixelRect& a, const PixelRect& b) {
-    return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
-}
 inline bool Empty(const PixelRect& r) { return r.right <= r.left || r.bottom <= r.top; }
 inline bool Overlap(const PixelRect& a, const PixelRect& b) {
     return (std::max)(a.left, b.left) < (std::min)(a.right, b.right) && (std::max)(a.top, b.top) < (std::min)(a.bottom, b.bottom);

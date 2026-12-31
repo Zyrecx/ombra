@@ -19,7 +19,7 @@
 
 #include <algorithm>
 #include <array>
-#include <d3d11.h>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -29,6 +29,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+struct ID3D11Device;
 
 namespace ombra_ui {
 
@@ -214,8 +216,8 @@ public:
     virtual ~ScreenHost() = default;
     virtual void RequestRepaint() = 0;
     // Owner for native modal dialogs (folder picker). The overlay is WS_EX_TOPMOST, so an
-    // unowned dialog opens behind it; an owned one stays above its owner.
-    virtual HWND OwnerWindow() const { return nullptr; }
+    // unowned dialog opens behind it; an owned one stays above its owner. As desktop.h takes it.
+    virtual void* OwnerWindow() const { return nullptr; }
     // Opens another app's window for the user (Windows Security) above the overlay: `open` launches
     // it (false if it couldn't) with the overlay out of the topmost band. Once the user has gone
     // there and comes back (activates, clicks or types in the overlay), it is topmost again and
@@ -288,13 +290,13 @@ public:
     // once per device, and not necessarily for every device if the overlay closes mid-fetch.
     virtual void RequestMonitorThumbnailsAsync(
         std::vector<std::string> devices,
-        std::function<void(std::string device, bool ok, UINT w, UINT h, std::vector<uint8_t> bgra)>
+        std::function<void(std::string device, bool ok, uint32_t w, uint32_t h, std::vector<uint8_t> bgra)>
             on_result) = 0;
     // Same contract for capture_window_thumbnail, keyed by the list_windows hwnd. Shares the
     // monitor fetch's one-at-a-time rule: the caller never has both in flight at once.
     virtual void RequestWindowThumbnailsAsync(
         std::vector<uint64_t> hwnds,
-        std::function<void(uint64_t hwnd, bool ok, UINT w, UINT h, std::vector<uint8_t> bgra)>
+        std::function<void(uint64_t hwnd, bool ok, uint32_t w, uint32_t h, std::vector<uint8_t> bgra)>
             on_result) = 0;
     // Same off-UI-thread contract as RequestMonitorListAsync, for list_processes -- the Audio tab's
     // BuildAudioPage (process_display_names_ prefetch, "Add app" picker) and the Exclusions
@@ -344,7 +346,7 @@ public:
     // LoadFileIcon (file_icon.h) for every path, on one worker thread; `on_result` gets them all
     // at once on the UI thread (a failed one with empty `bgra`), so a page of icons costs one
     // rebuild. Not invoked if the overlay closes first. No pipe: the files are read in this process.
-    virtual void RequestFileIconsAsync(std::vector<std::wstring> paths, UINT px,
+    virtual void RequestFileIconsAsync(std::vector<std::wstring> paths, uint32_t px,
                                        std::function<void(std::vector<FileIcon>)> on_result) = 0;
     virtual void CloseOverlay() = 0;
     // Runs `work` on a detached worker thread; it reaches the UI thread again through a UiPoster
@@ -529,7 +531,7 @@ private:
 
 // The driver fixtures' add-on pictures, drawn in code so that they need no files: "sample:full" fills
 // its square, "sample:dark" and "sample:white" are a ring and a dot in that colour on nothing.
-FileIcon SampleAddonPicture(const std::wstring& path, UINT px);
+FileIcon SampleAddonPicture(const std::wstring& path, uint32_t px);
 
 // One add-on as addon_list reports it (protocol.h), for the Add-ons page.
 struct AddonView {
@@ -609,7 +611,7 @@ public:
     // first three as a real desktop would (negative coordinates, a portrait screen).
     void SeedMonitorsForSnapshot(int count, bool layout = false, bool thumbs = true);
     // --drive: seeded display `index`'s capture, as if grabbed (32bpp BGRA). False: no such display.
-    bool SetMonitorThumbForSnapshot(size_t index, UINT w, UINT h, std::vector<uint8_t> bgra);
+    bool SetMonitorThumbForSnapshot(size_t index, uint32_t w, uint32_t h, std::vector<uint8_t> bgra);
     // Window-mode grid with `count` fake windows; `saved` is the staged capture.target_window.
     void SeedWindowsForSnapshot(int count, const char* saved);
     // Same for the Audio tab: per-app mode with Desktop, Mic, and three app sources (two grouped),
@@ -827,7 +829,7 @@ public:
         return out;
     }
     // Width of the preview a display tile would draw (0: placeholder).
-    UINT MonitorThumbWidthForTest(const std::string& device) const {
+    uint32_t MonitorThumbWidthForTest(const std::string& device) const {
         auto it = monitor_thumb_cache_.find(device);
         return it == monitor_thumb_cache_.end() ? 0 : it->second.w;
     }
@@ -1227,16 +1229,16 @@ private:
     // too (empty `bgra`), or every rebuild would ask for them again; Rescan drops those. At most one
     // fetch in flight; rows that miss it set `game_icons_skipped_`, and its reply rebuilds the page
     // so they are asked for then.
-    std::map<std::pair<std::wstring, UINT>, std::shared_ptr<const FileIcon>> game_icons_;
+    std::map<std::pair<std::wstring, uint32_t>, std::shared_ptr<const FileIcon>> game_icons_;
     std::string  addon_ask_;  // OpenMissingSetting's add-on, until shown
     std::vector<std::wstring> missing_addon_icons_;  // what the Add-ons page being built still has to load
     std::map<std::wstring, double> addon_icon_times_;  // each picture's `icon_time` in the last reply naming it
     std::set<std::wstring> outdated_icons_;  // changed since the fetch in flight began: its copy is dropped
     bool game_icons_pending_ = false;
     bool game_icons_skipped_ = false;
-    UINT IconPixels(float dip) const;
-    std::shared_ptr<const FileIcon> GameIcon(const std::wstring& source, UINT px, std::vector<std::wstring>& missing) const;
-    void FetchGameIcons(std::vector<std::wstring> missing, UINT px);
+    uint32_t IconPixels(float dip) const;
+    std::shared_ptr<const FileIcon> GameIcon(const std::wstring& source, uint32_t px, std::vector<std::wstring>& missing) const;
+    void FetchGameIcons(std::vector<std::wstring> missing, uint32_t px);
     // The list's scroll offset, kept here because every toggle rebuilds the page and its widget.
     float games_list_scroll_ = 0.0f;
     std::weak_ptr<RowList> games_list_;
@@ -1659,7 +1661,7 @@ private:
     bool monitor_list_fetched_ = false;
     bool monitor_list_pending_ = false;
     struct MonitorThumbCache {
-        UINT w = 0, h = 0;
+        uint32_t w = 0, h = 0;
         std::vector<uint8_t> bgra;
     };
     // An entry first holds the engine's previous grab, read from disk at page build (the UI process

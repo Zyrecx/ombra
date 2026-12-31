@@ -49,6 +49,7 @@ add_library(ombra_core STATIC
     src/ombra/config.cpp
     src/ombra/config_linux.cpp
     src/ombra/crash_linux.cpp
+    src/ombra/display_id.cpp
     src/ombra/files_linux.cpp
     src/ombra/games.cpp
     src/ombra/hevc.cpp
@@ -83,6 +84,8 @@ pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 pkg_check_modules(OMBRA_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 add_library(ombra_ui_core STATIC
+    src/ombra-ui/addon_settings.cpp
+    src/ombra-ui/addons_page.cpp
     src/ombra-ui/audio_levels.cpp
     src/ombra-ui/clip_export.cpp
     src/ombra-ui/clip_export_linux.cpp
@@ -90,18 +93,27 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/clip_pictures_linux.cpp
     src/ombra-ui/clip_player_linux.cpp
     src/ombra-ui/clip_sound_linux.cpp
+    src/ombra-ui/clips_screen.cpp
+    src/ombra-ui/clips_sidebar.cpp
     src/ombra-ui/cut_player.cpp
     src/ombra-ui/desktop.cpp
     src/ombra-ui/desktop_linux.cpp
     src/ombra-ui/desktop_panels_linux.cpp
     src/ombra-ui/drives.cpp
     src/ombra-ui/drives_linux.cpp
+    src/ombra-ui/engine_child_linux.cpp
     src/ombra-ui/engine_events.cpp
+    src/ombra-ui/hud_edit.cpp
+    src/ombra-ui/hud_screen.cpp
+    src/ombra-ui/machine_linux.cpp
+    src/ombra-ui/notifications_panel.cpp
     src/ombra-ui/overlay_window_gtk.cpp
     src/ombra-ui/panel_board.cpp
     src/ombra-ui/panel_stack.cpp
     src/ombra-ui/pipe_client.cpp
     src/ombra-ui/pipe_io_linux.cpp
+    src/ombra-ui/screens.cpp
+    src/ombra-ui/setup_screen.cpp
     src/ombra-ui/strip_thumbs.cpp
     src/ombra-ui/toast_card.cpp
     src/ombra-ui/ui/attached_panel.cpp

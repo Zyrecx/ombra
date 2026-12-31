@@ -26,6 +26,11 @@ int SystemMenuDelayMs(int fallback) {
     return SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0) ? static_cast<int>(delay < 60000 ? delay : 60000) : fallback;
 }
 
+DoubleClick SystemDoubleClick() {
+    return {static_cast<double>(GetDoubleClickTime()), GetSystemMetrics(SM_CXDOUBLECLK) * 0.5f,
+            GetSystemMetrics(SM_CYDOUBLECLK) * 0.5f};
+}
+
 bool SystemThemeIsLight() { return ombra::WindowsAppsUseLightTheme(); }
 
 uint64_t UptimeMs() { return GetTickCount64(); }

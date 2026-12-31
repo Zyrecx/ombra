@@ -3,20 +3,21 @@
 #include "ombra-ui/addon_settings.h"
 #include "ombra-ui/desktop.h"
 #include "ombra-ui/drives.h"
+#include "ombra-ui/engine_child.h"
+#include "ombra-ui/machine.h"
 #include "ombra/brand.h"
 #include "ombra-ui/ui/disk_location.h"
 #include "ombra-ui/ui/notes_sheet.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra-ui/ui/png.h"
 #include "ombra-ui/ui/system.h"
-#include "ombra-ui/toast_window.h"
+#include "ombra-ui/toast_card.h"
 #include "ombra/save_toast.h"
 #include "ombra/displays_down.h"
 #include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/config.h"
 #include "ombra/crash.h"
-#include "ombra/crash_upload.h"
 #include "ombra/util.h"
 #include "ombra/diagnostics.h"
 #include "ombra/version.h"
@@ -25,13 +26,15 @@
 #include "ombra/paths.h"
 #include "ombra/i18n.h"
 
-#include <windows.h>
-#include <shellapi.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <cwchar>
 #include <cwctype>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <set>
 
@@ -56,16 +59,6 @@ ombra::JsonValue DefaultDesktopSource() {
     d.Set("enabled", ombra::JsonValue::MakeBool(true));
     return d;
 }
-
-std::string WideToUtf8(const std::wstring& wide) {
-    if (wide.empty()) return "";
-    const int req = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
-    if (req <= 0) return "";
-    std::string out(static_cast<size_t>(req), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), req, nullptr, nullptr);
-    return out;
-}
-
 
 ApplyKind ApplyKindFromStr(const std::string& s) {
     if (s == "rebuild") return ApplyKind::Rebuild;
@@ -317,41 +310,27 @@ bool EndsInExe(const std::wstring& s) { return s.size() > 4 && ombra::SameIgnori
 std::wstring WithoutExe(const std::wstring& s) { return EndsInExe(s) ? s.substr(0, s.size() - 4) : s; }
 
 std::wstring FormatShortPath(const std::wstring& full_path) {
-    if (full_path.empty()) return L"Videos\\" OMBRA_PRODUCT_NAME;
+    using ombra::kPathSeparator;
+    if (full_path.empty()) return ombra::JoinPath(L"Videos", L"" OMBRA_PRODUCT_NAME);
 
-    std::wstring p = full_path;
-    for (auto& c : p) {
-        if (c == L'/') c = L'\\';
-    }
-    while (p.size() > 1 && (p.back() == L'\\' || p.back() == L'/')) {
-        p.pop_back();
-    }
-
-    wchar_t user_profile[MAX_PATH] = {0};
-    if (ExpandEnvironmentStringsW(L"%USERPROFILE%", user_profile, MAX_PATH) && user_profile[0] != L'\0') {
-        std::wstring up = user_profile;
-        for (auto& c : up) {
-            if (c == L'/') c = L'\\';
-        }
-        while (up.size() > 1 && (up.back() == L'\\' || up.back() == L'/')) {
-            up.pop_back();
-        }
-        if (_wcsnicmp(p.c_str(), up.c_str(), up.size()) == 0) {
-            if (p.size() > up.size() && p[up.size()] == L'\\') {
-                std::wstring rel = p.substr(up.size() + 1);
-                if (!rel.empty() && rel.size() <= 20) {
-                    return rel;
-                }
-            }
-        }
+    const auto tidy = [](std::wstring path) {
+        std::replace(path.begin(), path.end(), L'/', kPathSeparator);
+        while (path.size() > 1 && path.back() == kPathSeparator) path.pop_back();
+        return path;
+    };
+    const std::wstring p = tidy(full_path), home = tidy(HomeFolder());
+    if (!home.empty() && p.size() > home.size() && p[home.size()] == kPathSeparator &&
+        ombra::SamePath(p.substr(0, home.size()), home)) {
+        const std::wstring rel = p.substr(home.size() + 1);
+        if (!rel.empty() && rel.size() <= 20) return rel;
     }
 
-    const size_t last_slash = p.find_last_of(L'\\');
+    const size_t last_slash = p.find_last_of(kPathSeparator);
     if (last_slash == std::wstring::npos) {
         return p;
     }
 
-    const size_t prev_slash = p.find_last_of(L'\\', last_slash > 0 ? last_slash - 1 : 0);
+    const size_t prev_slash = p.find_last_of(kPathSeparator, last_slash > 0 ? last_slash - 1 : 0);
     if (prev_slash != std::wstring::npos) {
         std::wstring two_seg = p.substr(prev_slash + 1);
         if (two_seg.size() <= 18) {
@@ -1947,8 +1926,8 @@ void SettingsScreen::SeedMonitorsForSnapshot(int count, bool layout, bool thumbs
         t.w = mr.width / 8;
         t.h = mr.height / 8;
         t.bgra.resize(static_cast<size_t>(t.w) * t.h * 4);
-        for (UINT y = 0; y < t.h; ++y) {
-            for (UINT x = 0; x < t.w; ++x) {
+        for (uint32_t y = 0; y < t.h; ++y) {
+            for (uint32_t x = 0; x < t.w; ++x) {
                 uint8_t* px = &t.bgra[(static_cast<size_t>(y) * t.w + x) * 4];
                 // Light/dark bands so an icon that's invisible on either shows up.
                 const bool bright = ((x / 40) + i) % 2 == 0;
@@ -1964,7 +1943,7 @@ void SettingsScreen::SeedMonitorsForSnapshot(int count, bool layout, bool thumbs
     RebuildGroupRows(current_dpi_scale_);
 }
 
-bool SettingsScreen::SetMonitorThumbForSnapshot(size_t index, UINT w, UINT h, std::vector<uint8_t> bgra) {
+bool SettingsScreen::SetMonitorThumbForSnapshot(size_t index, uint32_t w, uint32_t h, std::vector<uint8_t> bgra) {
     if (index >= monitor_rows_.size()) return false;
     monitor_thumb_cache_[monitor_rows_[index].device] = MonitorThumbCache{w, h, std::move(bgra)};
     RebuildGroupRows(current_dpi_scale_);
@@ -2657,14 +2636,6 @@ void SettingsScreen::OpenAccentEditor(const Rect& anchor, uint32_t custom) {
     host_->ShowPopup(std::move(editor), anchor);
 }
 
-namespace {
-std::string HexKey(uint32_t rgb) {
-    char b[16];
-    std::snprintf(b, sizeof b, "#%06x", rgb);
-    return b;
-}
-}  // namespace
-
 std::string SettingsScreen::StagedThemeKey() const {
     const auto* v = EffectiveConfigValue("ui.theme");
     return v && v->type == ombra::JsonValue::Type::String ? v->str : "dark";
@@ -2761,7 +2732,7 @@ void SettingsScreen::NewUserTheme() {
     u.id = ombra::NextUserThemeId(mine);
     u.colors = ThemeColorsFor(StagedThemeKey());
     for (int n = 1;; ++n) {
-        u.name = WideToUtf8(ombra::TrF(L"My theme {0}", {std::to_wstring(n)}));
+        u.name = ombra::NarrowUtf8(ombra::TrF(L"My theme {0}", {std::to_wstring(n)}));
         if (ombra::UserThemeNameOk(u.name, mine, {})) break;
     }
     mine.push_back(u);
@@ -3510,7 +3481,7 @@ std::optional<DiskLocation> SettingsScreen::RingFileLocation(std::function<void(
     const FieldSpec s = *spec;
     if (on_browse) *on_browse = [this, s, folder = loc.folder]() {
         PickFolder(folder, host_ ? host_->OwnerWindow() : nullptr, [this, s](const std::wstring& picked) {
-            ApplySettingChange(s, ombra::JsonValue::MakeStr(WideToUtf8(ombra::JoinPath(picked, kRingFile))));
+            ApplySettingChange(s, ombra::JsonValue::MakeStr(ombra::NarrowUtf8(ombra::JoinPath(picked, kRingFile))));
         });
     };
     return loc;
@@ -3541,7 +3512,7 @@ void SettingsScreen::BuildOutputPage() {
     {
         std::wstring root;
         if (const FieldSpec* spec = FindSpecIn(specs_, "output.root")) {
-            root = ombra::ResolveOutputRoot(WideToUtf8(str_of("output.root")));
+            root = ombra::ResolveOutputRoot(ombra::NarrowUtf8(str_of("output.root")));
             auto path =std::make_shared<PathControl>();
             path->id = spec->key;
             path->path = root;
@@ -3549,7 +3520,7 @@ void SettingsScreen::BuildOutputPage() {
             const FieldSpec s = *spec;
             path->on_browse = [this, s, root]() {
                 PickFolder(root, host_ ? host_->OwnerWindow() : nullptr, [this, s](const std::wstring& picked) {
-                    ApplySettingChange(s, ombra::JsonValue::MakeStr(WideToUtf8(picked)));
+                    ApplySettingChange(s, ombra::JsonValue::MakeStr(ombra::NarrowUtf8(picked)));
                 });
             };
             controls_by_key_[spec->key] = path;
@@ -3623,9 +3594,9 @@ void SettingsScreen::WireTemplateField(const std::shared_ptr<TemplateFieldContro
         template_edit_->stage = stage;
         stage(text);
     };
-    field->on_change = [change](const std::wstring& text) { change(WideToUtf8(text)); };
+    field->on_change = [change](const std::wstring& text) { change(ombra::NarrowUtf8(text)); };
     // Off the default only (as a shortcut's reset).
-    if (WideToUtf8(field->text) != initial) field->on_reset = [change, initial] { change(initial); };
+    if (ombra::NarrowUtf8(field->text) != initial) field->on_reset = [change, initial] { change(initial); };
     template_fields_.push_back(field);
 }
 
@@ -3637,7 +3608,7 @@ void SettingsScreen::EndTemplateEdit(bool revert) {
     f->focused = f->focus_visible = false;
     f->selected_chip = -1;
     const std::optional<TemplateEdit> edit = std::exchange(template_edit_, std::nullopt);
-    if (revert && edit && edit->stage && edit->original != f->text) edit->stage(WideToUtf8(edit->original));
+    if (revert && edit && edit->stage && edit->original != f->text) edit->stage(ombra::NarrowUtf8(edit->original));
 }
 
 // --- Games ---------------------------------------------------------------------------------------
@@ -3661,22 +3632,6 @@ std::wstring LowerFileName(const std::wstring& path) {
     std::wstring f = slash == std::wstring::npos ? path : path.substr(slash + 1);
     for (auto& c : f) c = static_cast<wchar_t>(towlower(c));
     return f;
-}
-
-// A system-wide install of a runtime (Program Files, JAVA_HOME, the per-user Python install,
-// WindowsApps), as opposed to a launcher's own bundled copy like Prism's java folder.
-bool IsSharedRuntimeLocation(const std::wstring& path) {
-    const std::wstring key = ombra::GameKey(path);
-    auto under = [&](const wchar_t* env, const wchar_t* suffix) {
-        wchar_t buf[MAX_PATH] = {};
-        if (!GetEnvironmentVariableW(env, buf, MAX_PATH) || buf[0] == L'\0') return false;
-        const std::wstring root = ombra::GameKey(std::wstring(buf) + suffix);
-        return !root.empty() && key.size() > root.size() && key.compare(0, root.size(), root) == 0 &&
-               key[root.size()] == L'\\';
-    };
-    return under(L"ProgramFiles", L"") || under(L"ProgramFiles(x86)", L"") || under(L"ProgramW6432", L"") ||
-           under(L"JAVA_HOME", L"") || under(L"LOCALAPPDATA", L"\\Programs\\Python") ||
-           key.find(L"\\windowsapps\\") != std::wstring::npos;
 }
 
 // What's worth saying about an entry's path instead of the path itself. A runtime host (javaw.exe,
@@ -3868,19 +3823,19 @@ void SettingsScreen::SeedGamesForSnapshot() {
     // Icons from files every Windows install has (an .exe, a .jpg), loaded here and now: a snapshot
     // never pumps the async fetch's reply. Rows without one keep the controller.
     std::vector<std::wstring> missing;
-    const UINT px = IconPixels(Sizes{}.app_icon());
+    const uint32_t px = IconPixels(Sizes{}.app_icon());
     for (const auto& g : games_detected_) GameIcon(g.icon, px, missing);
     for (const auto& p : missing) game_icons_[{p, px}] = std::make_shared<const FileIcon>(LoadFileIcon(p, px));
     RebuildGroupRows(current_dpi_scale_);
 }
 
-UINT SettingsScreen::IconPixels(float dip) const {
-    return static_cast<UINT>(dip * (std::max)(1.0f, current_dpi_scale_) + 0.5f);
+uint32_t SettingsScreen::IconPixels(float dip) const {
+    return static_cast<uint32_t>(dip * (std::max)(1.0f, current_dpi_scale_) + 0.5f);
 }
 
 // The loaded icon for `source`, or null -- then `source` goes on `missing` unless it was asked for
 // already (a failure is cached like a success).
-std::shared_ptr<const FileIcon> SettingsScreen::GameIcon(const std::wstring& source, UINT px,
+std::shared_ptr<const FileIcon> SettingsScreen::GameIcon(const std::wstring& source, uint32_t px,
                                                          std::vector<std::wstring>& missing) const {
     if (source.empty()) return nullptr;
     if (auto it = game_icons_.find({source, px}); it != game_icons_.end()) return it->second;
@@ -3889,7 +3844,7 @@ std::shared_ptr<const FileIcon> SettingsScreen::GameIcon(const std::wstring& sou
 }
 
 // Loads what GameIcon missed off the UI thread, then rebuilds the page to show it.
-void SettingsScreen::FetchGameIcons(std::vector<std::wstring> missing, UINT px) {
+void SettingsScreen::FetchGameIcons(std::vector<std::wstring> missing, uint32_t px) {
     if (missing.empty()) return;
     if (game_icons_pending_) {
         game_icons_skipped_ = true;
@@ -4023,7 +3978,7 @@ void SettingsScreen::BuildGamesPage() {
         });
         auto list = std::make_shared<RowList>();
         std::vector<std::wstring> missing_icons;
-        const UINT icon_px = IconPixels(Sizes{}.app_icon());
+        const uint32_t icon_px = IconPixels(Sizes{}.app_icon());
         // Apps Game mode armed for on its own that the list doesn't answer for yet, first. One
         // answered here leaves at once; the engine drops it from `seen` once the answer is saved.
         for (const auto& a : games_seen_) {
@@ -4077,7 +4032,7 @@ void SettingsScreen::BuildGamesPage() {
             if (g.decide) {
                 for (const bool yes : {true, false}) {
                     auto b = std::make_shared<ButtonControl>();
-                    b->id = (yes ? "game-yes:" : "game-no:") + WideToUtf8(g.detail);
+                    b->id = (yes ? "game-yes:" : "game-no:") + ombra::NarrowUtf8(g.detail);
                     b->label = ombra::Tr(yes ? L"It's a game" : L"Not a game");
                     b->in_row = true;
                     b->on_click = [f = g.on_decide, yes] { if (f) f(yes); };
@@ -4089,12 +4044,12 @@ void SettingsScreen::BuildGamesPage() {
                     auto remove = std::make_shared<IconButtonControl>();
                     remove->glyph = IconButtonControl::Glyph::Remove;
                     remove->tooltip = ombra::Tr(L"Remove");
-                    remove->id = "game-remove:" + WideToUtf8(g.detail);
+                    remove->id = "game-remove:" + ombra::NarrowUtf8(g.detail);
                     remove->on_click = [f = g.on_remove] { if (f) f(); };
                     row->controls.push_back(remove);
                 }
                 auto sw = std::make_shared<SwitchControl>();
-                sw->id = "game:" + WideToUtf8(g.detail);  // its path
+                sw->id = "game:" + ombra::NarrowUtf8(g.detail);  // its path
                 sw->on = g.is_game;
                 sw->on_change = [f = g.on_toggle](bool on) { if (f) f(on); };
                 row->controls.push_back(sw);
@@ -4505,7 +4460,7 @@ void SettingsScreen::BuildAdvancedSystemPage() {
         std::vector<std::shared_ptr<Widget>> buttons;
         const auto button = [&](const wchar_t* label, std::function<void()> click, bool enabled = true) {
             auto b = std::make_shared<ButtonControl>();
-            b->id = "update:" + WideToUtf8(label);
+            b->id = "update:" + ombra::NarrowUtf8(label);
             b->label = ombra::Tr(label);
             b->in_row = true;
             b->enabled = enabled;
@@ -4721,40 +4676,27 @@ void SettingsScreen::SendLogs() {
         const ombra::BundleResult b = ombra::WriteDiagnosticsBundle(zip);
         if (!b.ok) {
             ombra::Log::Error("send logs  bundle not written: %s", b.error.c_str());
-            DeleteFileW(zip.c_str());
+            ombra::RemoveFile(zip);
         } else {
-            wchar_t self[MAX_PATH];
-            const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
-            std::wstring exe(self, n);
-            exe = exe.substr(0, exe.find_last_of(L"\\/") + 1) + L"" OMBRA_ENGINE_EXE;
-            std::wstring cmd = L"\"" + exe + L"\" send-logs \"" + zip + L"\" " + ombra::WideFromUtf8(id);
-            STARTUPINFOW si{};
-            si.cb = sizeof(si);
-            PROCESS_INFORMATION pi{};
-            // Not a child of this process's lifetime: it posts and deletes the zip if the overlay closes.
-            if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
-                                nullptr, nullptr, &si, &pi)) {
-                ombra::Log::Error("send logs  could not start %ls (%lu)", exe.c_str(), GetLastError());
-                DeleteFileW(zip.c_str());
+            const std::wstring exe = ombra::ProgramBeside(L"" OMBRA_ENGINE_EXE);
+            // It posts and deletes the zip also if the overlay closes. Its own post gives up well within this
+            // (crash_upload.cpp timeouts).
+            const EngineChildResult sent = RunEngineChild(exe, {L"send-logs", zip, ombra::WideFromUtf8(id)}, std::chrono::minutes(10));
+            if (!sent.error.empty()) {
+                ombra::Log::Error("send logs  could not start %ls: %s", exe.c_str(), sent.error.c_str());
+                ombra::RemoveFile(zip);
                 result = SendState::Failed;
+            } else if (sent.running) {
+                result = SendState::StillSending;
             } else {
-                CloseHandle(pi.hThread);
-                // The child's own post gives up well within this (crash_upload.cpp timeouts).
-                if (WaitForSingleObject(pi.hProcess, 10 * 60 * 1000) != WAIT_OBJECT_0) {
-                    result = SendState::StillSending;
-                } else {
-                    DWORD code = 1;
-                    GetExitCodeProcess(pi.hProcess, &code);
-                    using R = ombra::crash_upload::SendLogsResult;
-                    switch (static_cast<R>(code)) {
-                        case R::Sent:       result = SendState::Sent; break;
-                        case R::NoDsn:      result = SendState::NoKey; break;
-                        case R::Unreadable: result = SendState::Unreadable; break;
-                        case R::TooMany:    result = SendState::TooMany; break;
-                        default:            result = SendState::Failed; break;
-                    }
+                using R = ombra::crash::SendLogsResult;
+                switch (static_cast<R>(sent.exit_code.value_or(static_cast<int>(R::Failed)))) {
+                    case R::Sent:       result = SendState::Sent; break;
+                    case R::NoDsn:      result = SendState::NoKey; break;
+                    case R::Unreadable: result = SendState::Unreadable; break;
+                    case R::TooMany:    result = SendState::TooMany; break;
+                    default:            result = SendState::Failed; break;
                 }
-                CloseHandle(pi.hProcess);
             }
         }
         post([this, id, result] {
@@ -4826,17 +4768,12 @@ std::wstring SizeText(size_t bytes) {
 
 std::string ReadWhole(const std::wstring& path) {
     std::string text;
-    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return text;
-    LARGE_INTEGER size{};
-    if (GetFileSizeEx(f, &size) && size.QuadPart > 0) {
-        text.resize(static_cast<size_t>((std::min)(size.QuadPart, LONGLONG{8} * 1024 * 1024)));
-        DWORD got = 0;
-        if (!ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &got, nullptr)) got = 0;
-        text.resize(got);
-    }
-    CloseHandle(f);
+    const auto facts = ombra::LookAtFile(path);
+    if (!facts || facts->folder || !facts->bytes) return text;
+    std::ifstream file(std::filesystem::path(path), std::ios::binary);
+    text.resize(static_cast<size_t>((std::min)(facts->bytes, uint64_t{8} * 1024 * 1024)));
+    file.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<size_t>(file.gcount()));
     return text;
 }
 
@@ -4880,7 +4817,7 @@ SentList::Item SentItem(const ombra::sent_records::Record& r) {
             break;
         default: it.title = ombra::Tr(L"Report"); break;
     }
-    it.id = "sent:" + WideToUtf8(r.file_name);
+    it.id = "sent:" + ombra::NarrowUtf8(r.file_name);
     it.summary = summary;
     it.when = FormatWhen(r.written);
     switch (r.status) {
@@ -5206,7 +5143,7 @@ void SettingsScreen::BuildShortcutsPage() {
         capture->spec = ombra::WideFromUtf8(spec_now);
         capture->validate = [this, key](const std::wstring& candidate) -> std::wstring {
             ombra::HotkeyCombo want;
-            if (!ombra::ParseHotkeySpec(WideToUtf8(candidate), want)) return ombra::Tr(L"" OMBRA_PRODUCT_NAME " can't bind that key.");
+            if (!ombra::ParseHotkeySpec(ombra::NarrowUtf8(candidate), want)) return ombra::Tr(L"" OMBRA_PRODUCT_NAME " can't bind that key.");
             for (const auto& other : kShortcutDefs) {
                 if (key == other.key) continue;
                 const auto* v = EffectiveConfigValue(other.key);
@@ -5220,7 +5157,7 @@ void SettingsScreen::BuildShortcutsPage() {
         };
         const FieldSpec spec_copy = *spec;
         capture->on_commit = [this, spec_copy](const std::wstring& new_spec) {
-            ApplySettingChange(spec_copy, ombra::JsonValue::MakeStr(WideToUtf8(new_spec)));
+            ApplySettingChange(spec_copy, ombra::JsonValue::MakeStr(ombra::NarrowUtf8(new_spec)));
         };
         std::weak_ptr<KeyCaptureControl> weak = capture;
         capture->on_recording_changed = [this, weak, key](bool recording) {
@@ -5351,7 +5288,7 @@ std::shared_ptr<TileControl> SettingsScreen::MakeGameTile(bool recording_now) {
     running_game_icon_source_ = source;
     running_game_icon_.reset();
     // Larger than a list row's icon: this one fills the picture.
-    const UINT px = static_cast<UINT>(Sizes{}.control_sm() * 2 * current_dpi_scale_ + 0.5f);
+    const uint32_t px = static_cast<uint32_t>(Sizes{}.control_sm() * 2 * current_dpi_scale_ + 0.5f);
     host_->RequestFileIconsAsync({source}, px, [this, source](std::vector<FileIcon> icons) {
         if (source != running_game_icon_source_ || icons.empty() || !icons[0].image) return;
         running_game_icon_ = std::make_shared<const FileIcon>(std::move(icons[0]));
@@ -5544,7 +5481,7 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildDisplaysCard(std::shared_ptr
         if (!missing.empty()) {
             for (const auto& d : missing) monitor_thumb_pending_.insert(d);
             host_->RequestMonitorThumbnailsAsync(
-                missing, [this](std::string device, bool ok, UINT w, UINT h, std::vector<uint8_t> bgra) {
+                missing, [this](std::string device, bool ok, uint32_t w, uint32_t h, std::vector<uint8_t> bgra) {
                     monitor_thumb_pending_.erase(device);
                     // A failure keeps whatever the disk had and isn't retried this session, same
                     // reason as the window thumbnails.
@@ -5765,7 +5702,7 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildWindowCard() {
         if (!missing.empty()) {
             for (uint64_t h : missing) window_thumb_pending_.insert(h);
             host_->RequestWindowThumbnailsAsync(
-                missing, [this](uint64_t h, bool ok, UINT w, UINT hh, std::vector<uint8_t> bgra) {
+                missing, [this](uint64_t h, bool ok, uint32_t w, uint32_t hh, std::vector<uint8_t> bgra) {
                     window_thumb_pending_.erase(h);
                     // A failure isn't retried this session (a minimized or protected window fails
                     // every time, and each retry is another WGC session); the tile keeps whatever
@@ -5815,7 +5752,7 @@ std::shared_ptr<CardContainer> SettingsScreen::BuildWindowCard() {
         // ("YouTube - Google Chrome"), and the engine then stops finding the window. The engine
         // already falls back to matching the process image name. A window with no process name
         // (shouldn't happen) keeps the old title match.
-        const std::string value = w.process.empty() ? WideToUtf8(w.title) : w.process;
+        const std::string value = w.process.empty() ? ombra::NarrowUtf8(w.title) : w.process;
         tile->on_change = [this, window_spec, value](bool) {
             ApplySettingChange(window_spec, ombra::JsonValue::MakeStr(value));
         };
@@ -5855,8 +5792,8 @@ void SettingsScreen::SeedWindowsForSnapshot(int count, const char* saved) {
         t.w = (i == 3) ? 180 : 320;
         t.h = (i == 3) ? 320 : 200;
         t.bgra.resize(static_cast<size_t>(t.w) * t.h * 4);
-        for (UINT y = 0; y < t.h; ++y) {
-            for (UINT x = 0; x < t.w; ++x) {
+        for (uint32_t y = 0; y < t.h; ++y) {
+            for (uint32_t x = 0; x < t.w; ++x) {
                 uint8_t* px = &t.bgra[(static_cast<size_t>(y) * t.w + x) * 4];
                 const bool bar = y < 18;
                 px[0] = static_cast<uint8_t>(bar ? 60 : 30 + (i * 40) % 160);

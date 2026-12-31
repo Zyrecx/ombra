@@ -218,6 +218,10 @@ void PickFolder(const std::wstring& initial, void* owner, std::function<void(con
     gtk_widget_set_visible(GTK_WIDGET(ask->window), FALSE);
 }
 
+// Windows only (kOnWindows): nothing on Linux offers these.
+void OpenDecoderStore(bool) {}
+bool OpenRansomwareProtection() { return false; }
+
 }  // namespace desktop_detail
 
 void FinishDesktopRequests() {

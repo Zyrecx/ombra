@@ -452,10 +452,7 @@ std::vector<PanelCard> OverlayHost::CardsToPress() const {
     std::vector<PanelCard> cards;
     if (window_.Headless() || active_screen_ == ActiveScreen::Hud) return cards;
     cards = PanelCardsWithButtons();
-    std::erase_if(cards, [&](const PanelCard& c) {
-        RECT both{};
-        return !IntersectRect(&both, &c.at, &window_.Bounds());
-    });
+    std::erase_if(cards, [&](const PanelCard& c) { return !Overlap(c.at, window_.Bounds()); });
     return cards;
 }
 
@@ -466,9 +463,8 @@ void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
     for (const PanelCard& c : bright_) {
         const bool moving = c.Moving(now);
         if (moving) motion::KeepRunning();
-        const RECT r  = moving ? c.Now(now + OverlayWindow::FrameLeadMs()) : c.at;
-        const Rect at{static_cast<float>(r.left - window_.Bounds().left), static_cast<float>(r.top - window_.Bounds().top),
-                      static_cast<float>(r.right - window_.Bounds().left), static_cast<float>(r.bottom - window_.Bounds().top)};
+        const PixelRect r = moving ? c.Now(now + OverlayWindow::FrameLeadMs()) : c.at;
+        const Rect at = ToRect(Moved(r, -window_.Bounds().left, -window_.Bounds().top));
         holes.push_back({at, c.radius, c.spot >= 0 ? AttachedToastPath(static_cast<ToastSpot>(c.spot), at, c.radius) : Path{}});
     }
     canvas.FillExcept(Rect{0, 0, view_w, view_h}, holes, theme_.color.scrim);
@@ -477,16 +473,14 @@ void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
 // After the header is drawn, while `boxes_` holds nothing else.
 void OverlayHost::TellHeader() {
     if (window_.Headless() || !window_.Hwnd()) return;
-    std::vector<RECT> parts;
-    const auto        add = [&](const Rect& r) {
-        parts.push_back({static_cast<LONG>(std::floor(r.left)), static_cast<LONG>(std::floor(r.top)), static_cast<LONG>(std::ceil(r.right)),
-                         static_cast<LONG>(std::ceil(r.bottom))});
+    std::vector<PixelRect> parts;
+    const auto             add = [&](const Rect& r) {
+        parts.push_back({static_cast<Pixel>(std::floor(r.left)), static_cast<Pixel>(std::floor(r.top)),
+                         static_cast<Pixel>(std::ceil(r.right)), static_cast<Pixel>(std::ceil(r.bottom))});
     };
     for (const Rect& box : boxes_) add(box);
     if (!rec_pills_.Entries().empty()) add(rec_pills_.Placed());
-    if (std::equal(parts.begin(), parts.end(), header_told_.begin(), header_told_.end(),
-                   [](const RECT& a, const RECT& b) { return EqualRect(&a, &b) != FALSE; }))
-        return;
+    if (std::equal(parts.begin(), parts.end(), header_told_.begin(), header_told_.end(), SameRect)) return;
     SetHeaderParts(window_.Hwnd(), parts);
     header_told_ = std::move(parts);
     WakePanels();
@@ -505,8 +499,8 @@ bool OverlayHost::OverPanels(Point pt) const {
     return std::none_of(boxes_.begin(), boxes_.end(), [&](const Rect& box) { return PointIn(box, pt); });
 }
 
-POINT OverlayHost::OnDesktop(Point pt) const {
-    return {window_.Bounds().left + static_cast<LONG>(pt.x), window_.Bounds().top + static_cast<LONG>(pt.y)};
+PixelPoint OverlayHost::OnDesktop(Point pt) const {
+    return {window_.Bounds().left + static_cast<Pixel>(pt.x), window_.Bounds().top + static_cast<Pixel>(pt.y)};
 }
 
 // A press takes the keys from wherever Tab left them; the screen clears its own when it gets it.
@@ -850,7 +844,7 @@ HudDisplays OverlayHost::ArrangedDisplays() const {
     HudDisplays out;
     out.on = displays;
     // One in exclusive fullscreen minimized itself when the overlay opened.
-    const HWND known = hud_screen_->GameWindow();
+    const HWND known = static_cast<HWND>(hud_screen_->GameWindow());
     const HWND game  = !hud_screen_->InGame() ? nullptr : known && IsWindow(known) ? known : window_.PreviousWindow();
     const HMONITOR on = game && IsWindow(game) ? MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST) : nullptr;
     const auto add = [&](const RECT& bounds, const std::string& device, float scale) {

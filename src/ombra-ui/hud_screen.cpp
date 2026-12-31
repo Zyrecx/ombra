@@ -1,6 +1,6 @@
 #include "ombra-ui/hud_screen.h"
 
-#include "ombra-ui/toast_window.h"
+#include "ombra-ui/toast_card.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/config.h"
 #include "ombra/hud_layout.h"
@@ -183,7 +183,7 @@ bool HudScreen::Open(const JsonValue& reply, const JsonValue& config_reply, cons
     if (game_name_.empty()) game_name_ = ombra::WideFromUtf8(game_);
     const JsonValue* window = game ? game->Find("window") : nullptr;
     game_window_ = window && window->type == JsonValue::Type::Number
-                       ? reinterpret_cast<HWND>(static_cast<uintptr_t>(window->num)) : nullptr;
+                       ? reinterpret_cast<void*>(static_cast<uintptr_t>(window->num)) : nullptr;
     target_ = Str(*config, "capture.target");
     const JsonValue defaults = ombra::SerializeConfigFlat(ombra::Config{});
     const auto      setting  = [&](const char* key) {
@@ -410,21 +410,21 @@ void HudScreen::PlaceSample() {
     const HudDisplay& at = shows_.sides[shows_.game];
     const float       s  = at.scale;
     theme_->SetFontScale(s);
-    std::vector<RECT> panels;
+    std::vector<PixelRect> panels;
     for (const StackWindow& w : boards_[shows_.game].Windows()) panels.push_back(w.bounds);
     const ToastSpot  spot     = ToastSpotNow();
     const bool       attached = ToastText("ui.toast_attach") == "attached";
-    const auto       size     = [&](bool at_edge) -> SIZE {
-        return {static_cast<LONG>(std::ceil(ToastCard::Width(*theme_, s))),
-                static_cast<LONG>(std::ceil(SampleCard(spot, at_edge).FitHeight(*theme_, s, true)))};
+    const auto       size     = [&](bool at_edge) -> PixelSize {
+        return {static_cast<Pixel>(std::ceil(ToastCard::Width(*theme_, s))),
+                static_cast<Pixel>(std::ceil(SampleCard(spot, at_edge).FitHeight(*theme_, s, true)))};
     };
-    const auto among = [&](const std::vector<RECT>& past) {
+    const auto among = [&](const std::vector<PixelRect>& past) {
         return StandToast(past, spot, attached, Rounded(at.area), Rounded(at.work), size, ToastCard::EdgeRadius(*theme_, s), s);
     };
     const ToastStand     stand = among(panels);
     const ToastPlacement usual = among({}).at;
-    const RECT           place{usual.x, usual.y, usual.x + usual.w, usual.y + usual.h};
-    panel_in_spot_  = std::any_of(panels.begin(), panels.end(), [&](const RECT& p) { return PanelInWay(place, p, s); });
+    const PixelRect      place{usual.x, usual.y, usual.x + usual.w, usual.y + usual.h};
+    panel_in_spot_  = std::any_of(panels.begin(), panels.end(), [&](const PixelRect& p) { return PanelInWay(place, p, s); });
     floats_for_now_ = attached && !stand.attached;
     sample_         = SampleCard(spot, stand.attached);
     const Rect& c  = stand.at.card;
@@ -641,7 +641,7 @@ void HudScreen::Draw(Canvas& canvas, Theme& theme, HudDisplays displays) {
         const float           s   = shows_.sides[drag_->side].scale;
         theme.SetFontScale(s);
         carried_.Set({0, {{p.addon, p.id, p.dir, "top_left", false, true, p.panel, ombra::HudScale(how.size), how.opacity, how.content_opacity}}});
-        carried_.Place(theme, RECT{0, 0, 1 << 16, 1 << 16}, s);
+        carried_.Place(theme, PixelRect{0, 0, 1 << 16, 1 << 16}, s);
         theme.SetFontScale(s_);
     }
 

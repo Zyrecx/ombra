@@ -10284,7 +10284,7 @@ TEST_CASE("overlay: back from an external window it is topmost again and checks 
     OverlayHost host;
     REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
     host.RenderForDriver();
-    const auto topmost = [&] { return (GetWindowLongW(host.OwnerWindow(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
+    const auto topmost = [&] { return (GetWindowLongW(static_cast<HWND>(host.OwnerWindow()), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
     const bool was_topmost = topmost();
     const LPARAM empty = MAKELPARAM(5, 700);
     int back = 0;

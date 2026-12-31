@@ -1,7 +1,7 @@
 #include "ombra-ui/notifications_panel.h"
 
 #include "ombra-ui/screens.h"
-#include "ombra-ui/toast_window.h"
+#include "ombra-ui/toast_card.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra/brand.h"
 #include "ombra/displays_down.h"

@@ -14,6 +14,13 @@ unsigned SystemHeldMods();
 // How long the pointer rests on a menu row before its submenu opens; `fallback` if there is no such setting.
 int SystemMenuDelayMs(int fallback);
 
+// How soon and how near the first press a second one must be to make a double-click.
+struct DoubleClick {
+    double ms = 0;
+    float  dx = 0, dy = 0;  // pixels, to either side
+};
+DoubleClick SystemDoubleClick();
+
 // Whether the user asked the system for light programs.
 bool SystemThemeIsLight();
 

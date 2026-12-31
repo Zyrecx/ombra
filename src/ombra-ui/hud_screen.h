@@ -82,7 +82,7 @@ public:
     bool Has(const std::string& addon) const;  // one of its panels can be arranged
     void SelectAddon(const std::string& addon);  // its first panel that shows
     const std::wstring& GameName() const { return game_name_; }  // empty: no game runs
-    HWND                GameWindow() const { return game_window_; }  // null: not known
+    void*               GameWindow() const { return game_window_; }  // its HWND; null: not known, as always on Linux
 
     bool       OnMouseMove(Point pt);
     bool       OnMouseDown(Point pt);
@@ -235,7 +235,7 @@ private:
     std::vector<Panel> panels_;
     std::string        game_;
     std::wstring       game_name_;
-    HWND               game_window_ = nullptr;
+    void*              game_window_ = nullptr;
     std::string        target_;  // capture.target
     // The notification: a sample of it, moved and styled like a panel, though its keys hold for every game.
     ombra::JsonValue   toast_ = ombra::JsonValue::MakeObject(), toast_saved_ = toast_;

@@ -24,6 +24,8 @@
 
 namespace ombra {
 
+inline constexpr char kCs2Exe[] = "cs2.exe";  // the game whose live data add-ons can read (cs2_data.h)
+
 enum class GameSource { Riot, Steam, Epic, Gog, Ubisoft, User };
 const char* GameSourceName(GameSource s);  // "riot" | "steam" | "epic" | "gog" | "ubisoft" | "user"
 bool        ParseGameSource(const std::string& s, GameSource* out);

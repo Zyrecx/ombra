@@ -81,6 +81,10 @@ struct ComInit {
     ComInit() { CoInitializeEx(nullptr, COINIT_MULTITHREADED); }
     ~ComInit() { CoUninitialize(); }
 };
+#else
+struct ComInit {  // nothing to start on Linux
+    ComInit() {}
+};
 #endif
 
 }  // namespace ombra
