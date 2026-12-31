@@ -13,9 +13,11 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/eventfd.h>
-#include <sys/pidfd.h>
 #include <sys/wait.h>
 #include <unistd.h>
+extern "C" {  // some glibc versions leave it out of the header, and the link fails
+#include <sys/pidfd.h>
+}
 
 namespace ombra_ui {
 
