@@ -35,6 +35,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 500M
+
 jobs:
   build-and-test:
     runs-on: windows-2025
@@ -52,8 +56,43 @@ jobs:
       - name: Check translations
         run: python -I scripts/i18n.py check
 
+      # Compiled objects from earlier runs, so only what changed is compiled. Release builds don't use it.
+      - name: Download ccache
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '4.14.4'
+          $hash = 'E3084BD3660319DD27D561EDB95E33A926B11CA1617985EA50ED8A2EC24FE80E'
+          $name = "ccache-$version-windows-x86_64"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest "https://github.com/ccache/ccache/releases/download/v$version/$name.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $hash) { throw 'ccache download hash mismatch' }
+          Expand-Archive $zip $env:RUNNER_TEMP
+          # By full path, so no other ccache on PATH is picked up.
+          $exe = Join-Path $env:RUNNER_TEMP "$name\ccache.exe"
+          "CCACHE=$exe", "CMAKE_C_COMPILER_LAUNCHER=$exe", "CMAKE_CXX_COMPILER_LAUNCHER=$exe",
+              "CCACHE_DIR=$(Join-Path $env:RUNNER_TEMP 'ccache')" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-windows-${{ github.sha }}
+          restore-keys: ccache-windows-
+
       - name: Build Release
-        run: powershell -ExecutionPolicy Bypass -File build.ps1
+        run: |
+          & $env:CCACHE -z
+          powershell -ExecutionPolicy Bypass -File build.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
+          & $env:CCACHE -s -v
+
+      # Before the tests, so a failed one doesn't lose it. Pull requests read main's cache, never write it.
+      - name: Save the compiler cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-windows-${{ github.sha }}
 
       # The tests check saved files with ffmpeg and ffprobe. Pinned and hash-checked.
       - name: Download ffmpeg
