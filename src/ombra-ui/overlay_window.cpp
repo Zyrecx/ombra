@@ -333,6 +333,51 @@ void OverlayWindow::Run() {
     }
 }
 
+void OverlayWindow::RunFor(int ms) {
+    const WindowPoster here = Poster();
+    const ULONGLONG    end = GetTickCount64() + static_cast<ULONGLONG>((std::max)(ms, 0));
+    for (;;) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        const ULONGLONG now = GetTickCount64();
+        if (now >= end || !here.Open()) return;
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, static_cast<DWORD>(end - now), QS_ALLINPUT);
+    }
+}
+
+void OverlayWindow::SendKey(unsigned vk, bool down, unsigned mods, bool repeat) {
+    // Translate reads them from the thread's key state, which messages of our own don't set.
+    BYTE keys[256] = {};
+    if (mods & kModCtrl) keys[VK_CONTROL] = 0x80;
+    if (mods & kModAlt) keys[VK_MENU] = 0x80;
+    if (mods & kModShift) keys[VK_SHIFT] = 0x80;
+    if (mods & kModWin) keys[VK_LWIN] = 0x80;
+    SetKeyboardState(keys);
+    const bool system = vk == VK_F10 || (mods & (kModAlt | kModCtrl)) == kModAlt;
+    // Bit 30: it was down before; bit 31: it is let go.
+    Dispatch(down ? (system ? WM_SYSKEYDOWN : WM_KEYDOWN) : (system ? WM_SYSKEYUP : WM_KEYUP), vk,
+             static_cast<LPARAM>(down ? (repeat ? 0x40000001u : 1u) : 0xC0000001u));
+}
+
+void OverlayWindow::SendText(wchar_t ch) { Dispatch(WM_CHAR, ch, 0); }
+
+void OverlayWindow::SendMove(Point at) {
+    Dispatch(WM_MOUSEMOVE, pressed_ ? MK_LBUTTON : 0, MAKELPARAM(static_cast<int>(at.x), static_cast<int>(at.y)));
+}
+
+void OverlayWindow::SendButton(bool secondary, bool down, Point at) {
+    if (down) SendMove(at);
+    const UINT msg = secondary ? (down ? WM_RBUTTONDOWN : WM_RBUTTONUP) : (down ? WM_LBUTTONDOWN : WM_LBUTTONUP);
+    Dispatch(msg, down ? (secondary ? MK_RBUTTON : MK_LBUTTON) : 0, MAKELPARAM(static_cast<int>(at.x), static_cast<int>(at.y)));
+}
+
+void OverlayWindow::SendWheel(float notches) {
+    Dispatch(WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<short>(std::lround(notches * WHEEL_DELTA))), 0);
+}
+
 void OverlayWindow::OpenExternal(const std::function<bool()>& open, std::function<void()> on_return) {
     if (!hwnd_) {
         open();

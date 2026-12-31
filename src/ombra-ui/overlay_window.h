@@ -121,6 +121,15 @@ public:
     // One message through the window's own handler: another window's of ours, or the driver's.
     LRESULT Dispatch(UINT msg, WPARAM wp, LPARAM lp);
 
+    // Input as if the user had done it here, for the driver and the tests. Keys are kKey*, `mods` kMod* as they
+    // are after the key. Any of them may close the window; without one they do nothing.
+    void SendKey(unsigned vk, bool down, unsigned mods = 0, bool repeat = false);
+    void SendText(wchar_t ch);
+    void SendMove(Point at);
+    void SendButton(bool secondary, bool down, Point at);  // a press comes after its move; the menu on the release
+    void SendWheel(float notches);                         // up is positive
+    void RunFor(int ms);  // handles events that long, or until the window is closed
+
     // Makes room for the window `open` brings up; `on_return` runs once, when the user is back.
     void OpenExternal(const std::function<bool()>& open, std::function<void()> on_return);
     void NoteForegroundElsewhere() {

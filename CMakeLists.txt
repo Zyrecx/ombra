@@ -444,6 +444,7 @@ add_executable(ombra-tests
     tests/motion_tests.cpp
     tests/frame_clock_tests.cpp
     src/ombra-ui/fonts.rc)  # the UI tests render with the embedded fonts, as ombra-ui does
+    tests/overlay_host_tests.cpp
 # The UI fonts (third_party/fonts): rc.exe finds RCDATA files on the include path, so the repo root
 # goes on fonts.rc's, and the .ttf files are its dependencies.
 set_source_files_properties(src/ombra-ui/fonts.rc PROPERTIES

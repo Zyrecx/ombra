@@ -112,7 +112,16 @@ public:
     void SetPointer(CursorKind kind);
     CursorKind Pointer() const { return pointer_; }
     void SetMeterTicks(bool on);  // ends with the window
-    void SetFrameTicks(bool on);  // each frame of the display; ends with the window; never when headless
+    void SetFrameTicks(bool on);  // each frame of the display, or 60 a second when headless; ends with the window
+
+    // Input as if the user had done it here, for the driver and the tests. Keys are kKey*, `mods` kMod* as they
+    // are after the key. Any of them may close the window; without one they do nothing.
+    void SendKey(unsigned vk, bool down, unsigned mods = 0, bool repeat = false);
+    void SendText(wchar_t ch);
+    void SendMove(Point at);
+    void SendButton(bool secondary, bool down, Point at);  // a press comes after its move; the menu on the release
+    void SendWheel(float notches);                         // up is positive
+    void RunFor(int ms);  // handles events that long, or until the window is closed
 
     GskRenderNode* NodeForTest() const { return node_; }
     GskRenderer*   RendererForTest() const { return gtk_native_get_renderer(GTK_NATIVE(window_)); }

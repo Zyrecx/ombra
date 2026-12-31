@@ -253,31 +253,17 @@ struct OverlayWindow::Glue {
         }
         if (type == GDK_TOUCH_BEGIN || type == GDK_TOUCH_UPDATE || type == GDK_TOUCH_END || type == GDK_TOUCH_CANCEL) return Touch(w, e, type);
         if (type != GDK_BUTTON_PRESS && type != GDK_BUTTON_RELEASE) return FALSE;
-        const Point at = At(w, e);
-        const bool  down = type == GDK_BUTTON_PRESS;
         SetHeldMods(ModsOf(gdk_event_get_modifier_state(e)));
-        switch (gdk_button_event_get_button(e)) {
-            case GDK_BUTTON_PRIMARY:
-                if (down) {
-                    if (!Moved(w, at)) return TRUE;  // the window may have come up under a pointer that never moved
-                    w.pressed_ = true;
-                    w.owner_.OnPointerDown(at);
-                } else if (std::exchange(w.pressed_, false)) {
-                    w.owner_.OnPointerUp(at);
-                }
-                break;
-            case GDK_BUTTON_SECONDARY:
-                if (down) {
-                    if (!Moved(w, at)) return TRUE;
-                    w.secondary_down_ = true;
-                    w.owner_.OnSecondaryDown(at);
-                } else if (std::exchange(w.secondary_down_, false)) {
-                    w.owner_.OnContextMenu(at);
-                }
-                break;
-            default: break;
-        }
+        const guint button = gdk_button_event_get_button(e);
+        if (button == GDK_BUTTON_PRIMARY || button == GDK_BUTTON_SECONDARY) Pressed(w, button == GDK_BUTTON_SECONDARY, type == GDK_BUTTON_PRESS, At(w, e));
         return TRUE;
+    }
+    static void Pressed(OverlayWindow& w, bool secondary, bool down, Point at) {
+        if (down && !Moved(w, at)) return;  // the window may have come up under a pointer that never moved
+        bool& held = secondary ? w.secondary_down_ : w.pressed_;
+        if (!std::exchange(held, down) && !down) return;
+        if (secondary) down ? w.owner_.OnSecondaryDown(at) : w.owner_.OnContextMenu(at);
+        else down ? w.owner_.OnPointerDown(at) : w.owner_.OnPointerUp(at);
     }
     // The first finger is the left button; others are left out until it is up.
     static gboolean Touch(OverlayWindow& w, GdkEvent* e, GdkEventType type) {
@@ -323,6 +309,10 @@ struct OverlayWindow::Glue {
     static gboolean Status(gpointer p) {
         Of(p).owner_.OnStatusTimer();
         return G_SOURCE_CONTINUE;  // Close removes it, also from inside this
+    }
+    static gboolean HeadlessTick(gpointer p) {
+        Of(p).owner_.OnFrameTick();
+        return G_SOURCE_CONTINUE;
     }
     static gboolean Meter(gpointer p) {
         Of(p).owner_.OnMeterTimer();
@@ -484,6 +474,38 @@ void OverlayWindow::Run() {
     while (here.Open()) g_main_context_iteration(nullptr, TRUE);
 }
 
+void OverlayWindow::RunFor(int ms) {
+    const WindowPoster here = Poster();
+    bool               over = false;
+    // Last in line: what is due by then comes first.
+    const guint timer = g_timeout_add_full(G_PRIORITY_LOW, static_cast<guint>((std::max)(ms, 0)),
+                                           [](gpointer p) -> gboolean { return *static_cast<bool*>(p) = true, G_SOURCE_CONTINUE; }, &over, nullptr);
+    while (!over && here.Open()) g_main_context_iteration(nullptr, TRUE);
+    g_source_remove(timer);
+}
+
+void OverlayWindow::SendKey(unsigned vk, bool down, unsigned mods, bool repeat) {
+    if (!Open()) return;
+    SetHeldMods(mods);
+    owner_.OnKey({vk, down, down && repeat, mods, vk == kKeyF10 || (mods & (kModAlt | kModCtrl)) == kModAlt});
+}
+
+void OverlayWindow::SendText(wchar_t ch) {
+    if (Open() && !owner_.RecordingShortcut()) owner_.OnText(ch);
+}
+
+void OverlayWindow::SendMove(Point at) {
+    if (Open()) Glue::Moved(*this, at);
+}
+
+void OverlayWindow::SendButton(bool secondary, bool down, Point at) {
+    if (Open()) Glue::Pressed(*this, secondary, down, at);
+}
+
+void OverlayWindow::SendWheel(float notches) {
+    if (Open()) owner_.OnWheel(notches);
+}
+
 void OverlayWindow::Measure() {
     const float scale = static_cast<float>(gdk_surface_get_scale(gtk_native_get_surface(GTK_NATIVE(window_))));
     const int   w = static_cast<int>(std::lround(gtk_widget_get_width(view_) * scale));
@@ -548,7 +570,12 @@ void OverlayWindow::SetMeterTicks(bool on) {
 }
 
 void OverlayWindow::SetFrameTicks(bool on) {
-    if (on == (frame_tick_ != 0) || !view_) return;
+    if (on == (frame_tick_ != 0) || !Open()) return;
+    if (headless_) {
+        if (on) frame_tick_ = g_timeout_add(1000 / 60, &Glue::HeadlessTick, this);
+        else g_source_remove(std::exchange(frame_tick_, 0));
+        return;
+    }
     if (on) frame_tick_ = gtk_widget_add_tick_callback(view_, &Glue::Tick, this, nullptr);
     else gtk_widget_remove_tick_callback(view_, std::exchange(frame_tick_, 0));
 }

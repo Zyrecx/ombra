@@ -184,3 +184,4 @@ target_include_directories(ombra-tests PRIVATE tests)
 target_compile_definitions(ombra-tests PRIVATE
     OMBRA_TEST_FIXTURE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(ombra-tests PRIVATE ombra_ui_core)
+    tests/overlay_host_tests.cpp
