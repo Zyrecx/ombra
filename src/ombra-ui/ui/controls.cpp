@@ -1436,6 +1436,22 @@ bool StepperControl::OnKeyDown(unsigned vk) {
 
 // --- Text field ---------------------------------------------------------------------------------
 
+Composition& Composing() {
+    static Composition composing;
+    return composing;
+}
+
+namespace {
+void UnderlineComposing(const Paint& p, float left, float right, const Rect& field, TypeRole role) {
+    const float y = Cy(field) + LineHeight(role) * 0.5f * p.s;
+    p.Line(left, y, right, y, p.t.color.text, 1.0f);
+}
+void NoteCaret(const Canvas& canvas, float x, const Rect& field) {
+    const Point o = canvas.Origin();
+    Composing().at = Rect{x + o.x, field.top + o.y, x + o.x + 1, field.bottom + o.y};
+}
+}  // namespace
+
 Size TextFieldControl::Measure(const LayoutConstraints&, const LayoutContext& ctx) {
     const Sizes z = ctx.theme ? ctx.theme->size : Sizes{};
     const float extra = error_text.empty() ? 0.0f : z.space_xs() + LineHeight(TypeRole::Caption);
@@ -1456,11 +1472,16 @@ void TextFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
     const TypeRole role = mono ? TypeRole::Mono : TypeRole::Body;
     const auto tr = Rect{r.left + px, r.top, r.right - px, r.bottom};
     text_left_ = tr.left;
-    if (text.empty()) p.Text(placeholder, TypeRole::Body, tr, c.text3, {TextAlign::Leading, false, true});
-    else p.Text(text, role, tr, c.text, {TextAlign::Leading, false, true});
+    const std::wstring composing = focused ? Composing().text : std::wstring{};
+    const std::wstring before = text.substr(0, Caret()), shown = before + composing + text.substr(Caret());
+    if (shown.empty()) p.Text(placeholder, TypeRole::Body, tr, c.text3, {TextAlign::Leading, false, true});
+    else p.Text(shown, role, tr, c.text, {TextAlign::Leading, false, true});
     if (focused) {
-        const std::wstring before = text.substr(0, Caret());
-        p.Bar((std::min)(tr.right, tr.left + (before.empty() ? 0.0f : p.TextW(before, role)) + 1), r, c.text);
+        const auto  x  = [&](const std::wstring& to) { return (std::min)(tr.right, tr.left + (to.empty() ? 0.0f : p.TextW(to, role))); };
+        const float at = (std::min)(tr.right, x(before + composing.substr(0, Composing().caret)) + 1);
+        if (!composing.empty()) UnderlineComposing(p, x(before), x(before + composing), r, role);
+        p.Bar(at, r, c.text);
+        NoteCaret(canvas, at, r);
     }
     if (err) p.Note(error_text, r.left, r.bottom + t.size.space_xs() * s, c.danger);
     if (focus_visible) p.Focus(r, rad);
@@ -1680,7 +1701,9 @@ void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
     std::vector<Run> runs;
     float x = 0;
     size_t at = 0;
-    auto run = [&](size_t from, size_t to) {
+    const std::wstring composing = focused && caret_ <= text.size() ? Composing().text : std::wstring{};
+    float composing_x = -1, composing_w = 0;  // none placed yet
+    auto piece = [&](size_t from, size_t to) {
         for (size_t i = from; i <= to; ++i) {
             if (i > from && i < to && IsHalfPair(text[i - 1], text[i])) continue;  // no place inside an emoji
             caret_x_[i] = x + (i == from ? 0.0f : p.TextW(text.substr(from, i - from), TypeRole::Body));
@@ -1689,6 +1712,16 @@ void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
             runs.push_back({from, to, x, p.TextW(text.substr(from, to - from), TypeRole::Body)});
             x += runs.back().w;
         }
+    };
+    auto run = [&](size_t from, size_t to) {
+        if (composing.empty() || composing_x >= 0 || caret_ < from || caret_ > to) return piece(from, to);
+        piece(from, caret_);
+        composing_x = x;
+        composing_w = p.TextW(composing, TypeRole::Body);
+        x += composing_w;
+        piece(caret_, to);
+        const std::wstring before = composing.substr(0, Composing().caret);
+        caret_x_[caret_] = composing_x + (before.empty() ? 0.0f : p.TextW(before, TypeRole::Body));
     };
     for (size_t k = 0; k < chips.size(); ++k) {
         run(at, chips[k].pos);
@@ -1717,6 +1750,11 @@ void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
         for (const Run& seg : runs)
             p.Text(text.substr(seg.from, seg.to - seg.from), TypeRole::Body,
                    Rect{origin + seg.x, r.top, origin + seg.x + std::ceil(seg.w) + 1, r.bottom}, c.text);
+        if (composing_x >= 0) {
+            const float cl = origin + composing_x;
+            p.Text(composing, TypeRole::Body, Rect{cl, r.top, cl + std::ceil(composing_w) + 1, r.bottom}, c.text);
+            UnderlineComposing(p, cl, cl + composing_w, r, TypeRole::Body);
+        }
         for (size_t k = 0; k < chips.size(); ++k) {
             const std::wstring& label = tokens[chips[k].token].label;
             auto box = chip_boxes_[k];
@@ -1734,9 +1772,10 @@ void TemplateFieldControl::Draw(Canvas& canvas, const Theme& t, float s) {
         }
         if (focused && selected_chip < 0 && caret_ < caret_x_.size() && !std::isnan(caret_x_[caret_])) {
             p.Bar(caret_x_[caret_], r, c.text);
+            NoteCaret(canvas, caret_x_[caret_], r);
         }
     }
-    if (text.empty()) p.Text(placeholder, TypeRole::Body, Rect{left, r.top, limit, r.bottom}, c.text3, {TextAlign::Leading, false, true});
+    if (text.empty() && composing.empty()) p.Text(placeholder, TypeRole::Body, Rect{left, r.top, limit, r.bottom}, c.text3, {TextAlign::Leading, false, true});
     p.Text(suffix, TypeRole::Body, Rect{limit, r.top, r.right - px, r.bottom}, c.text3, {TextAlign::Trailing});
     if (focus_visible) p.Focus(r, rad);
 
@@ -2806,7 +2845,8 @@ void TextPromptPopup::Layout(const Theme& t, float s) {
     if (grow) {
         // The text, the field's own padding and the caret; from the anchor, moved left at the view's edge.
         const float margin = z.space_md() * s, most = view_.right - view_.left - 2 * margin;
-        const float text_w = field_.text.empty() ? 0.0f : t.MeasureText(t.Font(field_.mono ? TypeRole::Mono : TypeRole::Body), field_.text).width;
+        const std::wstring shown = field_.text + Composing().text;
+        const float text_w = shown.empty() ? 0.0f : t.MeasureText(t.Font(field_.mono ? TypeRole::Mono : TypeRole::Body), shown).width;
         const float want = text_w + 2 * z.space_md() * s + z.space_xs() * s + 2 * pad;
         const float w = (std::min)(most, (std::max)(z.S(inner_dip) * s + 2 * pad, std::ceil(want)));
         const float left = (std::max)(view_.left + margin, (std::min)(anchor_left_, view_.right - margin - w));

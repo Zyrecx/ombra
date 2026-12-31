@@ -630,6 +630,15 @@ unsigned HeldMods();
 void SetHeldMods(unsigned mods);
 void SetHeldModsSourceForTest(unsigned (*source)());
 
+// What an input method is composing (a dead key, Japanese, Chinese), not yet part of any text: the focused field
+// draws it underlined at its caret. The window sets it. Always empty on Windows, whose input method shows its own.
+struct Composition {
+    std::wstring text;
+    size_t       caret = 0;  // in `text`
+    Rect         at{};       // set by the field as it draws: its caret, in the window's pixels
+};
+Composition& Composing();
+
 // Colour: preset swatches plus a custom one with its hex; the chosen one has a ring.
 // A colour near the danger red gets the note under it.
 class ColorPickerControl : public Control {

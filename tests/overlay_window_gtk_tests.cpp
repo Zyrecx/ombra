@@ -3,6 +3,9 @@
 #include <doctest/doctest.h>
 
 #include "ombra-ui/overlay_window_gtk.h"
+#include "ombra-ui/ui/controls.h"
+#include "ombra-ui/ui/draw_probe.h"
+#include "ombra-ui/ui/theme.h"
 
 #include <chrono>
 #include <thread>
@@ -78,6 +81,56 @@ TEST_CASE("overlay window: a headless frame is drawn again when asked, and read 
     CHECK(px[2] == 0);
     CHECK(px[3] == 255);
     CHECK(px[4 * 4 + 3] == 0);  // nothing there
+}
+
+TEST_CASE("text fields: what is being composed shows at the caret, and isn't in the text yet") {
+    Theme theme;
+    theme.SetUiFont(UiFont::Inter);
+    REQUIRE(theme.InitFonts());
+    Owner o;
+    REQUIRE(o.window.CreateHeadless(400, 200));
+    DrawProbe  probe;
+    const auto shown = [&](Control& f) {
+        probe.Clear();
+        g_draw_probe = &probe;
+        o.window.Frame([&](Canvas& c) { return f.Draw(c, theme, 1.0f), false; });
+        g_draw_probe = nullptr;
+        std::wstring all;
+        for (const DrawnText& t : probe.texts) all += t.text + L"|";
+        return all;
+    };
+    TextFieldControl f;
+    f.bounds      = {10, 10, 300, 42};
+    f.focused     = true;
+    f.placeholder = L"Name";
+    f.text        = L"ab";
+    f.SetCaret(1);
+    CHECK(shown(f) == L"ab|");
+    const float before  = Composing().at.left;
+    Composing().text    = L"xyz";
+    Composing().caret   = 3;
+    CHECK(shown(f) == L"axyzb|");
+    CHECK(f.text == L"ab");
+    const float after = Composing().at.left;
+    CHECK(after > before);
+    Composing().caret = 1;
+    shown(f);
+    CHECK(Composing().at.left < after);
+    f.text.clear();
+    CHECK(shown(f) == L"xyz|");  // no placeholder behind it
+    f.focused = false;
+    CHECK(shown(f) == L"Name|");
+
+    TemplateFieldControl n;
+    n.tokens  = {{L"{game}", L"Game", L"Valorant"}};
+    n.text    = L"a{game}b";
+    n.bounds  = {10, 60, 390, 160};
+    n.focused = true;
+    n.SetCaret(7);  // right after the chip
+    CHECK(shown(n).starts_with(L"a|b|xyz|Game|"));
+    CHECK(n.text == L"a{game}b");
+    Composing() = {};
+    CHECK(shown(n).starts_with(L"a|b|Game|"));
 }
 
 TEST_CASE("overlay window: what is posted runs on the UI thread, and only while its window lives") {

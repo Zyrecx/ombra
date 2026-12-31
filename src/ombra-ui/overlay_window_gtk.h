@@ -132,6 +132,8 @@ private:
     void Measure();
     void SyncText();
     bool InputMethodTakes(GdkEvent* key);
+    void ForInputMethods(void (*what)(GtkIMContext*));
+    void PlaceInputMethod();  // its list of candidates goes beside the caret
     void AskClipboard();
     void KeyboardLeft();
 
@@ -139,6 +141,9 @@ private:
     GtkWindow*     window_ = nullptr;
     GtkWidget*     view_ = nullptr;
     GtkIMContext*  im_ = nullptr;
+    // For dead keys and Compose: on Wayland GTK's own input method leaves them to the desktop, and drops them if
+    // that has none running.
+    GtkIMContext*  compose_ = nullptr;
     GskRenderNode* node_ = nullptr;  // the last frame; a headless one stays after Close
     int            width_ = 0, height_ = 0;
     float          scale_ = 1;
@@ -146,6 +151,7 @@ private:
     bool           headless_ = false;
     bool           shown_ = false;           // Show was called; stays while a folder dialog hides the window
     bool           text_ = false;            // the input method is on
+    bool           composing_keys_ = false;  // compose_ has begun, so it gets the next key first
     bool           pressed_ = false;
     bool           secondary_down_ = false;  // its release opens the menu
     bool           tell_leave_ = false;

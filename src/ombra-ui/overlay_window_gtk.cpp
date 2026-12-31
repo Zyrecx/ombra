@@ -230,6 +230,23 @@ struct OverlayWindow::Glue {
         }
     }
 
+    static void PreeditChanged(GtkIMContext* im, gpointer p) {
+        OverlayWindow& w = Of(p);
+        char*          text = nullptr;
+        int            caret = 0;
+        gtk_im_context_get_preedit_string(im, &text, nullptr, &caret);
+        Composition& c = Composing();
+        const std::wstring now = Wide(text ? text : "");
+        g_free(text);
+        const size_t at = (std::min)(static_cast<size_t>((std::max)(caret, 0)), now.size());
+        if (now == c.text && at == c.caret) return;
+        c.text = now;
+        c.caret = at;
+        const WindowPoster here = w.Poster();
+        w.owner_.OnPaint();
+        if (here.Open()) w.PlaceInputMethod();
+    }
+
     static void Motion(GtkEventControllerMotion*, double x, double y, gpointer p) { Moved(Of(p), At(Of(p), x, y)); }
     static bool Moved(OverlayWindow& w, Point at) {  // false: that closed it
         const WindowPoster here = w.Poster();
@@ -260,6 +277,11 @@ struct OverlayWindow::Glue {
     }
     static void Pressed(OverlayWindow& w, bool secondary, bool down, Point at) {
         if (down && !Moved(w, at)) return;  // the window may have come up under a pointer that never moved
+        if (down && !Composing().text.empty()) {  // stays with the field it was for, or is dropped
+            const WindowPoster here = w.Poster();
+            w.ForInputMethods(&gtk_im_context_reset);
+            if (!here.Open()) return;
+        }
         bool& held = secondary ? w.secondary_down_ : w.pressed_;
         if (!std::exchange(held, down) && !down) return;
         if (secondary) down ? w.owner_.OnSecondaryDown(at) : w.owner_.OnContextMenu(at);
@@ -378,8 +400,12 @@ bool OverlayWindow::Create() {
     gtk_window_set_child(window_, view_);
 
     im_ = gtk_im_multicontext_new();
-    gtk_im_context_set_client_widget(im_, view_);
-    g_signal_connect(im_, "commit", G_CALLBACK(&Glue::Commit), this);
+    compose_ = gtk_im_context_simple_new();
+    for (GtkIMContext* const im : {im_, compose_}) {
+        gtk_im_context_set_client_widget(im, view_);
+        g_signal_connect(im, "commit", G_CALLBACK(&Glue::Commit), this);
+        g_signal_connect(im, "preedit-changed", G_CALLBACK(&Glue::PreeditChanged), this);
+    }
 
     GtkEventController* const key = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(key, GTK_PHASE_CAPTURE);  // before the window's own Tab and Enter
@@ -460,9 +486,13 @@ void OverlayWindow::Close() {
         }
         g_object_unref(all);
     }
-    g_signal_handlers_disconnect_by_data(im_, this);
-    gtk_im_context_set_client_widget(im_, nullptr);
-    g_clear_object(&im_);
+    for (GtkIMContext** const im : {&im_, &compose_}) {
+        g_signal_handlers_disconnect_by_data(*im, this);
+        gtk_im_context_set_client_widget(*im, nullptr);
+        g_clear_object(im);
+    }
+    composing_keys_ = false;
+    Composing() = {};
     view_ = nullptr;
     gtk_window_destroy(std::exchange(window_, nullptr));
     g_clear_pointer(&node_, gsk_render_node_unref);
@@ -585,20 +615,53 @@ void OverlayWindow::SyncText() {
     if (!im_) return;
     const bool on = gtk_window_is_active(window_) && owner_.WantsText() && !owner_.RecordingShortcut();
     if (std::exchange(text_, on) == on) return;
-    GtkIMContext* const im = GTK_IM_CONTEXT(g_object_ref(im_));  // a reset may still type, and that close the window
     if (on) {
-        gtk_im_context_focus_in(im);
+        ForInputMethods(&gtk_im_context_focus_in);
     } else {
-        gtk_im_context_reset(im);
-        gtk_im_context_focus_out(im);
+        ForInputMethods(&gtk_im_context_reset);
+        ForInputMethods(&gtk_im_context_focus_out);
     }
-    g_object_unref(im);
+}
+
+void OverlayWindow::ForInputMethods(void (*what)(GtkIMContext*)) {
+    composing_keys_ = false;
+    for (GtkIMContext* const now : {im_, compose_}) {
+        if (!im_) return;  // it may still type, and that close the window
+        GtkIMContext* const im = GTK_IM_CONTEXT(g_object_ref(now));
+        what(im);
+        g_object_unref(im);
+    }
+}
+
+void OverlayWindow::PlaceInputMethod() {
+    if (!im_) return;
+    const Rect&        at = Composing().at;
+    const GdkRectangle caret{static_cast<int>(at.left / scale_), static_cast<int>(at.top / scale_), 1,
+                             static_cast<int>(std::ceil((at.bottom - at.top) / scale_))};
+    gtk_im_context_set_cursor_location(im_, &caret);
 }
 
 bool OverlayWindow::InputMethodTakes(GdkEvent* key) {
-    GtkIMContext* const im = GTK_IM_CONTEXT(g_object_ref(im_));  // what it types may close the window
-    const bool          took = gtk_im_context_filter_keypress(im, key);
-    g_object_unref(im);
+    PlaceInputMethod();
+    const WindowPoster here = Poster();
+    const auto         takes = [key](GtkIMContext* to) {
+        GtkIMContext* const im = GTK_IM_CONTEXT(g_object_ref(to));  // what it types may close the window
+        const bool          took = gtk_im_context_filter_keypress(im, key);
+        g_object_unref(im);
+        return took;
+    };
+    if (!composing_keys_ && takes(im_)) return true;
+    if (!here.Open()) return true;
+    const guint keyval = gdk_key_event_get_keyval(key);
+    const bool  starts = gdk_event_get_event_type(key) == GDK_KEY_PRESS &&
+                        ((keyval >= GDK_KEY_dead_grave && keyval <= GDK_KEY_dead_longsolidusoverlay) || keyval == GDK_KEY_Multi_key);
+    if (!composing_keys_ && !starts) return false;
+    const bool took = takes(compose_);
+    if (!here.Open()) return true;
+    char* text = nullptr;
+    gtk_im_context_get_preedit_string(compose_, &text, nullptr, nullptr);
+    composing_keys_ = text && *text;
+    g_free(text);
     return took;
 }
 
