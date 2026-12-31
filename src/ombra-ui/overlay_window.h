@@ -62,6 +62,7 @@ public:
     // Before Close, while this window still holds the foreground. Does nothing once the user has left.
     void HandBack();
     void Close();
+    bool Open() const { return hwnd_ != nullptr; }  // Create or CreateHeadless to Close
     bool Visible() const { return hwnd_ && IsWindowVisible(hwnd_); }
     void Run();  // handles messages until the window is closed, also from inside one
 
@@ -93,8 +94,17 @@ public:
     void ForceFrameResultForTest(HRESULT hr) { forced_frame_hr_ = hr; }
     HRESULT FrameResultForTest() const { return frame_hr_; }  // of the last frame drawn; a failed one never shows
 
-    HWND Hwnd() const { return hwnd_; }  // null while there is none
-    HWND PreviousWindow() const { return prev_foreground_; }  // in front when the overlay opened
+    // The display that has most of `bounds`, and what of it panels can use.
+    struct Place {
+        std::string device;
+        RECT        area{};        // all of it under a game that covers it, else `work`
+        RECT        work{};        // without the taskbar
+        bool        game = false;  // the game is on it
+    };
+    // `game`: its window, if known; else the one in front when the overlay opened, if `in_game`. Nullopt when headless.
+    std::optional<Place> PlaceOn(const RECT& bounds, bool in_game, void* game) const;
+
+    void* Native() const { return hwnd_; }  // for desktop.h and desktop_panels.h; null while there is none
     WindowPoster Poster() const { return WindowPoster(hwnd_); }
     // For EngineEvents, whose thread ends before the window does: comes back as OnEngineEvent. A message of its
     // own, not through Poster(), which would change the order the events come in.

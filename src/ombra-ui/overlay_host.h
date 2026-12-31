@@ -4,7 +4,11 @@
 #include "ombra-ui/engine_events.h"
 #include "ombra-ui/hud_screen.h"
 #include "ombra-ui/notifications_panel.h"
+#ifdef _WIN32
 #include "ombra-ui/overlay_window.h"
+#else
+#include "ombra-ui/overlay_window_gtk.h"
+#endif
 #include "ombra-ui/desktop_panels.h"
 #include "ombra-ui/pipe_client.h"
 #include "ombra-ui/screens.h"
@@ -30,7 +34,7 @@
 namespace ombra_ui {
 
 // The overlay: its screens, what a frame draws, where input goes, and what it asks the engine.
-// The window it is in, and all that is Windows' about it, is OverlayWindow.
+// The window it is in, and all that is the system's about it, is OverlayWindow (one for each system).
 class OverlayHost : public ScreenHost, private WindowEvents {
 public:
     OverlayHost();
@@ -71,8 +75,8 @@ public:
     // status timer. `client` connected: state comes from that engine as in Show(); otherwise the
     // schema's defaults, as the snapshots use.
     bool StartHeadless(int width, int height, float dpi_scale, PipeClient* client);
-    // One input message through the live window's own handler.
-    void DispatchForDriver(UINT msg, WPARAM wp, LPARAM lp);
+    // For what only the driver and the tests do to it: input, a frame that fails.
+    OverlayWindow& WindowForTest() { return window_; }
     // The last rendered frame, premultiplied BGRA, tightly packed.
     bool ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height, bool second = false) {
         return window_.ReadFrame(bgra, width, height, second);
@@ -80,15 +84,12 @@ public:
     // A second display to the right of it, for arranging the panels. Before StartHeadless.
     void SetSecondDisplayForDriver(int width, int height, float scale) { window_.SetSecondDisplayForDriver(width, height, scale); }
     void RenderForDriver() { RenderFrame(); }
-    void ForceRenderResultForTest(HRESULT hr) { window_.ForceFrameResultForTest(hr); }
-    HRESULT FrameResultForTest() const { return window_.FrameResultForTest(); }
     bool MousePressedForTest() const { return window_.Pressed(); }
-    void ForegroundElsewhereForTest() { window_.NoteForegroundElsewhere(); }  // what the foreground hook sees
     // Driver fixtures: applies a get_status reply as the poll would, and stops the poll so the
     // fixture stays.
     void ApplyStatusForTest(const ombra::JsonValue& status);
     const RecordingPillsControl& RecordingPillsForTest() const { return rec_pills_; }
-    bool HeadlessOpen() const { return window_.Hwnd() != nullptr; }  // false once Esc/close hid it
+    bool HeadlessOpen() const { return window_.Open(); }  // false once Esc/close hid it
     ActiveScreen ActiveScreenForDriver() const { return active_screen_; }
     SetupScreen* GetSetupScreen() { return setup_screen_.get(); }
     Rect HeaderButtonBounds(bool close) const;  // gear (Home) / back (Settings), or close
@@ -111,7 +112,7 @@ public:
 
     // ScreenHost implementation
     void RequestRepaint() override;
-    void* OwnerWindow() const override { return window_.Hwnd(); }
+    void* OwnerWindow() const override { return window_.Native(); }
     void OpenExternalWindow(const std::function<bool()>& open, std::function<void()> on_return) override;
     void SwitchScreen(ActiveScreen screen) override;
     void OpenNotificationSettings() override;
@@ -203,6 +204,8 @@ private:
     bool RecordingShortcut() const override;
     bool WantsPointerLeave() const override;
     bool StaysOpen() const override;
+    void OnResized() override;
+    bool WantsText() const override;
 
     bool CreateHostWindow();
     void RenderFrame();

@@ -3,9 +3,14 @@
 #include "ombra/util.h"
 
 #include <gtk/gtk.h>
+#include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <sstream>
+#include <string>
 
 namespace ombra_ui {
 
@@ -26,6 +31,21 @@ std::optional<MainDisplay> FindMainDisplay() {
 double MemoryGb() {
     const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
     return pages > 0 && size > 0 ? static_cast<double>(pages) * static_cast<double>(size) / (1024.0 * 1024.0 * 1024.0) : 0;
+}
+
+double ProcessAgeMs() {
+    std::ifstream file("/proc/self/stat");
+    std::string   stat;
+    std::getline(file, stat);
+    // The program's name, in brackets, may hold spaces and brackets itself; the start is the 20th field after it.
+    std::istringstream fields(stat.substr(std::min(stat.size(), stat.rfind(')') + 1)));
+    std::string        skipped;
+    for (int i = 0; i < 19; ++i) fields >> skipped;
+    double   start = 0;
+    timespec now{};
+    if (!(fields >> start) || clock_gettime(CLOCK_BOOTTIME, &now) != 0) return 0;
+    return static_cast<double>(now.tv_sec) * 1000.0 + static_cast<double>(now.tv_nsec) / 1e6 -
+           start * 1000.0 / static_cast<double>(sysconf(_SC_CLK_TCK));
 }
 
 std::wstring HomeFolder() { return ombra::WideFromUtf8(g_get_home_dir()); }

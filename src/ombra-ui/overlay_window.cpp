@@ -3,6 +3,7 @@
 #include "ombra-ui/monitor_adapter.h"
 #include "ombra-ui/open_timing.h"
 #include "ombra-ui/panel_buttons.h"
+#include "ombra-ui/popup_window.h"
 #include "ombra-ui/ui/canvas_d2d.h"
 #include "ombra-ui/ui/controls.h"
 #include "ombra-ui/ui/system.h"
@@ -161,6 +162,21 @@ std::optional<Point> OverlayWindow::PointerAnywhere() const {
     POINT at{};
     if (!GetCursorPos(&at)) return std::nullopt;
     return Point{static_cast<float>(at.x - bounds_.left), static_cast<float>(at.y - bounds_.top)};
+}
+
+std::optional<OverlayWindow::Place> OverlayWindow::PlaceOn(const RECT& bounds, bool in_game, void* game) const {
+    if (Headless()) return std::nullopt;
+    const HMONITOR monitor = MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    if (!monitor || !GetMonitorInfoW(monitor, &mi)) return std::nullopt;
+    const HWND known = static_cast<HWND>(game);
+    const HWND window = !in_game ? nullptr : known && IsWindow(known) ? known : prev_foreground_;
+    Place place{ombra::NarrowUtf8(mi.szDevice), mi.rcWork, mi.rcWork};
+    place.game = window && IsWindow(window) && MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == monitor;
+    // One in exclusive fullscreen minimized itself when the overlay opened.
+    if (place.game && (IsIconic(window) || CoversMonitor(window, mi.rcMonitor))) place.area = mi.rcMonitor;
+    return place;
 }
 
 void OverlayWindow::SetPointer(CursorKind kind) {

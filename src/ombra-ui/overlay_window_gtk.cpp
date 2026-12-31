@@ -495,7 +495,7 @@ void OverlayWindow::Measure() {
     owner_.OnResized();
 }
 
-bool OverlayWindow::Frame(const std::function<bool(Canvas&)>& draw) {
+bool OverlayWindow::Frame(const std::function<bool(Canvas&)>& draw, const std::function<void(Canvas&, size_t)>&) {
     if (!Open() || width_ == 0) return false;
     GskRenderNode* node = nullptr;
     for (bool again = true; again;) {
@@ -514,8 +514,8 @@ bool OverlayWindow::Frame(const std::function<bool(Canvas&)>& draw) {
     return true;
 }
 
-bool OverlayWindow::ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height) const {
-    if (width_ == 0) return false;
+bool OverlayWindow::ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height, bool second) const {
+    if (width_ == 0 || second) return false;
     width = width_;
     height = height_;
     bgra.assign(static_cast<size_t>(width) * static_cast<size_t>(height) * 4, 0);

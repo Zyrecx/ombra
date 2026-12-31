@@ -401,7 +401,7 @@ private:
     }
 
     void Send(UINT msg, WPARAM wp, Point pt) {
-        host_.DispatchForDriver(msg, wp, MAKELPARAM(static_cast<int>(pt.x), static_cast<int>(pt.y)));
+        host_.WindowForTest().Dispatch(msg, wp, MAKELPARAM(static_cast<int>(pt.x), static_cast<int>(pt.y)));
     }
     void Move(Point pt) { Send(WM_MOUSEMOVE, 0, pt); }
 
@@ -881,17 +881,17 @@ private:
             if (!h) return Fail("scroll target");
             Move(Center(h->rect));
             const int notches = std::atoi(arg(2).c_str());
-            host_.DispatchForDriver(WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<short>(-notches * WHEEL_DELTA)), 0);
+            host_.WindowForTest().Dispatch(WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<short>(-notches * WHEEL_DELTA)), 0);
             return Settle();
         }
         if (c == "key") return Key(arg(1));
         if (c == "type" || c == "retype") {
             if (c == "retype") {  // the fields have no selection, so empty the focused one by key
-                host_.DispatchForDriver(WM_KEYDOWN, VK_END, 0);
-                for (int i = 0; i < 512; ++i) host_.DispatchForDriver(WM_KEYDOWN, VK_BACK, 0);
+                host_.WindowForTest().Dispatch(WM_KEYDOWN, VK_END, 0);
+                for (int i = 0; i < 512; ++i) host_.WindowForTest().Dispatch(WM_KEYDOWN, VK_BACK, 0);
             }
             const std::wstring text = ombra::WideFromUtf8(arg(1).size() >= 2 ? arg(1).substr(1, arg(1).size() - 2) : arg(1));
-            for (wchar_t ch : text) host_.DispatchForDriver(WM_CHAR, ch, 0);
+            for (wchar_t ch : text) host_.WindowForTest().Dispatch(WM_CHAR, ch, 0);
             return Settle();
         }
         if (c == "set" || c == "commit") {  // commit: as `set`, then as if saved (no Save bar; no engine)
@@ -1016,12 +1016,12 @@ private:
         BYTE keys[256] = {};
         for (UINT m : mods) keys[m] = 0x80;
         SetKeyboardState(keys);
-        for (UINT m : mods) host_.DispatchForDriver(down, m, 0);
-        host_.DispatchForDriver(down, vk, 0);
-        if (host_.HeadlessOpen()) host_.DispatchForDriver(up, vk, 0);
+        for (UINT m : mods) host_.WindowForTest().Dispatch(down, m, 0);
+        host_.WindowForTest().Dispatch(down, vk, 0);
+        if (host_.HeadlessOpen()) host_.WindowForTest().Dispatch(up, vk, 0);
         for (UINT m : mods) keys[m] = 0;
         SetKeyboardState(keys);
-        for (auto it = mods.rbegin(); it != mods.rend() && host_.HeadlessOpen(); ++it) host_.DispatchForDriver(up, *it, 0);
+        for (auto it = mods.rbegin(); it != mods.rend() && host_.HeadlessOpen(); ++it) host_.WindowForTest().Dispatch(up, *it, 0);
         if (host_.HeadlessOpen()) Settle();
     }
 

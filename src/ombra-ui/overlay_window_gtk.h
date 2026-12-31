@@ -2,9 +2,11 @@
 // Everything here is for the UI thread, but for what a WindowPoster runs.
 #pragma once
 
+#include "ombra-ui/pixel_rect.h"
 #include "ombra-ui/ui/canvas_gsk.h"
 #include "ombra-ui/ui/widget.h"
 #include "ombra-ui/window_events.h"
+#include "ombra/display_id.h"
 
 #include <atomic>
 #include <cstdint>
@@ -14,6 +16,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+struct ID3D11Device;
 
 namespace ombra_ui {
 
@@ -53,24 +57,58 @@ public:
     bool Open() const { return window_ || headless_; }
     bool Visible() const { return window_ && gtk_widget_get_visible(GTK_WIDGET(window_)); }
     bool Headless() const { return headless_; }
-    GtkWindow* Window() const { return window_; }  // for PickFolder (desktop.h)
+    void* Native() const { return window_; }  // its GtkWindow, for desktop.h; null while there is none
     void Run();  // handles events until the window is closed, also from inside one
 
-    int   Width() const { return width_; }  // physical pixels; 0 until the first OnResized
-    int   Height() const { return height_; }
-    float Scale() const { return scale_; }  // of the display it is on
+    // Where it is, in physical pixels. Its own corner is the origin: Wayland doesn't say where on the desktop it is.
+    // Empty until the first OnResized.
+    PixelRect Bounds() const { return {0, 0, width_, height_}; }
+    float     Scale() const { return scale_; }  // of the display it is on
 
     // One frame, built inside the call and shown at the display's next one. `draw` returns true to be called again
-    // first, on an empty canvas. False without a window, or before it has a size.
-    bool Frame(const std::function<bool(Canvas&)>& draw);
-    // The last frame, premultiplied BGRA, tightly packed; drawn by the CPU, whatever draws the window.
-    bool ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height) const;
+    // first, on an empty canvas. False without a window, or before it has a size. `side`: see Side.
+    bool Frame(const std::function<bool(Canvas&)>& draw, const std::function<void(Canvas&, size_t)>& side = {});
+    // The last frame, premultiplied BGRA, tightly packed; drawn by the CPU, whatever draws the window. `second`: false
+    // while there are no Sides.
+    bool ReadFrame(std::vector<uint8_t>& bgra, int& width, int& height, bool second = false) const;
+
+    // What the host also asks of the window on Windows. The compositor picks the display and gives the keyboard back
+    // to the program it came from, and there is nothing to set up before a window.
+    void PickMonitor() {}
+    bool InitGraphics() { return true; }
+    bool MakeOffscreen(int width, int height) { return CreateHeadless(width, height); }
+    enum class Foreground { NotTaken, Taken, TakenBack };
+    Foreground ShowAndTake() { return Show(), Foreground::Taken; }
+    void HandBack() {}
+    // Only Windows' own security page is opened over the overlay (desktop.h), so nothing to make room for.
+    void OpenExternal(const std::function<bool()>& open, const std::function<void()>&) { open(); }
+    ID3D11Device* VideoDevice() const { return nullptr; }  // the decoder brings its own
+    static double FrameLeadMs() { return 0; }              // not measured
+
+    // Not on Linux yet: arranging panels on another display than this one, and where a game leaves them room.
+    struct Side {
+        std::string device;
+        PixelRect   bounds{};
+        float       scale = 1;
+    };
+    bool SyncSides(bool) { return false; }
+    size_t SideCount() const { return 0; }
+    const Side& SideAt(size_t i) const { return no_sides_.at(i); }
+    const std::vector<ombra::ActiveDisplay>& Displays() const { return no_displays_; }
+    void SetSecondDisplayForDriver(int, int, float) {}
+    struct Place {
+        std::string device;
+        PixelRect   area{}, work{};
+        bool        game = false;
+    };
+    std::optional<Place> PlaceOn(const PixelRect&, bool, void*) const { return std::nullopt; }
 
     WindowPoster Poster() const { return Open() ? WindowPoster(life_, *life_) : WindowPoster(); }
     std::function<void(EngineEvent)> EventPoster();  // for EngineEvents: comes back as OnEngineEvent
 
     bool Pressed() const { return pressed_; }  // the left button went down here and hasn't come up
     std::optional<Point> PointerOver() const { return pointer_at_; }  // where the pointer is, if over this window
+    std::optional<Point> PointerAnywhere() const { return PointerOver(); }  // Wayland tells no more
     void SetPointer(CursorKind kind);
     CursorKind Pointer() const { return pointer_; }
     void SetMeterTicks(bool on);  // ends with the window
@@ -106,6 +144,8 @@ private:
     std::optional<Point> pointer_at_;
     CursorKind     pointer_ = CursorKind::Arrow;
     std::map<guint, unsigned> held_;  // keys that are down, by keycode, with the kMod* each is
+    std::vector<Side>                 no_sides_;
+    std::vector<ombra::ActiveDisplay> no_displays_;
     // Counts up at each Close, so what was posted or asked before it is dropped.
     const std::shared_ptr<std::atomic<int>> life_ = std::make_shared<std::atomic<int>>(0);
 };

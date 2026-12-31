@@ -9055,11 +9055,11 @@ TEST_CASE("overlay: holding Space on a setting's switch flips it once") {
     REQUIRE(sw());
     const bool was = sw()->on;
     sw()->focused = true;
-    host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SPACE, 0);
     CHECK(sw()->on != was);
-    host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, 1 << 30);  // auto-repeat
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SPACE, 1 << 30);  // auto-repeat
     CHECK(sw()->on != was);
-    host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SPACE, 0);
     CHECK(sw()->on == was);
 }
 
@@ -9076,14 +9076,14 @@ TEST_CASE("overlay: the Enter that starts a shortcut's recording isn't taken as 
     const auto capture = [&] { return screen->ShortcutRowForTest("hotkeys.save_replay").capture; };
     REQUIRE(capture());
     capture()->focused = true;
-    host.DispatchForDriver(WM_KEYDOWN, VK_RETURN, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_RETURN, 0);
     REQUIRE(screen->IsRecordingShortcut());
-    host.DispatchForDriver(WM_KEYDOWN, VK_RETURN, 1 << 30);  // auto-repeat, then let go
-    host.DispatchForDriver(WM_KEYUP, VK_RETURN, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_RETURN, 1 << 30);  // auto-repeat, then let go
+    host.WindowForTest().Dispatch(WM_KEYUP, VK_RETURN, 0);
     CHECK(screen->IsRecordingShortcut());
     CHECK(capture()->Refusal().empty());  // nor refused as a bare key
-    host.DispatchForDriver(WM_KEYDOWN, VK_F13, 0);
-    host.DispatchForDriver(WM_KEYUP, VK_F13, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_F13, 0);
+    host.WindowForTest().Dispatch(WM_KEYUP, VK_F13, 0);
     CHECK_FALSE(screen->IsRecordingShortcut());
     CHECK(screen->StagedValueForTest("hotkeys.save_replay"));
 }
@@ -9110,21 +9110,21 @@ TEST_CASE("overlay: the Space that opens a name field types nothing into it, the
     REQUIRE(rename());
     rename()->focused = true;
     const auto space = [&](LPARAM lp) {  // as TranslateMessage queues it
-        host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, lp);
-        host.DispatchForDriver(WM_CHAR, L' ', lp);
+        host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SPACE, lp);
+        host.WindowForTest().Dispatch(WM_CHAR, L' ', lp);
     };
     const auto press = [&](WPARAM vk, wchar_t ch) {
-        host.DispatchForDriver(WM_KEYDOWN, vk, 0);
-        host.DispatchForDriver(WM_CHAR, ch, 0);
-        host.DispatchForDriver(WM_KEYUP, vk, 0);
+        host.WindowForTest().Dispatch(WM_KEYDOWN, vk, 0);
+        host.WindowForTest().Dispatch(WM_CHAR, ch, 0);
+        host.WindowForTest().Dispatch(WM_KEYUP, vk, 0);
     };
     space(0);
     REQUIRE(host.PopupOpen());
     space(1 << 30);  // auto-repeat
-    host.DispatchForDriver(WM_KEYUP, VK_SPACE, 0);
+    host.WindowForTest().Dispatch(WM_KEYUP, VK_SPACE, 0);
     press(VK_SPACE, L' ');
     press('B', L'b');
-    host.DispatchForDriver(WM_KEYDOWN, VK_RETURN, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_RETURN, 0);
     CHECK_FALSE(host.PopupOpen());
     const auto staged = screen->StagedValueForTest("ui.themes");
     REQUIRE(staged);
@@ -9149,12 +9149,12 @@ TEST_CASE("overlay: recording takes Alt shortcuts, Alt+F4 too, and ends when the
     } restore;
     const auto alt = [&](WPARAM vk, wchar_t ch) {
         g_test_mods = MOD_ALT;
-        host.DispatchForDriver(WM_SYSKEYDOWN, VK_MENU, kAlt);
-        host.DispatchForDriver(WM_SYSKEYDOWN, vk, kAlt);
-        if (ch) host.DispatchForDriver(WM_SYSCHAR, ch, kAlt);
-        host.DispatchForDriver(WM_SYSKEYUP, vk, kAlt | kUp);
+        host.WindowForTest().Dispatch(WM_SYSKEYDOWN, VK_MENU, kAlt);
+        host.WindowForTest().Dispatch(WM_SYSKEYDOWN, vk, kAlt);
+        if (ch) host.WindowForTest().Dispatch(WM_SYSCHAR, ch, kAlt);
+        host.WindowForTest().Dispatch(WM_SYSKEYUP, vk, kAlt | kUp);
         g_test_mods = 0;
-        host.DispatchForDriver(WM_KEYUP, VK_MENU, kUp);
+        host.WindowForTest().Dispatch(WM_KEYUP, VK_MENU, kUp);
     };
     REQUIRE(capture());
     capture()->BeginRecording();
@@ -9168,10 +9168,10 @@ TEST_CASE("overlay: recording takes Alt shortcuts, Alt+F4 too, and ends when the
     host.RenderForDriver();
     capture()->BeginRecording();
     g_test_mods = MOD_SHIFT;
-    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SHIFT, 0);
     CHECK(capture()->HeldModsForTest() == MOD_SHIFT);
     g_test_mods = 0;
-    host.DispatchForDriver(WM_KEYUP, VK_SHIFT, kUp);
+    host.WindowForTest().Dispatch(WM_KEYUP, VK_SHIFT, kUp);
     CHECK(capture()->HeldModsForTest() == 0);
 
     alt(VK_F4, 0);
@@ -9180,7 +9180,7 @@ TEST_CASE("overlay: recording takes Alt shortcuts, Alt+F4 too, and ends when the
     CHECK(screen->IsRecordingShortcut());  // refused as a shortcut, and the row says so
     CHECK_FALSE(capture()->Refusal().empty());
 
-    host.DispatchForDriver(WM_KILLFOCUS, 0, 0);
+    host.WindowForTest().Dispatch(WM_KILLFOCUS, 0, 0);
     CHECK_FALSE(screen->IsRecordingShortcut());
 }
 
@@ -9204,11 +9204,11 @@ TEST_CASE("overlay: a paste types the clipboard's first line into the field in u
         if (c->id == "theme-rename") rename = c;
     REQUIRE(rename);
     rename->focused = true;
-    host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, 0);  // still down: its guard isn't for a paste
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SPACE, 0);  // still down: its guard isn't for a paste
     REQUIRE(host.PopupOpen());
     host.OnPaste(L" \r\n");
     host.OnPaste(L"\r\n  and yours \t\r\nsecond line");
-    host.DispatchForDriver(WM_KEYDOWN, VK_RETURN, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_RETURN, 0);
     const auto staged = screen->StagedValueForTest("ui.themes");
     REQUIRE(staged);
     CHECK(ombra::WriteJsonCompact(*staged).find("\"Mineand yours\"") != std::string::npos);
@@ -9287,9 +9287,9 @@ TEST_CASE("overlay: an Enter held since before a modal opened doesn't answer it"
     REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
     int confirmed = 0;
     host.ShowModal(L"Title", L"Message", true, [&] { ++confirmed; }, [] {}, ModalButtons{});
-    for (const WPARAM key : {VK_RETURN, VK_SPACE}) host.DispatchForDriver(WM_KEYDOWN, key, 1 << 30);  // auto-repeat
+    for (const WPARAM key : {VK_RETURN, VK_SPACE}) host.WindowForTest().Dispatch(WM_KEYDOWN, key, 1 << 30);  // auto-repeat
     CHECK(confirmed == 0);
-    host.DispatchForDriver(WM_KEYDOWN, VK_RETURN, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_RETURN, 0);
     CHECK(confirmed == 1);
 }
 
@@ -9298,11 +9298,11 @@ TEST_CASE("overlay: a held Esc closes the dialog, not the overlay behind it") {
     REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
     int cancelled = 0;
     host.ShowModal(L"Title", L"Message", true, [] {}, [&] { ++cancelled; }, ModalButtons{});
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(cancelled == 1);
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 1 << 30);  // auto-repeat
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 1 << 30);  // auto-repeat
     CHECK(host.HeadlessOpen());
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK_FALSE(host.HeadlessOpen());
 }
 
@@ -9314,13 +9314,13 @@ TEST_CASE("overlay: Esc on a one-button modal acknowledges it") {
     one.confirm = L"OK";
     one.cancel = L"";
     host.ShowModal(L"Title", L"Message", false, [&] { ++confirmed; }, [&] { ++cancelled; }, one);
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(confirmed == 1);
     CHECK(cancelled == 0);
 
     confirmed = 0;
     host.ShowModal(L"Title", L"Message", false, [&] { ++confirmed; }, [&] { ++cancelled; }, ModalButtons{});
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(confirmed == 0);
     CHECK(cancelled == 1);
 }
@@ -9565,13 +9565,13 @@ TEST_CASE("clips: an add-on that needs a setting links to it, and Back returns t
     };
     CHECK(focused() == "addon:clip-uploader:channel_key");
 
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);  // out of the field
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);  // out of the field
     CHECK(host.ActiveScreenForTest() == ActiveScreen::Settings);
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(host.ActiveScreenForTest() == ActiveScreen::Clips);
     CHECK(wait([&] { return clips->OpenPathForTest() == open; }));
     // Again with the list already in, and a key that acts on the clip, not on the header's Back.
-    host.DispatchForDriver(WM_KEYDOWN, VK_SPACE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SPACE, 0);
     CHECK(clips->OpenPathForTest() == open);
     host.OpenAddonSetting("clip-uploader", open);
     CHECK(settings->OpenAddonPageForTest() == "clip-uploader");
@@ -9824,16 +9824,16 @@ TEST_CASE("clips: previous and next follow the grid's order and filter, also in 
     const std::vector<int> order = clips->VisibleForTest();
     const int n = static_cast<int>(order.size());
     REQUIRE(n >= 4);
-    const auto key = [&](WPARAM vk) { host.DispatchForDriver(WM_KEYDOWN, vk, 0); };
+    const auto key = [&](WPARAM vk) { host.WindowForTest().Dispatch(WM_KEYDOWN, vk, 0); };
 
     // Shift+F10 opens the menu of the clip under the pointer; F10 alone doesn't.
     host.RenderForDriver();
     for (int y = 100; y < 700 && !host.PopupOpen(); y += 50) {
-        host.DispatchForDriver(WM_MOUSEMOVE, 0, MAKELPARAM(400, y));
-        host.DispatchForDriver(WM_SYSKEYDOWN, VK_F10, 0);
+        host.WindowForTest().Dispatch(WM_MOUSEMOVE, 0, MAKELPARAM(400, y));
+        host.WindowForTest().Dispatch(WM_SYSKEYDOWN, VK_F10, 0);
         REQUIRE_FALSE(host.PopupOpen());
         HoldShift(true);
-        host.DispatchForDriver(WM_SYSKEYDOWN, VK_F10, 0);
+        host.WindowForTest().Dispatch(WM_SYSKEYDOWN, VK_F10, 0);
         HoldShift(false);
     }
     CHECK(host.PopupOpen());
@@ -9848,15 +9848,15 @@ TEST_CASE("clips: previous and next follow the grid's order and filter, also in 
         host.RenderForDriver();
         const Rect r = clips->NextClipForTest();
         const LPARAM at = MAKELPARAM(static_cast<int>((r.left + r.right) / 2), static_cast<int>((r.top + r.bottom) / 2));
-        host.DispatchForDriver(WM_MOUSEMOVE, 0, at);
-        host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at);
-        host.DispatchForDriver(WM_LBUTTONUP, 0, at);
+        host.WindowForTest().Dispatch(WM_MOUSEMOVE, 0, at);
+        host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, at);
+        host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, at);
         CHECK(clips->SelectedForTest() == order[i]);
         CHECK(clips->PlaceForTest() == std::pair{i, n});
     }
     key(VK_NEXT);  // nor after the last
     CHECK(clips->SelectedForTest() == order[n - 1]);
-    host.DispatchForDriver(WM_KEYDOWN, VK_PRIOR, LPARAM{1} << 30);  // a held key's repeat
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_PRIOR, LPARAM{1} << 30);  // a held key's repeat
     CHECK(clips->SelectedForTest() == order[n - 1]);
 
     // Full screen stays, and an edit stays with its clip.
@@ -9920,11 +9920,11 @@ TEST_CASE("clips: full screen covers the header, goes back a step at a time, and
 
     const auto at = [](Point p) { return MAKELPARAM(static_cast<int>(p.x), static_cast<int>(p.y)); };
     const auto mid = [](const Rect& r) { return Point{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; };
-    const auto move = [&](Point p) { host.DispatchForDriver(WM_MOUSEMOVE, 0, at(p)); };
+    const auto move = [&](Point p) { host.WindowForTest().Dispatch(WM_MOUSEMOVE, 0, at(p)); };
     const auto click = [&](Point p) {
         move(p);
-        host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at(p));
-        host.DispatchForDriver(WM_LBUTTONUP, 0, at(p));
+        host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, at(p));
+        host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, at(p));
     };
     const Point back = mid(host.HeaderButtonBounds(false));
     const Point video = mid(clips->VideoRectForTest());
@@ -10003,23 +10003,23 @@ TEST_CASE("clips: full screen covers the header, goes back a step at a time, and
     clips->OnFrameTimer();
     CHECK_FALSE(clips->PointerHidden());
     // Held, neither key moves it away or changes its level.
-    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at(slider));
+    host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, at(slider));
     const double level = volume.value;
     CHECK(level < 1.0);
-    host.DispatchForDriver(WM_KEYDOWN, 'F', 0);
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, 'F', 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK(clips->FullScreen());
     CHECK(volume.value == level);
-    host.DispatchForDriver(WM_LBUTTONUP, 0, at(slider));
+    host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, at(slider));
 
     // Gone to another monitor, the pointer holds nothing up; a hidden control takes no press.
-    host.DispatchForDriver(WM_MOUSELEAVE, 0, 0);
+    host.WindowForTest().Dispatch(WM_MOUSELEAVE, 0, 0);
     CHECK_FALSE(volume.Shown());
     now += 2100;
     clips->OnFrameTimer();
     REQUIRE(clips->PointerHidden());
-    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at(speaker));
-    host.DispatchForDriver(WM_LBUTTONUP, 0, at(speaker));
+    host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, at(speaker));
+    host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, at(speaker));
     CHECK_FALSE(clips->PlayingForTest());  // a press on the video
     now += 5000;
     click(back);
@@ -10037,20 +10037,20 @@ TEST_CASE("clips: full screen covers the header, goes back a step at a time, and
     CHECK_FALSE(clips->PointerHidden());
 
     // Held, F changes the size once.
-    host.DispatchForDriver(WM_KEYDOWN, 'F', 1 << 30);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, 'F', 1 << 30);
     CHECK(clips->FullScreen());
 
     // Esc: full screen, then the clip, then the overlay's own.
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK_FALSE(clips->FullScreen());
     CHECK(clips->PlayerOpen());
-    host.DispatchForDriver(WM_KEYDOWN, 'F', 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, 'F', 0);
     CHECK(clips->FullScreen());
     clips->Leave();
     CHECK_FALSE(clips->FullScreen());
     clips->OpenClipForTest(0);
     CHECK_FALSE(clips->FullScreen());
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     CHECK_FALSE(clips->PlayerOpen());
 }
 
@@ -10079,9 +10079,9 @@ TEST_CASE("overlay: the header's Back leaves an open clip for the grid, then the
         host.RenderForDriver();
         const Rect b = host.HeaderButtonBounds(false);
         const LPARAM at = MAKELPARAM(static_cast<int>((b.left + b.right) / 2), static_cast<int>((b.top + b.bottom) / 2));
-        host.DispatchForDriver(WM_MOUSEMOVE, 0, at);
-        host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at);
-        host.DispatchForDriver(WM_LBUTTONUP, 0, at);
+        host.WindowForTest().Dispatch(WM_MOUSEMOVE, 0, at);
+        host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, at);
+        host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, at);
     };
     press_back();
     CHECK_FALSE(clips->PlayerOpen());
@@ -10093,15 +10093,15 @@ TEST_CASE("overlay: the header's Back leaves an open clip for the grid, then the
 namespace {
 void PressKey(OverlayHost& host, UINT vk, bool shift = false) {
     HoldShift(shift);
-    host.DispatchForDriver(WM_KEYDOWN, vk, 0);
-    host.DispatchForDriver(WM_KEYUP, vk, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, vk, 0);
+    host.WindowForTest().Dispatch(WM_KEYUP, vk, 0);
     HoldShift(false);
 }
 void ClickAt(OverlayHost& host, const Rect& b) {
     const LPARAM at = MAKELPARAM(static_cast<int>((b.left + b.right) / 2), static_cast<int>((b.top + b.bottom) / 2));
-    host.DispatchForDriver(WM_MOUSEMOVE, 0, at);
-    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, at);
-    host.DispatchForDriver(WM_LBUTTONUP, 0, at);
+    host.WindowForTest().Dispatch(WM_MOUSEMOVE, 0, at);
+    host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, at);
+    host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, at);
 }
 int Rings(OverlayHost& host) {
     int n = host.GetHomeScreen()->FocusedForTest() ? 1 : 0;
@@ -10289,27 +10289,27 @@ TEST_CASE("overlay: back from an external window it is topmost again and checks 
     const LPARAM empty = MAKELPARAM(5, 700);
     int back = 0;
     host.OpenExternalWindow([] { return true; }, [&] { ++back; });
-    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);  // nothing took the foreground yet: not back
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SHIFT, 0);  // nothing took the foreground yet: not back
     CHECK(back == 0);
-    host.ForegroundElsewhereForTest();
-    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, empty);
-    host.DispatchForDriver(WM_LBUTTONUP, 0, empty);
+    host.WindowForTest().NoteForegroundElsewhere();
+    host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, empty);
+    host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, empty);
     CHECK(back == 1);
     CHECK(topmost() == was_topmost);
-    host.ForegroundElsewhereForTest();
-    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);
+    host.WindowForTest().NoteForegroundElsewhere();
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SHIFT, 0);
     CHECK(back == 1);  // once per open
 
     // It didn't open: nothing to come back from, so no check later.
     host.OpenExternalWindow([] { return false; }, [&] { ++back; });
     CHECK(topmost() == was_topmost);
-    host.ForegroundElsewhereForTest();
-    host.DispatchForDriver(WM_KEYDOWN, VK_SHIFT, 0);
+    host.WindowForTest().NoteForegroundElsewhere();
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_SHIFT, 0);
     CHECK(back == 1);
 
     // Closed while away: nothing runs after the window is gone.
     host.OpenExternalWindow([] { return true; }, [&] { ++back; });
-    host.ForegroundElsewhereForTest();
+    host.WindowForTest().NoteForegroundElsewhere();
     host.CloseOverlay();
     CHECK(back == 1);
 }
@@ -10320,7 +10320,7 @@ TEST_CASE("overlay: a lost graphics device closes the overlay") {
     host.RenderForDriver();
     PumpHostMessages(20);
     REQUIRE(host.HeadlessOpen());
-    host.ForceRenderResultForTest(DXGI_ERROR_DEVICE_REMOVED);
+    host.WindowForTest().ForceFrameResultForTest(DXGI_ERROR_DEVICE_REMOVED);
     host.RenderForDriver();
     PumpHostMessages(50);
     CHECK_FALSE(host.HeadlessOpen());
@@ -10331,12 +10331,12 @@ TEST_CASE("overlay: losing the mouse mid-press ends the press") {
     REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
     host.RenderForDriver();
     const LPARAM empty = MAKELPARAM(5, 700);
-    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, empty);
+    host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, empty);
     CHECK(host.MousePressedForTest());
-    host.DispatchForDriver(WM_CAPTURECHANGED, 0, 0);
+    host.WindowForTest().Dispatch(WM_CAPTURECHANGED, 0, 0);
     CHECK_FALSE(host.MousePressedForTest());
-    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, empty);
-    host.DispatchForDriver(WM_LBUTTONUP, 0, empty);
+    host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, empty);
+    host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, empty);
     CHECK_FALSE(host.MousePressedForTest());
 }
 
@@ -10344,9 +10344,9 @@ TEST_CASE("overlay: a press the overlay closed under is over when it opens again
     OverlayHost host;
     REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
     host.RenderForDriver();
-    host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(5, 700));
+    host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(5, 700));
     REQUIRE(host.MousePressedForTest());
-    host.DispatchForDriver(WM_KEYDOWN, VK_ESCAPE, 0);
+    host.WindowForTest().Dispatch(WM_KEYDOWN, VK_ESCAPE, 0);
     REQUIRE_FALSE(host.HeadlessOpen());
     REQUIRE(host.StartHeadless(1280, 720, 1.0f, nullptr));
     CHECK_FALSE(host.MousePressedForTest());
@@ -13345,7 +13345,7 @@ TEST_CASE("overlay: letting go of what is dragged shows at once where it landed"
     REQUIRE(host.OpenHud(HudToastBench::NoPanels(), HudToastBench::With("")));
     host.RenderForDriver();
     host.RenderForDriver();
-    REQUIRE(host.FrameResultForTest() == S_OK);
+    REQUIRE(host.WindowForTest().FrameResultForTest() == S_OK);
     HudScreen* hud = host.GetHudScreen();
     REQUIRE(hud->ToastRect());
     const Rect was = *hud->ToastRect();
@@ -13354,13 +13354,13 @@ TEST_CASE("overlay: letting go of what is dragged shows at once where it landed"
     for (const int to : {1280 - x, x}) {
         const Rect at = *hud->ToastRect();
         const int from = static_cast<int>((at.left + at.right) / 2);
-        host.DispatchForDriver(WM_MOUSEMOVE, 0, MAKELPARAM(from, y));
-        host.DispatchForDriver(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(from, y));
-        host.DispatchForDriver(WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(640, y + 40));
-        host.DispatchForDriver(WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(to, y));
-        REQUIRE(host.FrameResultForTest() == S_OK);
-        host.DispatchForDriver(WM_LBUTTONUP, 0, MAKELPARAM(to, y));
-        CHECK(host.FrameResultForTest() == S_OK);
+        host.WindowForTest().Dispatch(WM_MOUSEMOVE, 0, MAKELPARAM(from, y));
+        host.WindowForTest().Dispatch(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(from, y));
+        host.WindowForTest().Dispatch(WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(640, y + 40));
+        host.WindowForTest().Dispatch(WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(to, y));
+        REQUIRE(host.WindowForTest().FrameResultForTest() == S_OK);
+        host.WindowForTest().Dispatch(WM_LBUTTONUP, 0, MAKELPARAM(to, y));
+        CHECK(host.WindowForTest().FrameResultForTest() == S_OK);
         REQUIRE(hud->ToastRect());
         CHECK((hud->ToastRect()->left > 640) == (to > 640));
     }

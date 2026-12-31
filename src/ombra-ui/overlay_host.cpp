@@ -1,7 +1,6 @@
 #include "ombra-ui/overlay_host.h"
 #include "ombra-ui/desktop.h"
 #include "ombra-ui/open_timing.h"
-#include "ombra-ui/popup_window.h"
 #include "ombra-ui/ui/paint.h"
 #include "ombra-ui/ui/png.h"
 #include "ombra-ui/ui/system.h"
@@ -320,7 +319,7 @@ bool OverlayHost::FetchWithGrace(std::vector<const char*> types, std::function<v
     }
     fetch->abandoned = true;
     fetch->post = window_.Poster();
-    if (!window_.Hwnd()) unattached_fetch_ = fetch;
+    if (!window_.Open()) unattached_fetch_ = fetch;
     return false;
 }
 
@@ -472,7 +471,7 @@ void OverlayHost::DrawScrim(Canvas& canvas, float view_w, float view_h) {
 
 // After the header is drawn, while `boxes_` holds nothing else.
 void OverlayHost::TellHeader() {
-    if (window_.Headless() || !window_.Hwnd()) return;
+    if (window_.Headless() || !window_.Open()) return;
     std::vector<PixelRect> parts;
     const auto             add = [&](const Rect& r) {
         parts.push_back({static_cast<Pixel>(std::floor(r.left)), static_cast<Pixel>(std::floor(r.top)),
@@ -481,7 +480,7 @@ void OverlayHost::TellHeader() {
     for (const Rect& box : boxes_) add(box);
     if (!rec_pills_.Entries().empty()) add(rec_pills_.Placed());
     if (std::equal(parts.begin(), parts.end(), header_told_.begin(), header_told_.end(), SameRect)) return;
-    SetHeaderParts(window_.Hwnd(), parts);
+    SetHeaderParts(window_.Native(), parts);
     header_told_ = std::move(parts);
     WakePanels();
 }
@@ -515,7 +514,7 @@ bool OverlayHost::HeaderMouseDown(Point pt) {
 }
 
 void OverlayHost::RefreshStatusNow() {
-    if (!client_ || !window_.Hwnd() || status_frozen_) return;
+    if (!client_ || !window_.Open() || status_frozen_) return;
     // One get_status at a time; a burst of events asks once more after it, not once each.
     if (status_in_flight_) {
         status_again_ = true;
@@ -529,7 +528,7 @@ void OverlayHost::RefreshStatusNow() {
     RequestAsync(std::move(req), 1000, [this, sent, gen = status_generation_](std::optional<ombra::JsonValue> resp) {
         if (gen != status_generation_) return;
         status_in_flight_ = false;
-        if (status_frozen_ || !window_.Hwnd()) return;
+        if (status_frozen_ || !window_.Open()) return;
         if (resp) {
             if (home_screen_) home_screen_->UpdateState(&*resp, nullptr);
             if (settings_screen_) settings_screen_->ApplyEncoderStatus(*resp);
@@ -696,7 +695,7 @@ void OverlayHost::SendHudOn() {
     hud_tail_     = std::make_shared<RequestTail>();
     const bool on = hud_sent_ = hud_wanted_;
     RequestAsync(HudRequest(on), 3000, [this, on, gen = status_generation_](std::optional<ombra::JsonValue> set) {
-        if (gen != status_generation_ || !window_.Hwnd()) return;
+        if (gen != status_generation_ || !window_.Open()) return;
         hud_sending_ = false;
         hud_settled_ms_ = UptimeMs();
         const auto* ok = set ? set->Find("ok") : nullptr;
@@ -837,27 +836,19 @@ bool OverlayHost::OpenHud(const ombra::JsonValue& panels, const ombra::JsonValue
 // The panels' part is the whole display under a game that covers it, as the live ones have it; else without the taskbar.
 HudDisplays OverlayHost::ArrangedDisplays() const {
     const std::vector<ombra::ActiveDisplay>& displays = window_.Displays();
-    const auto here = [&](const RECT& r) {
+    const auto here = [&](const PixelRect& r) {
         return Rect{static_cast<float>(r.left - window_.Bounds().left), static_cast<float>(r.top - window_.Bounds().top),
                     static_cast<float>(r.right - window_.Bounds().left), static_cast<float>(r.bottom - window_.Bounds().top)};
     };
     HudDisplays out;
     out.on = displays;
-    // One in exclusive fullscreen minimized itself when the overlay opened.
-    const HWND known = static_cast<HWND>(hud_screen_->GameWindow());
-    const HWND game  = !hud_screen_->InGame() ? nullptr : known && IsWindow(known) ? known : window_.PreviousWindow();
-    const HMONITOR on = game && IsWindow(game) ? MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST) : nullptr;
-    const auto add = [&](const RECT& bounds, const std::string& device, float scale) {
+    const auto add = [&](const PixelRect& bounds, const std::string& device, float scale) {
         HudDisplay d{device, here(bounds), here(bounds), here(bounds), scale};
-        MONITORINFOEXW mi{};
-        mi.cbSize = sizeof(mi);
-        const HMONITOR monitor = window_.Headless() ? nullptr : MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST);
-        if (monitor && GetMonitorInfoW(monitor, &mi)) {
-            const bool covered = monitor == on && (IsIconic(game) || CoversMonitor(game, mi.rcMonitor));
-            d.area = here(covered ? mi.rcMonitor : mi.rcWork);
-            d.work = here(mi.rcWork);
-            if (device.empty()) d.device = ombra::NarrowUtf8(mi.szDevice);
-            if (monitor == on) out.game = out.sides.size();
+        if (const auto place = window_.PlaceOn(bounds, hud_screen_->InGame(), hud_screen_->GameWindow())) {
+            d.area = here(place->area);
+            d.work = here(place->work);
+            if (device.empty()) d.device = place->device;
+            if (place->game) out.game = out.sides.size();
         }
         out.sides.push_back(std::move(d));
     };
@@ -1045,7 +1036,7 @@ void OverlayHost::OpenNotifications() {
             patch.Set("encode.preset", ombra::JsonValue::MakeStr("auto"));
             req.Set("config", std::move(patch));
             RequestAsync(std::move(req), 3000, [this](std::optional<ombra::JsonValue> set) {
-                if (!window_.Hwnd()) return;
+                if (!window_.Open()) return;
                 const auto* ok = set ? set->Find("ok") : nullptr;
                 if (!ok || ok->type != ombra::JsonValue::Type::Bool || !ok->b) {
                     ombra::Log::Warn("now: Use Auto was refused");
@@ -1555,7 +1546,7 @@ void OverlayHost::RequestPreviewAsync(
 
 void OverlayHost::RequestFileIconsAsync(std::vector<std::wstring> paths, uint32_t px,
                                         std::function<void(std::vector<FileIcon>)> on_result) {
-    if (!window_.Hwnd()) return;
+    if (!window_.Open()) return;
     std::thread([post = window_.Poster(), px, paths = std::move(paths), on_result = std::move(on_result)]() mutable {
         ombra::Log::SetThreadName("file-icons");
         ombra::ComInit com;  // WIC on this thread, never the UI thread's factory
@@ -1593,7 +1584,7 @@ void OverlayHost::SetFrameTimer(bool on) {
 }
 
 void OverlayHost::RefreshHiddenCursor() {
-    if (!window_.Hwnd() || window_.Headless() || !clips_screen_ || active_screen_ != ActiveScreen::Clips ||
+    if (!window_.Open() || window_.Headless() || !clips_screen_ || active_screen_ != ActiveScreen::Clips ||
         clips_screen_->PointerHidden() == (window_.Pointer() == CursorKind::Hidden))
         return;
     if (const std::optional<Point> at = window_.PointerOver()) UpdateCursor(*at);
@@ -2295,9 +2286,10 @@ bool OverlayHost::Show(PipeClient* client, ActiveScreen first_screen) {
     RenderFrame();
     WakePanels();  // the foreground may not have come
     OpenTiming::Mark("drawn");
-    const RECT& at = window_.Bounds();
+    const PixelRect& at = window_.Bounds();
     ombra::Log::Info("OverlayHost: overlay shown on monitor (%d,%d - %dx%d), foreground %s",
-                     at.left, at.top, at.right - at.left, at.bottom - at.top,
+                     static_cast<int>(at.left), static_cast<int>(at.top), static_cast<int>(at.right - at.left),
+                     static_cast<int>(at.bottom - at.top),
                      foreground == OverlayWindow::Foreground::Taken       ? "taken"
                      : foreground == OverlayWindow::Foreground::TakenBack ? "taken back from the minimized game"
                                                                           : "NOT taken");
@@ -2338,7 +2330,7 @@ void OverlayHost::Hide() {
     rec_pills_.SetEntries({});
     pill_elapsed_.clear();
     if (home_screen_) home_screen_->OnOverlayHidden();
-    if (window_.Hwnd()) {
+    if (window_.Open()) {
         ombra::Log::Info("OverlayHost: dismissing and destroying overlay window");
         window_.HandBack();
         CleanupWindowResources();
@@ -2348,7 +2340,7 @@ void OverlayHost::Hide() {
 
 void OverlayHost::CleanupWindowResources() {
     frame_demand_ = {};
-    if (window_.Hwnd()) SetHeaderParts(window_.Hwnd(), {});
+    if (window_.Open()) SetHeaderParts(window_.Native(), {});
     header_told_.clear();
     window_.Close();
 }
@@ -2705,6 +2697,22 @@ void OverlayHost::OnSystemThemeChanged() {
     RequestRepaint();
 }
 
+void OverlayHost::OnResized() {
+    dpi_scale_ = window_.Scale();
+    theme_.SetFontScale(dpi_scale_);
+    // What is open was placed for the old size. Twice: an open submenu takes the first.
+    for (int i = 0; i < 2 && active_popup_ && active_popup_->visible; ++i) active_popup_->OnKeyDown(kKeyEscape);
+    ReapClosedPopup();
+    RenderFrame();
+}
+
+bool OverlayHost::WantsText() const {
+    if (active_modal_ && active_modal_->visible) return false;
+    if (active_popup_ && active_popup_->visible) return active_popup_->TakesText();
+    if (active_screen_ == ActiveScreen::Hud) return hud_screen_->IsEditingText();
+    return active_screen_ == ActiveScreen::Settings && settings_screen_ && settings_screen_->IsEditingText();
+}
+
 void OverlayHost::OnStatusTimer() {
     OnStatusTick();
     // Buttons whose process ended said nothing.
@@ -2755,7 +2763,7 @@ bool OverlayHost::StartHeadless(int width, int height, float dpi_scale, PipeClie
     client_ = client;
     if (!InitGraphics()) return false;
 
-    const bool had_window = window_.Hwnd() != nullptr;
+    const bool had_window = window_.Open();
     if (!window_.CreateHeadless(width, height)) return false;
     dpi_scale_ = dpi_scale;
     theme_.SetFontScale(dpi_scale_);
@@ -2776,10 +2784,6 @@ bool OverlayHost::StartHeadless(int width, int height, float dpi_scale, PipeClie
     }
     RenderFrame();
     return true;
-}
-
-void OverlayHost::DispatchForDriver(UINT msg, WPARAM wp, LPARAM lp) {
-    window_.Dispatch(msg, wp, lp);
 }
 
 Rect OverlayHost::HeaderButtonBounds(bool close) const {

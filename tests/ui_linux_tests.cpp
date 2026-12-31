@@ -18,6 +18,7 @@
 #include <ctime>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace ombra_ui;
@@ -66,6 +67,14 @@ TEST_CASE("machine: a runtime every program shares is told from one a launcher b
     CHECK_FALSE(IsSharedRuntimeLocation(L"/home/someone/jdk-of-a-launcher/bin/java"));
     CHECK_FALSE(IsSharedRuntimeLocation(L"/home/someone/.minecraft/runtime/bin/java"));
     CHECK(MemoryGb() > 0);
+}
+
+TEST_CASE("machine: a process's age counts from its start, not from the system's") {
+    const double before = ProcessAgeMs();
+    CHECK(before > 0);
+    CHECK(before < 3'600'000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK(ProcessAgeMs() - before >= 20);
 }
 
 TEST_CASE("system: a date takes the offset it had, summer time in summer") {

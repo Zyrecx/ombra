@@ -90,6 +90,7 @@ public:
     CursorKind CursorAt(Point pt) const;
     bool       OnMouseWheel(float delta);
     bool       OnChar(wchar_t ch);
+    bool       IsEditingText() const { return Typing() || TypingTemplate(); }
     bool       OnPaste(const std::wstring& line);
     void       Escape();  // ends a drag or typing, else leaves; asks first with changes unsaved
     bool       OnKeyDown(unsigned vk);

@@ -277,6 +277,7 @@ public:
     bool HitTest(Point pt) const override { (void)pt; return visible; }
     virtual bool OnChar(wchar_t ch) { (void)ch; return true; }  // modal: no key reaches the page under it
     virtual void OnPaste(const std::wstring& line) { (void)line; }
+    virtual bool TakesText() const { return false; }  // a field in it has the keyboard
     virtual void OnMouseWheel(float delta) { (void)delta; }
     // A popup that finished (a pick, Esc, a click outside) says so here; the host destroys it after
     // the event that closed it, never from inside its own callback.
@@ -739,6 +740,7 @@ public:
     bool OnKeyDown(unsigned vk) override;
     bool OnChar(wchar_t ch) override;
     void OnPaste(const std::wstring& line) override;
+    bool TakesText() const override { return field_.focused; }
 
 private:
     bool TryCommit();  // false (and the reason under the field) when `validate` refuses
@@ -774,6 +776,7 @@ public:
     bool OnKeyDown(unsigned vk) override;
     bool OnChar(wchar_t ch) override;
     void OnPaste(const std::wstring& line) override;
+    bool TakesText() const override { return hex_.focused; }
 
 private:
     enum class Drag { None, Square, Hue };

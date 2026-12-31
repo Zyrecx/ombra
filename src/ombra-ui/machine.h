@@ -16,6 +16,8 @@ std::optional<MainDisplay> FindMainDisplay();
 
 double MemoryGb();  // 0 if the system won't say
 
+double ProcessAgeMs();  // since the system created this process; Linux counts it in steps of 10 ms. 0 if it won't say
+
 std::wstring HomeFolder();  // may end in a separator; empty if there is none
 
 // A system-wide install of a runtime such as Java or Python, as opposed to a launcher's own bundled copy.

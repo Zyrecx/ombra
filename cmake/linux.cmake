@@ -107,6 +107,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/hud_screen.cpp
     src/ombra-ui/machine_linux.cpp
     src/ombra-ui/notifications_panel.cpp
+    src/ombra-ui/overlay_host.cpp
     src/ombra-ui/overlay_window_gtk.cpp
     src/ombra-ui/panel_board.cpp
     src/ombra-ui/panel_stack.cpp
