@@ -58,12 +58,21 @@ EngineChildResult RunEngineChild(const std::wstring& program, const std::vector<
         close(process);
         result.running = got == 0;
     }
-    if (result.running) return result;
-    int   status = 0;
-    pid_t ended  = 0;
-    do ended = waitpid(pid, &status, 0);
-    while (ended < 0 && errno == EINTR);
-    if (ended == pid && WIFEXITED(status)) result.exit_code = WEXITSTATUS(status);
+    const auto collect = [pid](int& status) {
+        pid_t ended = 0;
+        do ended = waitpid(pid, &status, 0);
+        while (ended < 0 && errno == EINTR);
+        return ended == pid;
+    };
+    if (result.running) {  // still collected once it ends, or it stays in the process list
+        std::thread([collect] {
+            int status = 0;
+            collect(status);
+        }).detach();
+        return result;
+    }
+    int status = 0;
+    if (collect(status) && WIFEXITED(status)) result.exit_code = WEXITSTATUS(status);
     return result;
 }
 
