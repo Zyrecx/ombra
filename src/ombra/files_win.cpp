@@ -55,6 +55,19 @@ Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk
                                                                     : Renamed::kOther;
 }
 
+FolderMade MakeNewFolder(const std::wstring& path) {
+    if (CreateDirectoryW(path.c_str(), nullptr)) return FolderMade::kDone;
+    return GetLastError() == ERROR_ALREADY_EXISTS ? FolderMade::kTaken : FolderMade::kOther;
+}
+
+std::optional<uint64_t> FreeBytesAt(const std::wstring& folder) {
+    std::wstring dir = folder.empty() ? L"." : folder;
+    if (dir.back() != L'\\' && dir.back() != L'/') dir += L'\\';  // a share's root needs it
+    ULARGE_INTEGER free_now{};
+    if (!GetDiskFreeSpaceExW(dir.c_str(), &free_now, nullptr, nullptr)) return std::nullopt;
+    return free_now.QuadPart;
+}
+
 DiskFile::DiskFile(const std::wstring& path, Mode mode) {
     const bool  makes  = mode == Mode::kCreate || mode == Mode::kNew;
     const DWORD access = mode == Mode::kRead ? GENERIC_READ : makes ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;

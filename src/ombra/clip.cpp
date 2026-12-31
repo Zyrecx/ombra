@@ -1,13 +1,13 @@
 #include "ombra/clip.h"
 
 #include "ombra/crash_upload.h"
+#include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/mux.h"
+#include "ombra/paths.h"
 #include "ombra/recording.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <atomic>
@@ -22,7 +22,9 @@ namespace {
 
 // How long a live clip sleeps when it has written everything there is: a few frames at 60 fps,
 // so the disk keeps pace without a wakeup per frame.
-constexpr DWORD kClipPollMs = 50;
+constexpr std::chrono::milliseconds kClipPoll{50};
+// The same while waiting for open clips to finish their files.
+constexpr std::chrono::milliseconds kClipsClosePoll{10};
 
 int64_t SecondsToQpc(double seconds, int64_t freq) {
     return static_cast<int64_t>(std::llround(seconds * static_cast<double>(freq)));
@@ -201,10 +203,8 @@ bool ClipSession::PastEnd(bool release) {
 }
 
 bool ClipSession::DiskNearlyFull() const {
-    const std::wstring folder = dest_.path.substr(0, dest_.path.find_last_of(L"\\/") + 1);
-    ULARGE_INTEGER     free_now{};
-    return GetDiskFreeSpaceExW(folder.empty() ? L"." : folder.c_str(), &free_now, nullptr, nullptr) &&
-           free_now.QuadPart < ClipRoomNeeded(static_cast<uint64_t>(bytes_per_second_ * 5));
+    const std::optional<uint64_t> free_now = FreeBytesAt(dest_.path.substr(0, dest_.path.find_last_of(kPathSeparators) + 1));
+    return free_now && *free_now < ClipRoomNeeded(static_cast<uint64_t>(bytes_per_second_ * 5));
 }
 
 void ClipSession::Stop() {
@@ -397,14 +397,14 @@ ClipSession::Result ClipSession::Run(const std::function<int64_t()>& now, const 
         result.replaced = replaced_;
     }
     if (result.replaced) {
-        if (writer_.HasFile()) DeleteFileW(dest_.path.c_str());  // finished, or its write failed, just then
+        if (writer_.HasFile()) RemoveFile(dest_.path);  // finished, or its write failed, just then
         record_.End();
         return result;
     }
 
     const uint64_t ticks = !written_ ? 0 : (std::min)(written_->index + 1, end_tick_) - first_index_;
     if (ok && ticks < static_cast<uint64_t>(std::ceil(kMinClipSeconds * fps_))) {
-        DeleteFileW(dest_.path.c_str());
+        RemoveFile(dest_.path);
         result.outcome = SaveOutcome::kNothingNew;
     } else {
         result.outcome = ok ? SaveOutcome::kSaved : SaveOutcome::kFailed;
@@ -419,13 +419,9 @@ ClipSession::Result ClipSession::Run(const std::function<int64_t()>& now, const 
                                   "", broken_ ? "footage gone before the clip was written" : "couldn't write the clip");
     }
     if (Telemetry::Enabled()) {
-        WIN32_FILE_ATTRIBUTE_DATA info{};
-        const bool have_size = result.outcome == SaveOutcome::kSaved &&
-                               GetFileAttributesExW(dest_.path.c_str(), GetFileExInfoStandard, &info);
-        const double output_mb = have_size
-            ? static_cast<double>((static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow) /
-                  (1024.0 * 1024.0)
-            : -1.0;
+        const std::optional<FileFacts> facts =
+            result.outcome == SaveOutcome::kSaved ? LookAtFile(dest_.path) : std::nullopt;
+        const double output_mb = facts ? static_cast<double>(facts->bytes) / (1024.0 * 1024.0) : -1.0;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - started).count();
         Telemetry::Event("clip", "outcome=%s end=%s duration_ms=%lld output_mb=%.2f clip_s=%.1f monitor=%s "
@@ -573,13 +569,13 @@ void ClipGroup::Release() {
 
 void ClipGroup::RunClip(std::shared_ptr<Operation> op, std::shared_ptr<ClipSession> session, size_t monitor) {
     Log::SetThreadName("clip");
-    ClipSession::Result r = session->Run(QpcNow, [] { Sleep(kClipPollMs); });
+    ClipSession::Result r = session->Run(QpcNow, [] { std::this_thread::sleep_for(kClipPoll); });
     if (!r.replaced) {
         // The name of the first event's time, which the clip it replaced held when this one was named.
         const std::wstring& name = session->takes_name_;
         if (r.outcome == SaveOutcome::kSaved && !name.empty() &&
-            name.substr(0, name.find_last_of(L"\\/")) == r.path.substr(0, r.path.find_last_of(L"\\/")) &&
-            MoveFileW(r.path.c_str(), name.c_str()))
+            name.substr(0, name.find_last_of(kPathSeparators)) == r.path.substr(0, r.path.find_last_of(kPathSeparators)) &&
+            RenameNew(r.path, name) == Renamed::kDone)
             r.path = name;
         op->result.monitors[monitor] = {r.outcome, r.path, r.fell_back, r.seconds, r.last_resort, {}};
         if (r.outcome == SaveOutcome::kSaved) op->result.monitors[monitor].paths.push_back(r.path);
@@ -705,9 +701,9 @@ void EndHoldsPastEnd(const std::vector<SaveContext*>& contexts) {
         for (ClipSession* s : ctx->open_clips)
             if (!s->PastEnd(/*release=*/true)) return;  // a request joined it since
     }
-    const ULONGLONG give_up = GetTickCount64() + kHoldEndWaitMs;
+    const auto give_up = std::chrono::steady_clock::now() + std::chrono::milliseconds(kHoldEndWaitMs);
     for (SaveContext* ctx : contexts)
-        while (ClipsOpen(ctx) && GetTickCount64() < give_up) Sleep(10);
+        while (ClipsOpen(ctx) && std::chrono::steady_clock::now() < give_up) std::this_thread::sleep_for(kClipsClosePoll);
 }
 
 void StopClipsAndWait(SaveContext* ctx) {
@@ -718,7 +714,7 @@ void StopClipsAndWait(SaveContext* ctx) {
         const int64_t now = QpcNow();
         for (RecordingSession* s : ctx->open_recordings) s->StopAt(now);
     }
-    while (ClipsOpen(ctx)) Sleep(10);
+    while (ClipsOpen(ctx)) std::this_thread::sleep_for(kClipsClosePoll);
 }
 
 bool ClipsOpen(SaveContext* ctx) {

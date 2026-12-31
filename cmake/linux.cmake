@@ -44,6 +44,7 @@ add_library(ombra_core STATIC
     src/ombra/addon_path.cpp
     src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
+    src/ombra/clip.cpp
     src/ombra/clip_edits.cpp
     src/ombra/clip_file.cpp
     src/ombra/clip_ops.cpp
@@ -78,12 +79,15 @@ add_library(ombra_core STATIC
     src/ombra/marker.cpp
     src/ombra/mux.cpp
     src/ombra/notice_log.cpp
+    src/ombra/open_recording.cpp
+    src/ombra/open_recording_linux.cpp
     src/ombra/pacer.cpp
     src/ombra/pacer_timer_linux.cpp
     src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
     src/ombra/paths.cpp
     src/ombra/paths_linux.cpp
+    src/ombra/recording.cpp
     src/ombra/ring.cpp
     src/ombra/ring_storage_linux.cpp
     src/ombra/save.cpp
@@ -197,6 +201,7 @@ add_executable(ombra-tests
     tests/main_linux.cpp
     tests/support/audio_analysis.cpp
     tests/support/av1_fixture.cpp
+    tests/support/file_blocks_linux.cpp
     tests/support/h264_fixture.cpp
     tests/support/hevc_fixture.cpp
     tests/support/media_probe.cpp
@@ -211,6 +216,7 @@ add_executable(ombra-tests
     tests/clip_pictures_tests.cpp
     tests/clip_player_linux_tests.cpp
     tests/clip_ranges_tests.cpp
+    tests/clip_tests.cpp
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
     tests/desktop_linux_tests.cpp
@@ -231,6 +237,7 @@ add_executable(ombra-tests
     tests/last_resort_linux_tests.cpp
     tests/log_tests.cpp
     tests/marker_tests.cpp
+    tests/mux_tests.cpp
     tests/notice_log_tests.cpp
     tests/overlay_window_gtk_tests.cpp
     tests/pacer_tests.cpp
@@ -240,6 +247,7 @@ add_executable(ombra-tests
     tests/overlay_host_tests.cpp
     tests/paths_linux_tests.cpp
     tests/pipe_client_linux_tests.cpp
+    tests/recording_tests.cpp
     tests/ring_storage_linux_tests.cpp
     tests/ring_tests.cpp
     tests/save_context_tests.cpp

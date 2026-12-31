@@ -5,23 +5,25 @@
 
 #include <doctest/doctest.h>
 
+#include "support/file_blocks.h"
 #include "support/h264_fixture.h"
 #include "support/media_probe.h"
 #include "support/test_env.h"
 
 #include "ombra/clip_file.h"
+#include "ombra/files.h"
 #include "ombra/mux.h"
 #include "ombra/open_recording.h"
+#include "ombra/paths.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <utility>
@@ -236,7 +238,7 @@ TEST_CASE("mux: a streamed write matches the list write and takes audio after th
 
 TEST_CASE("mux: a streamed write that fails, or holds nothing, leaves no file") {
     const H264Fixture& fx = StandardFixture();
-    auto exists = [](const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; };
+    auto exists = [](const std::wstring& path) { return LookAtFile(path).has_value(); };
 
     const std::wstring failed = TestOutputPath(L"mux_stream_failed.mp4");
     size_t i = 0;
@@ -367,15 +369,15 @@ TEST_CASE("mux: markers become chapters and a metadata tag that ffprobe reads") 
 // The file's top-level box types, in order (a 64-bit largesize understood).
 std::vector<std::string> TopLevelBoxes(const std::wstring& path) {
     std::vector<std::string> boxes;
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) return boxes;
+    const DiskFile f(path, DiskFile::Mode::kRead);
+    if (!f.IsOpen()) return boxes;
     uint64_t pos = 0;
     for (;;) {
         uint8_t h[16];
-        if (_fseeki64(f, static_cast<long long>(pos), SEEK_SET) != 0 || fread(h, 1, 8, f) != 8) break;
+        if (!f.ReadAt(pos, h, 8)) break;
         uint64_t size = (uint64_t(h[0]) << 24) | (uint64_t(h[1]) << 16) | (uint64_t(h[2]) << 8) | h[3];
         if (size == 1) {
-            if (fread(h + 8, 1, 8, f) != 8) break;
+            if (!f.ReadAt(pos + 8, h + 8, 8)) break;
             size = 0;
             for (int k = 8; k < 16; ++k) size = (size << 8) | h[k];
         }
@@ -383,11 +385,10 @@ std::vector<std::string> TopLevelBoxes(const std::wstring& path) {
         if (size < 8) break;
         pos += size;
     }
-    fclose(f);
     return boxes;
 }
 
-bool FileExists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+bool FileExists(const std::wstring& path) { return LookAtFile(path).has_value(); }
 
 MuxAudioTrack FakeAacTrack(const char* name) {
     MuxAudioTrack track;
@@ -521,19 +522,17 @@ TEST_CASE("mux: a fragmented recording's per-fragment sync to disk (timing)") {
     Mp4FragmentedWriter w;
     REQUIRE(w.Open(path, fx.sps_pps, fx.width, fx.height, fx.fps, VideoCodec::H264, {}, {}));
     std::vector<double> flush_ms;
-    LARGE_INTEGER freq, a, b;
-    QueryPerformanceFrequency(&freq);
     for (uint64_t i = 0; i < 600; ++i) {
         const bool idr = i % 120 == 0;
-        QueryPerformanceCounter(&a);
+        const auto before = std::chrono::steady_clock::now();
         REQUIRE(w.AddVideo({idr, i}, idr ? key : delta));
-        QueryPerformanceCounter(&b);
-        if (i > 0 && i % 60 == 0) flush_ms.push_back(1000.0 * double(b.QuadPart - a.QuadPart) / double(freq.QuadPart));
+        const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - before;
+        if (i > 0 && i % 60 == 0) flush_ms.push_back(took.count());
     }
     REQUIRE(w.Finish(1, {}));
     std::sort(flush_ms.begin(), flush_ms.end());
-    MESSAGE("fragment write + FlushFileBuffers of ~6 MB: p50 " << flush_ms[flush_ms.size() / 2] << " ms, worst "
-                                                               << flush_ms.back() << " ms (" << flush_ms.size() << ")");
+    MESSAGE("fragment write + sync to disk of ~6 MB: p50 " << flush_ms[flush_ms.size() / 2] << " ms, worst "
+                                                           << flush_ms.back() << " ms (" << flush_ms.size() << ")");
     // Steadily inside the second the next fragment takes to fill; one slow flush (a shared CI disk
     // took 1.5 s) only uses the ring's headroom.
     CHECK(flush_ms[flush_ms.size() / 2] < 1000.0);
@@ -657,22 +656,19 @@ constexpr uint64_t kFourGb = uint64_t{1} << 32;
 // Deletes the file when the test leaves, a failed REQUIRE included: each is several GB.
 struct DeleteOnExit {
     std::wstring path;
-    ~DeleteOnExit() { DeleteFileW(path.c_str()); }
+    ~DeleteOnExit() { RemoveFile(path); }
 };
 
 uint64_t FileSize(const std::wstring& path) {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return 0;
-    return (uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow;
+    const auto facts = LookAtFile(path);
+    return facts ? facts->bytes : 0;
 }
 
 std::vector<uint8_t> ReadAt(const std::wstring& path, uint64_t pos, size_t n) {
     std::vector<uint8_t> bytes(n);
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) return {};
-    const bool ok = _fseeki64(f, static_cast<long long>(pos), SEEK_SET) == 0 && fread(bytes.data(), 1, n, f) == n;
-    fclose(f);
-    return ok ? bytes : std::vector<uint8_t>{};
+    const DiskFile f(path, DiskFile::Mode::kRead);
+    if (!f.IsOpen() || !f.ReadAt(pos, bytes.data(), n)) return {};
+    return bytes;
 }
 
 uint32_t Be32(const std::vector<uint8_t>& b, size_t at) {
@@ -730,9 +726,9 @@ TEST_CASE("mux: past 4 GB a recording and a save use co64 and a 64-bit mdat, and
     REQUIRE(fx.aus.size() % fx.gop == 0);
     REQUIRE(kCrashFrame % fx.gop == 0);
     REQUIRE(kBigFrames % fx.gop == 0);
-    ULARGE_INTEGER free_bytes{};
-    REQUIRE(GetDiskFreeSpaceExW(TestOutputPath(L"").c_str(), &free_bytes, nullptr, nullptr));
-    REQUIRE_MESSAGE(free_bytes.QuadPart > (uint64_t{6} << 30), "the test output folder's disk needs 6 GB free");
+    const auto free_bytes = FreeBytesAt(TestOutputPath(L""));
+    REQUIRE(free_bytes);
+    REQUIRE_MESSAGE(*free_bytes > (uint64_t{6} << 30), "the test output folder's disk needs 6 GB free");
 
     MuxMarkers markers;
     markers.chapters = {{0, "Start"}, {35500, "Late"}};  // the chapter samples land past 4 GB too
@@ -902,32 +898,19 @@ std::vector<Box> BoxList(const std::wstring& path) {
 }
 
 bool CutAt(const std::wstring& path, uint64_t size) {
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    LARGE_INTEGER at;
-    at.QuadPart = static_cast<LONGLONG>(size);
-    const bool ok = SetFilePointerEx(h, at, nullptr, FILE_BEGIN) && SetEndOfFile(h);
-    CloseHandle(h);
-    return ok;
+    DiskFile f(path, DiskFile::Mode::kUpdate);
+    return f.IsOpen() && f.CutTo(size);
 }
 
 // Writes `bytes` at `pos`, past the end included (the gap reads as zeros).
 bool WriteAt(const std::wstring& path, uint64_t pos, const std::vector<uint8_t>& bytes) {
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    LARGE_INTEGER at;
-    at.QuadPart = static_cast<LONGLONG>(pos);
-    DWORD      wrote = 0;
-    const bool ok    = SetFilePointerEx(h, at, nullptr, FILE_BEGIN) &&
-                    WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &wrote, nullptr) &&
-                    wrote == bytes.size();
-    CloseHandle(h);
-    return ok;
+    DiskFile f(path, DiskFile::Mode::kUpdate);
+    return f.IsOpen() && f.SeekTo(pos) && f.Write(bytes.data(), bytes.size());
 }
 
 std::wstring CopyOf(const std::wstring& src, const wchar_t* name) {
     const std::wstring dst = TestOutputPath(name);
-    REQUIRE(CopyFileW(src.c_str(), dst.c_str(), FALSE));
+    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing);
     return dst;
 }
 
@@ -1175,21 +1158,17 @@ TEST_CASE("mux: a fragmented write that fails past the end it's cut to is still 
     Mp4FragmentedWriter w;
     REQUIRE(w.Open(path, fx.sps_pps, fx.width, fx.height, fx.fps, VideoCodec::H264, {}, {FakeAacTrack("Game")}));
     Feed(w, fx, 130, true);  // two fragments of 60 frames on the disk
-    const HANDLE other = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                     nullptr, OPEN_EXISTING, 0, nullptr);
-    REQUIRE(other != INVALID_HANDLE_VALUE);
 
     SUBCASE("the write fails: the disk is full past the end") {
-        // A lock stands in for the full disk: writes past what's there fail.
         const uint64_t size = FileSize(path);
-        OVERLAPPED     at{};
-        at.Offset = static_cast<DWORD>(size);
-        REQUIRE(LockFileEx(other, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1u << 30, 0, &at));
-        bool failed = false;
-        for (size_t i = 130; i < 200 && !failed; ++i) failed = !w.AddVideo({fx.aus[i].idr, i}, fx.aus[i].annexb);
-        REQUIRE(failed);
-        CHECK(FileSize(path) == size);
-        REQUIRE(UnlockFileEx(other, 0, 1u << 30, 0, &at));
+        {
+            const FullDisk full(path, size);
+            REQUIRE(full.ok());
+            bool failed = false;
+            for (size_t i = 130; i < 200 && !failed; ++i) failed = !w.AddVideo({fx.aus[i].idr, i}, fx.aus[i].annexb);
+            REQUIRE(failed);
+            CHECK(FileSize(path) == size);
+        }
         SUBCASE("what it keeps is on the disk") {
             CHECK(w.Finish(1, {}, {100, {50}}));
             CHECK(ProbeVideoFrames(path).count == 100);
@@ -1210,23 +1189,20 @@ TEST_CASE("mux: a fragmented write that fails past the end it's cut to is still 
             CHECK_FALSE(w.Finish(1, {}, {125, {63}}));
             CHECK(w.HasFile());
             CHECK(ProbeVideoFrames(path).count == 120);
-            CloseHandle(other);  // the writer let go of it too
-            const auto r = Mp4FragmentedWriter::Recover(path, {});
+            const auto r = Mp4FragmentedWriter::Recover(path, {});  // the writer let go of it
             CHECK(r.result == Recovery::kRecovered);
             return;
         }
     }
-    SUBCASE("the file can't get shorter: another program has it mapped") {
-        const HANDLE map  = CreateFileMappingW(other, nullptr, PAGE_READONLY, 0, 0, nullptr);
-        void* const  view = map ? MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0) : nullptr;
-        REQUIRE(view);
-        CHECK(w.Finish(1, {}, {30, {15}}));
-        UnmapViewOfFile(view);
-        CloseHandle(map);
+    SUBCASE("another program has it mapped: on Windows the file can't get shorter") {
+        {
+            const MappedFile mapped(path);
+            REQUIRE(mapped.ok());
+            CHECK(w.Finish(1, {}, {30, {15}}));
+        }
         CHECK(ProbeVideoFrames(path).count == 30);
         CHECK(PacketHashes(path, L"a:0").size() == 15);
     }
-    CloseHandle(other);
     CHECK(DecodeErrors(path, L"0:v").empty());
 }
 
@@ -1244,12 +1220,7 @@ TEST_CASE("mux: Recover leaves alone what isn't an abandoned recording, and dele
     CHECK(FileSize(save) == save_size);
 
     const std::wstring text = TestOutputPath(L"mux_recover_text.mp4");
-    {
-        FILE* f = nullptr;
-        REQUIRE(_wfopen_s(&f, text.c_str(), L"wb") == 0);
-        fputs("not an mp4 at all", f);
-        fclose(f);
-    }
+    std::ofstream(std::filesystem::path(text), std::ios::binary) << "not an mp4 at all";
     CHECK(Mp4FragmentedWriter::Recover(text, {}).result == Recovery::kNotOurs);
     CHECK(FileSize(text) == 17);
 
@@ -1257,10 +1228,9 @@ TEST_CASE("mux: Recover leaves alone what isn't an abandoned recording, and dele
     const std::wstring busy = Abandoned(L"mux_recover_busy.mp4", 70);
     const uint64_t     busy_size = FileSize(busy);
     {
-        HANDLE h = CreateFileW(busy.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-        REQUIRE(h != INVALID_HANDLE_VALUE);
+        const DiskFile open(busy, DiskFile::Mode::kRead);
+        REQUIRE(open.IsOpen());
         CHECK(Mp4FragmentedWriter::Recover(busy, {}).result == Recovery::kInUse);
-        CloseHandle(h);
     }
     CHECK(FileSize(busy) == busy_size);
     CHECK(Mp4FragmentedWriter::Recover(busy, {}).result == Recovery::kRecovered);
@@ -1293,7 +1263,7 @@ namespace {
 // An empty record folder of its own.
 std::wstring RecordDir(const wchar_t* name) {
     const std::wstring dir = TestOutputPath(name);
-    for (const LeftRecording& l : ListLeftRecordings(dir)) DeleteFileW(l.record.c_str());
+    for (const LeftRecording& l : ListLeftRecordings(dir)) RemoveFile(l.record);
     return dir;
 }
 
@@ -1346,7 +1316,7 @@ TEST_CASE("open recording: a record's JSON reads back, and a bad one doesn't") {
 TEST_CASE("open recording: a record lives from before its file is made until the file is plain") {
     const std::wstring dir  = RecordDir(L"open_records_life");
     const std::wstring path = TestOutputPath(L"open_record_life.mp4");
-    DeleteFileW(path.c_str());
+    RemoveFile(path);
 
     OpenRecording record;
     REQUIRE(record.Begin(dir, path, "Tool", "command line", 7, "Main", "Run"));
@@ -1379,19 +1349,13 @@ TEST_CASE("open recording: a record lives from before its file is made until the
     // crash mid-write could leave them, are cleared away.
     OpenRecording other;
     REQUIRE(other.Begin(dir, TestOutputPath(L"open_record_other.mp4"), "", ":user", 8, "", ""));
-    {
-        HANDLE h = CreateFileW((dir + L"\\junk.json").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-        REQUIRE(h != INVALID_HANDLE_VALUE);
-        DWORD wrote = 0;
-        WriteFile(h, "{\"v\":1,", 7, &wrote, nullptr);
-        CloseHandle(h);
-        h = CreateFileW((dir + L"\\x.json.tmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-        REQUIRE(h != INVALID_HANDLE_VALUE);
-        CloseHandle(h);
-    }
+    const std::wstring junk = JoinPath(dir, L"junk.json"), unfinished = JoinPath(dir, L"x.json.tmp");
+    std::ofstream(std::filesystem::path(junk)) << "{\"v\":1,";
+    std::ofstream(std::filesystem::path(unfinished)) << "";
+    REQUIRE((FileExists(junk) && FileExists(unfinished)));
     CHECK(ListLeftRecordings(dir).size() == 2);
-    CHECK_FALSE(FileExists(dir + L"\\junk.json"));
-    CHECK_FALSE(FileExists(dir + L"\\x.json.tmp"));
+    CHECK_FALSE(FileExists(junk));
+    CHECK_FALSE(FileExists(unfinished));
 
     record.End();
     other.End();
@@ -1407,26 +1371,40 @@ TEST_CASE("open recording: a record lives from before its file is made until the
 TEST_CASE("open recording: a file's id follows it through a move, and another file at its path isn't it") {
     const std::wstring path  = Abandoned(L"open_record_id.mp4", 70);
     const std::wstring moved = TestOutputPath(L"open_record_id moved.mp4");
-    DeleteFileW(moved.c_str());
+    RemoveFile(moved);
     const std::string id = FileIdAt(path);
     REQUIRE_FALSE(id.empty());
     CHECK(PathOfFileId(path, id) == path);
-    REQUIRE(MoveFileExW(path.c_str(), moved.c_str(), 0));
+    REQUIRE(RenameNew(path, moved) == Renamed::kDone);
     CHECK(FileIdAt(moved) == id);
     CHECK(PathOfFileId(path, id) == moved);
     Abandoned(L"open_record_id.mp4", 70);
     CHECK(FileIdAt(path) != id);
-    REQUIRE(DeleteFileW(moved.c_str()));
-    CHECK_MESSAGE(PathOfFileId(path, id).empty(), NarrowUtf8(PathOfFileId(path, id)));
-    CHECK(PathOfFileId(path, "junk").empty());
+    REQUIRE(RemoveFile(moved));
+    const std::wstring after = PathOfFileId(path, id).value_or(L"");
+    CHECK_MESSAGE(after.empty(), NarrowUtf8(after));
+    CHECK(PathOfFileId(path, "junk") == std::wstring{});
+#ifdef _WIN32
+    std::string other_drive = id;  // the volume's serial comes first
+    other_drive[0]          = id[0] == '0' ? '1' : '0';
+    CHECK_FALSE(PathOfFileId(path, other_drive).has_value());
+#endif
     CHECK(FileIdAt(moved).empty());
+
+    // Into a folder beside it, as a cut recording's first part goes.
+    const std::string   second = FileIdAt(path);
+    const std::wstring  folder = TestOutputPath(L"open_record_id parts"), part = JoinPath(folder, L"part 1.mp4");
+    std::filesystem::remove_all(folder);
+    REQUIRE(MakeNewFolder(folder) == FolderMade::kDone);
+    REQUIRE(RenameNew(path, part) == Renamed::kDone);
+    CHECK(PathOfFileId(path, second) == part);
 }
 
 TEST_CASE("open recording: the engine start makes a left file plain where it went, with its markers") {
     const std::wstring dir   = RecordDir(L"open_records_recover");
     const std::wstring path  = TestOutputPath(L"open_record_recover.mp4");
     const std::wstring moved = TestOutputPath(L"open_record_recover part 1.mp4");
-    DeleteFileW(moved.c_str());
+    RemoveFile(moved);
     {
         OpenRecording record;
         REQUIRE(record.Begin(dir, path, "Tool", "command line", 3, "Main", ""));
@@ -1435,7 +1413,7 @@ TEST_CASE("open recording: the engine start makes a left file plain where it wen
         MuxMarkers markers;
         markers.chapters = {{1000, "Kill"}};
         record.SetMarkers(markers);
-        REQUIRE(MoveFileExW(path.c_str(), moved.c_str(), 0));
+        REQUIRE(RenameNew(path, moved) == Renamed::kDone);
     }  // the engine died: the record stays
     // Another recording now has the old name: never the one to recover.
     Abandoned(L"open_record_recover.mp4", 70);
@@ -1467,15 +1445,15 @@ TEST_CASE("open recording: a file is tried a few times, waits while another prog
 
     // Held open: not tried, the record waits with no try counted.
     {
-        const HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-        REQUIRE(h != INVALID_HANDLE_VALUE);
+        DiskFile held(path, DiskFile::Mode::kRead);
+        REQUIRE(held.IsOpen());
         OpenRecording record;
         REQUIRE(record.Begin(dir, path, "", ":user", 1, "", ""));
         std::vector<LeftRecording> listed = ListLeftRecordings(dir);
         REQUIRE(listed.size() == 1);
         listed[0].info.file_id = info.file_id;
         CHECK(RecoverLeftRecordings(listed).empty());
-        CloseHandle(h);
+        held.Close();
         listed = ListLeftRecordings(dir);
         REQUIRE(listed.size() == 1);
         CHECK(listed[0].info.tries == 0);
@@ -1488,14 +1466,54 @@ TEST_CASE("open recording: a file is tried a few times, waits while another prog
         CHECK(TopLevelBoxes(path) == fragmented);
     }
 
-    // Deleted since: the record goes, nothing else happens.
+    // Deleted since: the record goes, nothing else happens. Linux can't tell that from a file moved out
+    // of reach, so there a few starts look for it first.
     OpenRecording record;
     REQUIRE(record.Begin(dir, path, "", ":user", 2, "", ""));
     std::vector<LeftRecording> listed = ListLeftRecordings(dir);
     REQUIRE(listed.size() == 1);
     listed[0].info.file_id = info.file_id;
-    REQUIRE(DeleteFileW(path.c_str()));
+    REQUIRE(RemoveFile(path));
+#ifndef _WIN32
+    for (int start = 1; start < kMaxRecoverTries; ++start) {
+        CHECK(RecoverLeftRecordings(listed).empty());
+        listed = ListLeftRecordings(dir);
+        REQUIRE(listed.size() == 1);
+        CHECK(listed[0].info.tries == start);
+    }
+#endif
     CHECK(RecoverLeftRecordings(listed).empty());
+    CHECK(ListLeftRecordings(dir).empty());
+}
+
+TEST_CASE("open recording: a file whose drive isn't there at one start is made plain at the next") {
+    const std::wstring dir    = RecordDir(L"open_records_away");
+    const std::wstring drive  = TestOutputPath(L"open_record_drive");
+    const std::wstring path   = JoinPath(drive, L"clip.mp4");
+    const std::wstring away   = JoinPath(TestOutputPath(L"open_record_away"), L"far");
+    const std::wstring source = Abandoned(L"open_record_away.mp4", 150);
+    std::error_code ec;
+    std::filesystem::remove_all(drive, ec);
+    std::filesystem::remove_all(std::filesystem::path(away).parent_path(), ec);
+    REQUIRE(EnsureParentDir(path));
+    REQUIRE(EnsureParentDir(JoinPath(away, L"clip.mp4")));
+    REQUIRE(RenameNew(source, path) == Renamed::kDone);
+    {
+        OpenRecording record;
+        REQUIRE(record.Begin(dir, path, "", ":user", 4, "", ""));
+        record.Opened();
+    }
+#ifndef _WIN32  // Windows finds a file anywhere on its drive; a missing drive needs a real one
+    REQUIRE(RenameNew(path, JoinPath(away, L"clip.mp4")) == Renamed::kDone);
+    CHECK_FALSE(PathOfFileId(path, FileIdAt(JoinPath(away, L"clip.mp4"))).has_value());
+    CHECK(RecoverLeftRecordings(ListLeftRecordings(dir)).empty());
+    REQUIRE(ListLeftRecordings(dir).size() == 1);
+    REQUIRE(RenameNew(JoinPath(away, L"clip.mp4"), path) == Renamed::kDone);
+#endif
+    const std::vector<RecoveredRecording> done = RecoverLeftRecordings(ListLeftRecordings(dir));
+    REQUIRE(done.size() == 1);
+    CHECK(done[0].path == path);
+    CHECK(TopLevelBoxes(path) == std::vector<std::string>{"ftyp", "mdat", "moov"});
     CHECK(ListLeftRecordings(dir).empty());
 }
 

@@ -43,6 +43,12 @@ bool RenameOver(const std::wstring& from, const std::wstring& to, bool to_disk =
 enum class Renamed { kDone, kTaken, kInUse, kOther };
 Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk = false);
 
+// A new folder in one that exists. kTaken: something has that name.
+enum class FolderMade { kDone, kTaken, kOther };
+FolderMade MakeNewFolder(const std::wstring& path);
+// The room on the disk `folder` is on. Empty: it can't be asked, or the file system doesn't count it.
+std::optional<uint64_t> FreeBytesAt(const std::wstring& folder);
+
 // An open file. What another program may do with it meanwhile is per mode, and holds between Ombra's own
 // processes on Linux, where nothing binds the others.
 class DiskFile {

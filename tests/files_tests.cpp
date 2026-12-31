@@ -139,6 +139,22 @@ TEST_CASE("files: a rename takes the place of the file already there") {
     }
 }
 
+TEST_CASE("files: a new folder is made once, in one that exists, and says how much room its disk has") {
+    const std::wstring dir = TestOutputPath(L"new_folder_\u00e9"), file = TestOutputPath(L"new_folder_file");
+    std::filesystem::remove_all(std::filesystem::path(dir));
+    CHECK(MakeNewFolder(JoinPath(dir, L"inside")) == FolderMade::kOther);
+    CHECK(MakeNewFolder(dir) == FolderMade::kDone);
+    CHECK(MakeNewFolder(dir) == FolderMade::kTaken);
+    Put(file, "1");
+    CHECK(MakeNewFolder(file) == FolderMade::kTaken);
+
+    const auto room = FreeBytesAt(dir);
+    REQUIRE(room);
+    CHECK(*room > 0);
+    std::filesystem::remove_all(std::filesystem::path(dir));
+    CHECK_FALSE(FreeBytesAt(dir));
+}
+
 TEST_CASE("last resort: a folder used once is listed once") {
     const std::wstring dir = TestOutputPath(L"last_\u00e9");
     RememberLastResortDir(dir);

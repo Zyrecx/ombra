@@ -3,14 +3,20 @@
 
 #include <doctest/doctest.h>
 
+#include "support/h264_fixture.h"
+#include "support/media_probe.h"
 #include "support/test_env.h"
 
-#include "ombra/config.h"
-#include "ombra/paths.h"
-#include "ombra/controller.h"
 #include "ombra/audio_tracks.h"
+#include "ombra/clip.h"
+#include "ombra/config.h"
+#include "ombra/controller.h"
+#include "ombra/json.h"
+#include "ombra/paths.h"
 #include "ombra/reconfig.h"
+#include "ombra/recording.h"
 #include "ombra/ring.h"
+#include "ombra/save.h"
 #include "ombra/supervisor.h"
 #include "ombra/util.h"
 
@@ -18,6 +24,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <thread>
 
 namespace ombra::test {
@@ -239,6 +248,160 @@ TEST_CASE("reconfig: set_config commits the bitrate a preset-only patch derives"
     REQUIRE(ApplyLiveConfig(cfg, fps_sync, sup, controller, save_ctx, video).ok);
     CHECK(cfg.encode_quality_preset == "high");
     CHECK(cfg.encode_bitrate_kbps == QualityPresetToBitrate("high", 1920, 1080, 120, VideoCodec::AV1));
+}
+
+namespace {
+
+// A disarmed pipeline whose ring holds real footage, for a clip or a recording to read while the
+// buffer is asked to change size.
+struct FedPipeline {
+    explicit FedPipeline(const wchar_t* name) {
+        const H264Fixture& fx = StandardFixture();
+        ring.Init(32u << 20, 8u << 20);
+        auto params          = std::make_shared<SegmentParams>();
+        params->codec_header = fx.sps_pps;
+        params->width        = fx.width;
+        params->height       = fx.height;
+        ring.SetBaseSegmentParams(params);
+        ctx.ring           = &ring;
+        ctx.fps            = fx.fps;
+        ctx.buffer_seconds = 10.0;
+        ctx.out_path       = TestOutputPath(std::wstring(L"reconfig\\") + name + L".mp4");
+        DeleteFileW(ctx.out_path.c_str());
+        sup.SetArmed(false);  // no generation to build: nothing touches the GPU
+        cfg.buffer_seconds = 10.0;
+        longer.Set("buffer.seconds", JsonValue::MakeNum(30));
+    }
+
+    int64_t At(double seconds) const { return origin + static_cast<int64_t>(seconds * static_cast<double>(QpcFrequency())); }
+    void    FeedTo(double seconds) {
+        const H264Fixture& fx = StandardFixture();
+        for (const uint64_t until = static_cast<uint64_t>(seconds * fx.fps + 0.5); fed < until; ++fed) {
+            const auto& au = fx.aus[fed % fx.aus.size()];
+            ring.Append(au.annexb.data(), au.annexb.size(), origin + static_cast<int64_t>(fed) * QpcFrequency() / fx.fps, fed,
+                        au.idr);
+        }
+        now = seconds;
+    }
+    LiveApplyResult MakeLonger() { return ApplyLiveConfig(cfg, longer, sup, controller, ctx, ring); }
+
+    const int64_t      origin = QpcFrequency() * 1000;
+    uint64_t           fed    = 0;
+    double             now    = 0;
+    Ring               ring;
+    SaveContext        ctx;
+    PipelineSupervisor sup{60, 10000, 2, &ring};
+    BufferController   controller{&sup};
+    Config             cfg{};
+    JsonValue          longer = JsonValue::MakeObject();
+};
+
+}  // namespace
+
+TEST_CASE("clip: an open clip refuses a buffer reallocation, and one blocked by it can't open") {
+    FedPipeline p(L"clip-realloc");
+    AudioTrackHub hub(p.At(0), QpcFrequency(), 192, AudioTrackHub::SizeFor(10.0, 192, 0));
+    hub.SetSources({{"Game", "game"}}, false);
+    p.ctx.audio = &hub;
+    p.FeedTo(3.0);
+    ClipRequest req;
+    req.event_qpc      = p.At(3.0);
+    req.before_seconds = 2.0;
+    req.after_seconds  = 2.0;
+    auto clip = ClipSession::Open(&p.ctx, req, nullptr, nullptr);
+    REQUIRE(clip);
+
+    const size_t capacity = p.ring.Capacity();
+    CHECK_FALSE(p.MakeLonger().ok);
+    CHECK(p.ring.Capacity() == capacity);
+    CHECK(hub.TrackRingCapacity() == AudioTrackHub::SizeFor(10.0, 192, 0).ring_capacity);
+    CHECK_FALSE(p.ctx.save_in_flight.load());  // the refusal let go of the save slot
+
+    const auto r = clip->Run([&] { return p.At(p.now); }, [&] { p.FeedTo(p.now + 0.1); });
+    CHECK(r.outcome == SaveOutcome::kSaved);
+    clip.reset();
+    CHECK(p.MakeLonger().ok);
+    CHECK(p.ring.Capacity() != capacity);
+
+    {
+        std::lock_guard<std::mutex> lock(p.ctx.clip_mutex);
+        p.ctx.clips_blocked = true;  // a reallocation between its check and the rebuild
+    }
+    SaveOutcome why = SaveOutcome::kSaved;
+    CHECK_FALSE(ClipSession::Open(&p.ctx, req, nullptr, &why));
+    CHECK(why == SaveOutcome::kBusy);
+    CHECK_FALSE(ClipsOpen(&p.ctx));
+}
+
+TEST_CASE("clip: a buffer reallocation ends a hold that is past its end, and no other") {
+    FedPipeline p(L"clip-realloc-held");
+    p.FeedTo(3.0);
+    ClipRequest req;
+    req.event_qpc      = p.At(3.0);
+    req.before_seconds = 1.0;
+    req.after_seconds  = 1.0;
+    req.hold           = true;
+    auto clip = ClipSession::Open(&p.ctx, req, nullptr, nullptr);
+    REQUIRE(clip);
+    // Fed from this thread, which also applies the settings; the clip's own only waits.
+    ClipSession::Result result;
+    std::thread writer([&] {
+        result = clip->Run([&] { return p.At(3.0); }, [] { Sleep(2); });  // a still clock: no stall
+        clip->Close();
+    });
+    const ULONGLONG before    = GetTickCount64();
+    const bool      inside_ok = p.MakeLonger().ok;
+    const ULONGLONG inside_ms = GetTickCount64() - before;
+    p.FeedTo(6.0);
+    for (int i = 0; i < 500 && !clip->PastEnd(); ++i) Sleep(2);
+    const bool past = clip->PastEnd(), open = ClipsOpen(&p.ctx);
+    const bool past_ok = p.MakeLonger().ok;
+    clip->Stop();
+    writer.join();
+    CHECK_FALSE(inside_ok);
+    CHECK(inside_ms < kHoldEndWaitMs);  // refused at once
+    CHECK((past && open));              // that refusal left it held
+    CHECK(past_ok);
+    CHECK(result.outcome == SaveOutcome::kSaved);
+    CHECK(result.end == ClipEnd::kReached);
+    CHECK(ProbeVideoFrames(result.path).count == 120);  // 2 s .. 4 s
+    CHECK(DecodeErrors(result.path).empty());
+}
+
+TEST_CASE("recording: a buffer reallocation is refused until it stops, and one in progress refuses it") {
+    FedPipeline p(L"recording-realloc");
+    p.FeedTo(3.0);
+    RecordRequest req;
+    req.start_qpc      = p.At(3.0);
+    req.before_seconds = 1.0;
+    auto rec = RecordingSession::Open(&p.ctx, req, nullptr, nullptr);
+    REQUIRE(rec);
+
+    const size_t          capacity = p.ring.Capacity();
+    const LiveApplyResult refused  = p.MakeLonger();
+    CHECK_FALSE(refused.ok);
+    CHECK(refused.error == "stop the recording first");
+    CHECK(p.ring.Capacity() == capacity);
+    CHECK_FALSE(p.ctx.save_in_flight.load());
+
+    const auto r = rec->Run([&] { return p.At(p.now); },
+                            [&] {
+                                if (p.now >= 5.0) rec->StopAt(p.At(p.now));
+                                p.FeedTo(p.now + 0.1);
+                            },
+                            [](bool) {}, [](bool) {});
+    CHECK(r.outcome == SaveOutcome::kSaved);
+    rec.reset();
+    CHECK(p.MakeLonger().ok);
+
+    {
+        std::lock_guard<std::mutex> lock(p.ctx.clip_mutex);
+        p.ctx.clips_blocked = true;
+    }
+    SaveOutcome why = SaveOutcome::kSaved;
+    CHECK_FALSE(RecordingSession::Open(&p.ctx, req, nullptr, &why));
+    CHECK(why == SaveOutcome::kBusy);
+    CHECK(p.ctx.open_recordings.empty());
 }
 
 namespace {

@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include "support/audio_analysis.h"
+#include "support/fake_pipeline.h"
 #include "support/h264_fixture.h"
 #include "support/media_probe.h"
 #include "support/process.h"
@@ -198,17 +199,6 @@ double FileSizeMb(const std::wstring& file) {
     return facts ? static_cast<double>(facts->bytes) / (1024.0 * 1024.0) : 0.0;
 }
 
-// A supervisor that is armed and may have lost its display.
-class FakePipeline : public PipelineStatus {
-public:
-    std::optional<RecordingOutage> outage;
-
-    PipelineParams                 CurrentParams() const override { return {}; }
-    std::optional<RecordingOutage> CurrentOutage() const override { return outage; }
-    bool                           WaitingForTarget() const override { return false; }
-    bool                           Armed() const override { return true; }
-};
-
 std::wstring FolderOf(const std::wstring& path) { return path.substr(0, path.find_last_of(kPathSeparator)); }
 
 void CheckDecodesCleanly(const std::wstring& file) {
@@ -394,7 +384,7 @@ TEST_CASE("save: with nothing to save because recording is down, the answer says
     };
     CHECK(save().outcome == SaveOutcome::kNothingNew);
     CHECK(told == 0);
-    supervisor.outage = RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true};
+    supervisor.SetOutage(RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true});
     CHECK(save().outcome == SaveOutcome::kNothingNew);
     CHECK(told >= 200);
     CHECK(told < 230);
@@ -407,7 +397,7 @@ TEST_CASE("save: with one display of two down, the clip says which, and nothing 
     works.ctx.supervisor      = &works_sup;
     broken.ctx.supervisor     = &broken_sup;
     broken.ctx.monitor_device = "\\\\.\\DISPLAY98";
-    broken_sup.outage = RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true};
+    broken_sup.SetOutage(RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(200), true});
     ReplaySaveResults told;
     const auto save = [&] {
         return SaveReplay({&works.ctx, &broken.ctx}, [&]() -> SaveFeedback {

@@ -4,20 +4,22 @@
 #include "ombra/clip.h"
 #include "ombra/crash_upload.h"
 #include "ombra/events.h"
+#include "ombra/files.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/marker.h"
 #include "ombra/mux.h"
 #include "ombra/open_recording.h"
+#include "ombra/paths.h"
 #include "ombra/ring.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cwchar>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -31,7 +33,7 @@ namespace {
 // How often the audio encoded so far goes into the file, well within the audio rings' reach.
 constexpr double kRecordDrainSeconds = 1.0;
 // A live recording's wait when it has written everything there is, as an open clip's.
-constexpr DWORD kRecordPollMs = 50;
+constexpr std::chrono::milliseconds kRecordPoll{50};
 // A stopped recording waits this long past the stop for frames captured before it that the encoder
 // hasn't handed the ring yet (capture to ring is a few frames); then it ends with what it has.
 constexpr double kRecordStopGraceSeconds = 0.5;
@@ -41,14 +43,15 @@ int64_t SecondsToQpc(double seconds, int64_t freq) {
 }
 
 std::wstring FolderOf(const std::wstring& path) {
-    const size_t slash = path.find_last_of(L"\\/");
-    return slash == std::wstring::npos ? L"." : path.substr(0, slash);
+    const size_t slash = path.find_last_of(kPathSeparators);
+    if (slash == std::wstring::npos) return L".";
+    return path.substr(0, slash == 0 ? 1 : slash);  // Linux's root keeps its slash
 }
 
 std::wstring StemOf(const std::wstring& path) {
-    const size_t slash = path.find_last_of(L"\\/");
+    const size_t slash = path.find_last_of(kPathSeparators);
     std::wstring name = slash == std::wstring::npos ? path : path.substr(slash + 1);
-    if (name.size() > 4 && _wcsicmp(name.c_str() + name.size() - 4, L".mp4") == 0) name.resize(name.size() - 4);
+    if (name.size() > 4 && SameIgnoringCase(name.substr(name.size() - 4), L".mp4")) name.resize(name.size() - 4);
     return name;
 }
 
@@ -158,8 +161,8 @@ void RecordingSession::Close() {
 }
 
 bool RecordingSession::DiskLow(const Part& part) const {
-    ULARGE_INTEGER free_bytes{};
-    if (!GetDiskFreeSpaceExW((FolderOf(paths_.back()) + L"\\").c_str(), &free_bytes, nullptr, nullptr)) {
+    const std::optional<uint64_t> free_bytes = FreeBytesAt(FolderOf(paths_.back()));
+    if (!free_bytes) {
         seconds_left_.store(-1, std::memory_order_relaxed);  // unknown now, not the last look's
         return false;  // a failed look isn't a full disk; a failed write ends the recording
     }
@@ -173,9 +176,9 @@ bool RecordingSession::DiskLow(const Part& part) const {
     const uint64_t reserve = ClipRoomNeeded(static_cast<uint64_t>(rate * kRecordDiskReserveSeconds));
     // Until this recording would stop for the disk, as the overlay shows it.
     if (rate > 0)
-        seconds_left_.store(free_bytes.QuadPart > reserve ? static_cast<double>(free_bytes.QuadPart - reserve) / rate : 0.0,
+        seconds_left_.store(*free_bytes > reserve ? static_cast<double>(*free_bytes - reserve) / rate : 0.0,
                             std::memory_order_relaxed);
-    return free_bytes.QuadPart < reserve;
+    return *free_bytes < reserve;
 }
 
 std::wstring RecordingSession::NextPartPath() {
@@ -186,35 +189,36 @@ std::wstring RecordingSession::NextPartPath() {
         parts_stem_ = StemOf(first);
         parts_dir_  = FolderOf(first);
         if (!grouped_) {
-            const std::wstring base = parts_dir_ + L"\\" + parts_stem_;
+            const std::wstring base = JoinPath(parts_dir_, parts_stem_);
             for (int i = 0; i < 1000; ++i) {
                 wchar_t suffix[16] = L"";
-                if (i) swprintf_s(suffix, L"_%03d", i);
+                if (i) swprintf(suffix, std::size(suffix), L"_%03d", i);
                 const std::wstring folder = base + suffix;
-                if (CreateDirectoryW(folder.c_str(), nullptr)) {
+                const FolderMade   made   = MakeNewFolder(folder);
+                if (made == FolderMade::kDone) {
                     parts_dir_ = folder;
                     break;
                 }
-                if (GetLastError() != ERROR_ALREADY_EXISTS) {
-                    Log::Warn("recording: can't make the parts' folder \"%ls\" (error %lu); parts go beside part 1",
-                              folder.c_str(), GetLastError());
+                if (made == FolderMade::kOther) {
+                    Log::Warn("recording: can't make the parts' folder \"%ls\" (error %d); parts go beside part 1",
+                              folder.c_str(), LastFileError());
                     break;
                 }
             }
         }
-        std::wstring moved = parts_dir_ + L"\\" + parts_stem_ + L" part 1.mp4";
+        std::wstring moved = JoinPath(parts_dir_, parts_stem_ + L" part 1.mp4");
         reservations_.push_back(ReserveClipName(moved, L".mp4"));
-        if (MoveFileExW(first.c_str(), moved.c_str(), 0)) {
+        if (RenameNew(first, moved) == Renamed::kDone) {
             paths_.front() = moved;
             // Its id finds it too, but not on a volume without ids (FAT32).
             for (OpenRecording& r : kept_records_)
                 if (r.Path() == first) r.Moved(moved);
         } else {
-            Log::Warn("recording: can't move \"%ls\" to \"%ls\" (error %lu); it keeps its name", first.c_str(),
-                      moved.c_str(), GetLastError());
+            Log::Warn("recording: can't move \"%ls\" to \"%ls\" (error %d); it keeps its name", first.c_str(),
+                      moved.c_str(), LastFileError());
         }
     }
-    std::wstring path = parts_dir_ + L"\\" + parts_stem_ + L" part " + std::to_wstring(paths_.size() + 1) + L".mp4";
+    std::wstring path = JoinPath(parts_dir_, parts_stem_ + L" part " + std::to_wstring(paths_.size() + 1) + L".mp4");
     reservations_.push_back(ReserveClipName(path, L".mp4"));
     return path;
 }
@@ -741,7 +745,7 @@ std::shared_ptr<RecordingGroup> StartRecording(const std::vector<SaveContext*>& 
                 }
                 tell(ok);
             };
-            RecordingSession::Result r = session->Run(QpcNow, [] { Sleep(kRecordPollMs); }, tell_mine, waiting);
+            RecordingSession::Result r = session->Run(QpcNow, [] { std::this_thread::sleep_for(kRecordPoll); }, tell_mine, waiting);
             op->result.monitors[i] = std::move(r);
             if (op->remaining.fetch_sub(1) == 1) {
                 op->hold.reset();  // capture may disarm: nothing reads the rings for this any more

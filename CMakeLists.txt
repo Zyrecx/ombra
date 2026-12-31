@@ -193,6 +193,7 @@ add_library(ombra_core STATIC
     src/ombra/clip.cpp
     src/ombra/recording.cpp
     src/ombra/open_recording.cpp
+    src/ombra/open_recording_win.cpp
     src/ombra/http.cpp
     src/ombra/zip_reader.cpp
     src/ombra/update.cpp
@@ -361,6 +362,7 @@ add_executable(ombra-tests
     tests/support/watchdog.cpp
     tests/support/quiet_output.cpp
     tests/support/process_win.cpp
+    tests/support/file_blocks_win.cpp
     tests/support/cs2_fixture.cpp
     tests/support/amf_caps.cpp
     tests/support/nvenc_caps.cpp

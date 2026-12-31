@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -30,12 +31,14 @@ inline constexpr int kMaxRecoverTries = 3;  // engine starts that try a file bef
 
 std::wstring OpenRecordingsDir();  // data_dir\recordings\open; empty when data_dir is unresolvable
 
-// A file's identity on its volume (volume serial, 128-bit file id), stable across a rename or a
-// move within the volume. Empty when the file isn't there or the volume has no ids.
+// A file's identity on its volume, stable across a rename or a move within the volume. Empty when the
+// file isn't there or the volume has no ids. open_recording_win.cpp and open_recording_linux.cpp.
 std::string FileIdAt(const std::wstring& path);
-// Where the file with `file_id` is now, looked up on the volume `on_volume_of` is on. Empty when it's gone,
-// or deleted (the Recycle Bin, or \$Extend\$Deleted while a handle keeps it).
-std::wstring PathOfFileId(const std::wstring& on_volume_of, const std::string& file_id);
+// Where the file with `file_id`, once at `near_path`, is now. Windows looks on that whole volume, Linux in
+// that folder and those directly in it. Empty when it was deleted (the Recycle Bin, or \$Extend\$Deleted
+// while a handle keeps it) or `file_id` is no id. nullopt when nothing says so: its volume isn't there,
+// or, on Linux, it just isn't in those folders.
+std::optional<std::wstring> PathOfFileId(const std::wstring& near_path, const std::string& file_id);
 
 // One file's record. Its methods log and carry on when the record can't be written: the recording
 // matters more than its crash insurance. Not thread-safe; the destructor leaves the record.
@@ -77,8 +80,8 @@ struct RecoveredRecording {
     std::string  title;
 };
 // Makes each left file plain where it can (see Mp4FragmentedWriter::Recover) and drops its record.
-// A file another program holds, or one that failed (a full disk), keeps its record for the next
-// start, a failed one up to kMaxRecoverTries. Returns what was made plain. Slow (reads each file's
+// A file another program holds, one that failed (a full disk) or one it can't find keeps its record for
+// the next start, the last two up to kMaxRecoverTries. Returns what was made plain. Slow (reads each file's
 // moofs and last fragment): off the engine's main thread; `stop` leaves the rest for the next start.
 std::vector<RecoveredRecording> RecoverLeftRecordings(const std::vector<LeftRecording>& left,
                                                       const std::stop_token& stop = {});

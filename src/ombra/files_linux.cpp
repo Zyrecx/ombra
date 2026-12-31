@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 namespace ombra {
@@ -122,6 +123,18 @@ Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk
     }
     if (to_disk) SyncFolderOf(target);
     return Renamed::kDone;
+}
+
+FolderMade MakeNewFolder(const std::wstring& path) {
+    if (mkdir(NarrowUtf8(path).c_str(), 0777) == 0) return FolderMade::kDone;
+    return errno == EEXIST ? FolderMade::kTaken : FolderMade::kOther;
+}
+
+std::optional<uint64_t> FreeBytesAt(const std::wstring& folder) {
+    struct statvfs fs{};
+    if (statvfs(folder.empty() ? "." : NarrowUtf8(folder).c_str(), &fs) != 0) return std::nullopt;
+    if (fs.f_blocks == 0) return std::nullopt;  // some FUSE ones don't count their space
+    return static_cast<uint64_t>(fs.f_bavail) * fs.f_frsize;
 }
 
 DiskFile::DiskFile(const std::wstring& path, Mode mode) {

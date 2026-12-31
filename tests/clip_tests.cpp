@@ -5,6 +5,8 @@
 #include <doctest/doctest.h>
 
 #include "support/audio_analysis.h"
+#include "support/fake_pipeline.h"
+#include "support/file_blocks.h"
 #include "support/h264_fixture.h"
 #include "support/media_probe.h"
 #include "support/test_env.h"
@@ -12,18 +14,14 @@
 #include "ombra/audio_tracks.h"
 #include "ombra/clip.h"
 #include "ombra/config.h"
-#include "ombra/controller.h"
 #include "ombra/events.h"
+#include "ombra/files.h"
 #include "ombra/json.h"
 #include "ombra/mux.h"
 #include "ombra/open_recording.h"
-#include "ombra/reconfig.h"
 #include "ombra/ring.h"
 #include "ombra/save.h"
-#include "ombra/supervisor.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 #include <atomic>
 #include <chrono>
@@ -35,7 +33,9 @@
 #include <memory>
 #include <mutex>
 #include <numbers>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace ombra::test {
@@ -60,7 +60,7 @@ public:
         ctx.fps            = fx.fps;
         ctx.buffer_seconds = 10.0;
         ctx.out_path       = TestOutputPath(L"clip\\" + name + L".mp4");
-        DeleteFileW(ctx.out_path.c_str());
+        RemoveFile(ctx.out_path);
     }
 
     // Puts the timeline on the real clock, `seconds_ago` of footage ending now (StartClip's threads
@@ -100,7 +100,7 @@ public:
     // Crash records in a folder of the test's own, empty.
     void KeepRecords() {
         ctx.open_records_dir = TestOutputPath(L"clip\\" + name_ + L"-records");
-        for (const LeftRecording& l : Records()) DeleteFileW(l.record.c_str());
+        for (const LeftRecording& l : Records()) RemoveFile(l.record);
     }
     std::vector<LeftRecording> Records() const { return ListLeftRecordings(ctx.open_records_dir); }
 
@@ -316,7 +316,7 @@ TEST_CASE("clip: a crash while a clip is open leaves a file the next start makes
         if (now < 8.0) return;
         if (left.empty()) {  // what a crash here would leave
             left = rig.Records();
-            REQUIRE(CopyFileW(rig.ctx.out_path.c_str(), copy.c_str(), FALSE));
+            std::filesystem::copy_file(rig.ctx.out_path, copy, std::filesystem::copy_options::overwrite_existing);
         }
         clip->Release();
     });
@@ -365,23 +365,19 @@ TEST_CASE("clip: a write that fails costs a held clip only what it had past its 
         req.hold           = true;
         auto clip = ClipSession::Open(&rig.ctx, req, nullptr, nullptr);
         REQUIRE(clip);
-        // A lock past what's written stands in for the full disk. Past the end it leaves less than a
-        // fragment: the room a failed one gives back, for the last audio and the moov.
-        HANDLE     other = INVALID_HANDLE_VALUE;
-        OVERLAPPED at{};
+        // Past the end the full disk still has less than a fragment: the room a failed one gives back,
+        // for the last audio and the moov.
+        std::optional<FullDisk> full;
         const auto r = rig.Run(*clip, 60.0, [&](double now) {
-            if (now < 7.0 || other != INVALID_HANDLE_VALUE) return;
-            other = CreateFileW(rig.ctx.out_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                nullptr, OPEN_EXISTING, 0, nullptr);
-            REQUIRE(other != INVALID_HANDLE_VALUE);
-            LARGE_INTEGER size{};
-            REQUIRE(GetFileSizeEx(other, &size));
-            const DWORD fragment = size.LowPart / 5;  // five seconds of footage so far
-            at.Offset = size.LowPart + (past_end ? fragment * 3 / 4 : 0);
-            REQUIRE(LockFileEx(other, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1u << 30, 0, &at));
+            if (now < 7.0 || full) return;
+            const auto written = LookAtFile(rig.ctx.out_path);
+            REQUIRE(written);
+            const uint64_t fragment = written->bytes / 5;  // five seconds of footage so far
+            full.emplace(rig.ctx.out_path, written->bytes + (past_end ? fragment * 3 / 4 : 0));
+            REQUIRE(full->ok());
         });
-        REQUIRE(other != INVALID_HANDLE_VALUE);
-        CloseHandle(other);
+        REQUIRE(full);
+        full.reset();
         CHECK(rig.now_s < 10.0);  // it ended there
         if (past_end) {  // by 0.3 s: the audio up to the end isn't on the disk yet
             CHECK(r.outcome == SaveOutcome::kSaved);
@@ -530,7 +526,7 @@ TEST_CASE("clip: a writer that falls past the headroom fails its own file, not t
     const auto r = rig.Run(*clip, 200.0, [&](double) { rig.FeedTo(rig.fed + 6000); });  // a stalled disk
     CHECK(r.outcome == SaveOutcome::kFailed);
     CHECK(r.end == ClipEnd::kBroken);
-    CHECK(GetFileAttributesW(r.path.c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK_FALSE(LookAtFile(r.path));
     CHECK(rig.Records().empty());
     CHECK(rig.ring.LiveBytes() <= (1u << 20) + (128u << 10));
 }
@@ -545,7 +541,7 @@ TEST_CASE("clip: the user's hotkey save during an open clip is its own file, nei
     bool saved = false;
     uint64_t fed_at_save = 0;
     const std::wstring hotkey = TestOutputPath(L"clip\\alongside-hotkey.mp4");
-    DeleteFileW(hotkey.c_str());
+    RemoveFile(hotkey);
     const auto r = rig.Run(*clip, 10.0, [&](double now) {
         if (saved || now < 4.0) return;
         const std::wstring clip_path = rig.ctx.out_path;
@@ -561,88 +557,6 @@ TEST_CASE("clip: the user's hotkey save during an open clip is its own file, nei
     CHECK(ProbeVideoFrames(hotkey).count == static_cast<size_t>(fed_at_save));  // from 0 s up to the press
     CHECK(r.outcome == SaveOutcome::kSaved);
     CHECK(ProbeVideoFrames(r.path).count == 240);  // the truncate cut doesn't touch the clip
-}
-
-TEST_CASE("clip: an open clip refuses a buffer reallocation, and one blocked by it can't open") {
-    constexpr size_t kMb = 1024 * 1024;
-    ClipRig rig(L"realloc");
-    rig.AddAudio(10.0);
-    PipelineSupervisor sup(60, 10000, 2, &rig.ring);
-    sup.SetArmed(false);  // no generation to build: nothing touches the GPU
-    BufferController controller(&sup);
-    rig.FeedTo(180);
-    rig.now_s = 3.0;
-    auto clip = rig.Open(3.0, 2.0, 2.0);
-    REQUIRE(clip);
-
-    Config cfg{};
-    cfg.buffer_seconds = 10.0;
-    JsonValue patch = JsonValue::MakeObject();
-    patch.Set("buffer.seconds", JsonValue::MakeNum(30));
-    const size_t capacity = rig.ring.Capacity();
-    const LiveApplyResult refused = ApplyLiveConfig(cfg, patch, sup, controller, rig.ctx, rig.ring);
-    CHECK_FALSE(refused.ok);
-    CHECK(rig.ring.Capacity() == capacity);
-    CHECK(rig.hub->TrackRingCapacity() == AudioTrackHub::SizeFor(10.0, 192, 0).ring_capacity);
-    CHECK_FALSE(rig.ctx.save_in_flight.load());  // the refusal let go of the save slot
-
-    const auto r = rig.Run(*clip, 10.0);
-    CHECK(r.outcome == SaveOutcome::kSaved);
-    clip.reset();
-    CHECK(ApplyLiveConfig(cfg, patch, sup, controller, rig.ctx, rig.ring).ok);
-    CHECK(rig.ring.Capacity() != capacity);
-
-    {
-        std::lock_guard<std::mutex> lock(rig.ctx.clip_mutex);
-        rig.ctx.clips_blocked = true;  // a reallocation between its check and the rebuild
-    }
-    SaveOutcome why = SaveOutcome::kSaved;
-    CHECK_FALSE(rig.Open(3.0, 1.0, 1.0, &why));
-    CHECK(why == SaveOutcome::kBusy);
-    CHECK_FALSE(ClipsOpen(&rig.ctx));
-    (void)kMb;
-}
-
-TEST_CASE("clip: a buffer reallocation ends a hold that is past its end, and no other") {
-    ClipRig rig(L"realloc-held");
-    PipelineSupervisor sup(60, 10000, 2, &rig.ring);
-    sup.SetArmed(false);
-    BufferController controller(&sup);
-    rig.FeedTo(180);
-    ClipRequest req;
-    req.event_qpc      = rig.At(3.0);
-    req.before_seconds = 1.0;
-    req.after_seconds  = 1.0;
-    req.hold           = true;
-    auto clip = ClipSession::Open(&rig.ctx, req, nullptr, nullptr);
-    REQUIRE(clip);
-    // Fed from this thread, which also applies the settings; the clip's own only waits.
-    ClipSession::Result result;
-    std::thread writer([&] {
-        result = clip->Run([&] { return rig.At(3.0); }, [] { Sleep(2); });  // a still clock: no stall
-        clip->Close();
-    });
-    Config cfg{};
-    cfg.buffer_seconds = 10.0;
-    JsonValue patch = JsonValue::MakeObject();
-    patch.Set("buffer.seconds", JsonValue::MakeNum(30));
-    const ULONGLONG before = GetTickCount64();
-    const bool inside_ok = ApplyLiveConfig(cfg, patch, sup, controller, rig.ctx, rig.ring).ok;
-    const ULONGLONG inside_ms = GetTickCount64() - before;
-    rig.FeedTo(360);
-    for (int i = 0; i < 500 && !clip->PastEnd(); ++i) Sleep(2);
-    const bool past = clip->PastEnd(), open = ClipsOpen(&rig.ctx);
-    const bool past_ok = ApplyLiveConfig(cfg, patch, sup, controller, rig.ctx, rig.ring).ok;
-    clip->Stop();
-    writer.join();
-    CHECK_FALSE(inside_ok);
-    CHECK(inside_ms < kHoldEndWaitMs);  // refused at once
-    CHECK((past && open));              // that refusal left it held
-    CHECK(past_ok);
-    CHECK(result.outcome == SaveOutcome::kSaved);
-    CHECK(result.end == ClipEnd::kReached);
-    CHECK(ProbeVideoFrames(result.path).count == 120);  // 2 s .. 4 s
-    CHECK(DecodeErrors(result.path).empty());
 }
 
 TEST_CASE("clip: a clip longer than the audio rings' reach keeps its opening audio") {
@@ -699,12 +613,10 @@ TEST_CASE("clip: on engine exit every monitor's clip ends, is written and report
         rig->EndNow(3.0);
         rig->FeedTo(180);
     }
-    PipelineSupervisor first_sup(60, 10000, 2, &first.ring), second_sup(60, 10000, 2, &second.ring);
+    FakePipeline first_sup, second_sup;
     first.ctx.supervisor      = &first_sup;
     second.ctx.supervisor     = &second_sup;
     second.ctx.monitor_device = "\\\\.\\DISPLAY98";
-    first_sup.SetArmed(true);
-    second_sup.SetArmed(true);
     std::atomic<int> reported{0};
     ClipRequest req;
     req.event_qpc      = QpcNow();
@@ -714,7 +626,7 @@ TEST_CASE("clip: on engine exit every monitor's clip ends, is written and report
     REQUIRE(group);
     CHECK(ClipsOpen(&first.ctx));
     // The second display stops recording while the clip is open.
-    second_sup.TestSetOutage(RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(20), false});
+    second_sup.SetOutage(RecordingOutage{std::chrono::steady_clock::now() - std::chrono::seconds(20), false});
     StopClipsAndWait(&first.ctx);
     StopClipsAndWait(&second.ctx);
 
@@ -813,8 +725,8 @@ TEST_CASE("clip: a clip takes its new title's first free name, and keeps its own
     const std::filesystem::path dir = TestOutputPath(L"clip\\retitle");
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
-    const auto make = [&](const wchar_t* name) {
-        std::ofstream(dir / name) << std::string(std::filesystem::path(name).filename().wstring().size(), 'x');
+    const auto make = [&](const std::filesystem::path& name) {
+        std::ofstream(dir / name) << std::string(name.filename().wstring().size(), 'x');
         return (dir / name).wstring();
     };
     const auto names = [](const std::vector<std::wstring>& paths) { return std::filesystem::path(paths.at(0)).filename().wstring(); };
@@ -833,30 +745,33 @@ TEST_CASE("clip: a clip takes its new title's first free name, and keeps its own
     CHECK(paths == same);
 
     paths = {make(L"Game 3 - 3K.mp4")};
-    const HANDLE open = CreateFileW(paths[0].c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    REQUIRE(open != INVALID_HANDLE_VALUE);
-    RetitleClips(paths, false, L"3K", L"4K");
-    CloseHandle(open);
+    {
+        const DiskFile open(paths[0], DiskFile::Mode::kUpdate);
+        REQUIRE(open.IsOpen());
+        RetitleClips(paths, false, L"3K", L"4K");
+    }
     CHECK(names(paths) == L"Game 3 - 3K.mp4");
     CHECK(std::filesystem::exists(paths[0]));
     RetitleClips(paths, false, L"3K", L"3k");  // only the case: the name isn't taken by another
     CHECK(names(paths) == L"Game 3 - 3k.mp4");
 
     // One folder for two displays, which a hotkey save of the same second writes into as well.
-    std::filesystem::create_directories(dir / L"Game 4");
-    const std::wstring hotkey = make(L"Game 4\\C.mp4");
-    paths = {make(L"Game 4\\A.mp4"), make(L"Game 4\\B.mp4")};
+    const std::filesystem::path shared = L"Game 4", titled = dir / L"Game 4 - 4K";
+    std::filesystem::create_directories(dir / shared);
+    const std::wstring hotkey = make(shared / L"C.mp4");
+    paths = {make(shared / L"A.mp4"), make(shared / L"B.mp4")};
     RetitleClips(paths, true, L"", L"4K");
-    CHECK(paths == std::vector<std::wstring>{(dir / L"Game 4 - 4K\\A.mp4").wstring(), (dir / L"Game 4 - 4K\\B.mp4").wstring()});
+    CHECK(paths == std::vector<std::wstring>{(titled / L"A.mp4").wstring(), (titled / L"B.mp4").wstring()});
     CHECK((std::filesystem::exists(paths[0]) && std::filesystem::exists(paths[1])));
     CHECK(std::filesystem::exists(hotkey));
 
     // One of the two is open elsewhere: both stay.
     const std::vector<std::wstring> both = paths;
-    const HANDLE second = CreateFileW(paths[1].c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    REQUIRE(second != INVALID_HANDLE_VALUE);
-    RetitleClips(paths, true, L"4K", L"Ace");
-    CloseHandle(second);
+    {
+        const DiskFile second(paths[1], DiskFile::Mode::kUpdate);
+        REQUIRE(second.IsOpen());
+        RetitleClips(paths, true, L"4K", L"Ace");
+    }
     CHECK(paths == both);
     CHECK((std::filesystem::exists(paths[0]) && std::filesystem::exists(paths[1])));
     CHECK_FALSE(std::filesystem::exists(dir / L"Game 4 - Ace"));
@@ -1083,12 +998,11 @@ TEST_CASE("clip: with no footage in reach a clip doesn't open") {
 
 TEST_CASE("clip: with recording down, footage that ends before the clip begins isn't given as one") {
     ClipRig rig(L"outage");
-    PipelineSupervisor supervisor(60, 10000, 2, &rig.ring);
+    FakePipeline supervisor;
     rig.ctx.supervisor = &supervisor;
-    supervisor.SetArmed(true);
     rig.FeedTo(180);  // 0..3 s
     CHECK(rig.Open(3.0, 0.0, 2.0));  // live: the next frame is on its way
-    supervisor.TestSetOutage(RecordingOutage{std::chrono::steady_clock::now(), true});
+    supervisor.SetOutage(RecordingOutage{std::chrono::steady_clock::now(), true});
     SaveOutcome why = SaveOutcome::kSaved;
     CHECK_FALSE(rig.Open(40.0, 5.0, 2.0, &why));
     CHECK(why == SaveOutcome::kNothingNew);
