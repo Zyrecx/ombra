@@ -1216,7 +1216,7 @@ msgstr ""
 msgid "No add-ons match “{0}”."
 msgstr ""
 
-#: src/ombra-ui/clip_player.cpp
+#: src/ombra-ui/clip_player_win.cpp
 msgid "Playback stopped with an error"
 msgstr ""
 
@@ -1722,6 +1722,34 @@ msgstr ""
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra-ui/clips_sidebar.cpp
 msgid "Replacing {0}%"
+msgstr ""
+
+#: src/ombra-ui/drives.cpp
+msgid "A hard drive, with the most room."
+msgstr ""
+
+#: src/ombra-ui/drives.cpp
+msgid "Most free space. All your drives are SSDs."
+msgstr ""
+
+#: src/ombra-ui/drives.cpp
+msgid "Your only drive, an SSD."
+msgstr ""
+
+#: src/ombra-ui/drives.cpp
+msgid "Most free space."
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/drives.cpp
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free"
+msgstr ""
+
+#. {0}, {1}... are filled in; keep them, in any order
+#: src/ombra-ui/drives.cpp
+#: src/ombra-ui/ui/disk_location.cpp
+msgid "{0} free on {1}"
 msgstr ""
 
 #: src/ombra-ui/hud_screen.cpp
@@ -4426,28 +4454,6 @@ msgstr ""
 msgid "Saving reallocates the replay buffer."
 msgstr ""
 
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/setup_screen.cpp
-#: src/ombra-ui/ui/disk_location.cpp
-msgid "{0} free on {1}"
-msgstr ""
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "A hard drive, with the most room."
-msgstr ""
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Most free space. All your drives are SSDs."
-msgstr ""
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Your only drive, an SSD."
-msgstr ""
-
-#: src/ombra-ui/setup_screen.cpp
-msgid "Most free space."
-msgstr ""
-
 #: src/ombra-ui/setup_screen.cpp
 #: src/ombra-ui/ui/controls.cpp
 msgid "Not set"
@@ -5070,11 +5076,6 @@ msgstr ""
 
 #: src/ombra-ui/ui/disk_location.cpp
 msgid "Free space unknown"
-msgstr ""
-
-#. {0}, {1}... are filled in; keep them, in any order
-#: src/ombra-ui/ui/disk_location.cpp
-msgid "{0} free"
 msgstr ""
 
 #. {0}, {1}... are filled in; keep them, in any order
