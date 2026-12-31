@@ -18,6 +18,7 @@ namespace ombra_ui {
 namespace {
 
 std::vector<std::string> g_set;
+std::string              g_decode;
 
 struct Asked {
     zwp_linux_dmabuf_v1* dmabuf = nullptr;
@@ -81,6 +82,15 @@ std::string KernelDriver(dev_t device) {
     return std::filesystem::read_symlink("/sys/dev/char/" + id + "/device/driver", ec).filename().string();
 }
 
+// "/dev/dri/renderD129"; the desktop may have named the GPU's other device file.
+std::string RenderNode(dev_t device) {
+    std::error_code   ec;
+    const std::string id = std::to_string(major(device)) + ":" + std::to_string(minor(device));
+    for (std::filesystem::directory_iterator it("/sys/dev/char/" + id + "/device/drm", ec), end; !ec && it != end; it.increment(ec))
+        if (const std::string name = it->path().filename().string(); name.starts_with("renderD")) return "/dev/dri/" + name;
+    return {};
+}
+
 }  // namespace
 
 std::vector<std::pair<std::string, std::string>> DrawVariables(std::string_view driver, const std::vector<std::filesystem::path>& egl_folders) {
@@ -117,8 +127,17 @@ void DrawOnDesktopGpu() {
         setenv(name.c_str(), value.c_str(), 1);
         g_set.push_back(name);
     }
+    if (driver == "amdgpu") g_decode = RenderNode(*gpu);
     ombra::Log::Info("overlay: the desktop draws on %s%s", driver.empty() ? "a GPU it didn't name" : driver.c_str(),
                      g_set.empty() ? ", drawing isn't limited to it" : "");
+}
+
+const std::string& DecodeDevice() { return g_decode; }
+void SetDecodeDeviceForTest(std::string path) { g_decode = std::move(path); }
+
+GpuFailures& GpuFailuresForTest() {
+    static GpuFailures failures;
+    return failures;
 }
 
 const std::vector<std::string>& DrawVariablesSet() { return g_set; }

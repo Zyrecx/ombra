@@ -1,12 +1,15 @@
 #include "ombra-ui/clip_player.h"
 
 #include "ombra-ui/clip_sound_linux.h"
+#include "ombra-ui/draw_gpu_linux.h"
 #include "ombra-ui/ffmpeg_clip.h"
 #include "ombra-ui/ui/canvas_gsk.h"
 
 #include "ombra/log.h"
 
 extern "C" {
+#include <libavutil/hwcontext.h>
+#include <libavutil/hwcontext_drm.h>
 #include <libavutil/imgutils.h>
 }
 
@@ -63,9 +66,72 @@ GdkColorState* ColorsOf(const AVFrame* f) {
     return state;
 }
 
+// The planes of a picture in the GPU's memory (AV_PIX_FMT_DRM_PRIME), as GTK names them.
+struct GpuPlanes {
+    struct Plane {
+        int      fd;
+        unsigned offset, stride;
+    };
+    uint32_t           fourcc = 0;
+    uint64_t           modifier = 0;
+    std::vector<Plane> planes;
+};
+
+// Nothing for one GTK wouldn't take. FFmpeg gives brightness and colour as layers of their own.
+std::optional<GpuPlanes> PlanesOf(const AVFrame* f) {
+    const auto* const d = reinterpret_cast<const AVDRMFrameDescriptor*>(f->data[0]);
+    if (!d || d->nb_layers != 2 || ((f->width | f->height) & 1)) return std::nullopt;
+    constexpr auto Code = [](const char (&c)[5]) {
+        return static_cast<uint32_t>(c[0]) | static_cast<uint32_t>(c[1]) << 8 | static_cast<uint32_t>(c[2]) << 16 | static_cast<uint32_t>(c[3]) << 24;
+    };
+    GpuPlanes out;
+    if (d->layers[0].format == Code("R8  ")) out.fourcc = Code("NV12");
+    else if (d->layers[0].format == Code("R16 ")) out.fourcc = Code("P010");
+    else return std::nullopt;
+    out.modifier = d->objects[0].format_modifier;
+    for (int l = 0; l < 2; ++l) {
+        if (d->layers[l].nb_planes != 1) return std::nullopt;  // compressed, with planes of its own for that
+        const AVDRMPlaneDescriptor& p = d->layers[l].planes[0];
+        if (d->objects[p.object_index].format_modifier != out.modifier) return std::nullopt;
+        out.planes.push_back({d->objects[p.object_index].fd, static_cast<unsigned>(p.offset), static_cast<unsigned>(p.pitch)});
+    }
+    return out;
+}
+
+std::shared_ptr<Image> ImageOnGpu(const std::shared_ptr<AVFrame>& frame) {
+    const std::optional<GpuPlanes> gpu = PlanesOf(frame.get());
+    GdkColorState* const           colors = gpu && !GpuFailuresForTest().draw.Fails() ? ColorsOf(frame.get()) : nullptr;
+    if (!colors) return nullptr;
+    GdkDmabufTextureBuilder* const b = gdk_dmabuf_texture_builder_new();
+    gdk_dmabuf_texture_builder_set_display(b, gdk_display_get_default());
+    gdk_dmabuf_texture_builder_set_width(b, static_cast<unsigned>(frame->width));
+    gdk_dmabuf_texture_builder_set_height(b, static_cast<unsigned>(frame->height));
+    gdk_dmabuf_texture_builder_set_fourcc(b, gpu->fourcc);
+    gdk_dmabuf_texture_builder_set_modifier(b, gpu->modifier);
+    gdk_dmabuf_texture_builder_set_n_planes(b, static_cast<unsigned>(gpu->planes.size()));
+    for (unsigned i = 0; i < gpu->planes.size(); ++i) {
+        gdk_dmabuf_texture_builder_set_fd(b, i, gpu->planes[i].fd);
+        gdk_dmabuf_texture_builder_set_offset(b, i, gpu->planes[i].offset);
+        gdk_dmabuf_texture_builder_set_stride(b, i, gpu->planes[i].stride);
+    }
+    gdk_dmabuf_texture_builder_set_color_state(b, colors);
+    gdk_color_state_unref(colors);
+    auto* const held = new std::shared_ptr<AVFrame>(frame);
+    const auto  drop = [](void* p) { delete static_cast<std::shared_ptr<AVFrame>*>(p); };
+    GError*     why = nullptr;
+    GdkTexture* const texture = gdk_dmabuf_texture_builder_build(b, drop, held, &why);
+    g_object_unref(b);
+    if (texture) return ImageOf(texture);
+    drop(held);
+    ombra::Log::Warn("clips: a picture on the GPU can't be drawn (%s)", why ? why->message : "?");
+    g_clear_error(&why);
+    return nullptr;
+}
+
 // The frame as a texture that keeps it. No copy: its planes are in one buffer (Decoder::GetBuffer, dav1d, swscale).
 std::shared_ptr<Image> ImageOfFrame(const std::shared_ptr<AVFrame>& frame) {
     const AVFrame* f = frame.get();
+    if (f->format == AV_PIX_FMT_DRM_PRIME) return ImageOnGpu(frame);
     const std::optional<GdkMemoryFormat> format = FormatOf(f);
     if (!format || !f->buf[0] || f->buf[1]) return nullptr;
     GdkColorState* const colors = ColorsOf(f);
@@ -93,7 +159,9 @@ std::shared_ptr<Image> ImageOfFrame(const std::shared_ptr<AVFrame>& frame) {
 // Decodes on its own thread, a few pictures ahead of the clock.
 class Decoder {
 public:
-    explicit Decoder(const PlayClock& clock) : clock_(clock), thread_([this] { Run(); }) {}
+    // `gpu`: a device file to decode with (DecodeDevice), or empty. `drawn`: what GTK can draw from that GPU's memory.
+    Decoder(const PlayClock& clock, std::string gpu, GdkDmabufFormats* drawn)
+        : clock_(clock), gpu_(std::move(gpu)), drawn_(drawn ? gdk_dmabuf_formats_ref(drawn) : nullptr), thread_([this] { Run(); }) {}
     ~Decoder() {
         {
             const std::lock_guard lock(mutex_);
@@ -101,6 +169,8 @@ public:
         }
         wake_.notify_one();
         thread_.join();
+        av_buffer_unref(&device_);
+        if (drawn_) gdk_dmabuf_formats_unref(drawn_);
     }
 
     struct Opened {
@@ -120,6 +190,7 @@ public:
             ahead_.clear();
             target_ = 0.0;
             seek_ = seek;
+            gpu_off_ = false;
         }
         wake_.notify_one();
     }
@@ -131,6 +202,8 @@ public:
         }
         wake_.notify_one();
     }
+    // The rest of this clip on the CPU, from the next Seek.
+    void LeaveGpu() { gpu_off_ = true; }
     void Wake() {
         { const std::lock_guard lock(mutex_); }
         wake_.notify_one();
@@ -234,15 +307,54 @@ private:
         video_ = file_->streams[index];
         for (unsigned i = 0; i < file_->nb_streams; ++i)
             if (file_->streams[i] != video_) file_->streams[i]->discard = AVDISCARD_ALL;
+        if (OpenOnGpu()) return 0;
         const AVCodec* decoder = avcodec_find_decoder(video_->codecpar->codec_id);
-        if (!decoder) return AVERROR_DECODER_NOT_FOUND;
+        return decoder ? OpenCodec(decoder, false) : AVERROR_DECODER_NOT_FOUND;
+    }
+
+    // True if the clip's first picture came out in the GPU's memory as GTK can draw it. Not every GPU has every
+    // codec, size or number of bits, and only decoding one tells.
+    bool OpenOnGpu() {
+        if (gpu_.empty() || !drawn_) return false;
+        if (const ClipCrop crop(video_->codecpar); crop.left || crop.top) return false;  // FFmpeg can't cut these there
+        const AVCodec* decoder = nullptr;
+        for (void* at = nullptr; const AVCodec* c = av_codec_iterate(&at);) {
+            if (c->id != video_->codecpar->codec_id || !av_codec_is_decoder(c)) continue;
+            for (int i = 0; const AVCodecHWConfig* way = avcodec_get_hw_config(c, i); ++i)
+                if (way->device_type == AV_HWDEVICE_TYPE_VAAPI && (way->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX)) decoder = c;
+            if (decoder) break;
+        }
+        if (!decoder) return false;
+        if (!device_ && av_hwdevice_ctx_create(&device_, AV_HWDEVICE_TYPE_VAAPI, gpu_.c_str(), nullptr, 0) < 0) {
+            ombra::Log::Info("clips: the GPU doesn't decode here, so the CPU does");
+            gpu_.clear();
+            return false;
+        }
+        Picture first;
+        if (OpenCodec(decoder, true) >= 0 && Next(first) && Map(first) && first.frame->format == AV_PIX_FMT_DRM_PRIME)
+            if (const auto p = PlanesOf(first.frame.get()); p && gdk_dmabuf_formats_contains(drawn_, p->fourcc, p->modifier)) {
+                read_to_ = AV_NOPTS_VALUE;  // the first Find begins with a Jump
+                return true;
+            }
+        first = {};
+        avcodec_free_context(&codec_);
+        av_seek_frame(file_, video_->index, 0, AVSEEK_FLAG_BACKWARD);
+        return false;
+    }
+
+    int OpenCodec(const AVCodec* decoder, bool on_gpu) {
+        on_gpu_ = on_gpu;
         codec_ = avcodec_alloc_context3(decoder);
         if (!codec_) return AVERROR(ENOMEM);
         if (const int bad = avcodec_parameters_to_context(codec_, video_->codecpar); bad < 0) return bad;
         codec_->pkt_timebase = video_->time_base;
         // Each holds pictures of its own. Past 8 a seek gets no faster (250 pictures of 1440p H.264: 0.45 s with 4,
         // 0.35 with 8 and with 16) and only costs memory.
-        codec_->thread_count = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 2u, 8u));
+        codec_->thread_count = on_gpu ? 1 : static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 2u, 8u));
+        if (on_gpu) {
+            codec_->hw_device_ctx   = av_buffer_ref(device_);
+            codec_->extra_hw_frames = static_cast<int>(kAhead) + 8;  // waiting, plus those found, shown and being drawn
+        }
         codec_->opaque       = this;
         codec_->get_buffer2  = &GetBuffer;
         ended_ = false;
@@ -254,9 +366,15 @@ private:
     double Seconds(int64_t ticks) const { return static_cast<double>(ticks) * av_q2d(video_->time_base); }
     int64_t Ticks(double seconds) const { return ClipStart(video_) + std::llround(seconds / av_q2d(video_->time_base)); }
 
-    // The next picture, ready to draw; false at the end, or when nothing can be decoded any more. A
-    // damaged packet is passed over, as the one after it may do.
+    // The next picture, to go through Map before it is drawn; false at the end, or when nothing can be decoded
+    // any more (failed_ says so if the CPU may still do it). A damaged packet is passed over, as the one after
+    // it may do.
     bool Next(Picture& out) {
+        const auto stuck = [&] {
+            failed_ = on_gpu_ && !stop_;
+            return false;
+        };
+        if (!codec_) return false;
         constexpr int kPacketsWithoutPicture = 128;  // more than frame threads and a decoder's reordering hold back
         for (int i = 0; i < kPacketsWithoutPicture && !stop_;) {
             AVFrame* raw = av_frame_alloc();
@@ -268,7 +386,7 @@ private:
                 out.at     = ts == AV_NOPTS_VALUE ? last_.at + last_.length : Seconds(ts - ClipStart(video_));
                 out.length = Seconds(raw->duration);
                 out.frame  = Ready(std::move(frame));
-                if (!out.frame) return false;
+                if (!out.frame) return stuck();
                 last_.at = out.at;
                 last_.length = out.length;
                 return true;
@@ -277,7 +395,8 @@ private:
                 ++i;
                 continue;
             }
-            if (got != AVERROR(EAGAIN) || ended_) return false;
+            if (got == AVERROR_EOF || (ended_ && got == AVERROR(EAGAIN))) return false;
+            if (got != AVERROR(EAGAIN)) return stuck();
             if (av_read_frame(file_, packet_.get()) < 0) {
                 ended_ = true;
                 avcodec_send_packet(codec_, nullptr);  // what it still holds comes out
@@ -286,16 +405,22 @@ private:
             if (packet_->stream_index == video_->index) {
                 ++i;
                 if (packet_->dts != AV_NOPTS_VALUE) read_to_ = packet_->dts;
-                avcodec_send_packet(codec_, packet_.get());
+                const int sent = avcodec_send_packet(codec_, packet_.get());
+                if (on_gpu_ && sent < 0 && sent != AVERROR(EAGAIN) && sent != AVERROR_INVALIDDATA) {  // the GPU's fault, not the file's
+                    av_packet_unref(packet_.get());
+                    return stuck();
+                }
             }
             av_packet_unref(packet_.get());
         }
-        return false;
+        return stuck();
     }
 
     // Cropped, and in a format GTK takes.
     std::shared_ptr<AVFrame> Ready(std::shared_ptr<AVFrame> frame) {
+        if (frame->format == AV_PIX_FMT_VAAPI && (frame->crop_left || frame->crop_top)) return nullptr;  // FFmpeg can't cut these off there
         if (!ClipCrop(video_->codecpar).Apply(frame.get(), video_->codecpar)) return nullptr;
+        if (frame->format == AV_PIX_FMT_VAAPI) return frame;  // Map does the rest, for those that are shown
         if (FormatOf(frame.get()) && !frame->buf[1]) return frame;
         std::shared_ptr<AVFrame> bgra = Hold(av_frame_alloc());
         if (!bgra) return nullptr;
@@ -310,9 +435,33 @@ private:
         return bgra;
     }
 
+    // Makes a picture decoded on the GPU one to draw; others are already. False if it can't be.
+    static bool Map(Picture& p) {
+        AVFrame* const f = p.frame.get();
+        if (!f || f->format != AV_PIX_FMT_VAAPI) return true;
+        const AVPixelFormat kind = reinterpret_cast<const AVHWFramesContext*>(f->hw_frames_ctx->data)->sw_format;
+        if (kind != AV_PIX_FMT_NV12 && kind != AV_PIX_FMT_P010) return false;
+        std::shared_ptr<AVFrame> out = Hold(av_frame_alloc());
+        if (!out || GpuFailuresForTest().map.Fails()) return false;
+        out->format = AV_PIX_FMT_DRM_PRIME;
+        if (av_hwframe_map(out.get(), f, AV_HWFRAME_MAP_READ | AV_HWFRAME_MAP_DIRECT) < 0 || av_frame_copy_props(out.get(), f) < 0) return false;
+        out->width  = f->width;
+        out->height = f->height;
+        p.frame = std::move(out);
+        return true;
+    }
+
+    // The rest of this clip without the GPU. A Jump must follow.
+    void ToCpu() {
+        ombra::Log::Warn("clips: the GPU can't go on with this clip, so the CPU does");
+        avcodec_free_context(&codec_);
+        const AVCodec* const decoder = avcodec_find_decoder(video_->codecpar->codec_id);
+        if (!decoder || OpenCodec(decoder, false) < 0) avcodec_free_context(&codec_);
+    }
+
     bool Jump(double to) { return JumpTo(Ticks(to + kNear)); }
     bool JumpTo(int64_t ticks) {
-        if (av_seek_frame(file_, video_->index, ticks, AVSEEK_FLAG_BACKWARD) < 0) return false;
+        if (!codec_ || av_seek_frame(file_, video_->index, ticks, AVSEEK_FLAG_BACKWARD) < 0) return false;
         avcodec_flush_buffers(codec_);
         ended_ = false;
         last_ = {};
@@ -337,8 +486,22 @@ private:
         return JumpTo(ticks);
     }
 
-    // The picture showing at `to`; the ones decoded past it go to ahead_.
+    // The picture showing at `to`, ready to draw; the ones decoded past it go to ahead_.
     Picture Find(double to) {
+        if (gpu_off_ && on_gpu_) {
+            {
+                const std::lock_guard lock(mutex_);
+                ahead_.clear();
+            }
+            ToCpu();
+        }
+        failed_ = false;
+        Picture p = Look(to);
+        if (!failed_ && Map(p)) return p;
+        ToCpu();
+        return Look(to);
+    }
+    Picture Look(double to) {
         Picture showing, next;
         {
             const std::lock_guard lock(mutex_);
@@ -373,6 +536,10 @@ private:
     }
 
     void Keep(Picture&& p) {
+        if (!Map(p)) {
+            failed_ = true;
+            return;
+        }
         const std::lock_guard lock(mutex_);
         if (last_.length > 0.0) step_ = last_.length;
         ahead_.push_back(std::move(p));
@@ -429,10 +596,23 @@ private:
             lock.unlock();
             const PlayClock::Now c = clock_.Get();
             // A decoder too slow for the clip goes on at the next keyframe, or it would never catch up.
-            if (const double now = c.At(SteadyNs()); c.running && now > last_.at + 0.3 && !ended_ && KeyframeAhead(now + 0.2)) Jump(now + 0.2);
+            double next = last_.at + last_.length;
+            if (const double now = c.At(SteadyNs()); c.running && now > last_.at + 0.3 && !ended_ && KeyframeAhead(now + 0.2)) Jump(next = now + 0.2);
             Picture p;
-            const bool more = Next(p);
+            failed_ = false;
+            bool more = Next(p);
             if (more) Keep(std::move(p));
+            if (failed_) {  // the CPU goes on from the same picture
+                ToCpu();
+                more = Jump(next);
+                int64_t from = Ticks(next + kNear);
+                bool    before = false;  // came by a picture before `next`, so none is missing (see Look)
+                while (more && (more = Next(p))) {
+                    if (p.at < next - kNear) before = true;
+                    else if (before || p.at <= next + kNear || !JumpBefore(from)) break;
+                }
+                if (more) Keep(std::move(p));
+            }
             lock.lock();
             if (!more) over = true;
         }
@@ -447,6 +627,13 @@ private:
     }
 
     const PlayClock& clock_;
+
+    std::string             gpu_;  // the thread's, down to failed_
+    GdkDmabufFormats* const drawn_;
+    AVBufferRef*            device_ = nullptr;  // kept from clip to clip
+    bool                    on_gpu_ = false;    // codec_ decodes there
+    bool                    failed_ = false;    // a picture couldn't be had, though the clip goes on
+    std::atomic<bool>       gpu_off_{false};    // GTK couldn't draw one from there
 
     std::mutex              mutex_;  // down to ahead_ and step_
     std::condition_variable wake_;
@@ -480,7 +667,8 @@ public:
     bool Init(ID3D11Device*, std::shared_ptr<TrackGains> gains) override {
         if (decoder_) return true;
         sound_   = std::make_unique<ClipSound>(clock_, std::move(gains));
-        decoder_ = std::make_unique<Decoder>(clock_);
+        GdkDisplay* const display = DecodeDevice().empty() ? nullptr : gdk_display_get_default();
+        decoder_ = std::make_unique<Decoder>(clock_, DecodeDevice(), display ? gdk_display_get_dmabuf_formats(display) : nullptr);
         SetVolume(volume_);
         return true;
     }
@@ -564,7 +752,10 @@ public:
         }
         if (landed) {
             changed = Show(landed->second);
-            if (landed->first == seek_) {
+            if (!changed && OnGpu(landed->second)) {
+                decoder_->LeaveGpu();
+                decoder_->Seek(at_, ++seek_);  // the same place again
+            } else if (landed->first == seek_) {
                 if (state_ == State::Loading) {
                     if (!changed) return Fail(AVERROR_INVALIDDATA);
                     state_ = State::Ready;
@@ -588,7 +779,16 @@ public:
             ended_ = true;
             SetClock(duration_, true);
         }
-        if (auto due = decoder_->TakeDue(now, now - ticked_at_)) changed |= Show(*due);
+        if (auto due = decoder_->TakeDue(now, now - ticked_at_)) {
+            const bool shown = Show(*due);
+            changed |= shown;
+            if (!shown && OnGpu(*due)) {
+                decoder_->LeaveGpu();
+                if (!ended_) Seek(now);
+                else decoder_->Seek(now, ++seek_);  // the last picture, and still at the end
+                return changed;
+            }
+        }
         ticked_at_ = now;
         return changed;
     }
@@ -617,6 +817,8 @@ private:
         sound_->Wake();
         if (run) decoder_->Wake();
     }
+
+    static bool OnGpu(const Picture& p) { return p.frame && p.frame->format == AV_PIX_FMT_DRM_PRIME; }
 
     bool Show(const Picture& p) {
         std::shared_ptr<Image> image = p.frame ? ImageOfFrame(p.frame) : nullptr;

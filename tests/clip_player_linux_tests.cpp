@@ -10,12 +10,15 @@
 #include "ombra-ui/clip_player.h"
 #include "ombra-ui/clip_sound_linux.h"
 #include "ombra-ui/cut_player.h"
+#include "ombra-ui/draw_gpu_linux.h"
 #include "ombra-ui/time_stretch.h"
 #include "ombra-ui/ui/canvas_gsk.h"
 #include "ombra/util.h"
 
 #include <algorithm>
 #include <chrono>
+#include <atomic>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -326,6 +329,123 @@ TEST_CASE("clip player: a seek to just before a keyframe that later pictures are
         CAPTURE(off);
         CHECK(off < 2.0);
     }
+}
+
+// The GPU to decode with: an AMD one, as DrawOnDesktopGpu picks it. Empty without one, or without OMBRA_TEST_GPU.
+std::string AmdDevice() {
+    if (!std::getenv("OMBRA_TEST_GPU")) return {};
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator("/sys/class/drm", ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.starts_with("renderD") && std::filesystem::read_symlink(entry.path() / "device/driver", ec).filename() == "amdgpu") return "/dev/dri/" + name;
+    }
+    return {};
+}
+
+// Whether GTK draws on an AMD GPU: only then does it take pictures laid out the AMD way.
+bool GtkDrawsAmdPictures() {
+    GdkDmabufFormats* const formats = gdk_display_get_dmabuf_formats(gdk_display_get_default());
+    for (gsize i = 0; i < gdk_dmabuf_formats_get_n_formats(formats); ++i) {
+        guint32 fourcc = 0;
+        guint64 modifier = 0;
+        gdk_dmabuf_formats_get_format(formats, i, &fourcc, &modifier);
+        if (modifier >> 56 == 2) return true;  // DRM_FORMAT_MOD_VENDOR_AMD
+    }
+    return false;
+}
+
+// Whether what is drawn for `image` is a picture in the GPU's memory.
+bool OnGpu(Image& image) {
+    GtkSnapshot* const s = gtk_snapshot_new();
+    {
+        Canvas c = CanvasOn(s);
+        c.Draw(image, {0, 0, image.size().width, image.size().height});
+    }
+    GskRenderNode* const node = gtk_snapshot_free_to_node(s);
+    REQUIRE(node);
+    const GskRenderNodeType type = gsk_render_node_get_node_type(node);
+    REQUIRE((type == GSK_TEXTURE_NODE || type == GSK_TEXTURE_SCALE_NODE));
+    const bool on = GDK_IS_DMABUF_TEXTURE(type == GSK_TEXTURE_NODE ? gsk_texture_node_get_texture(node) : gsk_texture_scale_node_get_texture(node));
+    gsk_render_node_unref(node);
+    return on;
+}
+
+TEST_CASE("clip player: decoding on the GPU shows the same pictures, and what it can't decode the CPU does") {
+    const std::string device = AmdDevice();
+    if (device.empty()) return;
+    REQUIRE_MESSAGE(gtk_init_check(), "OMBRA_TEST_GPU needs a running desktop");
+    std::setlocale(LC_NUMERIC, "C");  // GTK takes the user's
+    if (!GtkDrawsAmdPictures()) {
+        MESSAGE("not run: GTK draws on another GPU here");
+        return;
+    }
+    const Quiet quiet;
+    struct Device {
+        explicit Device(const std::string& path) { SetDecodeDeviceForTest(path); }
+        ~Device() {
+            SetDecodeDeviceForTest({});
+            GpuFailuresForTest().map.good = GpuFailuresForTest().draw.good = -1;
+        }
+    } const set(device);
+    const std::string to709 = "-vf scale=out_color_matrix=bt709 -colorspace bt709 -color_primaries bt709 -color_trc bt709 ";
+    const std::string moving = "-f lavfi -i testsrc2=size=1280x720:rate=30:duration=4 " + to709;
+    struct Case {
+        std::string name, args;
+        bool        on_gpu;
+    };
+    const Case cases[] = {
+        {"gpu_h264", moving + kVideo, true},
+        {"gpu_1080", "-f lavfi -i testsrc2=size=1920x1080:rate=30:duration=4 " + to709 + kVideo, true},  // coded 1088 high
+        {"gpu_hevc10", moving + "-c:v libx265 -preset ultrafast -x265-params log-level=none:keyint=30 -pix_fmt yuv420p10le", true},
+        {"gpu_yuv444", moving + "-c:v libx264 -preset ultrafast -g 30 -pix_fmt yuv444p", false},
+        {"gpu_crop", moving + kVideo + "-bsf:v h264_metadata=crop_left=32:crop_top=16", false},  // cut off inside the stream
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        const std::wstring clip = Made(c.name, c.args);
+        const auto p = Opened(clip);
+        for (const int frame : {0, 40, 41, 100, 29, 119}) {
+            CAPTURE(frame);
+            SeekTo(*p, frame / 30.0);
+            REQUIRE(p->Frame());
+            CHECK(OnGpu(*p->Frame()) == c.on_gpu);
+            const double off = Off(*p, clip, frame / 30.0);
+            CAPTURE(off);
+            CHECK(off < 2.5);
+        }
+        SeekTo(*p, 0.0);
+        p->Play();
+        REQUIRE(PumpUntil(*p, [&] { return p->Ended(); }, 6.0));
+    }
+
+    const std::wstring clip = Made(cases[0].name, cases[0].args);
+    // The GPU gives up while the clip opens, once it is open, or while it plays: the CPU goes on.
+    GpuFailures& fail = GpuFailuresForTest();
+    for (std::atomic<int>* const good : {&fail.map.good, &fail.draw.good})
+        for (const int after : {0, 1, 2, 40}) {
+            CAPTURE((good == &fail.map.good ? "map" : "draw"));
+            CAPTURE(after);
+            *good = after;
+            const auto p = Opened(clip);
+            CHECK(p->Duration() == doctest::Approx(4.0).epsilon(0.01));
+            p->Play();
+            REQUIRE(PumpUntil(*p, [&] { return p->Position() > 2.5; }, 6.0));
+            CHECK_FALSE(OnGpu(*p->Frame()));
+            REQUIRE(PumpUntil(*p, [&] { return p->Ended() && !p->Seeking(); }, 6.0));
+            CHECK(Off(*p, clip, 119 / 30.0) < 2.5);
+            SeekTo(*p, 1.0);
+            CHECK(Off(*p, clip, 1.0) < 2.5);
+            *good = -1;
+            p->Open(clip);  // the next clip starts on the GPU again
+            REQUIRE(PumpUntil(*p, [&] { return p->GetState() == State::Ready; }));
+            CHECK(OnGpu(*p->Frame()));
+        }
+
+    SetDecodeDeviceForTest("/dev/null");  // a GPU that decodes nothing
+    const auto p = Opened(clip);
+    SeekTo(*p, 1.0);
+    CHECK_FALSE(OnGpu(*p->Frame()));
+    CHECK(Off(*p, clip, 1.0) < 2.5);
 }
 
 TEST_CASE("clip player: a clip faster than the screen plays evenly after a seek") {
