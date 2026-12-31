@@ -240,7 +240,9 @@ private:
         if (!codec_) return AVERROR(ENOMEM);
         if (const int bad = avcodec_parameters_to_context(codec_, video_->codecpar); bad < 0) return bad;
         codec_->pkt_timebase = video_->time_base;
-        codec_->thread_count = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 2u, 16u));
+        // Each holds pictures of its own. Past 8 a seek gets no faster (250 pictures of 1440p H.264: 0.45 s with 4,
+        // 0.35 with 8 and with 16) and only costs memory.
+        codec_->thread_count = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 2u, 8u));
         codec_->opaque       = this;
         codec_->get_buffer2  = &GetBuffer;
         ended_ = false;
