@@ -113,3 +113,7 @@ jobs:
         run: |
           build\Release\ombra-tests.exe
           if ($LASTEXITCODE -ne 0) { throw "Tests failed ($LASTEXITCODE)" }
+
+      # A release packages the same way: a break shows here, not after the tag is public.
+      - name: Package installer and portable zip
+        run: powershell -ExecutionPolicy Bypass -File scripts/package.ps1
