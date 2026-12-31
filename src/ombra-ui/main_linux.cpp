@@ -51,7 +51,8 @@ int Overlay() {
         ombra_ui::PipeClient client;
         std::string          rejected;
         // Without an engine the overlay still opens: the clips are there to watch and cut.
-        if (!client.Connect(800)) {
+        // One try, no wait: one that is starting is picked up by the overlay's events.
+        if (!client.Connect(0)) {
             Log::Warn("ombra-ui: no engine is running");
         } else if (!client.Hello(3000, &rejected)) {
             client.Close();
