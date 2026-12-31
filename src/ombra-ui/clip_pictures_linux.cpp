@@ -1,16 +1,10 @@
 #include "ombra-ui/clip_pictures.h"
 
-#include "ombra/util.h"
-
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/intreadwrite.h>
-#include <libswscale/swscale.h>
-}
+#include "ombra-ui/ffmpeg_clip.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include <sys/resource.h>
 #include <unistd.h>
@@ -25,8 +19,8 @@ struct ClipPictureReader::Impl {
     AVFrame*         frame = av_frame_alloc();  // the last one decoded
     SwsContext*      scaler = nullptr;
     uint32_t         want_w = 0, want_h = 0;
-    uint32_t         crop_top = 0, crop_bottom = 0, crop_left = 0, crop_right = 0;
-    bool             ended = false;  // every packet went in
+    std::optional<ClipCrop> crop;
+    bool            ended = false;  // every packet went in
 
     ~Impl() {
         sws_freeContext(scaler);
@@ -37,10 +31,7 @@ struct ClipPictureReader::Impl {
     }
 
     bool Open(const std::wstring& path) {
-        // MP4 only: a playlist under a clip's name could make FFmpeg fetch what it lists.
-        const AVInputFormat* mp4 = av_find_input_format("mov");
-        if (!packet || !frame || !mp4) return false;
-        if (avformat_open_input(&file, ("file:" + ombra::NarrowUtf8(path)).c_str(), mp4, nullptr) < 0) return false;
+        if (!packet || !frame || OpenClipFile(&file, path) < 0) return false;
         const int index = av_find_best_stream(file, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
         if (index < 0) return false;
         video = file->streams[index];
@@ -57,17 +48,7 @@ struct ClipPictureReader::Impl {
         // The same for dav1d. Not for the others: with B-frames their pictures would come out of order.
         if (codec->codec_id == AV_CODEC_ID_AV1) codec->flags |= AV_CODEC_FLAG_LOW_DELAY;
         if (avcodec_open2(codec, decoder, nullptr) < 0) return false;
-
-        // The file's clean aperture (`clap`), which the decoder doesn't apply.
-        const AVCodecParameters* par = video->codecpar;
-        const AVPacketSideData*  crop =
-            av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_FRAME_CROPPING);
-        if (crop && crop->size >= 16) {
-            crop_top    = AV_RL32(crop->data);
-            crop_bottom = AV_RL32(crop->data + 4);
-            crop_left   = AV_RL32(crop->data + 8);
-            crop_right  = AV_RL32(crop->data + 12);
-        }
+        crop.emplace(video->codecpar);
         return true;
     }
 
@@ -102,14 +83,7 @@ struct ClipPictureReader::Impl {
     }
 
     bool Scale(ClipPicture& out) {
-        // A frame of another size than the file states was already cropped by the decoder.
-        if (frame->width == video->codecpar->width && frame->height == video->codecpar->height) {
-            frame->crop_top    = crop_top;
-            frame->crop_bottom = crop_bottom;
-            frame->crop_left   = crop_left;
-            frame->crop_right  = crop_right;
-            if (av_frame_apply_cropping(frame, AV_FRAME_CROP_UNALIGNED) < 0) return false;
-        }
+        if (!crop->Apply(frame, video->codecpar)) return false;
         const int fw = frame->width, fh = frame->height;
         if (fw <= 0 || fh <= 0) return false;
         const double k = std::min(1.0, std::max(static_cast<double>(want_w) / fw, static_cast<double>(want_h) / fh));
@@ -118,17 +92,7 @@ struct ClipPictureReader::Impl {
         scaler = sws_getCachedContext(scaler, fw, fh, static_cast<AVPixelFormat>(frame->format), w, h, AV_PIX_FMT_BGRA,
                                       SWS_AREA, nullptr, nullptr, nullptr);
         if (!scaler) return false;
-        int matrix = SWS_CS_ITU709;
-        switch (frame->colorspace) {
-            case AVCOL_SPC_BT470BG:
-            case AVCOL_SPC_SMPTE170M: matrix = SWS_CS_ITU601; break;
-            case AVCOL_SPC_BT2020_NCL:
-            case AVCOL_SPC_BT2020_CL: matrix = SWS_CS_BT2020; break;
-            case AVCOL_SPC_UNSPECIFIED: if (fh < 720) matrix = SWS_CS_ITU601; break;
-            default: break;
-        }
-        sws_setColorspaceDetails(scaler, sws_getCoefficients(matrix), frame->color_range == AVCOL_RANGE_JPEG,
-                                 sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+        SetScalerColors(scaler, frame);
         const size_t row = static_cast<size_t>(w) * 4;
         out.bgra.resize(row * h + 64);  // swscale may write a little past the end of a row
         uint8_t* const to[4]     = {out.bgra.data()};
@@ -142,8 +106,6 @@ struct ClipPictureReader::Impl {
 };
 
 ClipPictureReader::ClipPictureReader(const std::wstring& path, uint32_t w, uint32_t h) : impl_(std::make_unique<Impl>()) {
-    static const bool quiet = [] { av_log_set_level(AV_LOG_QUIET); return true; }();
-    (void)quiet;
     impl_->want_w = w;
     impl_->want_h = h;
     if (!impl_->Open(path)) impl_.reset();
@@ -157,8 +119,7 @@ bool ClipPictureReader::Read(double at_s, bool on, const std::atomic<bool>& stop
     out = {};
     if (!impl_) return false;
     Impl& r = *impl_;
-    const int64_t start = r.video->start_time == AV_NOPTS_VALUE ? 0 : r.video->start_time;
-    const int64_t want  = start + static_cast<int64_t>(at_s / av_q2d(r.video->time_base));
+    const int64_t want = ClipStart(r.video) + static_cast<int64_t>(at_s / av_q2d(r.video->time_base));
     if (!on) {
         if (av_seek_frame(r.file, r.video->index, want, AVSEEK_FLAG_BACKWARD) < 0) return false;
         avcodec_flush_buffers(r.codec);

@@ -431,6 +431,12 @@ std::shared_ptr<Image> Image::FromPixels(uint32_t w, uint32_t h, std::vector<uin
     return std::make_shared<Image>(w, h, std::move(n));
 }
 
+std::shared_ptr<Image> ImageOf(GdkTexture* texture) {
+    if (!texture) return nullptr;
+    const auto w = static_cast<uint32_t>(gdk_texture_get_width(texture)), h = static_cast<uint32_t>(gdk_texture_get_height(texture));
+    return std::make_shared<Image>(w, h, std::make_unique<Image::Native>(texture));
+}
+
 struct ShadowCache::Native {};  // the scene draws its own
 ShadowCache::ShadowCache() = default;
 ShadowCache::~ShadowCache() = default;
