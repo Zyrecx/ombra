@@ -1,10 +1,9 @@
 #include "ombra/ring.h"
 
 #include "ombra/die.h"
+#include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <cstring>
@@ -13,20 +12,20 @@ namespace ombra {
 
 RamArena::RamArena(size_t physical_bytes) : size_(physical_bytes) {
     if (physical_bytes == 0) return;
-    base_ = static_cast<uint8_t*>(VirtualAlloc(nullptr, physical_bytes, MEM_RESERVE, PAGE_NOACCESS));
+    base_ = Reserve(physical_bytes);
     if (!base_) die("RamArena: could not reserve address space for the ring");
     chunk_committed_.assign((physical_bytes + kCommitChunk - 1) / kCommitChunk, false);
 }
 
 RamArena::~RamArena() {
-    if (base_) VirtualFree(base_, 0, MEM_RELEASE);
+    if (base_) Unreserve(base_, size_);
 }
 
 bool RamArena::EnsureCommitted(size_t offset, size_t size) {
     while (size > 0) {
         const size_t chunk = offset / kCommitChunk;
         if (!chunk_committed_[chunk]) {
-            if (!VirtualAlloc(base_ + chunk * kCommitChunk, ChunkBytes(chunk), MEM_COMMIT, PAGE_READWRITE)) return false;
+            if (!CommitPages(base_ + chunk * kCommitChunk, ChunkBytes(chunk))) return false;
             chunk_committed_[chunk] = true;
             committed_ += ChunkBytes(chunk);
         }
@@ -60,7 +59,7 @@ size_t RamArena::DecommitFree(size_t begin, size_t length, size_t max_chunks) {
         const size_t bytes = ChunkBytes(chunk);
         if (dist + bytes > length) break;
         if (chunk_committed_[chunk]) {
-            VirtualFree(base_ + chunk * kCommitChunk, bytes, MEM_DECOMMIT);
+            DecommitPages(base_ + chunk * kCommitChunk, bytes);
             chunk_committed_[chunk] = false;
             committed_ -= bytes;
             freed += bytes;
@@ -73,7 +72,7 @@ size_t RamArena::DecommitFree(size_t begin, size_t length, size_t max_chunks) {
 }
 
 void RamArena::Decommit() {
-    if (base_ && committed_ > 0) VirtualFree(base_, size_, MEM_DECOMMIT);  // uncommitted pages are fine
+    if (base_ && committed_ > 0) DecommitPages(base_, size_);
     chunk_committed_.assign(chunk_committed_.size(), false);
     committed_ = 0;
 }
@@ -94,93 +93,24 @@ bool RamArena::ReadInto(size_t offset, size_t length, std::vector<uint8_t>& out)
     return true;
 }
 
-std::unique_ptr<FileArena> FileArena::Create(const std::wstring& file_path, size_t physical_bytes,
-                                             std::string* error) {
-    auto fail = [&](const char* what) -> std::unique_ptr<FileArena> {
-        if (error) *error = std::string(what) + " failed, error " + std::to_string(GetLastError());
-        return nullptr;
-    };
-    if (!EnsureParentDir(file_path)) return fail("creating the folder");
-
-    std::unique_ptr<FileArena> arena(new FileArena());
-    arena->size_ = physical_bytes;
-    HANDLE h = CreateFileW(file_path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
-                            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return fail("CreateFileW");
-    arena->file_handle_ = h;
-
-    LARGE_INTEGER size_li;
-    size_li.QuadPart = static_cast<LONGLONG>(physical_bytes);
-    HANDLE mapping = CreateFileMappingW(h, nullptr, PAGE_READWRITE,
-                                         static_cast<DWORD>(size_li.HighPart),
-                                         static_cast<DWORD>(size_li.LowPart), nullptr);
-    if (!mapping) return fail("CreateFileMappingW");
-    arena->mapping_handle_ = mapping;
-
-    void* view = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 0);
-    if (!view) return fail("MapViewOfFile");
-    arena->view_ = static_cast<uint8_t*>(view);
-    return arena;
-}
-
 bool CheckRingFile(const std::wstring& file_path, size_t physical_bytes, std::string* error) {
-    auto fail = [&](const std::string& why) {
-        if (error) *error = why;
-        return false;
-    };
-    if (!EnsureParentDir(file_path)) return fail("couldn't create the buffer's folder");
-
-    const size_t slash = file_path.find_last_of(L"\\/");
-    const std::wstring folder = slash == std::wstring::npos ? L"." : file_path.substr(0, slash + 1);
-    ULARGE_INTEGER free_bytes{};
-    if (!GetDiskFreeSpaceExW(folder.c_str(), &free_bytes, nullptr, nullptr))
-        return fail("couldn't read the free space of the buffer's disk");
-    uint64_t room = free_bytes.QuadPart;
-    WIN32_FILE_ATTRIBUTE_DATA existing{};
-    if (GetFileAttributesExW(file_path.c_str(), GetFileExInfoStandard, &existing))
-        room += (uint64_t{existing.nFileSizeHigh} << 32) | existing.nFileSizeLow;
-    if (room < physical_bytes) {
-        return fail("the buffer needs " + std::to_string(physical_bytes / (1024 * 1024)) +
-                    " MB and its disk has " + std::to_string(room / (1024 * 1024)) + " MB free");
+    const auto     existing = LookAtFile(file_path);
+    const uint64_t kept     = existing && !existing->folder ? existing->bytes : 0;
+    // It probes beside the file, not the file itself: the running ring may hold that one open.
+    const FolderCheck check = CheckFolder(file_path, physical_bytes > kept ? physical_bytes - kept : 0);
+    if (check.refusal.empty()) return true;
+    if (!error) return false;
+    if (check.refusal == "no_folder") {
+        *error = "couldn't create the buffer's folder";
+    } else if (check.refusal == "no_volume") {
+        *error = "couldn't read the free space of the buffer's disk";
+    } else if (check.refusal == "full") {
+        *error = "the buffer needs " + std::to_string(physical_bytes / (1024 * 1024)) + " MB and its disk has " +
+                 std::to_string((check.free_bytes + kept) / (1024 * 1024)) + " MB free";
+    } else {
+        *error = "can't write to the buffer's folder";
     }
-
-    // A probe beside it, not the file itself: the running ring may hold that one open.
-    HANDLE probe = CreateFileW((file_path + L".probe").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                               FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (probe == INVALID_HANDLE_VALUE) return fail("can't write to the buffer's folder");
-    CloseHandle(probe);
-    return true;
-}
-
-FileArena::~FileArena() {
-    if (view_) UnmapViewOfFile(view_);
-    if (mapping_handle_) CloseHandle(static_cast<HANDLE>(mapping_handle_));
-    if (file_handle_) CloseHandle(static_cast<HANDLE>(file_handle_));
-}
-
-// Its own function: __try can't share one with objects that need unwinding. Only a failed page-in
-// is caught, so a real access violation still crashes where it can be seen.
-static bool CopyMapped(void* to, const void* from, size_t size) {
-    __try {
-        std::memcpy(to, from, size);
-        return true;
-    } __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ? EXCEPTION_EXECUTE_HANDLER
-                                                              : EXCEPTION_CONTINUE_SEARCH) {
-        return false;
-    }
-}
-
-bool FileArena::Write(size_t offset, const uint8_t* data, size_t size) {
-    const size_t first_chunk = (std::min)(size, size_ - offset);
-    if (!CopyMapped(view_ + offset, data, first_chunk)) return false;
-    return first_chunk == size || CopyMapped(view_, data + first_chunk, size - first_chunk);
-}
-
-bool FileArena::ReadInto(size_t offset, size_t length, std::vector<uint8_t>& out) const {
-    out.resize(length);
-    const size_t first_chunk = (std::min)(length, size_ - offset);
-    if (!CopyMapped(out.data(), view_ + offset, first_chunk)) return false;
-    return first_chunk == length || CopyMapped(out.data() + first_chunk, view_, length - first_chunk);
+    return false;
 }
 
 void Ring::Init(size_t capacity_bytes, size_t overshoot_bytes) {
@@ -193,9 +123,9 @@ void Ring::Init(size_t capacity_bytes, size_t overshoot_bytes) {
 bool Ring::Init(size_t capacity_bytes, size_t overshoot_bytes, const std::wstring& file_path) {
     std::unique_lock<std::mutex> lock(mutex_);
     WaitForReadersLocked(lock);
-    arena_.reset();  // close/unmap any prior arena (same file_path) before CREATE_ALWAYS truncates it
+    arena_.reset();  // close/unmap any prior arena (same file_path) before the new one truncates it
     std::string error;
-    std::unique_ptr<IRingArena> arena = FileArena::Create(file_path, capacity_bytes + overshoot_bytes, &error);
+    std::unique_ptr<IRingArena> arena = CreateFileArena(file_path, capacity_bytes + overshoot_bytes, &error);
     const bool on_file = arena != nullptr;
     if (!on_file) {
         Log::Warn("ring: can't use buffer.file_path (%s); keeping the buffer in RAM", error.c_str());

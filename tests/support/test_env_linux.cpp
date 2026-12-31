@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include <fcntl.h>
@@ -47,6 +48,14 @@ std::wstring TestOutputPath(const std::wstring& relative) { return JoinPath(g_ro
 
 void SetEnvVar(const char* name, const std::wstring& value) {
     value.empty() ? unsetenv(name) : setenv(name, NarrowUtf8(value).c_str(), 1);
+}
+
+size_t PrivateBytes() {
+    // proc(5) statm: size resident shared text lib data, in pages; data is the writable private memory.
+    size_t field[6] = {};
+    std::ifstream statm("/proc/self/statm");
+    for (size_t& f : field) statm >> f;
+    return field[5] * static_cast<size_t>(sysconf(_SC_PAGESIZE));
 }
 
 StdoutSilencer::StdoutSilencer() {

@@ -3,6 +3,7 @@
 #include "ombra/util.h"
 
 #include <windows.h>
+#include <psapi.h>
 
 #include <fcntl.h>
 #include <io.h>
@@ -44,6 +45,12 @@ std::wstring TestOutputPath(const std::wstring& relative) { return g_root + L"\\
 
 void SetEnvVar(const char* name, const std::wstring& value) {
     SetEnvironmentVariableW(WideFromUtf8(name).c_str(), value.empty() ? nullptr : value.c_str());
+}
+
+size_t PrivateBytes() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc));
+    return pmc.PrivateUsage;
 }
 
 StdoutSilencer::StdoutSilencer() {

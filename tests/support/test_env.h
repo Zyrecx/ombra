@@ -1,6 +1,7 @@
 // Keeps a test run away from the real install: its own folder, config, pipe and instance mutex.
 #pragma once
 
+#include <cstddef>
 #include <string>
 
 namespace ombra::test {
@@ -15,6 +16,9 @@ std::wstring TestOutputPath(const std::wstring& relative);
 
 // Sets an environment variable of this process; empty unsets it.
 void SetEnvVar(const char* name, const std::wstring& value);
+
+// The memory only this process can write, touched or not.
+size_t PrivateBytes();
 
 // Production code still printf()s progress on some paths (the save path). Tests redirect the
 // process's stdout to NUL around those calls so the report stays readable; set OMBRA_TEST_VERBOSE

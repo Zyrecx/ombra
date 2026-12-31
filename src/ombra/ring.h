@@ -28,7 +28,7 @@
 namespace ombra {
 
 // The circular byte store Ring writes AUs into. Everything that differs between a RAM buffer and
-// a memory-mapped file lives here; wrap handling is the arena's job so Ring::Append/ReadInto don't
+// a file lives here; wrap handling is the arena's job so Ring::Append/ReadInto don't
 // need to know which backend they're talking to.
 class IRingArena {
 public:
@@ -36,7 +36,7 @@ public:
 
     // Writes `size` bytes starting at `offset`, wrapping around Size() if the write crosses the
     // end. Caller guarantees size <= Size() (Ring::Append already dies on that before calling in).
-    // False when the storage is gone (FileArena: its drive was removed); Ring moves to RAM.
+    // False when the storage is gone (a file whose drive was removed); Ring moves to RAM.
     virtual bool Write(size_t offset, const uint8_t* data, size_t size) = 0;
 
     // Reads `length` bytes starting at `offset`, wrapping the same way, into `out` (resized to fit).
@@ -49,7 +49,7 @@ public:
     // early and corrupt pinned data the overshoot headroom exists to protect.
     virtual size_t Size() const = 0;
 
-    // Memory committed per chunk as footage needs it (RamArena); a file mapping has nothing to
+    // Memory committed per chunk as footage needs it (RamArena); a file has nothing to
     // commit and keeps these defaults. Ranges are circular, like Write's.
     //   EnsureCommitted: makes [offset, offset + size) writable; false if the system refused.
     //   DecommitFree: returns up to `max_chunks` committed chunks lying wholly inside
@@ -90,44 +90,26 @@ public:
 private:
     size_t ChunkBytes(size_t chunk) const { return (std::min)(kCommitChunk, size_ - chunk * kCommitChunk); }
 
+    // Per system (ring_storage_*.cpp). `at` starts a chunk; the last chunk may end inside a page.
+    static uint8_t* Reserve(size_t bytes);  // address space only; null when refused
+    static bool     CommitPages(uint8_t* at, size_t bytes);
+    static void     DecommitPages(uint8_t* at, size_t bytes);  // pages never committed are fine
+    static void     Unreserve(uint8_t* base, size_t bytes);
+
     uint8_t* base_      = nullptr;
     size_t   size_      = 0;
     size_t   committed_ = 0;
     std::vector<bool> chunk_committed_;
 };
 
-// A memory-mapped file backend (buffer.storage=file). The ring is "current
-// buffer only" — restart-survives-the-buffer is not a stated goal, so Init always creates the
-// file fresh (CREATE_ALWAYS), truncating anything already at file_path; there is no stale-file
-// recovery path here. No FILE_FLAG_NO_BUFFERING and no explicit flush on Write — neither buys
-// anything for a scratch buffer nobody reads outside this process, and a
-// flush per Append would blow the pacer thread's 16.67ms per-tick budget for no benefit.
-class FileArena : public IRingArena {
-public:
-    // Null, with `error` saying why, when the file can't be created at this size: the folder is
-    // gone (a removed drive), the disk is full or the path is invalid. The user chose the path, so
-    // none of that may die().
-    static std::unique_ptr<FileArena> Create(const std::wstring& file_path, size_t physical_bytes,
-                                             std::string* error);
-    ~FileArena() override;
-
-    FileArena(const FileArena&) = delete;
-    FileArena& operator=(const FileArena&) = delete;
-
-    // A mapped view whose drive was removed raises EXCEPTION_IN_PAGE_ERROR on the next page it
-    // touches; these catch it and return false instead of taking the engine down.
-    bool Write(size_t offset, const uint8_t* data, size_t size) override;
-    bool ReadInto(size_t offset, size_t length, std::vector<uint8_t>& out) const override;
-    size_t Size() const override { return size_; }
-
-private:
-    FileArena() = default;
-
-    void*  file_handle_    = nullptr;  // HANDLE, void* so windows.h stays out of this header
-    void*  mapping_handle_ = nullptr;  // HANDLE
-    uint8_t* view_         = nullptr;
-    size_t size_           = 0;
-};
+// A file backend (buffer.storage=file), per system (ring_storage_*.cpp). The ring is "current
+// buffer only" — restart-survives-the-buffer is not a stated goal, so this always creates the
+// file fresh, truncating anything already at file_path; there is no stale-file recovery path.
+// Null, with `error` saying why, when the file can't be created at this size: the folder is
+// gone (a removed drive), the disk is full or the path is invalid. The user chose the path, so
+// none of that may die(). Losing the disk later makes Write and ReadInto return false.
+std::unique_ptr<IRingArena> CreateFileArena(const std::wstring& file_path, size_t physical_bytes,
+                                            std::string* error);
 
 // Whether a ring file of this size can live at file_path: creates its folder, checks that the disk
 // has room (a file already there counts as room, it gets replaced) and that the folder takes a new
@@ -272,7 +254,7 @@ public:
     void Init(size_t capacity_bytes, size_t overshoot_bytes);
 
     // File-backed variant (buffer.storage=file) — same soft budget/overshoot semantics, backed by
-    // FileArena instead of RamArena. See FileArena's comment: always recreates file_path fresh.
+    // CreateFileArena instead of RamArena. See its comment: always recreates file_path fresh.
     // False when the file can't be made: the ring falls back to RAM and logs why, so recording goes
     // on. Check a new path with CheckRingFile first when the user can still be told.
     bool Init(size_t capacity_bytes, size_t overshoot_bytes, const std::wstring& file_path);
@@ -333,7 +315,7 @@ public:
     // arena, whose unmap can wait on the missing drive. Called off the pacer thread (the watchdog).
     bool TakeStorageLost();
     // Returns one committed chunk that holds nothing live to the system; bytes freed (0 when there
-    // is none). Called off the pacer thread (the supervisor's watchdog): a 4 MB VirtualFree holds
+    // is none). Called off the pacer thread (the supervisor's watchdog): a 4 MB decommit holds
     // the ring's mutex, which Append waits on. The chunk just ahead of the write position is kept.
     size_t TrimCommitted();
 

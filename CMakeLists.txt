@@ -164,6 +164,7 @@ add_library(ombra_core STATIC
     src/ombra/hotkey_spec.cpp
     src/ombra/screenshot.cpp
     src/ombra/ring.cpp
+    src/ombra/ring_storage_win.cpp
     src/ombra/av1.cpp
     src/ombra/hevc.cpp
     src/ombra/clip_file.cpp
@@ -417,6 +418,7 @@ add_executable(ombra-tests
     tests/update_tests.cpp
     tests/schema_tests.cpp
     tests/ring_tests.cpp
+    tests/ring_storage_win_tests.cpp
     tests/config_tests.cpp
     tests/setup_tests.cpp
     tests/hotkey_spec_tests.cpp

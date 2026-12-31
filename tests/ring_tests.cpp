@@ -10,15 +10,18 @@
 
 #include "support/test_env.h"
 
+#include "ombra/files.h"
+#include "ombra/paths.h"
 #include "ombra/ring.h"
-
-#include <windows.h>
-#include <psapi.h>
+#include "ombra/util.h"
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -37,12 +40,24 @@ std::vector<uint8_t> PayloadFor(int64_t q, size_t frame_bytes) {
     return std::vector<uint8_t>(frame_bytes, static_cast<uint8_t>(q));
 }
 
+// A ring file in a folder that can't exist: a file has its name.
+std::wstring ImpossiblePath() {
+    const std::wstring blocker = TestOutputPath(L"not-a-folder");
+    DiskFile(blocker, DiskFile::Mode::kCreate);
+    return JoinPath(blocker, L"ring.dat");
+}
+
+void SleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+
+double MicrosecondsSince(int64_t from) {
+    return 1e6 * static_cast<double>(QpcNow() - from) / static_cast<double>(QpcFrequency());
+}
+
 }  // namespace
 
 TEST_CASE("ring: a file it can't create falls back to RAM and keeps recording") {
     Ring ring;
-    // '?' is reserved on NTFS whichever drives exist.
-    CHECK_FALSE(ring.Init(4000, 1000, TestOutputPath(L"bad?folder\\ring.dat")));
+    CHECK_FALSE(ring.Init(4000, 1000, ImpossiblePath()));
     CHECK(ring.TakeStorageLost());  // so the user hears about it
     CHECK_FALSE(ring.TakeStorageLost());
     const std::vector<uint8_t> frame(100, 7);
@@ -59,13 +74,14 @@ TEST_CASE("ring: a file it can't create falls back to RAM and keeps recording") 
 }
 
 TEST_CASE("CheckRingFile: says no to a bad folder or a disk that's too small, and leaves nothing") {
-    const std::wstring good = TestOutputPath(L"check\\ring.dat");
+    const std::wstring folder = TestOutputPath(L"check");
+    const std::wstring good   = JoinPath(folder, L"ring.dat");
     std::string why;
     CHECK(CheckRingFile(good, 1024, &why));
-    CHECK(GetFileAttributesW(good.c_str()) == INVALID_FILE_ATTRIBUTES);
-    CHECK(GetFileAttributesW((good + L".probe").c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(LookAtFile(folder));
+    CHECK(std::filesystem::is_empty(folder));
 
-    CHECK_FALSE(CheckRingFile(TestOutputPath(L"bad?folder\\ring.dat"), 1024, &why));
+    CHECK_FALSE(CheckRingFile(ImpossiblePath(), 1024, &why));
     CHECK_FALSE(why.empty());
 
     why.clear();
@@ -208,17 +224,12 @@ TEST_CASE("ring: eviction, pin protection, and raw-dump fidelity") {
     // descriptors here are known to straddle the file end (24 frames through a 10-frame-capacity
     // ring), so a reader that assumes no wrap would false-fail here.
     if (use_file) {
-        const std::wstring path = TestOutputPath(L"ring.ringtest.dat");
-        HANDLE fh = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        REQUIRE(fh != INVALID_HANDLE_VALUE);
+        // Not DiskFile: its kRead refuses a file someone is writing.
+        std::ifstream file(std::filesystem::path(TestOutputPath(L"ring.ringtest.dat")), std::ios::binary);
+        REQUIRE(file);
         const size_t physical_bytes = kFrameBytes * 10 + kFrameBytes * 30;
         std::vector<uint8_t> dump(physical_bytes);
-        DWORD read_bytes = 0;
-        const bool dump_ok = ReadFile(fh, dump.data(), static_cast<DWORD>(dump.size()), &read_bytes, nullptr) &&
-                              read_bytes == dump.size();
-        CloseHandle(fh);
-        REQUIRE(dump_ok);
+        REQUIRE(file.read(reinterpret_cast<char*>(dump.data()), static_cast<std::streamsize>(dump.size())));
 
         bool raw_matches = true;
         for (const auto& d : old_range) {
@@ -481,12 +492,6 @@ TEST_CASE("ring: max age never evicts under a pin") {
 
 namespace {
 
-size_t PrivateBytes() {
-    PROCESS_MEMORY_COUNTERS_EX pmc{};
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc));
-    return pmc.PrivateUsage;
-}
-
 // A RamArena that refuses to commit past `limit` bytes: the system out of commit.
 class RefusingArena : public IRingArena {
 public:
@@ -535,20 +540,6 @@ private:
     RamArena inner_;
     bool*    gone_;
 };
-
-// Rewrites an access violation at `page` into the code a removed drive raises, so the real __try in
-// FileArena runs on a real fault. Proves the handler; only pulling a real drive proves Windows raises
-// this code.
-void*  g_fault_page = nullptr;
-LONG CALLBACK FaultAsInPageError(EXCEPTION_POINTERS* info) {
-    auto* record = info->ExceptionRecord;
-    if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
-        record->ExceptionInformation[1] >= reinterpret_cast<ULONG_PTR>(g_fault_page) &&
-        record->ExceptionInformation[1] < reinterpret_cast<ULONG_PTR>(g_fault_page) + 4096) {
-        record->ExceptionCode = EXCEPTION_IN_PAGE_ERROR;
-    }
-    return EXCEPTION_CONTINUE_SEARCH;
-}
 
 void CheckPinnedTagged(const RingPin& pinned, size_t bytes) {
     std::vector<uint8_t> out;
@@ -718,21 +709,19 @@ TEST_CASE("ring: trimming never touches what a pin holds") {
 
 TEST_CASE("ring: a trim's hold on the ring mutex") {
     // TrimCommitted runs on the watchdog, but Append waits on the same mutex while it runs: one
-    // VirtualFree(MEM_DECOMMIT) of a touched 4 MB chunk.
+    // decommit of a touched 4 MB chunk.
     constexpr size_t kAu = 83 * 1024;
     Ring ring;
     ring.Init(256u << 20, 16u << 20);
     ring.SetMaxAge(120);
-    LARGE_INTEGER f, a, b;
-    QueryPerformanceFrequency(&f);
     std::vector<double> us;
     for (int i = 0; i < 6000; ++i) {
         AppendTagged(ring, kAu, i, 60);
         if (i % 12 != 0) continue;
-        QueryPerformanceCounter(&a);
-        const size_t freed = ring.TrimCommitted();
-        QueryPerformanceCounter(&b);
-        if (freed > 0) us.push_back(1e6 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart));
+        const int64_t before = QpcNow();
+        const size_t  freed  = ring.TrimCommitted();
+        const double  took   = MicrosecondsSince(before);
+        if (freed > 0) us.push_back(took);
     }
     REQUIRE(!us.empty());
     std::sort(us.begin(), us.end());
@@ -742,23 +731,20 @@ TEST_CASE("ring: a trim's hold on the ring mutex") {
 }
 
 TEST_CASE("ring: Append with commits stays far inside a tick's budget") {
-    // Writing footage into fresh address space: every 4 MB one VirtualAlloc(MEM_COMMIT), and the
+    // Writing footage into fresh address space: every 4 MB one commit, and the
     // first write to each page takes a demand-zero fault. That cost used to be paid once at Init.
     // 40 Mbps at 60 fps is ~83 KB a frame.
     constexpr size_t kAu = 83 * 1024;
     const std::vector<uint8_t> au(kAu, 0x42);
     Ring ring;
     ring.Init(256u << 20, 16u << 20);
-    LARGE_INTEGER f, a, b;
-    QueryPerformanceFrequency(&f);
     std::vector<double> us;
     const int frames = static_cast<int>((256u << 20) / kAu);
     us.reserve(static_cast<size_t>(frames));
     for (int i = 0; i < frames; ++i) {
-        QueryPerformanceCounter(&a);
+        const int64_t before = QpcNow();
         ring.Append(au.data(), au.size(), i, static_cast<uint64_t>(i), i % 120 == 0);
-        QueryPerformanceCounter(&b);
-        us.push_back(1e6 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart));
+        us.push_back(MicrosecondsSince(before));
     }
     std::vector<double> sorted = us;
     std::sort(sorted.begin(), sorted.end());
@@ -766,10 +752,9 @@ TEST_CASE("ring: Append with commits stays far inside a tick's budget") {
     // The same writes into already-committed, already-touched memory: the steady state after a wrap.
     double warm_worst = 0.0;
     for (int i = 0; i < 2000; ++i) {
-        QueryPerformanceCounter(&a);
+        const int64_t before = QpcNow();
         ring.Append(au.data(), au.size(), frames + i, static_cast<uint64_t>(frames + i), i % 120 == 0);
-        QueryPerformanceCounter(&b);
-        warm_worst = (std::max)(warm_worst, 1e6 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart));
+        warm_worst = (std::max)(warm_worst, MicrosecondsSince(before));
     }
     MESSAGE("Append 83 KB into fresh memory: p50 " << p50 << " us, p99.9 " << p999 << " us, worst " << worst
                                                    << " us; into warm memory, worst " << warm_worst << " us");
@@ -973,7 +958,7 @@ TEST_CASE("ring: Init tells a tailing reader to finish instead of waiting for it
     });
     TailState state = TailState::kOpen;
     for (int k = 0; k < 200 && state == TailState::kOpen; ++k) {
-        Sleep(5);
+        SleepMs(5);
         state = tail.Follow(1u << 30, fresh);
     }
     CHECK(state == TailState::kClosing);
@@ -1022,10 +1007,10 @@ TEST_CASE("ring: Init waits for every reader") {
         ring.Init(2u << 20, 1u << 20);
         reinit_done = true;
     });
-    while (!reinit_started) Sleep(1);
-    Sleep(50);  // into Init's wait
+    while (!reinit_started) SleepMs(1);
+    SleepMs(50);  // into Init's wait
     first.Unpin();
-    Sleep(100);
+    SleepMs(100);
     CHECK_FALSE(reinit_done.load());  // the second reader still reads
     std::vector<uint8_t> out;
     CHECK(second.ReadInto(second.back(), out));
@@ -1045,7 +1030,7 @@ TEST_CASE("ring: Init waits for a pinned save to finish") {
         ring.Init(2u << 20, 1u << 20);
         reinit_done = true;
     });
-    Sleep(100);
+    SleepMs(100);
     CHECK_FALSE(reinit_done.load());  // the save's bytes are still there to read
     std::vector<uint8_t> out;
     CHECK(pinned.ReadInto(pinned.back(), out));
@@ -1132,35 +1117,6 @@ TEST_CASE("ring: a save in progress when the storage goes fails instead of readi
     CHECK(next.back().index == 20);
     CHECK(next.ReadInto(next.back(), out));
     next.Unpin();
-}
-
-TEST_CASE("ring: a failed page-in on a real mapped file doesn't kill the process") {
-    const std::wstring path = TestOutputPath(L"page-fault.ringtest.dat");
-    Ring ring;
-    REQUIRE(ring.Init(1u << 19, 1u << 18, path));
-    CHECK_FALSE(ring.TakeStorageLost());
-    for (int i = 0; i < 5; ++i) AppendTagged(ring, 1000, i, 10);
-
-    void* page = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    REQUIRE(page);
-    DWORD old_protect = 0;
-    REQUIRE(VirtualProtect(page, 4096, PAGE_NOACCESS, &old_protect));
-    g_fault_page = page;
-    void* handler = AddVectoredExceptionHandler(1, FaultAsInPageError);
-    REQUIRE(handler);
-    ring.Append(static_cast<const uint8_t*>(page), 1000, 1005, 5, false);
-    RemoveVectoredExceptionHandler(handler);
-    VirtualFree(page, 0, MEM_RELEASE);
-
-    CHECK(ring.TakeStorageLost());
-    CHECK(ring.LiveBytes() == 0);
-    AppendTagged(ring, 1000, 10, 10);
-    auto pinned = ring.Pin(0);
-    REQUIRE(pinned.size() == 1);
-    CheckPinnedTagged(pinned, 1000);
-    pinned.Unpin();
-    ring.Init(1u << 19, 1u << 18);  // lets go of nothing on disk: TakeStorageLost closed the file
-    DeleteFileW(path.c_str());
 }
 
 TEST_CASE("ring: PinSegments gives one pin per segment back to the last hard barrier") {
