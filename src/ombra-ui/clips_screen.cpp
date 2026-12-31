@@ -913,7 +913,7 @@ void ClipsScreen::StepClip(int dir) {
     OpenClip(vis[at]);
     reveal_ = true;
     // One that needs a codec says so, with its button, in the panel.
-    full_screen_ = full && player_ && !needs_extension_;
+    full_screen_ = full && (player_ || playing_for_test_) && !needs_extension_;
     if (playing && !needs_extension_) player_->Play();
     WakeBar();
 }
@@ -2172,7 +2172,7 @@ void ClipsScreen::DrawFullScreen(Canvas& canvas, const Theme& theme) {
 
     const bool ready = PlayerReady();
     play_btn_.icon = PlayingNow() ? IconType::Pause : IconType::Play;
-    volume_.value = player_ ? player_->Volume() : 1.0;
+    if (player_) volume_.value = player_->Volume();
     volume_.muted = player_ && player_->Muted();
     copy_btn_.enabled = !busy_ && !export_.active && !SizeRefused();
     full_btn_.enabled = true;
@@ -2355,7 +2355,7 @@ void ClipsScreen::Draw(Canvas& canvas, const Theme& theme, float dpi_scale) {
     play_btn_.Draw(canvas, theme, s);
 
     // Volume: one level for every track (the engine has no per-track volume).
-    volume_.value = player_ ? player_->Volume() : 1.0;
+    if (player_) volume_.value = player_->Volume();
     volume_.muted = player_ && player_->Muted();
     volume_.enabled = play_btn_.enabled;
     volume_.Draw(canvas, theme, s);
