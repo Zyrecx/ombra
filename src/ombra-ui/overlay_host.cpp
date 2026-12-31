@@ -2153,7 +2153,18 @@ static uint64_t UnixMs() {
 // Schema, config, status and a latched autotune result from the engine, if connected. Show() and
 // StartHeadless() share it.
 void OverlayHost::LoadFromEngine() {
-    if (!client_ || !client_->Connected()) return;
+    if (!client_) return;
+    if (!client_->Connected()) {
+        // The saved settings still say how the overlay looks and where the clips are.
+        const ombra::ConfigLoadResult saved = ombra::LoadConfig();
+        ombra::JsonValue flat = ombra::SerializeConfigFlat(saved.config);
+        for (const auto& [key, value] : saved.raw)
+            if (value.type != ombra::JsonValue::Type::Null) flat.Set(key, value);
+        ombra::JsonValue reply = ombra::JsonValue::MakeObject();
+        reply.Set("config", std::move(flat));
+        ApplyEngineState(std::nullopt, reply, std::nullopt);
+        return;
+    }
 
     // Past the grace the overlay opens saying so, and this fills it in when the answers come.
     auto late = std::make_shared<bool>(false);
