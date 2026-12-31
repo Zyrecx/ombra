@@ -15,6 +15,7 @@ on:
       - '.github/FUNDING.yml'
       - '.github/pull_request_template.md'
       - 'site/**'
+      - 'THIRD-PARTY-NOTICES.txt'
       - '.github/workflows/pages.yml'
   pull_request:
     paths-ignore:
@@ -26,6 +27,7 @@ on:
       - '.github/FUNDING.yml'
       - '.github/pull_request_template.md'
       - 'site/**'
+      - 'THIRD-PARTY-NOTICES.txt'
       - '.github/workflows/pages.yml'
 
 permissions:
