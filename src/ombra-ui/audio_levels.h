@@ -1,8 +1,8 @@
 #pragma once
-// Live levels for the Audio page's meters. The UI reads Windows' own peak meters
-// (IAudioMeterInformation) on the endpoint or the app's audio sessions: no stream is opened, nothing
-// is captured, and nothing crosses the engine pipe. A capture endpoint only reads while some client
-// streams from it, so a mic shows a level while the engine records it.
+// Live levels for the Audio page's meters. On Windows (audio_levels_win.cpp) the UI reads the system's own
+// peak meters (IAudioMeterInformation) on the endpoint or the app's audio sessions: no stream is opened,
+// nothing is captured, and nothing crosses the engine pipe. A capture endpoint only reads while some client
+// streams from it, so a mic shows a level while the engine records it. Linux has no reader yet: no meters move.
 
 #include <functional>
 #include <map>
@@ -31,7 +31,7 @@ public:
 using LevelReaderFactory = std::function<std::unique_ptr<LevelReader>()>;
 void SetLevelReaderFactory(LevelReaderFactory factory);
 std::unique_ptr<LevelReader> MakeLevelReader();
-std::unique_ptr<LevelReader> MakeWasapiLevelReader();
+std::unique_ptr<LevelReader> MakeWasapiLevelReader();  // Windows
 
 // The same level every read, by source id (tests and --drive's `fixture meters`).
 class FixedLevelReader final : public LevelReader {

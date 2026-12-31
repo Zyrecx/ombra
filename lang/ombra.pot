@@ -205,7 +205,7 @@ msgstr ""
 #: src/ombra/save_toast.h
 #: src/ombra-ui/screens.cpp
 #: src/ombra-ui/setup_screen.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saved"
 msgstr ""
 
@@ -225,7 +225,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Saving clip…"
 msgstr ""
 
@@ -247,12 +247,12 @@ msgid "{0} left"
 msgstr ""
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saves by itself"
 msgstr ""
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "No need to press anything"
 msgstr ""
 
@@ -288,7 +288,7 @@ msgid "{0} h"
 msgstr ""
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to save"
 msgstr ""
 
@@ -298,7 +298,7 @@ msgid "Recording has been down for {0}"
 msgstr ""
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording saved"
 msgstr ""
 
@@ -310,7 +310,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording recovered"
 msgstr ""
 
@@ -322,7 +322,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: src/ombra/save_toast.h
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip recovered"
 msgstr ""
 
@@ -359,7 +359,7 @@ msgstr ""
 #: src/ombra/save_toast.h
 #: src/ombra-ui/clips_sidebar.cpp
 #: src/ombra-ui/notifications_panel.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "See the log"
 msgstr ""
 
@@ -1662,7 +1662,7 @@ msgid "Working on another clip"
 msgstr ""
 
 #: src/ombra-ui/clips_sidebar.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Add-on failed"
 msgstr ""
 
@@ -2143,7 +2143,7 @@ msgstr ""
 
 #: src/ombra-ui/notifications_panel.cpp
 #: src/ombra-ui/screens.cpp
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Not recording"
 msgstr ""
 
@@ -4754,171 +4754,171 @@ msgstr ""
 msgid "Start Instant Replay"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip not saved"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing new to save"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Already in the last clip"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Clip saved to Videos\\Ombra"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Output folder unavailable"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Trim saved"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Replaced the original"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Original kept"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Trim not saved"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "New clip saved"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Add-on finished"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot saved"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot not saved"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Screenshot saved to Videos\\Ombra"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffering to RAM"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer drive unavailable"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer on"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer off"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording started"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Not recording yet"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Starts when the picture is back"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to record"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Disk nearly full"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording cut short"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: AMD driver changed"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: GPU stopped responding"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Ended early: displays changed"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording not saved"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Bookmark added"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Shows as a chapter when you save"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing to mark"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Nothing is being recorded"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Bookmark not added"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Too many markers in the buffer"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Recording on the CPU"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "The GPU encoder failed"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "NVIDIA driver too old"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "This GPU has no video encoder"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Buffer restarted"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "The GPU stopped responding"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Capture keeps failing"
 msgstr ""
 
-#: src/ombra-ui/toast_window.cpp
+#: src/ombra-ui/toast_card.cpp
 msgid "Some displays aren't recording"
 msgstr ""
 

@@ -6,13 +6,13 @@ using namespace ombra_ui;
 
 namespace {
 
-constexpr RECT kArea{100, 50, 2020, 1130};  // 1920x1080, not at 0,0
+constexpr PixelRect kArea{100, 50, 2020, 1130};  // 1920x1080, not at 0,0
 
 StackPanel Panel(ToastSpot spot, int w, int h, bool attached = false, bool in_clips = false) {
     return {spot, attached, in_clips, w, h};
 }
 
-bool Same(const RECT& r, LONG left, LONG top, LONG right, LONG bottom) {
+bool Same(const PixelRect& r, int left, int top, int right, int bottom) {
     INFO(r.left, " ", r.top, " ", r.right, " ", r.bottom);
     CHECK(r.left == left);
     CHECK(r.top == top);
@@ -65,8 +65,7 @@ TEST_CASE("panel stack: what can't share a window gets its own behind the first"
     CHECK(r.windows[1].in_clips);
     CHECK(r.windows[1].items.size() == 2);
     CHECK(r.windows[1].bounds.top == 50 + 40 + 12);  // past the fillet, longer than the gap
-    RECT both{};
-    CHECK_FALSE(IntersectRect(&both, &r.windows[0].bounds, &r.windows[1].bounds));
+    CHECK_FALSE(Overlap(r.windows[0].bounds, r.windows[1].bounds));
 }
 
 TEST_CASE("panel stack: no room hides the last, and nothing jumps the queue") {
@@ -109,7 +108,7 @@ TEST_CASE("panel stack: spots never overlap each other") {
 
 namespace {
 // The overlay's header on kArea's display: logo left, buttons right.
-const std::vector<RECT> kHeader{{132, 82, 280, 122}, {1800, 82, 1988, 122}};
+const std::vector<PixelRect> kHeader{{132, 82, 280, 122}, {1800, 82, 1988, 122}};
 }  // namespace
 
 TEST_CASE("panel stack: a floating panel in the header's way starts below it") {
@@ -122,14 +121,14 @@ TEST_CASE("panel stack: a floating panel in the header's way starts below it") {
     CHECK(r.windows[1].home.x == 1744);
     CHECK(r.windows[1].home.y == 66);
     const StackResult rest = StackPanels(panels, kArea, 12, 1);
-    CHECK(EqualRect(&r.windows[2].bounds, &rest.windows[2].bounds));
+    CHECK(SameRect(r.windows[2].bounds, rest.windows[2].bounds));
     CHECK(r.windows[2].home.y == r.windows[2].bounds.top);
 }
 
 TEST_CASE("panel stack: a centred panel moves only when the header reaches it") {
     const std::vector<StackPanel> panels{Panel(ToastSpot::TopCenter, 300, 40)};
     CHECK(StackPanels(panels, kArea, 12, 1, kHeader).windows[0].bounds.top == 66);
-    std::vector<RECT> recording = kHeader;
+    std::vector<PixelRect> recording = kHeader;
     recording.push_back({300, 82, 960, 122});
     CHECK(StackPanels(panels, kArea, 12, 1, recording).windows[0].bounds.top == 130);
 }
@@ -151,9 +150,9 @@ TEST_CASE("panel stack: an attached panel in the header's way floats, apart from
 }
 
 TEST_CASE("panel stack: the header at another scale, and an area that starts lower") {
-    const RECT              area{100, 146, 2020, 1130};  // a taskbar on top
-    const std::vector<RECT> header{{164, 114, 460, 194}};
-    const StackResult       r = StackPanels({Panel(ToastSpot::TopLeft, 300, 40)}, area, 24, 2, header);
+    const PixelRect              area{100, 146, 2020, 1130};  // a taskbar on top
+    const std::vector<PixelRect> header{{164, 114, 460, 194}};
+    const StackResult            r = StackPanels({Panel(ToastSpot::TopLeft, 300, 40)}, area, 24, 2, header);
     CHECK(r.windows[0].bounds.top == 210);
     CHECK(StackPanels({Panel(ToastSpot::TopLeft, 300, 40)}, {100, 250, 2020, 1130}, 24, 2, header).windows[0].bounds.top == 282);
 }

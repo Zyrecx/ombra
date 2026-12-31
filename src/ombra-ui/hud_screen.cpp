@@ -56,7 +56,6 @@ constexpr const char* kToastKeys[] = {"ui.toast_position", "ui.toast_attach", "u
 
 float Width(const Rect& r) { return r.right - r.left; }
 float Height(const Rect& r) { return r.bottom - r.top; }
-RECT  Rounded(const Rect& r) { return {std::lround(r.left), std::lround(r.top), std::lround(r.right), std::lround(r.bottom)}; }
 bool  SameArea(const Rect& a, const Rect& b) {
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }

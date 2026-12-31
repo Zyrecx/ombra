@@ -83,6 +83,7 @@ pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 pkg_check_modules(OMBRA_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 add_library(ombra_ui_core STATIC
+    src/ombra-ui/audio_levels.cpp
     src/ombra-ui/clip_export.cpp
     src/ombra-ui/clip_export_linux.cpp
     src/ombra-ui/clip_mix.cpp
@@ -96,9 +97,11 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/drives_linux.cpp
     src/ombra-ui/engine_events.cpp
     src/ombra-ui/overlay_window_gtk.cpp
+    src/ombra-ui/panel_stack.cpp
     src/ombra-ui/pipe_client.cpp
     src/ombra-ui/pipe_io_linux.cpp
     src/ombra-ui/strip_thumbs.cpp
+    src/ombra-ui/toast_card.cpp
     src/ombra-ui/ui/attached_panel.cpp
     src/ombra-ui/ui/canvas_gsk.cpp
     src/ombra-ui/ui/color.cpp
@@ -155,6 +158,7 @@ add_executable(ombra-tests
     tests/notice_log_tests.cpp
     tests/overlay_window_gtk_tests.cpp
     tests/panel_layout_tests.cpp
+    tests/panel_stack_tests.cpp
     tests/paths_linux_tests.cpp
     tests/pipe_client_linux_tests.cpp
     tests/setup_tests.cpp

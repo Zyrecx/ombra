@@ -9,28 +9,14 @@
 // ombra::LoadConfig() disk read (for ui.accent) — never PipeClient/EnsureEngineRunningAndConnect.
 #pragma once
 
-#include "ombra-ui/ui/containers.h"
-#include "ombra/notice_log.h"
+#include "ombra-ui/toast_card.h"
 
 #include <windows.h>
 
-#include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 
 namespace ombra_ui {
-
-// `event`'s card as the popup draws it with `params` filled in: headline, detail, app, note, icon,
-// tone; no geometry and no ui.* options. False for an unrecognized event. Settings' sample toast
-// is a "save_ok"; the Notifications panel words its Earlier entries (notice_log.h) with it.
-bool ToastCardFor(const std::wstring& event, const ombra::NoticeParams& params, ToastCard* out);
-// A saved clip's, for showing where notifications go and how they look: styled by the `ui.toast_*`
-// keys, and as long as `buffer.seconds`. `value`: a config key's value; null: its default.
-ToastCard SampleToastCard(const std::function<const ombra::JsonValue*(const char* key)>& value);
-
-// Every event the popup knows, for the test that each sits on a Settings row (ombra/toast_events.h).
-std::vector<std::wstring> ToastEventNames();
 
 // Real entry point: creates a small, click-through, non-activating popup window near the corner of
 // the foreground app's monitor, slides/fades it in, holds, slides/fades it out (at once without ui.toast_animate), and returns once the window is
@@ -41,29 +27,6 @@ std::vector<std::wstring> ToastEventNames();
 // sound when its row's Sound is on (toast_sounds.h); `sound_only` plays only that, no window.
 int RunToast(const std::wstring& event, std::vector<HANDLE> save_waits = {}, HANDLE save_info = nullptr,
              bool sound_only = false);
-
-// Where a toast's window goes, in physical pixels, and the card inside it. The window covers all the
-// card ever draws at rest: a floating one's gap to the edge it slides from, an attached one's fillets.
-struct ToastPlacement {
-    int x = 0, y = 0, w = 0, h = 0;
-    Rect card{};
-};
-// `area`: the part of the monitor the toast docks to. `radius`: ToastCard::EdgeRadius at scale `s`.
-ToastPlacement PlaceToast(ToastSpot spot, bool attached, const RECT& area, int card_w, int card_h, float radius, float s);
-// The same, clear of `panels` (on the desktop): a floating one goes past those in its way, away from
-// its edge; an attached one has no place but the edge. Null: no room.
-std::optional<ToastPlacement> PlaceToastPast(const std::vector<RECT>& panels, ToastSpot spot, bool attached, const RECT& area,
-                                             int card_w, int card_h, float radius, float s);
-// Is a panel at `panel` in the way of a toast whose window is `toast`, both on the desktop?
-bool PanelInWay(const RECT& toast, const RECT& panel, float s);
-struct ToastStand {
-    ToastPlacement at;
-    bool           attached = false;  // as it ends up, not as set
-};
-// Where one stands among `panels`: past them; an attached one whose edge has a panel floats; with no
-// room, over them, as set. Attached docks to `edge_area`, floating to `work_area`. `card`: its size.
-ToastStand StandToast(const std::vector<RECT>& panels, ToastSpot spot, bool attached, const RECT& edge_area, const RECT& work_area,
-                      const std::function<SIZE(bool attached)>& card, float radius, float s);
 
 // The process of the live toast a panel at `panel` (on the desktop) makes way for
 // (ui.toast_with_panel), one on the same display; 0: none.

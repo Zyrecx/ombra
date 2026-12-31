@@ -278,6 +278,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/addon_settings.cpp
     src/ombra-ui/addons_page.cpp
     src/ombra-ui/audio_levels.cpp
+    src/ombra-ui/audio_levels_win.cpp
     src/ombra-ui/clip_export.cpp
     src/ombra-ui/clip_export_win.cpp
     src/ombra-ui/clip_pictures_win.cpp
@@ -301,6 +302,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/panel_stack.cpp
     src/ombra-ui/panel_window.cpp
     src/ombra-ui/popup_window.cpp
+    src/ombra-ui/toast_card.cpp
     src/ombra-ui/toast_window.cpp
     src/ombra-ui/notifications_panel.cpp
     src/ombra-ui/ui/theme.cpp
