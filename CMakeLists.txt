@@ -188,6 +188,7 @@ add_library(ombra_core STATIC
     src/ombra/last_resort_win.cpp
     src/ombra/notice_log.cpp
     src/ombra/save.cpp
+    src/ombra/save_context.cpp
     src/ombra/clip.cpp
     src/ombra/recording.cpp
     src/ombra/open_recording.cpp
@@ -404,6 +405,7 @@ add_executable(ombra-tests
     tests/frame_scaler_tests.cpp
     tests/memory_soak_gpu_tests.cpp
     tests/clip_player_tests.cpp
+    tests/save_context_tests.cpp
     tests/save_tests.cpp
     tests/clip_tests.cpp
     tests/recording_tests.cpp

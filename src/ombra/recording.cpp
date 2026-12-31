@@ -10,7 +10,6 @@
 #include "ombra/mux.h"
 #include "ombra/open_recording.h"
 #include "ombra/ring.h"
-#include "ombra/supervisor.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
 

@@ -11,11 +11,6 @@
 
 namespace ombra {
 
-std::mutex& LiveConfigMutex() {
-    static std::mutex m;
-    return m;
-}
-
 EncoderOptions EncoderOptionsFor(const Config& cfg) {
     EncoderOptions o;
     // Encoders get a concrete pN: "auto" opens at its start preset (the supervisor overrides it live).
@@ -28,32 +23,6 @@ EncoderOptions EncoderOptionsFor(const Config& cfg) {
     o.codec            = ParseVideoCodec(cfg.encode_video_codec);
     o.av1_unaligned    = cfg.encode_amf_av1_unaligned;
     return o;
-}
-
-std::wstring FormatFilename(const std::string& template_str, const std::wstring& game_name,
-                            const std::wstring& monitor_suffix, const SYSTEMTIME* at) {
-    SYSTEMTIME st;
-    if (at) st = *at;
-    else GetLocalTime(&st);
-    wchar_t date_buf[32], time_buf[32];
-    swprintf_s(date_buf, L"%04d-%02d-%02d", st.wYear, st.wMonth, st.wDay);
-    swprintf_s(time_buf, L"%02d-%02d-%02d", st.wHour, st.wMinute, st.wSecond);
-
-    std::wstring result = WideFromUtf8(template_str);
-    auto replace_all = [](std::wstring& str, const std::wstring& from, const std::wstring& to) {
-        size_t start_pos = 0;
-        while ((start_pos = str.find(from, start_pos)) != std::wstring::npos) {
-            str.replace(start_pos, from.length(), to);
-            start_pos += to.length();
-        }
-    };
-
-    std::wstring clean_game = game_name.empty() ? L"Desktop" : game_name;
-    replace_all(result, L"{game}", clean_game);
-    replace_all(result, L"{date}", date_buf);
-    replace_all(result, L"{time}", time_buf);
-    replace_all(result, L"{monitor_suffix}", monitor_suffix);
-    return result;
 }
 
 std::wstring ResolveRingFilePath(const Config& cfg, const std::string& suffix) {
@@ -93,15 +62,6 @@ bool SetWindowsAutostart(bool enable) {
     }
     RegCloseKey(key);
     return true;
-}
-
-int64_t RingMaxAgeQpc(double buffer_seconds) {
-    return static_cast<int64_t>((buffer_seconds + 2.0) * static_cast<double>(QpcFrequency()));
-}
-
-int64_t AudioRingMaxAgeQpc(double buffer_seconds) {
-    constexpr double kMaxKeyframeSeconds = 10.0;  // encode.keyframe_sec's upper bound (config.h)
-    return RingMaxAgeQpc(buffer_seconds + kMaxKeyframeSeconds);
 }
 
 LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,

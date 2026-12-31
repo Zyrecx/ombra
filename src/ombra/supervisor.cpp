@@ -1128,7 +1128,7 @@ std::string PipelineSupervisor::CpuFallbackCode() const {
     return cpu_fallback_code_;
 }
 
-PipelineSupervisor::PipelineParams PipelineSupervisor::CurrentParams() const {
+PipelineParams PipelineSupervisor::CurrentParams() const {
     std::lock_guard<std::mutex> lock(params_mutex_);
     return params_;
 }

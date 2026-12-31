@@ -7,11 +7,12 @@
 #pragma once
 
 #include "ombra/audio_tracks.h"
+#include "ombra/marker.h"
 #include "ombra/mux.h"
 #include "ombra/open_recording.h"
-#include "ombra/reconfig.h"
 #include "ombra/ring.h"
 #include "ombra/save.h"
+#include "ombra/save_context.h"
 
 #include <atomic>
 #include <cstdint>

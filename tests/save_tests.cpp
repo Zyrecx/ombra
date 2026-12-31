@@ -1410,7 +1410,7 @@ TEST_CASE("save: pressed after the game closed and the buffer disarmed, it still
 }
 
 namespace {
-// controller.h's GameFolderSource is the seam that makes
+// save_context.h's GameFolderSource is the seam that makes
 // this test possible without a real BufferController (which needs a real PipelineSupervisor and
 // unconditionally opens a GpuLoadWatcher/PDH query in its constructor).
 class FakeGameFolderSource : public GameFolderSource {

@@ -83,6 +83,7 @@ add_library(ombra_core STATIC
     src/ombra/paths_linux.cpp
     src/ombra/ring.cpp
     src/ombra/ring_storage_linux.cpp
+    src/ombra/save_context.cpp
     src/ombra/sent_records.cpp
     src/ombra/setup_plan.cpp
     src/ombra/util.cpp
@@ -234,6 +235,7 @@ add_executable(ombra-tests
     tests/pipe_client_linux_tests.cpp
     tests/ring_storage_linux_tests.cpp
     tests/ring_tests.cpp
+    tests/save_context_tests.cpp
     tests/setup_tests.cpp
     tests/ui_linux_tests.cpp
     tests/wake_event_tests.cpp

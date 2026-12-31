@@ -3577,7 +3577,7 @@ void SettingsScreen::BuildOutputPage() {
 
         const LocalTime now = LocalNow();
         wchar_t date[16], time[16];
-        swprintf(date, std::size(date), L"%04d-%02d-%02d", now.year, now.month, now.day);  // as FormatFilename (reconfig.cpp)
+        swprintf(date, std::size(date), L"%04d-%02d-%02d", now.year, now.month, now.day);  // as FormatFilename (save_context.cpp)
         swprintf(time, std::size(time), L"%02d-%02d-%02d", now.hour, now.minute, now.second);
 
         auto field = std::make_shared<TemplateFieldControl>();

@@ -37,6 +37,7 @@
 #include "ombra/flight_recorder.h"
 #include "ombra/pacer.h"
 #include "ombra/ring.h"
+#include "ombra/save_context.h"
 
 #include <atomic>
 #include <chrono>
@@ -54,7 +55,7 @@
 
 namespace ombra {
 
-class PipelineSupervisor {
+class PipelineSupervisor : public PipelineStatus {
 public:
     using AuCallback = Pacer::AuCallback;
 
@@ -175,13 +176,13 @@ public:
     // can block for a minute on a hung GPU) or a build that keeps failing, until one succeeds. None
     // while disarmed, and waiting for a target starts none; one from before its display went dark stays,
     // paused, while WaitingForTarget(). Any thread, and never blocks behind a rebuild.
-    std::optional<RecordingOutage> CurrentOutage() const;
+    std::optional<RecordingOutage> CurrentOutage() const override;
     // The same once it has lasted kOutageShownAfter. What the user is told covers every display:
     // RecordingDownNow (save.h).
     std::optional<RecordingOutage> ShownOutage() const;
     // Rebuilding only waits for its target to appear (a dark or unplugged display, a closed window):
     // not down, but nothing records either. Any thread.
-    bool WaitingForTarget() const { return waiting_for_target_.load(std::memory_order_acquire); }
+    bool WaitingForTarget() const override { return waiting_for_target_.load(std::memory_order_acquire); }
     void TestSetWaitingForTarget(bool waiting) { waiting_for_target_.store(waiting, std::memory_order_release); }
     // Called when an outage begins, ends, pauses or resumes, on the thread that rebuilds: only post from it. Set
     // before Start().
@@ -220,20 +221,7 @@ public:
     // of the segment it actually pinned, which is the right answer when a rebuild or a resolution
     // change happened between the buffer filling and the hotkey. This remains the answer to "what
     // is the pipeline doing right now," which is a different question.
-    // width/height are the encoded size (what the SPS says); source_width/height what is captured,
-    // which is what the quality preset's bitrate derivation scales by capture.resolution.
-    struct PipelineParams {
-        std::vector<uint8_t> codec_header;
-        VideoCodec            codec = VideoCodec::H264;
-        uint32_t              width  = 0;
-        uint32_t              height = 0;
-        uint32_t              source_width  = 0;
-        uint32_t              source_height = 0;
-        uint32_t              picture_width  = 0;  // the image inside the coded size
-        uint32_t              picture_height = 0;
-        uint32_t              fps            = 0;
-    };
-    PipelineParams CurrentParams() const;
+    PipelineParams CurrentParams() const override;
 
     // The adapter and backend the most recent generation was built on (encode_target.h). Before the
     // first build: a default (NVENC, zero LUID). Safe from any thread.
@@ -253,7 +241,7 @@ public:
     // actual teardown/build work always happens on the watchdog thread, which is the only thread
     // allowed to touch capture_/encoder_ once Start() has returned.
     void SetArmed(bool armed);
-    bool Armed() const { return armed_.load(std::memory_order_acquire); }
+    bool Armed() const override { return armed_.load(std::memory_order_acquire); }
 
     // Memory while disarmed: once nothing has been appended for the ring's max age
     // (buffer.seconds + 2 s, RingMaxAgeQpc), no save can reach anything the ring holds, so the

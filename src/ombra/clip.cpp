@@ -1,11 +1,9 @@
 #include "ombra/clip.h"
 
-#include "ombra/controller.h"
 #include "ombra/crash_upload.h"
 #include "ombra/log.h"
 #include "ombra/mux.h"
 #include "ombra/recording.h"
-#include "ombra/supervisor.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
 
@@ -443,7 +441,7 @@ ClipSession::Result ClipSession::Run(const std::function<int64_t()>& now, const 
 std::wstring GroupFolderName(const std::vector<SaveContext*>& contexts, int64_t at_qpc, const std::wstring& title) {
     if (contexts.size() < 2) return {};
     const auto* controller = contexts.front()->controller;
-    const SYSTEMTIME at = LocalTimeAtQpc(at_qpc);  // as a single monitor's file is named
+    const std::tm at = LocalTimeAtQpc(at_qpc);  // as a single monitor's file is named
     std::wstring folder = FormatFilename("{game} {date} {time}", controller ? controller->CurrentGameFolder() : L"", L"", &at);
     const std::wstring titled = ClipTitleForName(title);
     if (!titled.empty()) folder += L" - " + titled;

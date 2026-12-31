@@ -4,7 +4,7 @@
 
 #include "ombra/conditions.h"
 #include "ombra/last_resort.h"
-#include "ombra/reconfig.h"
+#include "ombra/save_context.h"
 #include "ombra/util.h"
 
 #include <cstdint>
@@ -41,11 +41,6 @@ std::wstring SanitizeFileName(std::wstring name);
 
 // Room a clip of `video_bytes` asks the disk for: the margin covers the audio and the MP4's index.
 inline uint64_t ClipRoomNeeded(uint64_t video_bytes) { return video_bytes + video_bytes / 8 + (16u << 20); }
-
-// Local wall-clock time of `qpc` (a hotkey press, a tool's event), so a clip is named for when it was
-// asked for, not for when the save reached naming it. Outside the last ten minutes (a synthetic test
-// timeline) it falls back to now.
-SYSTEMTIME LocalTimeAtQpc(int64_t qpc);
 
 // A tool's clip title as it goes into a file or folder name: sanitized, at most 64 characters
 // (SanitizeFolderName's cap), so a long one can't push the name past NTFS's limit.

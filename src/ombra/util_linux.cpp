@@ -106,6 +106,14 @@ std::wstring EnvVar(const char* name) {
 
 unsigned long OwnProcessId() { return static_cast<unsigned long>(getpid()); }
 
+std::tm LocalTimeOf(std::chrono::system_clock::time_point at) {
+    const time_t seconds = std::chrono::system_clock::to_time_t(at);
+    std::tm      local{};
+    tzset();  // localtime_r alone keeps the time zone the process started with
+    localtime_r(&seconds, &local);
+    return local;
+}
+
 size_t FirstCreatableDirOffset(const std::wstring&) { return 0; }
 
 bool EnsureParentDir(const std::wstring& path, OsError* error, std::wstring* failed_dir) {

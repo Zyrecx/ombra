@@ -240,18 +240,6 @@ TEST_CASE("config: PresetBitrateFor is the preset's bitrate for the source, disp
     CHECK(PresetBitrateFor(cfg, 2560, 1440, 30, gpus) == 0);
 }
 
-TEST_CASE("schema: FormatFilename replaces {game}/{date}/{time} tokens") {
-    std::wstring fn1 = FormatFilename("{game} {date} {time}{monitor_suffix}.mp4", L"Apex Legends", L"");
-    CHECK(fn1.find(L"Apex Legends") != std::wstring::npos);
-    CHECK(fn1.find(L"{game}") == std::wstring::npos);
-    CHECK(fn1.find(L"{date}") == std::wstring::npos);
-    CHECK(fn1.find(L"{time}") == std::wstring::npos);
-
-    std::wstring fn2 = FormatFilename("{game} {date} {time}{monitor_suffix}.mp4", L"", L" - DISPLAY1");
-    CHECK(fn2.find(L"Desktop") != std::wstring::npos);
-    CHECK(fn2.find(L" - DISPLAY1") != std::wstring::npos);
-}
-
 TEST_CASE("schema: ExpandPathString expands %USERPROFILE%") {
     std::wstring ep = ExpandPathString("%USERPROFILE%\\Videos\\Ombra");
     CHECK(!ep.empty());

@@ -6,7 +6,9 @@
 #include <objbase.h>  // CoInitializeEx; WIN32_LEAN_AND_MEAN leaves it out
 #endif
 
+#include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <string>
 
 namespace ombra {
@@ -30,6 +32,8 @@ inline bool  SameIgnoringCase(const std::string& a, const std::string& b) { retu
 // A steady clock's ticks, and how many make a second.
 int64_t QpcNow();
 int64_t QpcFrequency();
+// The wall clock where the user is, down to the second (no tm_wday, tm_yday or tm_isdst on Windows).
+std::tm LocalTimeOf(std::chrono::system_clock::time_point at);
 
 std::wstring  EnvVar(const char* name);  // empty when unset
 unsigned long OwnProcessId();

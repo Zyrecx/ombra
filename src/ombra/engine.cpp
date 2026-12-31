@@ -1685,7 +1685,7 @@ int RunEngine(int argc, wchar_t** argv) {
                 s.saves = total_saves() - open_game.saves;
                 s.exe   = open_game.exe;
                 s.group = open_game.group;
-                const PipelineSupervisor::PipelineParams p = supervisor.CurrentParams();
+                const PipelineParams p = supervisor.CurrentParams();
                 if (p.fps) {  // built at least once
                     s.encoder = BackendName(supervisor.CurrentEncodeAdapter().backend);
                     s.codec   = VideoCodecName(p.codec);

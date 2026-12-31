@@ -12,8 +12,8 @@
 #pragma once
 
 #include "ombra/open_recording.h"
-#include "ombra/reconfig.h"
 #include "ombra/save.h"
+#include "ombra/save_context.h"
 
 #include <atomic>
 #include <cstdint>

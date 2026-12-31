@@ -60,6 +60,26 @@ std::wstring EnvVar(const char* name) {
 
 unsigned long OwnProcessId() { return GetCurrentProcessId(); }
 
+std::tm LocalTimeOf(std::chrono::system_clock::time_point at) {
+    // Not localtime_s: a TZ variable changes that one's answer.
+    using Ticks = std::chrono::duration<int64_t, std::ratio<1, 10'000'000>>;
+    ULARGE_INTEGER t{};
+    t.QuadPart = static_cast<uint64_t>(std::chrono::duration_cast<Ticks>(at.time_since_epoch()).count() +
+                                       116'444'736'000'000'000);  // from 1601 to 1970
+    const FILETIME utc{t.LowPart, t.HighPart};
+    SYSTEMTIME     st_utc{}, st{};
+    FileTimeToSystemTime(&utc, &st_utc);
+    SystemTimeToTzSpecificLocalTime(nullptr, &st_utc, &st);
+    std::tm local{};
+    local.tm_year = st.wYear - 1900;
+    local.tm_mon  = st.wMonth - 1;
+    local.tm_mday = st.wDay;
+    local.tm_hour = st.wHour;
+    local.tm_min  = st.wMinute;
+    local.tm_sec  = st.wSecond;
+    return local;
+}
+
 std::wstring ProcessImagePath(HANDLE process) {
     wchar_t path[MAX_PATH];
     DWORD   n = MAX_PATH;

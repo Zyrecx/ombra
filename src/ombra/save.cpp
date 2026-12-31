@@ -1,14 +1,12 @@
 #include "ombra/save.h"
 
-
-#include "ombra/controller.h"
+#include "ombra/audio_tracks.h"
 #include "ombra/crash_upload.h"
 #include "ombra/events.h"
 #include "ombra/log.h"
 #include "ombra/marker.h"
 #include "ombra/mux.h"
 #include "ombra/ring.h"
-#include "ombra/supervisor.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
 
@@ -27,24 +25,6 @@
 #include <vector>
 
 namespace ombra {
-
-SYSTEMTIME LocalTimeAtQpc(int64_t qpc) {
-    const int64_t now_qpc = QpcNow();
-    const int64_t freq    = QpcFrequency();
-    FILETIME ft{};
-    GetSystemTimePreciseAsFileTime(&ft);
-    ULARGE_INTEGER t{};
-    t.LowPart  = ft.dwLowDateTime;
-    t.HighPart = ft.dwHighDateTime;
-    const int64_t ago_ticks = now_qpc - qpc;
-    if (ago_ticks >= 0 && ago_ticks <= 600 * freq)
-        t.QuadPart -= static_cast<uint64_t>(ago_ticks * 10000000 / freq);
-    FILETIME utc{t.LowPart, t.HighPart};
-    SYSTEMTIME st_utc{}, st{};
-    FileTimeToSystemTime(&utc, &st_utc);
-    SystemTimeToTzSpecificLocalTime(nullptr, &st_utc, &st);
-    return st;
-}
 
 namespace {
 
@@ -516,7 +496,7 @@ ClipDestination PickClipPath(SaveContext* ctx, int64_t t_end, const std::wstring
             root_dir += L"\\" + *group_folder_name;
             fn = (ctx->monitor_label.empty() ? L"capture" : ctx->monitor_label) + L".mp4";
         } else {
-            const SYSTEMTIME pressed = LocalTimeAtQpc(t_end);
+            const std::tm pressed = LocalTimeAtQpc(t_end);
             fn = SanitizeFileName(FormatFilename(
                 output_filename.empty() ? "{game} {date} {time}{monitor_suffix}" : output_filename,
                 game_name, ctx->monitor_suffix, &pressed));

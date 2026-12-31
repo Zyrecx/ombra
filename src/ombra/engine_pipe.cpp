@@ -2570,7 +2570,7 @@ JsonValue PipeRequest::OnPreviewConfig() {
         resp.Set("error", JsonValue::MakeStr("missing or malformed \"config\" object"));
         return resp;
     }
-    PipelineSupervisor::PipelineParams params = supervisor.CurrentParams();
+    PipelineParams params = supervisor.CurrentParams();
     int disp_w = params.source_width ? static_cast<int>(params.source_width) : 1920;
     int disp_h = params.source_height ? static_cast<int>(params.source_height) : 1080;
     ConfigPreview prev = PreviewConfig(cfg, *patch_v, disp_w, disp_h, DisplayRefreshHz(save_ctx.monitor_device),

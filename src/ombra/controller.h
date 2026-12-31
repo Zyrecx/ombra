@@ -55,14 +55,6 @@ namespace ombra {
 // Hits disk (GetFileVersionInfoW); never call it from the WinEventHook callback.
 std::wstring ReadVersionResourceName(const std::wstring& exe_path);
 
-// What DoSave (save.cpp) needs from a live BufferController, as its own interface so a test can
-// hand SaveContext::controller a canned folder name.
-class GameFolderSource {
-public:
-    virtual ~GameFolderSource() = default;
-    virtual std::wstring CurrentGameFolder() const = 0;
-};
-
 // The heuristic for a foreground program: the Games list decides whenever it knows the program;
 // only an unknown one falls back to the confidence score (0..100, ComputeGameConfidence), and an
 // arm made that way is `heuristic`.
