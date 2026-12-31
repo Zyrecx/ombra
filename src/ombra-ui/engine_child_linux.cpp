@@ -1,3 +1,4 @@
+#include "ombra-ui/draw_gpu_linux.h"
 #include "ombra-ui/engine_child.h"
 
 #include "ombra/util.h"
@@ -34,10 +35,11 @@ EngineChildResult RunEngineChild(const std::wstring& program, const std::vector<
     posix_spawnattr_setflags(&how, POSIX_SPAWN_SETSID);  // the terminal this was started from doesn't end it
     pid_t pid   = 0;
     int   error = 0;
+    const std::vector<char*> environment = ChildEnvironment();
     // On a thread of its own: it takes that thread's priority, which can't be raised again.
     std::thread([&] {
         [[maybe_unused]] const int now = nice(5);
-        error = posix_spawn(&pid, narrow.front().c_str(), &files, &how, argv.data(), environ);
+        error = posix_spawn(&pid, narrow.front().c_str(), &files, &how, argv.data(), environment.data());
     }).join();
     posix_spawnattr_destroy(&how);
     posix_spawn_file_actions_destroy(&files);

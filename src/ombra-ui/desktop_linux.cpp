@@ -1,5 +1,6 @@
 #include "ombra-ui/desktop.h"
 #include "ombra-ui/desktop_platform.h"
+#include "ombra-ui/draw_gpu_linux.h"
 
 #include "ombra/log.h"
 #include "ombra/util.h"
@@ -36,7 +37,10 @@ std::string UriOf(const std::wstring& path) {
 // Works also just after the overlay has closed. Null without a display; unref it.
 GAppLaunchContext* LaunchContext() {
     GdkDisplay* const display = gdk_display_get_default();
-    return display ? G_APP_LAUNCH_CONTEXT(gdk_display_get_app_launch_context(display)) : nullptr;
+    if (!display) return nullptr;
+    GAppLaunchContext* const context = G_APP_LAUNCH_CONTEXT(gdk_display_get_app_launch_context(display));
+    for (const std::string& name : DrawVariablesSet()) g_app_launch_context_unsetenv(context, name.c_str());
+    return context;
 }
 
 // Ends a request: frees `error`, if there is one, after logging it.

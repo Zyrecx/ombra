@@ -86,6 +86,10 @@ pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
 # Playing clips and taking pictures from them: FFmpeg 7.1, the first that reads an MP4's clean aperture.
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 pkg_check_modules(OMBRA_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
+pkg_check_modules(OMBRA_WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+pkg_get_variable(OMBRA_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+pkg_get_variable(OMBRA_WAYLAND_SCANNER wayland-scanner wayland_scanner)
+enable_language(C)  # for what wayland-scanner writes
 add_library(ombra_ui_core STATIC
     src/ombra-ui/addon_settings.cpp
     src/ombra-ui/addons_page.cpp
@@ -103,6 +107,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/desktop.cpp
     src/ombra-ui/desktop_linux.cpp
     src/ombra-ui/desktop_panels_linux.cpp
+    src/ombra-ui/draw_gpu_linux.cpp
     src/ombra-ui/drives.cpp
     src/ombra-ui/drives_linux.cpp
     src/ombra-ui/engine_child_linux.cpp
@@ -143,7 +148,21 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/ui/widget.cpp)
 # gtk4-layer-shell first: it steps in only when it is loaded before Wayland's own library.
 target_link_libraries(ombra_ui_core PUBLIC ombra_core PkgConfig::OMBRA_LAYER_SHELL PkgConfig::OMBRA_GTK
-    PRIVATE PkgConfig::OMBRA_FFMPEG PkgConfig::OMBRA_PIPEWIRE)
+    PRIVATE PkgConfig::OMBRA_FFMPEG PkgConfig::OMBRA_PIPEWIRE PkgConfig::OMBRA_WAYLAND)
+
+# Which GPU the desktop draws on (draw_gpu_linux.cpp).
+set(OMBRA_DMABUF_XML "${OMBRA_WAYLAND_PROTOCOLS}/stable/linux-dmabuf/linux-dmabuf-v1.xml")
+set(OMBRA_PROTOCOLS "${CMAKE_CURRENT_BINARY_DIR}/protocols")
+file(MAKE_DIRECTORY "${OMBRA_PROTOCOLS}")
+add_custom_command(
+    OUTPUT "${OMBRA_PROTOCOLS}/linux-dmabuf-v1-client-protocol.h" "${OMBRA_PROTOCOLS}/linux-dmabuf-v1.c"
+    COMMAND "${OMBRA_WAYLAND_SCANNER}" client-header "${OMBRA_DMABUF_XML}" "${OMBRA_PROTOCOLS}/linux-dmabuf-v1-client-protocol.h"
+    COMMAND "${OMBRA_WAYLAND_SCANNER}" private-code "${OMBRA_DMABUF_XML}" "${OMBRA_PROTOCOLS}/linux-dmabuf-v1.c"
+    DEPENDS "${OMBRA_DMABUF_XML}"
+    VERBATIM)
+target_sources(ombra_ui_core PRIVATE
+    "${OMBRA_PROTOCOLS}/linux-dmabuf-v1-client-protocol.h" "${OMBRA_PROTOCOLS}/linux-dmabuf-v1.c")
+target_include_directories(ombra_ui_core PRIVATE "${OMBRA_PROTOCOLS}")
 
 # What comes with the program, where one run from the build folder looks for it (ProgramFile, paths.h).
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/lang" "${CMAKE_CURRENT_BINARY_DIR}/lang" SYMBOLIC)
@@ -172,6 +191,7 @@ add_executable(ombra-tests
     tests/config_tests.cpp
     tests/desktop_tests.cpp
     tests/diagnostics_linux_tests.cpp
+    tests/draw_gpu_linux_tests.cpp
     tests/drives_linux_tests.cpp
     tests/drives_tests.cpp
     tests/files_tests.cpp

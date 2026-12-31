@@ -1,4 +1,5 @@
 #include "ombra-ui/clip_export.h"
+#include "ombra-ui/draw_gpu_linux.h"
 
 #include "ombra/util.h"
 
@@ -140,11 +141,12 @@ ClipExportStart StartClipExport(const std::wstring& program, std::vector<std::ws
     posix_spawnattr_setsigmask(&how, &held);
     pid_t     pid   = 0;
     int       error = 0;
+    const std::vector<char*> environment = ChildEnvironment();
     // A program starts at the priority of the thread that starts it, and a thread that lowered its own can't
     // raise it again: so one made for this.
     std::thread([&] {
         [[maybe_unused]] const int now = nice(5);  // on Linux only this thread's
-        error = posix_spawn(&pid, narrow.front().c_str(), &files, &how, argv.data(), environ);
+        error = posix_spawn(&pid, narrow.front().c_str(), &files, &how, argv.data(), environment.data());
     }).join();
     posix_spawnattr_destroy(&how);
     posix_spawn_file_actions_destroy(&files);

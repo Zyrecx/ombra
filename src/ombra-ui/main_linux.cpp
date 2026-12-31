@@ -1,6 +1,7 @@
 // ombra-ui on Linux: the overlay, and `--drive`, which draws it without a window (driver.cpp).
 #include "ombra-ui/audio_levels.h"
 #include "ombra-ui/desktop.h"
+#include "ombra-ui/draw_gpu_linux.h"
 #include "ombra-ui/driver.h"
 #include "ombra-ui/overlay_host.h"
 #include "ombra-ui/pipe_client.h"
@@ -39,6 +40,7 @@ int Drive(int argc, char** argv) {
 }
 
 int Overlay() {
+    ombra_ui::DrawOnDesktopGpu();
     if (!gtk_init_check()) {
         Log::Error("ombra-ui: no desktop to open on");
         std::fprintf(stderr, OMBRA_PRODUCT_NAME " needs a running desktop.\n");
