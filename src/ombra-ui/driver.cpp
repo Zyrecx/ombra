@@ -6,7 +6,7 @@
 //
 // OverlayHost::StartHeadless renders into an offscreen texture; input goes through the live
 // window's own message handler; nothing appears on screen and nothing takes focus. The process is
-// always an isolated instance (OMBRA_HOME = %TEMP%\ombra-drive\home, set in main.cpp before
+// always an isolated instance (OMBRA_HOME = DriveHomeDir, %TEMP%\ombra-drive\home, set in main.cpp before
 // anything reads it). --engine starts an isolated ombra.exe there with a copy of the user's
 // config.json (--fresh: defaults, and no add-ons), so Save applies to the isolated config.
 // Isolated engines show no tray icon, bind no hotkeys, spawn no toasts and run no Auto-Tune
@@ -113,28 +113,30 @@
 // and unknown commands fail the run. A snap reports bounds issues; use lint as an explicit gate.
 // Text under a popup or clipped out by a scroll view (a card scrolled under the Save bar) is
 // "hidden": `text` marks it, and find-by-text, overflow and overlap checks skip it.
+#define _CRT_SECURE_NO_WARNINGS  // sscanf: its _s form is Windows' alone
 #include "ombra-ui/overlay_host.h"
 #include "ombra/brand.h"
 #include "ombra-ui/desktop.h"
+#include "ombra-ui/driver.h"
+#include "ombra-ui/driver_system.h"
 #include "ombra-ui/hud_screen.h"
 #include "ombra-ui/pipe_client.h"
 #include "ombra-ui/screens.h"
 #include "ombra-ui/setup_screen.h"
 #include "ombra-ui/ui/draw_probe.h"
 #include "ombra-ui/ui/motion.h"
+#include "ombra-ui/ui/png.h"
 
 #include "ombra/clip_file.h"
+#include "ombra/config.h"
 #include "ombra/conditions.h"
 #include "ombra/crash.h"
 #include "ombra/displays_down.h"
+#include "ombra/files.h"
 #include "ombra/json.h"
 #include "ombra/notice_log.h"
 #include "ombra/paths.h"
 #include "ombra/util.h"
-
-#include <windows.h>
-#include <wincodec.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
@@ -156,15 +158,8 @@
 namespace ombra_ui {
 namespace {
 
-using Microsoft::WRL::ComPtr;
-
-std::string Narrow(const std::wstring& w) {
-    if (w.empty()) return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), out.data(), n, nullptr, nullptr);
-    return out;
-}
+using ombra::JoinPath;
+std::string Narrow(const std::wstring& w) { return ombra::NarrowUtf8(w); }
 
 std::wstring Lower(std::wstring s) {
     for (auto& c : s) c = static_cast<wchar_t>(std::towlower(c));
@@ -206,6 +201,53 @@ std::vector<std::string> Words(const std::string& line) {
     return out;
 }
 
+bool WriteText(const std::filesystem::path& path, const std::string& text) {
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    f << text;
+    f.close();
+    return !f.fail();
+}
+
+// BGRA, scaled to another size: each new pixel is the weighted mean of those under it.
+std::vector<uint8_t> Scaled(const uint8_t* from, int w, int h, size_t pitch, int to_w, int to_h) {
+    struct Reach {
+        int                first = 0;
+        std::vector<float> weights;
+    };
+    const auto reaches = [](int size, int to) {
+        std::vector<Reach> out(static_cast<size_t>(to));
+        const double step = static_cast<double>(size) / to, half = (std::max)(1.0, step);
+        for (int i = 0; i < to; ++i) {
+            const double at = (i + 0.5) * step - 0.5;
+            Reach&       r = out[static_cast<size_t>(i)];
+            r.first = (std::max)(0, static_cast<int>(std::ceil(at - half)));
+            double sum = 0;
+            for (int x = r.first; x < size && x <= at + half; ++x) {
+                r.weights.push_back(static_cast<float>((std::max)(0.0, 1 - std::abs(x - at) / half)));
+                sum += r.weights.back();
+            }
+            for (float& weight : r.weights) weight = static_cast<float>(weight / sum);
+        }
+        return out;
+    };
+    const std::vector<Reach> across = reaches(w, to_w), down = reaches(h, to_h);
+    const size_t             row = static_cast<size_t>(to_w) * 4;
+    std::vector<float>       wide(row * static_cast<size_t>(h));  // the new width, still the old height
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < to_w; ++x)
+            for (size_t i = 0; i < across[x].weights.size(); ++i)
+                for (size_t c = 0; c < 4; ++c)
+                    wide[y * row + x * 4 + c] += across[x].weights[i] * from[y * pitch + (across[x].first + i) * 4 + c];
+    std::vector<uint8_t> out(row * static_cast<size_t>(to_h));
+    for (int y = 0; y < to_h; ++y)
+        for (size_t x = 0; x < row; ++x) {
+            float sum = 0;
+            for (size_t i = 0; i < down[y].weights.size(); ++i) sum += down[y].weights[i] * wide[(down[y].first + i) * row + x];
+            out[y * row + x] = static_cast<uint8_t>(std::clamp(sum + 0.5f, 0.0f, 255.0f));
+        }
+    return out;
+}
+
 Point Center(const Rect& r) { return Point{(r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f}; }
 
 std::string RectStr(const Rect& r) {
@@ -220,7 +262,7 @@ struct Options {
     float        dpi = 1.0f;
     int          second_w = 0, second_h = 0;  // 0: no second display
     float        second_dpi = 1.0f;
-    std::wstring out_dir = L"out\\drive";
+    std::wstring out_dir = JoinPath(L"out", L"drive");
     std::wstring script;  // empty or "-" = stdin
 };
 
@@ -247,7 +289,7 @@ public:
         std::istream* in = &std::cin;
         std::ifstream file;
         if (!opt_.script.empty() && opt_.script != L"-") {
-            file.open(opt_.script);
+            file.open(std::filesystem::path(opt_.script));
             if (!file) {
                 std::printf("FAIL  cannot open script\n");
                 return 2;
@@ -295,47 +337,37 @@ private:
             std::printf("drive: reusing the isolated engine already running\n");
             return RedirectOutputs();
         }
-        CreateDirectoryW(sandbox.config_dir.c_str(), nullptr);
-        const std::wstring dst = sandbox.config_dir + L"\\config.json";
+        std::error_code ec;
+        std::filesystem::create_directory(sandbox.config_dir, ec);
+        const std::wstring dst = JoinPath(sandbox.config_dir, L"config.json");
         if (opt_.fresh) {
-            DeleteFileW(dst.c_str());
+            ombra::RemoveFile(dst);
             // Installed and linked add-ons with their approvals, which an earlier run left. A link
             // inside is removed, never followed.
-            for (const wchar_t* dir : {L"\\addons", L"\\addon-dev"}) {
-                std::error_code ec;
-                std::filesystem::remove_all(sandbox.data_dir + dir, ec);
+            for (const wchar_t* dir : {L"addons", L"addon-dev"}) {
+                std::filesystem::remove_all(JoinPath(sandbox.data_dir, dir), ec);
                 if (ec) {
-                    std::printf("FAIL  --fresh could not clear %s%s (%s)\n", Narrow(sandbox.data_dir).c_str(), Narrow(dir).c_str(),
+                    std::printf("FAIL  --fresh could not clear %s (%s)\n", Narrow(JoinPath(sandbox.data_dir, dir)).c_str(),
                                 ec.message().c_str());
                     return false;
                 }
             }
         } else {
             const ombra::InstancePaths real = ombra::ResolveInstancePaths(L"");
-            if (!real.config_dir.empty()) CopyFileW((real.config_dir + L"\\config.json").c_str(), dst.c_str(), FALSE);
+            if (!real.config_dir.empty())
+                std::filesystem::copy_file(JoinPath(real.config_dir, L"config.json"), dst, std::filesystem::copy_options::overwrite_existing, ec);
         }
-        wchar_t self[MAX_PATH];
-        const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH);
-        std::wstring exe(self, n);
-        exe.resize(exe.find_last_of(L"\\/") + 1);
-        exe += L"" OMBRA_ENGINE_EXE;
-        STARTUPINFOW si{};
-        si.cb = sizeof(si);
-        std::wstring cmd = L"\"" + exe + L"\"";
-        // Null environment block: the child inherits OMBRA_HOME (paths.h).
-        if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                            nullptr, &si, &engine_pi_)) {
-            std::printf("FAIL  could not start %s (err %lu)\n", Narrow(exe).c_str(), GetLastError());
+        const std::wstring exe = ombra::ProgramBeside(L"" OMBRA_ENGINE_EXE);
+        if (std::string error; !engine_.Start(exe, error)) {
+            std::printf("FAIL  could not start %s (%s)\n", Narrow(exe).c_str(), error.c_str());
             return false;
         }
         if (!(client_.Connect(20000) && client_.Hello(3000))) {
-            DWORD code = 0;
-            GetExitCodeProcess(engine_pi_.hProcess, &code);
-            std::printf("FAIL  isolated engine did not answer (exit code 0x%08lX; logs in %s\\logs)\n", code,
-                        Narrow(sandbox.data_dir).c_str());
+            std::printf("FAIL  isolated engine did not answer (exit code %s; logs in %s)\n", engine_.ExitCode().c_str(),
+                        Narrow(JoinPath(sandbox.data_dir, L"logs")).c_str());
             return false;
         }
-        std::printf("drive: started isolated engine pid %lu (%s config)\n", engine_pi_.dwProcessId,
+        std::printf("drive: started isolated engine pid %lu (%s config)\n", engine_.Pid(),
                     opt_.fresh ? "default" : "copy of the user's");
         return RedirectOutputs();
     }
@@ -346,8 +378,8 @@ private:
     bool RedirectOutputs() {
         const std::wstring home = ombra::Instance().data_dir;
         ombra::JsonValue patch = ombra::JsonValue::MakeObject();
-        patch.Set("output.root", ombra::JsonValue::MakeStr(Narrow(home + L"\\clips")));
-        patch.Set("buffer.file_path", ombra::JsonValue::MakeStr(Narrow(home + L"\\ring.dat")));
+        patch.Set("output.root", ombra::JsonValue::MakeStr(Narrow(JoinPath(home, L"clips"))));
+        patch.Set("buffer.file_path", ombra::JsonValue::MakeStr(Narrow(JoinPath(home, L"ring.dat"))));
         ombra::JsonValue req = ombra::JsonValue::MakeObject();
         req.Set("type", ombra::JsonValue::MakeStr("set_config"));
         req.Set("config", std::move(patch));
@@ -358,7 +390,7 @@ private:
                         resp ? ombra::WriteJsonCompact(*resp).c_str() : "no reply");
             return false;
         }
-        std::printf("drive: saves go to %s\\clips\n", Narrow(home).c_str());
+        std::printf("drive: saves go to %s\n", Narrow(JoinPath(home, L"clips")).c_str());
         return true;
     }
 
@@ -370,28 +402,15 @@ private:
             ombra::JsonValue req = ombra::JsonValue::MakeObject();
             req.Set("type", ombra::JsonValue::MakeStr("shutdown"));
             client_.Request(req, 3000);
-            if (engine_pi_.hProcess && WaitForSingleObject(engine_pi_.hProcess, 8000) == WAIT_TIMEOUT)
-                TerminateProcess(engine_pi_.hProcess, 1);
+            engine_.WaitOrEnd(8000);
         }
         client_.Close();
-        if (engine_pi_.hProcess) CloseHandle(engine_pi_.hProcess);
-        if (engine_pi_.hThread) CloseHandle(engine_pi_.hThread);
     }
 
     // ---- frames and messages ---------------------------------------------------------------
     // Runs posted replies and timers for `ms`, then renders a fresh frame (and text record).
     void Pump(int ms) {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
-        for (;;) {
-            MSG m;
-            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
-                TranslateMessage(&m);
-                DispatchMessageW(&m);
-            }
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count();
-            if (left <= 0 || !host_.HeadlessOpen()) break;
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, static_cast<DWORD>(left), QS_ALLINPUT);
-        }
+        Window().RunFor(ms);
         Frame();
     }
 
@@ -400,10 +419,7 @@ private:
         host_.RenderForDriver();
     }
 
-    void Send(UINT msg, WPARAM wp, Point pt) {
-        host_.WindowForTest().Dispatch(msg, wp, MAKELPARAM(static_cast<int>(pt.x), static_cast<int>(pt.y)));
-    }
-    void Move(Point pt) { Send(WM_MOUSEMOVE, 0, pt); }
+    OverlayWindow& Window() { return host_.WindowForTest(); }
 
     // ---- targets ---------------------------------------------------------------------------
     struct Hit {
@@ -527,8 +543,8 @@ private:
             return std::nullopt;
         }
         float x = 0, y = 0, w = 0, h = 0;
-        if (sscanf_s(spec.c_str(), "%f,%f,%f,%f", &x, &y, &w, &h) == 4) return Hit{Rect{x, y, x + w, y + h}, spec};
-        if (sscanf_s(spec.c_str(), "%f,%f", &x, &y) == 2) return Hit{Rect{x, y, x + 1, y + 1}, spec};
+        if (std::sscanf(spec.c_str(), "%f,%f,%f,%f", &x, &y, &w, &h) == 4) return Hit{Rect{x, y, x + w, y + h}, spec};
+        if (std::sscanf(spec.c_str(), "%f,%f", &x, &y) == 2) return Hit{Rect{x, y, x + 1, y + 1}, spec};
         std::printf("  bad target %s\n", spec.c_str());
         return std::nullopt;
     }
@@ -569,7 +585,7 @@ private:
             }
         }
         if (c == "cursor") {
-            if (sscanf_s(arg(1).c_str(), "%f,%f", &cursor_.x, &cursor_.y) != 2) return Fail("cursor x,y");
+            if (std::sscanf(arg(1).c_str(), "%f,%f", &cursor_.x, &cursor_.y) != 2) return Fail("cursor x,y");
             return;
         }
         if (c == "fixture") {
@@ -778,7 +794,7 @@ private:
             if (arg(1) == "monitors") {  // fixture monitors [plain] [IMAGE...]
                 s->SeedMonitorsForSnapshot(3, true, arg(2) != "plain");
                 for (size_t i = arg(2) == "plain" ? 3 : 2, m = 0; !arg(i).empty(); ++i, ++m) {
-                    UINT width = 0, height = 0;
+                    uint32_t width = 0, height = 0;
                     std::vector<uint8_t> bgra;
                     if (!LoadImage(arg(i), width, height, bgra)) return Fail(("cannot load " + arg(i)).c_str());
                     if (!s->SetMonitorThumbForSnapshot(m, width, height, std::move(bgra))) return Fail("fixture monitors: more images than displays");
@@ -854,17 +870,17 @@ private:
         if (c == "seedclip") return SeedClip(arg(1), arg(2), arg(3), arg(4), arg(5));
         if (c == "rail") return Rail(arg(1));
         if (c == "tab") {
-            if (!arg(1).empty() && arg(1)[0] == '"') return Click(arg(1), WM_LBUTTONDOWN);
+            if (!arg(1).empty() && arg(1)[0] == '"') return Click(arg(1));
             host_.SwitchScreen(ActiveScreen::Settings);
             if (auto* s = host_.GetSettingsScreen()) s->SetActiveSubTab(std::atoi(arg(1).c_str()));
             return Settle();
         }
-        if (c == "click") return Click(arg(1), WM_LBUTTONDOWN);
-        if (c == "rclick") return Click(arg(1), WM_RBUTTONDOWN);
+        if (c == "click") return Click(arg(1));
+        if (c == "rclick") return Click(arg(1), true);
         if (c == "hover") {
             auto h = Target(arg(1));
             if (!h) return Fail("hover target");
-            Move(Center(h->rect));
+            Window().SendMove(Center(h->rect));
             Settle();
             std::printf("  hovering %s %s\n", h->what.c_str(), RectStr(h->rect).c_str());
             return;
@@ -873,25 +889,24 @@ private:
         if (c == "release") {
             if (!held_) return Fail("release: no drag held");
             held_ = false;
-            Send(WM_LBUTTONUP, 0, held_pt_);
+            Window().SendButton(false, false, held_pt_);
             return Settle();
         }
         if (c == "scroll") {
             auto h = Target(arg(1));
             if (!h) return Fail("scroll target");
-            Move(Center(h->rect));
-            const int notches = std::atoi(arg(2).c_str());
-            host_.WindowForTest().Dispatch(WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<short>(-notches * WHEEL_DELTA)), 0);
+            Window().SendMove(Center(h->rect));
+            Window().SendWheel(static_cast<float>(-std::atoi(arg(2).c_str())));
             return Settle();
         }
         if (c == "key") return Key(arg(1));
         if (c == "type" || c == "retype") {
             if (c == "retype") {  // the fields have no selection, so empty the focused one by key
-                host_.WindowForTest().Dispatch(WM_KEYDOWN, VK_END, 0);
-                for (int i = 0; i < 512; ++i) host_.WindowForTest().Dispatch(WM_KEYDOWN, VK_BACK, 0);
+                Window().SendKey(kKeyEnd, true);
+                for (int i = 0; i < 512; ++i) Window().SendKey(kKeyBackspace, true);
             }
             const std::wstring text = ombra::WideFromUtf8(arg(1).size() >= 2 ? arg(1).substr(1, arg(1).size() - 2) : arg(1));
-            for (wchar_t ch : text) host_.WindowForTest().Dispatch(WM_CHAR, ch, 0);
+            for (wchar_t ch : text) Window().SendText(ch);
             return Settle();
         }
         if (c == "set" || c == "commit") {  // commit: as `set`, then as if saved (no Save bar; no engine)
@@ -939,13 +954,12 @@ private:
     // After an input: let posted replies land, then a fresh frame.
     void Settle() { Pump(opt_.engine ? 60 : 10); }
 
-    void Click(const std::string& spec, UINT down) {
+    void Click(const std::string& spec, bool secondary = false) {
         auto h = Target(spec);
         if (!h) return Fail("click target");
         const Point pt = Center(h->rect);
-        Move(pt);
-        Send(down, down == WM_LBUTTONDOWN ? MK_LBUTTON : MK_RBUTTON, pt);
-        if (host_.HeadlessOpen()) Send(down == WM_LBUTTONDOWN ? WM_LBUTTONUP : WM_RBUTTONUP, 0, pt);
+        Window().SendButton(secondary, true, pt);
+        Window().SendButton(secondary, false, pt);
         if (host_.HeadlessOpen()) Settle();
         std::printf("  clicked %s %s\n", h->what.c_str(), RectStr(h->rect).c_str());
     }
@@ -959,7 +973,7 @@ private:
         const Point p0 = Center(a->rect);
         Point p1{};
         float dx = 0, dy = 0;
-        if (!to.empty() && to[0] != '"' && to.rfind("key:", 0) != 0 && sscanf_s(to.c_str(), "%f,%f", &dx, &dy) == 2 &&
+        if (!to.empty() && to[0] != '"' && to.rfind("key:", 0) != 0 && std::sscanf(to.c_str(), "%f,%f", &dx, &dy) == 2 &&
             to.find(',') != std::string::npos && (to[0] == '+' || to[0] == '-')) {
             p1 = Point{p0.x + dx, p0.y + dy};
         } else {
@@ -967,17 +981,16 @@ private:
             if (!b) return Fail("drag destination");
             p1 = Center(b->rect);
         }
-        Move(p0);
-        Send(WM_LBUTTONDOWN, MK_LBUTTON, p0);
+        Window().SendButton(false, true, p0);
         for (int i = 1; i <= 10; ++i) {
             const float t = static_cast<float>(i) / 10.0f;
-            Send(WM_MOUSEMOVE, MK_LBUTTON, Point{p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t});
+            Window().SendMove({p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t});
         }
         if (hold) {
             held_ = true;
             held_pt_ = p1;
         } else {
-            Send(WM_LBUTTONUP, 0, p1);
+            Window().SendButton(false, false, p1);
         }
         Settle();
         std::printf("  dragged %s to %.0f,%.0f%s\n", a->what.c_str(), p1.x, p1.y, hold ? " (held)" : "");
@@ -986,42 +999,35 @@ private:
     void Key(const std::string& spec) {
         std::string s = spec;
         for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        std::vector<UINT> mods;
+        std::vector<std::pair<unsigned, unsigned>> mods;  // Windows' number for the key, its kMod*
         for (;;) {
-            if (s.rfind("ctrl+", 0) == 0) { mods.push_back(VK_CONTROL); s = s.substr(5); }
-            else if (s.rfind("alt+", 0) == 0) { mods.push_back(VK_MENU); s = s.substr(4); }
-            else if (s.rfind("shift+", 0) == 0) { mods.push_back(VK_SHIFT); s = s.substr(6); }
+            if (s.rfind("ctrl+", 0) == 0) { mods.emplace_back(0x11, kModCtrl); s = s.substr(5); }
+            else if (s.rfind("alt+", 0) == 0) { mods.emplace_back(0x12, kModAlt); s = s.substr(4); }
+            else if (s.rfind("shift+", 0) == 0) { mods.emplace_back(0x10, kModShift); s = s.substr(6); }
             else break;
         }
-        static const std::pair<const char*, UINT> kNames[] = {
-            {"esc", VK_ESCAPE}, {"enter", VK_RETURN}, {"tab", VK_TAB}, {"space", VK_SPACE},
-            {"backspace", VK_BACK}, {"delete", VK_DELETE}, {"up", VK_UP}, {"down", VK_DOWN},
-            {"left", VK_LEFT}, {"right", VK_RIGHT}, {"home", VK_HOME}, {"end", VK_END},
-            {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"comma", VK_OEM_COMMA}, {"period", VK_OEM_PERIOD},
-            {"apps", VK_APPS}, {"escape", VK_ESCAPE}, {"return", VK_RETURN}};
-        UINT vk = 0;
+        static const std::pair<const char*, unsigned> kNames[] = {
+            {"esc", kKeyEscape}, {"enter", kKeyEnter}, {"tab", kKeyTab}, {"space", kKeySpace},
+            {"backspace", kKeyBackspace}, {"delete", kKeyDelete}, {"up", kKeyUp}, {"down", kKeyDown},
+            {"left", kKeyLeft}, {"right", kKeyRight}, {"home", kKeyHome}, {"end", kKeyEnd},
+            {"pageup", kKeyPageUp}, {"pagedown", kKeyPageDown}, {"comma", kKeyComma}, {"period", kKeyPeriod},
+            {"apps", kKeyMenu}, {"escape", kKeyEscape}, {"return", kKeyEnter}};
+        unsigned vk = 0;
         for (const auto& [name, code] : kNames)
             if (s == name) vk = code;
         if (!vk && s.size() >= 2 && s[0] == 'f' && std::isdigit(static_cast<unsigned char>(s[1])))
-            vk = VK_F1 + static_cast<UINT>(std::atoi(s.c_str() + 1)) - 1;
-        if (!vk && s.size() == 1) vk = static_cast<UINT>(std::toupper(static_cast<unsigned char>(s[0])));
+            vk = kKeyF10 - 9 + static_cast<unsigned>(std::atoi(s.c_str() + 1)) - 1;
+        if (!vk && s.size() == 1) vk = static_cast<unsigned>(std::toupper(static_cast<unsigned char>(s[0])));
         if (!vk) {
             std::string why = "unknown key " + spec + "; a letter or digit, f1-f12";
             for (const auto& [name, code] : kNames) why += std::string(", ") + name;
             return Fail(why.c_str());
         }
-        const bool alt = std::find(mods.begin(), mods.end(), static_cast<UINT>(VK_MENU)) != mods.end();
-        const UINT down = alt ? WM_SYSKEYDOWN : WM_KEYDOWN, up = alt ? WM_SYSKEYUP : WM_KEYUP;
-        // Settings reads Shift from the key state, which this thread's messages don't set.
-        BYTE keys[256] = {};
-        for (UINT m : mods) keys[m] = 0x80;
-        SetKeyboardState(keys);
-        for (UINT m : mods) host_.WindowForTest().Dispatch(down, m, 0);
-        host_.WindowForTest().Dispatch(down, vk, 0);
-        if (host_.HeadlessOpen()) host_.WindowForTest().Dispatch(up, vk, 0);
-        for (UINT m : mods) keys[m] = 0;
-        SetKeyboardState(keys);
-        for (auto it = mods.rbegin(); it != mods.rend() && host_.HeadlessOpen(); ++it) host_.WindowForTest().Dispatch(up, *it, 0);
+        unsigned held = 0;
+        for (const auto& [key, mod] : mods) Window().SendKey(key, true, held |= mod);
+        Window().SendKey(vk, true, held);
+        Window().SendKey(vk, false, held);
+        for (auto it = mods.rbegin(); it != mods.rend(); ++it) Window().SendKey(it->first, false, held &= ~it->second);
         if (host_.HeadlessOpen()) Settle();
     }
 
@@ -1039,8 +1045,8 @@ private:
     // The user's output folder, read from their config (never written).
     static std::wstring OwnerClipsRoot() {
         const ombra::InstancePaths real = ombra::ResolveInstancePaths(L"");
-        std::wstring root = L"%USERPROFILE%\\Videos\\" OMBRA_PRODUCT_NAME;
-        std::ifstream f(real.config_dir + L"\\config.json", std::ios::binary);
+        std::string root = ombra::Config{}.output_root;
+        std::ifstream f(std::filesystem::path(JoinPath(real.config_dir, L"config.json")), std::ios::binary);
         if (f) {
             std::stringstream ss;
             ss << f.rdbuf();
@@ -1050,12 +1056,11 @@ private:
                 const ombra::JsonValue cfg = ombra::ParseJson(text);
                 const ombra::JsonValue* out = cfg.Find("output");
                 const ombra::JsonValue* r = out ? out->Find("root") : nullptr;
-                if (r && r->type == ombra::JsonValue::Type::String) root = ombra::WideFromUtf8(r->str);
+                if (r && r->type == ombra::JsonValue::Type::String) root = r->str;
             } catch (const std::string&) {
             }
         }
-        wchar_t buf[MAX_PATH];
-        return ExpandEnvironmentStringsW(root.c_str(), buf, MAX_PATH) ? std::wstring(buf) : root;
+        return ombra::ExpandPathString(root);
     }
 
     // Home with what an engine would report: switched on and keeping (on), switched off, or on with
@@ -1092,8 +1097,8 @@ private:
             if (other) rest.erase(0, 6);
             ombra::DisplaysDown some;
             if (rest == ":main") some = {1, 2, 1, true};
-            else if (sscanf_s(rest.c_str(), ":%u/%u", &some.down, &some.total) == 2) {}
-            else if (sscanf_s(rest.c_str(), ":%u", &some.number) == 1) some.down = 1, some.total = 2;
+            else if (std::sscanf(rest.c_str(), ":%u/%u", &some.down, &some.total) == 2) {}
+            else if (std::sscanf(rest.c_str(), ":%u", &some.number) == 1) some.down = 1, some.total = 2;
             else if (!rest.empty()) return Fail("fixture home: down[:other][:N|:main|:N/M]");
             JsonValue e = JsonValue::MakeObject();
             e.Set("kind", JsonValue::MakeStr("recording_down"));
@@ -1120,7 +1125,7 @@ private:
         if (frames.rfind("slow:", 0) == 0) {
             char preset[8] = {};
             double dropped = 0;
-            if (sscanf_s(frames.c_str(), "slow:%7[^,],%lf", preset, static_cast<unsigned>(std::size(preset)), &dropped) != 2)
+            if (std::sscanf(frames.c_str(), "slow:%7[^,],%lf", preset, &dropped) != 2)
                 return Fail("fixture home: slow:PRESET,DROPPED_PCT");
             preset_cfg = preset;
             status.Set("encoder_preset", JsonValue::MakeStr(preset));
@@ -1143,7 +1148,7 @@ private:
             status.Set("exclusive_fullscreen", std::move(e));
         } else if (!frames.empty()) {
             double v[4] = {};
-            if (sscanf_s(frames.c_str(), "frames:%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]) != 4)
+            if (std::sscanf(frames.c_str(), "frames:%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]) != 4)
                 return Fail("fixture home: frames:SECONDS,FRAMES,REPEATED,DROPPED");
             JsonValue f = JsonValue::MakeObject();
             f.Set("seconds", JsonValue::MakeNum(v[0]));
@@ -1249,9 +1254,7 @@ private:
 
     void SeedClips(int count, double seconds) {
         if (count <= 0) return Fail("seedclips N [SECONDS]");
-        const std::wstring dst_dir = ombra::Instance().data_dir + L"\\clips";
-        CreateDirectoryW(ombra::Instance().data_dir.c_str(), nullptr);
-        CreateDirectoryW(dst_dir.c_str(), nullptr);
+        const std::wstring dst_dir = JoinPath(ombra::Instance().data_dir, L"clips");
         namespace fs = std::filesystem;
         std::vector<std::pair<fs::file_time_type, fs::path>> found;
         std::error_code ec;
@@ -1357,24 +1360,10 @@ private:
         int w = 0, h = 0;
         if (!host_.ReadFrame(px, w, h)) return Fail("frame readback");
         wchar_t name[32];
-        swprintf_s(name, L"%06d.png", rec_frame_);
-        if (!WritePng((std::filesystem::path(rec_dir_) / L"frames" / name).wstring(), px, w, h)) return Fail("frame write");
+        std::swprintf(name, std::size(name), L"%06d.png", rec_frame_);
+        if (!WritePng((std::filesystem::path(rec_dir_) / L"frames" / name).wstring(), w, h, px.data(), static_cast<size_t>(w) * 4)) return Fail("frame write");
         rec_track_.push_back({cursor_.x, cursor_.y, rec_pressed_ ? 1.0f : 0.0f});
         ++rec_frame_;
-    }
-
-    bool WritePng(const std::wstring& path, const std::vector<uint8_t>& px, int w, int h) {
-        IWICImagingFactory* wic = Wic();
-        ComPtr<IWICStream> stream;
-        ComPtr<IWICBitmapEncoder> enc;
-        ComPtr<IWICBitmapFrameEncode> fr;
-        WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
-        return wic && SUCCEEDED(wic->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
-               SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) &&
-               SUCCEEDED(enc->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(enc->CreateNewFrame(&fr, nullptr)) &&
-               SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&fmt)) &&
-               SUCCEEDED(fr->WritePixels(h, w * 4, static_cast<UINT>(px.size()), const_cast<uint8_t*>(px.data()))) &&
-               SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
     }
 
     void RecHold(int ms) {
@@ -1393,7 +1382,7 @@ private:
             const float u = static_cast<float>(i) / n;
             const float e = u < 0.5f ? 4 * u * u * u : 1 - std::pow(-2 * u + 2, 3.0f) / 2;  // ease in-out cubic
             cursor_ = Point{from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e};
-            Send(WM_MOUSEMOVE, rec_pressed_ ? MK_LBUTTON : 0, cursor_);
+            Window().SendMove(cursor_);
             RecTick();
         }
     }
@@ -1410,10 +1399,10 @@ private:
         GlideTo(Center(h->rect), 0);
         RecHold(60);
         rec_pressed_ = true;
-        Send(WM_LBUTTONDOWN, MK_LBUTTON, cursor_);
+        Window().SendButton(false, true, cursor_);
         RecHold(90);
         rec_pressed_ = false;
-        if (host_.HeadlessOpen()) Send(WM_LBUTTONUP, 0, cursor_);
+        Window().SendButton(false, false, cursor_);
         if (host_.HeadlessOpen()) RecHold(30);
         std::printf("  clicked %s %s\n", h->what.c_str(), RectStr(h->rect).c_str());
     }
@@ -1426,7 +1415,7 @@ private:
         const Point p0 = cursor_;
         Point p1{};
         float dx = 0, dy = 0;
-        if (!to.empty() && (to[0] == '+' || to[0] == '-') && sscanf_s(to.c_str(), "%f,%f", &dx, &dy) == 2) {
+        if (!to.empty() && (to[0] == '+' || to[0] == '-') && std::sscanf(to.c_str(), "%f,%f", &dx, &dy) == 2) {
             p1 = Point{p0.x + dx * opt_.dpi, p0.y + dy * opt_.dpi};
         } else {
             auto b = Target(to);
@@ -1435,12 +1424,12 @@ private:
         }
         RecHold(80);
         rec_pressed_ = true;
-        Send(WM_LBUTTONDOWN, MK_LBUTTON, cursor_);
+        Window().SendButton(false, true, cursor_);
         RecHold(100);
         GlideTo(p1, 0);
         RecHold(120);
         rec_pressed_ = false;
-        if (host_.HeadlessOpen()) Send(WM_LBUTTONUP, 0, cursor_);
+        Window().SendButton(false, false, cursor_);
         if (host_.HeadlessOpen()) RecHold(30);
         std::printf("  dragged %s to %.0f,%.0f\n", a->what.c_str(), p1.x, p1.y);
     }
@@ -1485,7 +1474,7 @@ private:
         rec(L"addon_failed", 5 * 3600, addon);
         ombra::NoticeParams elsewhere;
         elsewhere.game = L"Counter-Strike 2";
-        elsewhere.last_resort.folder = ombra::Instance().data_dir + L"\\Ombra clips";
+        elsewhere.last_resort.folder = JoinPath(ombra::Instance().data_dir, L"Ombra clips");
         std::error_code ec;
         std::filesystem::create_directories(elsewhere.last_resort.folder, ec);  // a gone folder has no link
         elsewhere.last_resort.reason = ombra::FolderRefusal::kMissing;
@@ -1554,20 +1543,11 @@ private:
                  "\n\nLog lines:\n" + log + "\n", "HTTP 429", 5 * 86400},
         };
         if (!empty) {
-            FILETIME now_ft;
-            GetSystemTimeAsFileTime(&now_ft);
-            const ULONGLONG now = (ULONGLONG{now_ft.dwHighDateTime} << 32) | now_ft.dwLowDateTime;
             for (const Rec& r : recs) {
-                const std::wstring path = (dir / r.name).wstring();
+                const fs::path path = dir / r.name;
                 const std::string text = r.text + (r.result ? std::string(sr::kResultPrefix) + r.result + "\n" : std::string());
-                const HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (f == INVALID_HANDLE_VALUE) return Fail("cannot write a sent record");
-                DWORD wrote = 0;
-                WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &wrote, nullptr);
-                const ULONGLONG t = now - static_cast<ULONGLONG>(r.age_s) * 10000000ull;
-                const FILETIME ft{static_cast<DWORD>(t), static_cast<DWORD>(t >> 32)};
-                SetFileTime(f, nullptr, nullptr, &ft);
-                CloseHandle(f);
+                if (!WriteText(path, text)) return Fail("cannot write a sent record");
+                fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::seconds(r.age_s), ec);
             }
         }
         std::printf("  %s %s\n", empty ? "emptied" : "seeded 9 records in", Narrow(dir.wstring()).c_str());
@@ -1612,18 +1592,15 @@ private:
     void SeedCrashAsk() {
         if (!ombra::Instance().isolated) return Fail("fixture ask: not an isolated instance");
         const std::wstring dir = ombra::crash::CrashesDir();
-        CreateDirectoryW(dir.c_str(), nullptr);
-        const std::wstring base = dir + L"\\ombra-20261110-120000-4242";
-        for (const wchar_t* ext : {L".sent", L".asked"}) DeleteFileW((base + ext).c_str());
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        const std::wstring base = JoinPath(dir, L"ombra-20261110-120000-4242");
+        for (const wchar_t* ext : {L".sent", L".asked"}) ombra::RemoveFile(base + ext);
         const std::pair<const wchar_t*, std::string> files[] = {
             {L".dmp", std::string(64, '\0')},
             {L".txt", "exe: ombra\nshare: ask\nreason: access violation (0xC0000005)\n"}};
         for (const auto& [ext, text] : files) {
-            const HANDLE f = CreateFileW((base + ext).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (f == INVALID_HANDLE_VALUE) return Fail("cannot write the crash fixture");
-            DWORD wrote = 0;
-            WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &wrote, nullptr);
-            CloseHandle(f);
+            if (!WriteText(base + ext, text)) return Fail("cannot write the crash fixture");
         }
         host_.SwitchScreen(ActiveScreen::Home);
         host_.ShowCrashAsk();
@@ -1657,8 +1634,7 @@ private:
         // The file's date is its name's date, as a real save's is.
         const auto when = std::chrono::system_clock::now() - std::chrono::seconds(static_cast<long long>(age_s_total));
         const std::time_t tt = std::chrono::system_clock::to_time_t(when);
-        std::tm lt{};
-        localtime_s(&lt, &tt);
+        const std::tm lt = *std::localtime(&tt);
         wchar_t stamp[32];
         wcsftime(stamp, 32, L"%Y-%m-%d %H-%M-%S", &lt);
         std::error_code ec;
@@ -1871,36 +1847,20 @@ private:
     }
 
     // ---- images ----------------------------------------------------------------------------
-    IWICImagingFactory* Wic() {
-        if (!wic_) CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic_));
-        return wic_.Get();
-    }
-
-    // An image file as 32bpp BGRA, scaled to w x h (0: its own size, written back).
-    bool LoadImage(const std::string& what, UINT& w, UINT& h, std::vector<uint8_t>& bgra) {
-        IWICImagingFactory* wic = Wic();
-        ComPtr<IWICBitmapDecoder> dec;
-        ComPtr<IWICBitmapFrameDecode> frame;
-        ComPtr<IWICBitmapScaler> scaler;
-        ComPtr<IWICFormatConverter> conv;
-        const std::wstring path = ombra::WideFromUtf8(what[0] == '"' ? what.substr(1, what.size() - 2) : what);
-        if (!wic || FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec)) ||
-            FAILED(dec->GetFrame(0, &frame)))
-            return false;
-        if (w == 0 || h == 0) frame->GetSize(&w, &h);
-        if (FAILED(wic->CreateBitmapScaler(&scaler)) ||
-            FAILED(scaler->Initialize(frame.Get(), w, h, WICBitmapInterpolationModeFant)) ||
-            FAILED(wic->CreateFormatConverter(&conv)) ||
-            FAILED(conv->Initialize(scaler.Get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
-            return false;
-        bgra.resize(static_cast<size_t>(w) * h * 4);
-        return SUCCEEDED(conv->CopyPixels(nullptr, w * 4, static_cast<UINT>(bgra.size()), bgra.data()));
+    // A PNG as BGRA, scaled to w x h (0: its own size, written back).
+    bool LoadImage(const std::string& what, uint32_t& w, uint32_t& h, std::vector<uint8_t>& bgra) {
+        uint32_t file_w = 0, file_h = 0;
+        if (!ReadPng(ombra::WideFromUtf8(what[0] == '"' ? what.substr(1, what.size() - 2) : what), file_w, file_h, bgra)) return false;
+        if (w == 0 || h == 0) w = file_w, h = file_h;
+        if (w != file_w || h != file_h)
+            bgra = Scaled(bgra.data(), static_cast<int>(file_w), static_cast<int>(file_h), size_t{file_w} * 4, static_cast<int>(w), static_cast<int>(h));
+        return true;
     }
 
     void Backdrop(const std::string& what) {
         backdrop_.clear();
         if (what.empty() || what == "gray") return;
-        UINT w = static_cast<UINT>(opt_.width), h = static_cast<UINT>(opt_.height);
+        uint32_t w = static_cast<uint32_t>(opt_.width), h = static_cast<uint32_t>(opt_.height);
         if (!LoadImage(what, w, h, backdrop_)) {
             backdrop_.clear();
             return Fail("cannot load backdrop image");
@@ -1970,48 +1930,28 @@ private:
         std::error_code directory_error;
         std::filesystem::create_directories(opt_.out_dir, directory_error);
         if (directory_error) return Fail("cannot create output directory");
-        const std::wstring path = opt_.out_dir + L"\\" + ombra::WideFromUtf8(name) + L".png";
+        const std::wstring path = JoinPath(opt_.out_dir, ombra::WideFromUtf8(name) + L".png");
         const int cw = x1 - x0, ch = y1 - y0;
-        const UINT ow = (std::max)(1u, static_cast<UINT>(cw * scale)), oh = (std::max)(1u, static_cast<UINT>(ch * scale));
-        IWICImagingFactory* wic = Wic();
-        ComPtr<IWICBitmap> bmp;
-        ComPtr<IWICBitmapScaler> scaler;
-        ComPtr<IWICStream> stream;
-        ComPtr<IWICBitmapEncoder> enc;
-        ComPtr<IWICBitmapFrameEncode> fr;
-        WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
-        const bool ok = wic &&
-            SUCCEEDED(wic->CreateBitmapFromMemory(cw, ch, GUID_WICPixelFormat32bppBGRA, w * 4, static_cast<UINT>(w * 4 * ch),
-                                                  px.data() + (static_cast<size_t>(y0) * w + x0) * 4, &bmp)) &&
-            SUCCEEDED(wic->CreateBitmapScaler(&scaler)) &&
-            SUCCEEDED(scaler->Initialize(bmp.Get(), ow, oh, WICBitmapInterpolationModeFant)) &&
-            SUCCEEDED(wic->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
-            SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) &&
-            SUCCEEDED(enc->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(enc->CreateNewFrame(&fr, nullptr)) &&
-            SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->SetSize(ow, oh)) && SUCCEEDED(fr->SetPixelFormat(&fmt)) &&
-            SUCCEEDED(fr->WriteSource(scaler.Get(), nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+        const int ow = (std::max)(1, static_cast<int>(cw * scale)), oh = (std::max)(1, static_cast<int>(ch * scale));
+        const size_t   pitch = static_cast<size_t>(w) * 4;
+        const uint8_t* from = px.data() + y0 * pitch + static_cast<size_t>(x0) * 4;
+        const bool     ok = ow == cw && oh == ch ? WritePng(path, cw, ch, from, pitch)
+                                                 : WritePng(path, ow, oh, Scaled(from, cw, ch, pitch, ow, oh).data(), static_cast<size_t>(ow) * 4);
         if (!ok) return Fail("PNG write");
-        std::printf("  wrote %s (%ux%u)%s\n", Narrow(path).c_str(), ow, oh,
+        std::printf("  wrote %s (%dx%d)%s\n", Narrow(path).c_str(), ow, oh,
                     problems ? (", " + std::to_string(problems) + " overflowing text item(s), run lint").c_str() : "");
     }
 
     Options                    opt_;
     OverlayHost                host_;
     PipeClient                 client_;
-    PROCESS_INFORMATION        engine_pi_{};
+    DriverEngine               engine_;
     std::unique_ptr<DrawProbe> probe_;
-    ComPtr<IWICImagingFactory> wic_;
     std::vector<uint8_t>       backdrop_;
     int                        fails_ = 0;
 };
 
 }  // namespace
-
-std::wstring DriveHomeDir() {
-    wchar_t tmp[MAX_PATH];
-    const DWORD n = GetTempPathW(MAX_PATH, tmp);
-    return std::wstring(tmp, n) + L"ombra-drive\\home";
-}
 
 int RunDrive(int argc, wchar_t** argv) {
     Options opt;
@@ -2023,13 +1963,13 @@ int RunDrive(int argc, wchar_t** argv) {
         else if (a == L"--gpu") opt.gpu = true;
         else if (a == L"--size" && i + 1 < argc) {
             wchar_t extra;
-            if (swscanf_s(argv[++i], L"%dx%d%c", &opt.width, &opt.height, &extra, 1u) != 2) {
+            if (std::swscanf(argv[++i], L"%dx%d%lc", &opt.width, &opt.height, &extra) != 2) {
                 std::printf("FAIL  size must be WxH\n");
                 return 2;
             }
         } else if (a == L"--second" && i + 1 < argc) {
             wchar_t extra;
-            if (swscanf_s(argv[++i], L"%dx%d@%f%c", &opt.second_w, &opt.second_h, &opt.second_dpi, &extra, 1u) != 3 || opt.second_w <= 0 ||
+            if (std::swscanf(argv[++i], L"%dx%d@%f%lc", &opt.second_w, &opt.second_h, &opt.second_dpi, &extra) != 3 || opt.second_w <= 0 ||
                 opt.second_h <= 0 || opt.second_w > 8192 || opt.second_h > 8192 || !(opt.second_dpi >= 0.5f && opt.second_dpi <= 4.0f)) {
                 std::printf("FAIL  the second display must be WxH@SCALE\n");
                 return 2;
@@ -2059,10 +1999,9 @@ int RunDrive(int argc, wchar_t** argv) {
         std::printf("FAIL  invalid viewport/DPI\n");
         return 2;
     }
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     // No engine, no GPU: WARP, like --snapshots. --gpu draws on the hardware adapter instead, which
     // the Clips preview needs (WARP has no video decode).
-    if (!opt.engine && !opt.gpu) SetSoftwareRendering(true);
+    if (!opt.engine && !opt.gpu) DrawWithoutGpu();
     int rc;
     {
         Driver d(opt);
@@ -2070,7 +2009,7 @@ int RunDrive(int argc, wchar_t** argv) {
         // If teardown stalls, dump every thread's stack and exit, so a scripted caller (the demo
         // renderer) isn't blocked and the dump in the sandbox's crashes folder shows where it stuck.
         // (Runs while the display was off once hung here joining the frame clock; frame_clock.h.)
-        // ExitProcess kills this thread on a normal exit.
+        // A normal exit ends this thread too.
         std::thread([] {
             std::this_thread::sleep_for(std::chrono::seconds(10));
             std::printf("FAIL  exit hung for 10 s; dump in %s\n", Narrow(ombra::crash::CrashesDir()).c_str());

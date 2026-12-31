@@ -148,6 +148,12 @@ target_link_libraries(ombra_ui_core PUBLIC ombra_core PkgConfig::OMBRA_LAYER_SHE
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/lang" "${CMAKE_CURRENT_BINARY_DIR}/lang" SYMBOLIC)
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts" "${CMAKE_CURRENT_BINARY_DIR}/fonts" SYMBOLIC)
 
+add_executable(ombra-ui
+    src/ombra-ui/main_linux.cpp
+    src/ombra-ui/driver.cpp
+    src/ombra-ui/driver_linux.cpp)
+target_link_libraries(ombra-ui PRIVATE ombra_ui_core)
+
 add_executable(ombra-tests
     tests/main_linux.cpp
     tests/support/av1_fixture.cpp
@@ -163,13 +169,13 @@ add_executable(ombra-tests
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
     tests/desktop_tests.cpp
+    tests/diagnostics_linux_tests.cpp
     tests/drives_linux_tests.cpp
     tests/drives_tests.cpp
     tests/files_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hud_layout_tests.cpp
     tests/i18n_linux_tests.cpp
-    tests/diagnostics_linux_tests.cpp
     tests/i18n_tests.cpp
     tests/json_tests.cpp
     tests/log_tests.cpp
@@ -179,6 +185,7 @@ add_executable(ombra-tests
     tests/panel_layout_tests.cpp
     tests/panel_stack_tests.cpp
     tests/panel_window_tests.cpp
+    tests/overlay_host_tests.cpp
     tests/paths_linux_tests.cpp
     tests/pipe_client_linux_tests.cpp
     tests/setup_tests.cpp
@@ -188,4 +195,3 @@ target_include_directories(ombra-tests PRIVATE tests)
 target_compile_definitions(ombra-tests PRIVATE
     OMBRA_TEST_FIXTURE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(ombra-tests PRIVATE ombra_ui_core)
-    tests/overlay_host_tests.cpp

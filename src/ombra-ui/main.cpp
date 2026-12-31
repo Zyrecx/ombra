@@ -1132,7 +1132,9 @@ int RunUi() {
                   prev->dump_name.empty() ? L"none" : prev->dump_name.c_str());
 
     if (drive) {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // the driver's PNG files (ui/png.h)
         const int rc = ombra_ui::RunDrive(argc, argv);
+        CoUninitialize();
         LocalFree(argv);
         return rc;
     }

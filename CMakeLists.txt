@@ -444,8 +444,8 @@ add_executable(ombra-tests
     tests/controls_tests.cpp
     tests/motion_tests.cpp
     tests/frame_clock_tests.cpp
-    src/ombra-ui/fonts.rc)  # the UI tests render with the embedded fonts, as ombra-ui does
     tests/overlay_host_tests.cpp
+    src/ombra-ui/fonts.rc)  # the UI tests render with the embedded fonts, as ombra-ui does
 # The UI fonts (third_party/fonts): rc.exe finds RCDATA files on the include path, so the repo root
 # goes on fonts.rc's, and the .ttf files are its dependencies.
 set_source_files_properties(src/ombra-ui/fonts.rc PROPERTIES
@@ -492,6 +492,7 @@ add_dependencies(ombra-tests ombra-addon-stub)
 add_executable(ombra-ui WIN32
     src/ombra-ui/main.cpp
     src/ombra-ui/driver.cpp
+    src/ombra-ui/driver_win.cpp
     src/ombra/paths.cpp
     src/ombra/paths_win.cpp
     src/ombra/last_resort.cpp
@@ -502,8 +503,8 @@ add_executable(ombra-ui WIN32
     src/ombra/crash.cpp
     src/ombra/flight_recorder.cpp
     src/ombra/diagnostics.cpp
-    src/ombra/sent_records.cpp
     src/ombra/diagnostics_win.cpp
+    src/ombra/sent_records.cpp
     src/ombra/zip_writer.cpp
     src/ombra/util.cpp
     src/ombra/util_win.cpp
