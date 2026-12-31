@@ -137,6 +137,7 @@ add_library(ombra_core STATIC
     src/ombra/hud_layout.cpp
     src/ombra/game_library.cpp
     src/ombra/encoder.cpp
+    src/ombra/encoder_win.cpp
     src/ombra/gpu_scheduling.cpp
     src/ombra/nvenc.cpp
     src/ombra/nvenc13.cpp
@@ -440,6 +441,7 @@ add_executable(ombra-tests
     tests/audio_format_tests.cpp
     tests/gputopo_tests.cpp
     tests/amf_encoder_tests.cpp
+    tests/encoder_tests.cpp
     tests/qsv_encoder_tests.cpp
     tests/qsv_probe_tests.cpp
     tests/encoder_health_tests.cpp

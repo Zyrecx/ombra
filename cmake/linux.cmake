@@ -59,6 +59,7 @@ add_library(ombra_core STATIC
     src/ombra/diagnostics_linux.cpp
     src/ombra/display_id.cpp
     src/ombra/display_id_linux.cpp
+    src/ombra/encoder.cpp
     src/ombra/events.cpp
     src/ombra/exit_watchdog.cpp
     src/ombra/files_linux.cpp
@@ -225,6 +226,7 @@ add_executable(ombra-tests
     tests/draw_gpu_linux_tests.cpp
     tests/drives_linux_tests.cpp
     tests/drives_tests.cpp
+    tests/encoder_tests.cpp
     tests/events_tests.cpp
     tests/exit_watchdog_tests.cpp
     tests/files_tests.cpp

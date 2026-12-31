@@ -46,15 +46,6 @@ TEST_CASE("AmfHeaderSpacing: within AMF's 1000-frame cap and landing on every ID
     }
 }
 
-TEST_CASE("IsAnnexB: start-code-prefixed SPS/PPS only") {
-    CHECK(IsAnnexB({0, 0, 0, 1, 0x67, 0x64}));
-    CHECK(IsAnnexB({0, 0, 1, 0x67}));
-    // avcC (starts with configurationVersion 1) and length-prefixed NALs are not.
-    CHECK_FALSE(IsAnnexB({1, 0x64, 0x00, 0x2a, 0xff}));
-    CHECK_FALSE(IsAnnexB({0, 0, 0, 0x19, 0x67}));
-    CHECK_FALSE(IsAnnexB({}));
-}
-
 TEST_CASE("ParseAmfProbeOutput: a healthy child's report") {
     const auto r = ParseAmfProbeOutput(
         "version=1.4.36\r\nadapter=0000000000012235 h264=1 hevc=1 av1=0\r\n");
