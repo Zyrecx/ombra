@@ -1,4 +1,4 @@
-# First hosted build, package download and release upload still need verification.
+# Builds, packages and publishes the version whose tag was pushed. Always compiles from scratch.
 name: Release
 
 on:
@@ -92,9 +92,15 @@ jobs:
           gh release create $env:GITHUB_REF_NAME @assets --verify-tag --notes-file "$env:RUNNER_TEMP/notes.md" --title "Ombra $($env:GITHUB_REF_NAME.Substring(1))"
           if ($LASTEXITCODE -ne 0) { throw "Release upload failed ($LASTEXITCODE)" }
 
-      # After publishing, so a Sentry outage can't hold back a release; a failure here is retried
-      # with the Upload symbols workflow, which reads the archived PDBs.
+      # After publishing, so a Sentry outage can't hold back a release. A failure doesn't fail the run
+      # either: Pages publishes the new install.ps1 only after a successful one.
       - name: Upload symbols to Sentry
+        id: symbols
+        continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: powershell -ExecutionPolicy Bypass -File scripts/upload-symbols.ps1 -Dir build/Release
+
+      - name: Report a failed symbol upload
+        if: steps.symbols.outcome == 'failure'
+        run: Write-Output "::warning::Symbols weren't uploaded to Sentry. Run the Upload symbols workflow for $env:GITHUB_REF_NAME."
