@@ -1,5 +1,6 @@
 #include "ombra-ui/ui/containers.h"
 
+#include "ombra-ui/desktop.h"
 #include "ombra-ui/ui/attached_panel.h"
 #include "ombra-ui/ui/color.h"
 #include "ombra-ui/ui/draw_probe.h"
@@ -1779,7 +1780,8 @@ void RecordingPillsControl::SetEntries(std::vector<Entry> entries) {
         Pill& pill = *pills_[i];
         const size_t slash = e.exe.find_last_of(L"\\/");
         pill.find.visible = !e.exe.empty();
-        pill.find.tooltip = ombra::TrF(L"Show {0} in Explorer", {slash == std::wstring::npos ? e.exe : e.exe.substr(slash + 1)});
+        pill.find.tooltip = kOnWindows ? ombra::TrF(L"Show {0} in Explorer", {slash == std::wstring::npos ? e.exe : e.exe.substr(slash + 1)})
+                                       : ombra::Tr(L"Show in folder");
         pill.stop.tooltip = ombra::TrF(L"Stop {0}'s recording", {e.name});
         // A copy: the callback may replace the entries.
         pill.find.on_click = [this, i] { if (i < entries_.size() && on_find) { const Entry copy = entries_[i]; on_find(copy); } };
