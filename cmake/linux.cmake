@@ -247,6 +247,7 @@ add_executable(ombra-tests
     tests/overlay_host_tests.cpp
     tests/paths_linux_tests.cpp
     tests/pipe_client_linux_tests.cpp
+    tests/pipeline_tests.cpp
     tests/recording_tests.cpp
     tests/ring_storage_linux_tests.cpp
     tests/ring_tests.cpp
