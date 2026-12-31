@@ -9,8 +9,9 @@
 #include "support/media_probe.h"
 #include "support/test_env.h"
 
-#include "ombra/audio.h"
+#include "ombra/aac_encoder.h"
 #include "ombra/audio_tracks.h"
+#include "ombra/loopback_stamps.h"
 #include "ombra/mux.h"
 #include "ombra/util.h"
 
@@ -755,14 +756,24 @@ TEST_CASE("audio hub: a clip's audio ends where the stream format changes, and a
     auto clip = h.hub.BeginClip(ClipHub::Qpc(0));
     h.Run(0, 2 * kRate, {0}, &clip);
 
-    SUBCASE("HE-AAC from here on: the clip keeps the AAC-LC it took") {
+    SUBCASE("64 kbps from here on: HE-AAC ends the clip's audio, AAC-LC carries it on") {
+        AacEncoder high, low;
+        REQUIRE(high.Open(192));
+        REQUIRE(low.Open(64));
+        const bool he_aac = low.AudioSpecificConfig() != high.AudioSpecificConfig();
+#ifdef _WIN32
+        CHECK(he_aac);  // Media Foundation has no AAC-LC below 128 kbps
+#else
+        CHECK_FALSE(he_aac);  // FFmpeg's encoder has nothing else
+#endif
         h.hub.SetBitrate(64);
         h.Run(2 * kRate, 4 * kRate, {0}, &clip);
-        CHECK(clip.format_changed);
+        CHECK(clip.format_changed == he_aac);
         const auto tracks = h.hub.FinishClip(clip, ClipHub::Qpc(4 * kRate));
         REQUIRE(tracks.size() == 1);
-        CHECK(tracks[0].frames.size() <= static_cast<size_t>(2 * kRate / 1024));
-        CHECK(tracks[0].frames.size() >= static_cast<size_t>(2 * kRate / 1024 - 4));
+        const int64_t kept = (he_aac ? 2 : 4) * kRate / 1024;
+        CHECK(tracks[0].frames.size() <= static_cast<size_t>(kept + (he_aac ? 0 : 1)));
+        CHECK(tracks[0].frames.size() >= static_cast<size_t>(kept - 4));
     }
     SUBCASE("an end before what was drained cuts the audio there") {
         h.Run(2 * kRate, 4 * kRate, {0}, &clip);

@@ -25,8 +25,6 @@ namespace {
 constexpr GUID kClsidAacMftEncoder = {
     0x93af0c51, 0x2275, 0x45d2, {0xa3, 0x5b, 0xf2, 0xba, 0x21, 0xca, 0xed, 0x00}};
 
-IMFTransform* Xform(void* p) { return static_cast<IMFTransform*>(p); }
-
 bool Failed(const char* what, HRESULT hr) {
     Log::Warn("aac: %s failed (0x%08lX)", what, static_cast<unsigned long>(hr));
     return false;
@@ -62,6 +60,18 @@ bool MakeInputType(winrt::com_ptr<IMFMediaType>& type) {
 }
 
 }  // namespace
+
+struct AacEncoder::Impl {
+    winrt::com_ptr<IMFTransform> transform;
+    bool                         provides_output_samples = false;
+    uint32_t                     min_output_buffer_size  = 0;
+    int64_t                      input_frames            = 0;  // for IMFSample timestamps
+
+    bool DrainAvailable(std::vector<Frame>& out);
+};
+
+AacEncoder::AacEncoder() = default;
+AacEncoder::~AacEncoder() { Close(); }
 
 bool AacEncoder::Open(uint32_t bitrate_kbps) {
     Close();
@@ -115,42 +125,40 @@ bool AacEncoder::Open(uint32_t bitrate_kbps) {
     UINT32 payload_type = 0xFFFFFFFF;
     negotiated->GetUINT32(MF_MT_AAC_PAYLOAD_TYPE, &payload_type);
     if (payload_type != 0) return Failed("negotiated ADTS output (MF_MT_AAC_PAYLOAD_TYPE != 0)", E_FAIL);
-    UINT32 blob_size = 0;
+    // HEAACWAVEINFO's 12 bytes after the WAVEFORMATEX, then the AudioSpecificConfig.
+    std::vector<uint8_t> blob;
+    UINT32               blob_size = 0;
     if (SUCCEEDED(negotiated->GetBlobSize(MF_MT_USER_DATA, &blob_size)) && blob_size > 0) {
-        user_data_blob_.resize(blob_size);
-        AAC_TRY(negotiated->GetBlob(MF_MT_USER_DATA, user_data_blob_.data(), blob_size, nullptr));
+        blob.resize(blob_size);
+        AAC_TRY(negotiated->GetBlob(MF_MT_USER_DATA, blob.data(), blob_size, nullptr));
     }
+    asc_.clear();
+    if (blob.size() > 12) asc_.assign(blob.begin() + 12, blob.end());
 
+    auto impl = std::make_unique<Impl>();
     MFT_OUTPUT_STREAM_INFO info{};
     AAC_TRY(transform->GetOutputStreamInfo(0, &info));
-    provides_output_samples_ =
+    impl->provides_output_samples =
         (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
-    min_output_buffer_size_ = info.cbSize;
+    impl->min_output_buffer_size = info.cbSize;
 
     AAC_TRY(transform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0));
     AAC_TRY(transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0));
-    transform_    = transform.detach();
-    input_frames_ = 0;
+    impl->transform = std::move(transform);
+    impl_           = std::move(impl);
     return true;
-}
-
-std::vector<uint8_t> AacEncoder::AudioSpecificConfig() const {
-    // HEAACWAVEINFO's 12 bytes after the WAVEFORMATEX, then the ASC.
-    if (user_data_blob_.size() <= 12) return {};
-    return std::vector<uint8_t>(user_data_blob_.begin() + 12, user_data_blob_.end());
 }
 
 // Pulls every output sample the MFT has ready. The AAC MFT doesn't allocate its own output
 // samples, so this does unless the stream info says otherwise.
-bool AacEncoder::DrainAvailable(std::vector<Frame>& out) {
-    IMFTransform* transform = Xform(transform_);
+bool AacEncoder::Impl::DrainAvailable(std::vector<Frame>& out) {
     for (;;) {
         MFT_OUTPUT_DATA_BUFFER         output{};
         winrt::com_ptr<IMFSample>      sample;
         winrt::com_ptr<IMFMediaBuffer> buffer;
-        if (!provides_output_samples_) {
+        if (!provides_output_samples) {
             AAC_TRY(MFCreateSample(sample.put()));
-            AAC_TRY(MFCreateMemoryBuffer(min_output_buffer_size_, buffer.put()));
+            AAC_TRY(MFCreateMemoryBuffer(min_output_buffer_size, buffer.put()));
             AAC_TRY(sample->AddBuffer(buffer.get()));
             output.pSample = sample.get();
         }
@@ -161,8 +169,8 @@ bool AacEncoder::DrainAvailable(std::vector<Frame>& out) {
         AAC_TRY(hr);
 
         winrt::com_ptr<IMFSample> owned;  // an MFT-provided sample becomes ours to release
-        if (provides_output_samples_ && output.pSample) owned.attach(output.pSample);
-        IMFSample* emitted = provides_output_samples_ ? owned.get() : sample.get();
+        if (provides_output_samples && output.pSample) owned.attach(output.pSample);
+        IMFSample* emitted = provides_output_samples ? owned.get() : sample.get();
 
         winrt::com_ptr<IMFMediaBuffer> contiguous;
         AAC_TRY(emitted->ConvertToContiguousBuffer(contiguous.put()));
@@ -177,8 +185,7 @@ bool AacEncoder::DrainAvailable(std::vector<Frame>& out) {
 }
 
 bool AacEncoder::Encode(const int16_t* interleaved, size_t frames, std::vector<Frame>& out) {
-    if (!transform_) return false;
-    IMFTransform* transform = Xform(transform_);
+    if (!impl_) return false;
     // Bounded chunks: the MFT's input queue is small and expects ProcessOutput between inputs.
     constexpr size_t kChunkFrames = 8192;
     for (size_t offset = 0; offset < frames; offset += kChunkFrames) {
@@ -197,26 +204,21 @@ bool AacEncoder::Encode(const int16_t* interleaved, size_t frames, std::vector<F
         AAC_TRY(MFCreateSample(sample.put()));
         AAC_TRY(sample->AddBuffer(buffer.get()));
         // MF's 100 ns units; this only round-trips through the MFT.
-        AAC_TRY(sample->SetSampleTime(static_cast<LONGLONG>(input_frames_) * 10'000'000 / 48000));
+        AAC_TRY(sample->SetSampleTime(static_cast<LONGLONG>(impl_->input_frames) * 10'000'000 / 48000));
         AAC_TRY(sample->SetSampleDuration(static_cast<LONGLONG>(chunk) * 10'000'000 / 48000));
-        AAC_TRY(transform->ProcessInput(0, sample.get(), 0));
-        input_frames_ += static_cast<int64_t>(chunk);
-        if (!DrainAvailable(out)) return false;
+        AAC_TRY(impl_->transform->ProcessInput(0, sample.get(), 0));
+        impl_->input_frames += static_cast<int64_t>(chunk);
+        if (!impl_->DrainAvailable(out)) return false;
     }
     return true;
 }
 
 bool AacEncoder::Drain(std::vector<Frame>& out) {
-    if (!transform_) return false;
-    AAC_TRY(Xform(transform_)->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0));
-    return DrainAvailable(out);
+    if (!impl_) return false;
+    AAC_TRY(impl_->transform->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0));
+    return impl_->DrainAvailable(out);
 }
 
-void AacEncoder::Close() {
-    if (transform_) {
-        Xform(transform_)->Release();
-        transform_ = nullptr;
-    }
-}
+void AacEncoder::Close() { impl_.reset(); }
 
 }  // namespace ombra

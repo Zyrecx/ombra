@@ -6,35 +6,19 @@
 
 #include <doctest/doctest.h>
 
-#include <windows.h>
-
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 
 namespace ombra::test {
 
 namespace {
 
-std::wstring FindTool(const wchar_t* exe) {
-    wchar_t dir[MAX_PATH];
-    if (GetEnvironmentVariableW(L"OMBRA_FFMPEG_DIR", dir, MAX_PATH) > 0) {
-        std::wstring path = std::wstring(dir) + L"\\" + exe;
-        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return path;
-        return L"";
-    }
-    wchar_t found[MAX_PATH];
-    if (SearchPathW(nullptr, exe, nullptr, MAX_PATH, found, nullptr) == 0) return L"";
-    return found;
-}
-
-const std::wstring& RequireTool(const wchar_t* exe) {
-    static std::wstring probe = FindTool(L"ffprobe.exe");
-    static std::wstring mpeg  = FindTool(L"ffmpeg.exe");
-    const std::wstring& path = (std::wstring(exe) == L"ffprobe.exe") ? probe : mpeg;
+const std::wstring& Require(const wchar_t* tool, const std::wstring& path) {
     if (path.empty()) {
-        FAIL("ombra-tests needs " << NarrowUtf8(exe)
-             << " on PATH or in %OMBRA_FFMPEG_DIR% to check saved files");
+        FAIL("ombra-tests needs " << NarrowUtf8(tool)
+             << " on PATH or in the folder OMBRA_FFMPEG_DIR names to check saved files");
     }
     return path;
 }
@@ -52,8 +36,14 @@ uint32_t UintFrom(const JsonValue* v) {
 
 }  // namespace
 
-const std::wstring& FfprobePath() { return RequireTool(L"ffprobe.exe"); }
-const std::wstring& FfmpegPath() { return RequireTool(L"ffmpeg.exe"); }
+const std::wstring& FfprobePath() {
+    static const std::wstring path = FindTool(L"ffprobe");
+    return Require(L"ffprobe", path);
+}
+const std::wstring& FfmpegPath() {
+    static const std::wstring path = FindTool(L"ffmpeg");
+    return Require(L"ffmpeg", path);
+}
 
 std::vector<StreamInfo> ProbeInfo::Of(const std::string& codec_type) const {
     std::vector<StreamInfo> out;
@@ -193,8 +183,10 @@ VideoBgra DecodeVideoBgra(const std::wstring& file, int max_frames) {
                                           L" -v error -select_streams v:0 -show_entries"
                                           L" stream_side_data=crop_top,crop_bottom,crop_left,crop_right -of csv=p=0 " +
                                           Quote(file));
-    unsigned top = 0, bottom = 0, left = 0, right = 0;
-    if (crop.exit_code == 0 && sscanf_s(crop.out.c_str(), "%u,%u,%u,%u", &top, &bottom, &left, &right) == 4) {
+    unsigned           top = 0, bottom = 0, left = 0, right = 0;
+    char               comma = 0;
+    std::istringstream sides(crop.out);
+    if (crop.exit_code == 0 && sides >> top >> comma >> bottom >> comma >> left >> comma >> right) {
         video.width -= left + right;
         video.height -= top + bottom;
     }

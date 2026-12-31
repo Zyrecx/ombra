@@ -34,11 +34,15 @@ add_custom_target(ombra_build_info
     COMMENT "Reading the git commit"
     VERBATIM)
 
-# GIO: the trash (clip_ops_linux.cpp).
+# GIO: the trash (clip_ops_linux.cpp). FFmpeg: the sound encoder here, and in the UI playing clips and
+# taking pictures from them; 7.1 is the first that reads an MP4's clean aperture.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 add_library(ombra_core STATIC
+    src/ombra/aac_encoder_linux.cpp
     src/ombra/addon_path.cpp
+    src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
     src/ombra/clip_edits.cpp
     src/ombra/clip_file.cpp
@@ -67,6 +71,7 @@ add_library(ombra_core STATIC
     src/ombra/last_resort.cpp
     src/ombra/log.cpp
     src/ombra/log_linux.cpp
+    src/ombra/loopback_stamps.cpp
     src/ombra/marker.cpp
     src/ombra/mux.cpp
     src/ombra/notice_log.cpp
@@ -86,14 +91,12 @@ add_library(ombra_core STATIC
     src/ombra/wake_event_linux.cpp
     src/ombra/window_target.cpp
     src/ombra/zip_writer.cpp)
-target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO)
+target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG)
 add_dependencies(ombra_core ombra_build_info)
 
 # The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
 pkg_check_modules(OMBRA_GTK REQUIRED IMPORTED_TARGET gtk4>=4.20 librsvg-2.0 pangocairo pangofc fontconfig harfbuzz)
 pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
-# Playing clips and taking pictures from them: FFmpeg 7.1, the first that reads an MP4's clean aperture.
-pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 pkg_check_modules(OMBRA_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 pkg_check_modules(OMBRA_WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
 pkg_get_variable(OMBRA_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
@@ -185,11 +188,16 @@ target_link_libraries(ombra-ui PRIVATE ombra_ui_core)
 
 add_executable(ombra-tests
     tests/main_linux.cpp
+    tests/support/audio_analysis.cpp
     tests/support/av1_fixture.cpp
     tests/support/h264_fixture.cpp
     tests/support/hevc_fixture.cpp
+    tests/support/media_probe.cpp
+    tests/support/process_linux.cpp
     tests/support/test_env_linux.cpp
+    tests/aac_bench_tests.cpp
     tests/audio_levels_linux_tests.cpp
+    tests/audio_tracks_tests.cpp
     tests/canvas_gsk_tests.cpp
     tests/clip_export_tests.cpp
     tests/clip_ops_tests.cpp

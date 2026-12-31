@@ -11,7 +11,7 @@
 
 namespace ombra::test {
 
-// %OMBRA_FFMPEG_DIR%\ffprobe.exe, else ffprobe.exe on PATH. A missing tool fails the calling test:
+// In the folder OMBRA_FFMPEG_DIR names, else on PATH. A missing tool fails the calling test:
 // a check that silently didn't run must not read as a pass.
 const std::wstring& FfprobePath();
 const std::wstring& FfmpegPath();

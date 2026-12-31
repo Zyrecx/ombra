@@ -596,7 +596,7 @@ void WriteDescLen(ByteWriter& w, uint32_t len) {
 }
 
 // ISO/IEC 14496-14 §5.6 ES Descriptor box, carrying the AudioSpecificConfig AacEncoder::Open()
-// already verified is raw (not ADTS-wrapped) and MF-negotiated for AAC-LC.
+// already verified is raw (not ADTS-wrapped).
 void WriteEsds(ByteWriter& w, const std::vector<uint8_t>& asc, uint32_t bitrate_bps) {
     const size_t start = w.Pos();
     WriteFullBox(w, 0, "esds", 0, 0);

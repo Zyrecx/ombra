@@ -1,4 +1,4 @@
-// MF AAC encoder speed, for sizing continuous audio encoding (one encoder per recorded track).
+// AAC encoder speed, for sizing continuous audio encoding (one encoder per recorded track).
 // Skipped by default: run with `ombra-tests -ns -tc="aac bench*"`. CPU only, no GPU.
 #include <doctest/doctest.h>
 
@@ -10,7 +10,7 @@
 
 namespace ombra::test {
 
-TEST_CASE("aac bench: MF AAC realtime factor, 120 s stereo 48 kHz at 192 kbps" * doctest::skip()) {
+TEST_CASE("aac bench: realtime factor, 120 s stereo 48 kHz at 192 kbps" * doctest::skip()) {
     constexpr size_t kSeconds = 120;
     std::vector<int16_t> pcm(kSeconds * 48000 * 2);
     uint64_t rng = 3;

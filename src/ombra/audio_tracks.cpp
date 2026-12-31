@@ -153,7 +153,7 @@ void AudioTrackHub::SetBitrate(uint32_t bitrate_kbps) {
     const std::vector<uint8_t> old_asc = asc_;
     ProbeEncoderLocked();
     if (asc_ == old_asc) {
-        // Same stream format (AAC-LC from 128 kbps up): buffered audio stays valid, so only the
+        // Same stream format (AAC-LC on both sides): buffered audio stays valid, so only the
         // encoders restart, at the new rate, where they left off.
         std::vector<AacEncoder::Frame> frames;
         for (auto& t : tracks_) {

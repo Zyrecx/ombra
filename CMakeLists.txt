@@ -180,8 +180,9 @@ add_library(ombra_core STATIC
     src/ombra/mux.cpp
     src/ombra/marker.cpp
     src/ombra/audio.cpp
+    src/ombra/loopback_stamps.cpp
     src/ombra/audio_tracks.cpp
-    src/ombra/aac_encoder.cpp
+    src/ombra/aac_encoder_win.cpp
     src/ombra/reconfig.cpp
     src/ombra/last_resort.cpp
     src/ombra/last_resort_win.cpp
@@ -357,7 +358,7 @@ add_executable(ombra-tests
     tests/support/test_env.cpp
     tests/support/watchdog.cpp
     tests/support/quiet_output.cpp
-    tests/support/process.cpp
+    tests/support/process_win.cpp
     tests/support/cs2_fixture.cpp
     tests/support/amf_caps.cpp
     tests/support/nvenc_caps.cpp

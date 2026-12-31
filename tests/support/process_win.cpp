@@ -1,5 +1,9 @@
 #include "support/process.h"
 
+#include "ombra/util.h"
+
+#include <windows.h>
+
 #include <thread>
 #include <vector>
 
@@ -16,11 +20,18 @@ void Drain(HANDLE pipe, std::string& sink) {
 
 }  // namespace
 
-std::wstring Quote(const std::wstring& arg) {
-    return L"\"" + arg + L"\"";
+std::wstring FindTool(const std::wstring& name) {
+    const std::wstring exe = name + L".exe";
+    if (const std::wstring dir = EnvVar("OMBRA_FFMPEG_DIR"); !dir.empty()) {
+        const std::wstring path = dir + L"\\" + exe;
+        return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES ? path : L"";
+    }
+    wchar_t found[MAX_PATH];
+    if (SearchPathW(nullptr, exe.c_str(), nullptr, MAX_PATH, found, nullptr) == 0) return L"";
+    return found;
 }
 
-ProcessResult RunProcess(const std::wstring& command_line, DWORD timeout_ms) {
+ProcessResult RunProcess(const std::wstring& command_line, unsigned long timeout_ms) {
     ProcessResult result;
 
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};

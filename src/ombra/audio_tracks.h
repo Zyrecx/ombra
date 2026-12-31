@@ -14,7 +14,7 @@
 //     divided by member count so simultaneous peaks can't clip), or the optional Full Mix. Gain is
 //     applied while mixing, so a gain or group change applies from the moment it's made on.
 //   - Frames sit on one grid: AAC frame k covers timeline frames [k*1024, (k+1)*1024) and is
-//     stamped with that span's QPC. The MF encoder has no priming delay to correct
+//     stamped with that span's QPC. AacEncoder leaves no priming delay to correct
 //     (AacEncoder::kMeasuredPrimingDelaySamples).
 //
 // Encoding runs behind real time: EncodeThrough(target) advances each track only as far as its
@@ -95,8 +95,8 @@ public:
     std::vector<size_t> SetSources(const std::vector<AudioTrackSource>& sources,
                                    std::optional<bool>                  full_mix = std::nullopt);
     // audio.full_mix_track and audio.bitrate_kbps, live. A bitrate change keeps buffered audio
-    // within AAC-LC (128 kbps and up); crossing to HE-AAC (below 128) changes the stream format,
-    // which one track can't hold, so every track starts over.
+    // within AAC-LC (128 kbps and up, on Linux any rate); crossing to HE-AAC (Windows, below 128)
+    // changes the stream format, which one track can't hold, so every track starts over.
     void SetFullMix(bool full_mix);
     void SetBitrate(uint32_t bitrate_kbps);
 
@@ -121,7 +121,7 @@ public:
     // than the rings' reach (about buffer.seconds) keeps its opening. Collect is Begin + Finish at
     // once. The track set is the one at BeginClip, matched by Track::key: a track removed later
     // stops (silence fills any gap before it comes back), one added later isn't in the clip. A
-    // change of stream format (audio.bitrate_kbps across 128) ends the clip's audio there. Pins are
+    // change of stream format (SetBitrate) ends the clip's audio there. Pins are
     // taken and released inside each call, so a clip never holds a track ring between calls. What
     // was taken stays on the heap (about 1.5 MB a track-minute at 192 kbps) until FinishClip, or until
     // the caller moves it out, as one that streams to a file and ends with SettleClip does. Resize drops what wasn't drained yet: don't Resize under a clip.

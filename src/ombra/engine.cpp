@@ -1368,7 +1368,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // to check if a save's audio/video windows come out oddly misaligned.
     std::printf("  audio origin   qpc=%lld (video pacer's first tick timestamps itself independently)\n",
                 static_cast<long long>(QpcNow()));
-    // Media Foundation (MFStartup, aac_encoder.cpp) is not part of this stack — it's opened lazily
+    // Media Foundation (MFStartup, aac_encoder_win.cpp) is not part of this stack — it's opened lazily
     // inside DoSave, not at startup, so it never shows up in this attribution at all until the
     // first save happens. Worth stating explicitly: an earlier design assumed an "after Media Foundation
     // initialises" startup stage that this architecture doesn't have.
