@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ombra/amf_probe.h"
+#include "ombra/gpu_types.h"
 #include "ombra/gputopo.h"
 #include "ombra/qsv_probe.h"
 
@@ -24,9 +25,6 @@
 #include <vector>
 
 namespace ombra {
-
-// X264 is the CPU encoder (x264_encoder.h): its "adapter" is only where capture runs.
-enum class EncoderBackend { Nvenc, Amf, X264, Qsv };
 
 inline constexpr UINT kVendorNvidia = 0x10DE;
 inline constexpr UINT kVendorAmd    = 0x1002;

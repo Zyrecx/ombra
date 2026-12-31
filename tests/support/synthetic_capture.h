@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ombra/capture_source.h"
+#include "ombra/encode_target.h"
 
 #include <winrt/base.h>
 

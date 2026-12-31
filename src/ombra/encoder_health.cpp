@@ -1,6 +1,7 @@
 #include "ombra/encoder_health.h"
 
 #include "ombra/child_process.h"
+#include "ombra/encode_target.h"
 #include "ombra/encoder.h"
 #include "ombra/util.h"
 

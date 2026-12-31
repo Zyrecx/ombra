@@ -4,6 +4,7 @@
 // and FFmpeg's qsvenc.c (n7.1), no code copied, trimmed to the pacer's synchronous, one-frame-in-one-frame-out model.
 #pragma once
 
+#include "ombra/encode_target.h"
 #include "ombra/encoder.h"
 #include "ombra/nv12_converter.h"
 

@@ -2,10 +2,7 @@
 // AMF (amf_encoder.h), Quick Sync (qsv_encoder.h), x264 (x264_encoder.h).
 #pragma once
 
-#include <windows.h>
-#include <d3d11.h>
-
-#include "ombra/encode_target.h"
+#include "ombra/gpu_types.h"
 #include "ombra/video_codec.h"
 
 #include <atomic>
@@ -61,7 +58,7 @@ class IVideoEncoder {
 public:
     // Returns true on success. Failures are fatal (die()/DieNv, the "fatal at startup"
     // bucket) unless TryOpen() was used — see below.
-    virtual bool Open(ID3D11Device* device, uint32_t width, uint32_t height, uint32_t fps,
+    virtual bool Open(GpuDevice* device, uint32_t width, uint32_t height, uint32_t fps,
                        uint32_t bitrate_kbps, uint32_t keyframe_sec,
                        const EncoderOptions& options = {}) = 0;
 
@@ -74,7 +71,7 @@ public:
     // change, every alt-tab into a game that changes mode — and "the new size exceeds what this
     // NVENC session will initialize" must not take down an always-resident recorder. Startup keeps
     // the fatal behaviour: a machine with no usable NVENC should still refuse to start.
-    virtual bool TryOpen(ID3D11Device* device, uint32_t width, uint32_t height, uint32_t fps,
+    virtual bool TryOpen(GpuDevice* device, uint32_t width, uint32_t height, uint32_t fps,
                           uint32_t bitrate_kbps, uint32_t keyframe_sec,
                           const EncoderOptions& options = {}) = 0;
 
@@ -96,7 +93,7 @@ public:
     // resource; call once per Capture stage slot, in slot order, before EncodeSlot(). Slot index == registration order.
     // Returns false (rather than dying) when this Encoder was opened via TryOpen — registration
     // failures on a rebuild belong in the same recoverable bucket as the reopen itself.
-    virtual bool RegisterSlot(ID3D11Texture2D* tex, uint32_t width, uint32_t height) = 0;
+    virtual bool RegisterSlot(GpuTexture* tex, uint32_t width, uint32_t height) = 0;
 
     // Encodes one frame from the texture registered at `slot`. Returns the access unit's byte
     // span; valid only until UnlockLast() (owned by NVENC's locked bitstream buffer).

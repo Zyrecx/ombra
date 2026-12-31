@@ -1,4 +1,4 @@
-// What the pacer and PipelineSupervisor need from a frame source: D3D11 textures on the encode
+// What the pacer and PipelineSupervisor need from a frame source: GPU textures on the encode
 // device holding the newest picture, handed to the encoder one claimed slot at a time.
 //
 // Capture (Windows Graphics Capture) is the production source. Tests implement this with synthetic
@@ -7,9 +7,7 @@
 // frames whenever it has them; the pacer reads whichever slot is newest on its own clock.
 #pragma once
 
-#include <windows.h>
-#include <d3d11.h>
-
+#include "ombra/gpu_types.h"
 #include "ombra/window_target.h"
 
 #include <atomic>
@@ -96,16 +94,16 @@ public:
 
     virtual ~ICaptureSource() = default;
 
-    // Creates the device on `adapter` (the encode adapter's LUID) and kSlots BGRA stage textures at
+    // Creates the device on `adapter` (the encode adapter) and kSlots BGRA stage textures at
     // even dimensions.
     // Returns false only for a retryable "target not there yet" (strict window mode); every other
     // failure die()s here. For tools and tests: the engine always uses TryOpen().
-    virtual bool Open(bool capture_cursor, const CaptureTarget& target, const LUID& adapter) = 0;
+    virtual bool Open(bool capture_cursor, const CaptureTarget& target, const AdapterId& adapter) = 0;
     // Non-fatal counterpart, mirroring IVideoEncoder::TryOpen (encoder.h): every Open() failure
     // that would otherwise die() instead returns false with FaultReason() set. The routine waits
     // stay apart from faults: a strict window target not found (or minimized) leaves FaultReason()
     // empty, and no display showing the monitor sets WaitingForDisplay().
-    virtual bool TryOpen(bool capture_cursor, const CaptureTarget& target, const LUID& adapter) = 0;
+    virtual bool TryOpen(bool capture_cursor, const CaptureTarget& target, const AdapterId& adapter) = 0;
     // Meaningful only right after a false return from Open()/TryOpen(); see TryOpen's comment on
     // the empty-string convention for the routine "not found" case.
     virtual const std::string& FaultReason() const = 0;
@@ -125,8 +123,8 @@ public:
     // every build; a source whose delivery doesn't depend on it ignores it.
     virtual void SetOutputFramerate(uint32_t fps) { (void)fps; }
 
-    virtual ID3D11Device*    Device() const                  = 0;
-    virtual ID3D11Texture2D* SlotTexture(uint32_t slot) const = 0;
+    virtual GpuDevice*  Device() const                   = 0;
+    virtual GpuTexture* SlotTexture(uint32_t slot) const = 0;
     // Runtime-mutable (Recreate), so read once per tick by the pacer.
     virtual uint32_t Width() const  = 0;
     virtual uint32_t Height() const = 0;
