@@ -3,19 +3,19 @@
 #include "ombra/brand.h"
 #include "ombra/config.h"
 #include "ombra/crash.h"
+#include "ombra/diagnostics_system.h"
+#include "ombra/files.h"
 #include "ombra/paths.h"
 #include "ombra/util.h"
 #include "ombra/version.h"
 #include "ombra/zip_writer.h"
 
-#include <windows.h>
-#include <dxgi.h>
-#include <lmcons.h>
-#include <shlobj.h>
-
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <cwchar>
+#include <filesystem>
 #include <sstream>
 
 namespace ombra {
@@ -29,7 +29,7 @@ bool IsSep(char c) { return c == '\\' || c == '/'; }
 
 // A path starts with a drive (C:\ or C:/, not inside a word) or a UNC prefix (\\server), as written
 // or JSON-escaped (C:\\, \\\\server: config.json, the settings: line). 0 = no path, 1 = a path,
-// 2 = a JSON-escaped one.
+// 2 = a JSON-escaped one. On Linux also at a slash that doesn't go on from a word or a URL's scheme.
 int PathStartsAt(std::string_view s, size_t i) {
     auto alnum = [&](size_t k) { return k < s.size() && std::isalnum(static_cast<unsigned char>(s[k])); };
     auto bs    = [&](size_t k) { return k < s.size() && s[k] == '\\'; };
@@ -42,6 +42,14 @@ int PathStartsAt(std::string_view s, size_t i) {
     if (bs(i) && bs(i + 1) && (i == 0 || (!bs(i - 1) && !alnum(i - 1) && s[i - 1] != '%'))) {
         if (bs(i + 2) && bs(i + 3) && alnum(i + 4)) return 2;
         if (alnum(i + 2)) return 1;
+    }
+    if (kPathSeparator == L'/' && s[i] == '/' && i + 1 < s.size()) {
+        const char next = s[i + 1], before = i > 0 ? s[i - 1] : ' ';
+        if (next == '/' || next == '"' || std::isspace(static_cast<unsigned char>(next))) return 0;
+        // Not in "60/1", "./logs", "<path>/clip.mp4" or "https://".
+        if ((i > 0 && alnum(i - 1)) || before == '.' || before == '_' || before == '-' || before == '>') return 0;
+        if (before == '/' && i > 1 && s[i - 2] == ':') return 0;
+        return 1;
     }
     return 0;
 }
@@ -93,36 +101,17 @@ std::string ReplaceNames(const std::string& text, const ScrubContext& ctx) {
     return out;
 }
 
-std::wstring EnvOr(const wchar_t* name) {
-    wchar_t buf[MAX_PATH];
-    const DWORD n = GetEnvironmentVariableW(name, buf, MAX_PATH);
-    return n > 0 && n < MAX_PATH ? std::wstring(buf, n) : std::wstring();
-}
-
-std::string ReadShared(const std::wstring& path) {
-    // Share everything: the engine holds today's log open for append and may prune it.
-    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return {};
-    LARGE_INTEGER size{};
-    GetFileSizeEx(f, &size);
-    std::string data(static_cast<size_t>(std::min<LONGLONG>(size.QuadPart, 256ll * 1024 * 1024)), '\0');
-    DWORD       got = 0;
-    if (!data.empty() && !ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &got, nullptr)) got = 0;
-    CloseHandle(f);
-    data.resize(got);
-    return data;
-}
-
-std::vector<std::wstring> List(const std::wstring& dir, const wchar_t* pattern) {
+// The names of the files in `dir` that end in `extension` (".log"), in order.
+std::vector<std::wstring> List(const std::wstring& dir, const wchar_t* extension) {
+    namespace fs = std::filesystem;
     std::vector<std::wstring> names;
-    WIN32_FIND_DATAW          fd{};
-    const HANDLE              h = FindFirstFileW((dir + L"\\" + pattern).c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return names;
-    do
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) names.push_back(fd.cFileName);
-    while (FindNextFileW(h, &fd));
-    FindClose(h);
+    std::error_code           error;
+    for (fs::directory_iterator it(fs::path(dir), error), end; !error && it != end; it.increment(error)) {
+        std::error_code unreadable;
+        if (it->is_directory(unreadable)) continue;
+        if (SameIgnoringCase(PathText(it->path().extension()), extension))
+            names.push_back(PathText(it->path().filename()));
+    }
     std::sort(names.begin(), names.end());
     return names;
 }
@@ -142,33 +131,13 @@ std::string DateOf(const std::wstring& name) {
 
 // YYYYMMDD `days - 1` days before `today`.
 std::string FirstDay(const std::string& today, int days) {
-    SYSTEMTIME st{};
-    st.wYear  = static_cast<WORD>(std::stoi(today.substr(0, 4)));
-    st.wMonth = static_cast<WORD>(std::stoi(today.substr(4, 2)));
-    st.wDay   = static_cast<WORD>(std::stoi(today.substr(6, 2)));
-    FILETIME ft{};
-    SystemTimeToFileTime(&st, &ft);
-    ULARGE_INTEGER u{};
-    u.LowPart  = ft.dwLowDateTime;
-    u.HighPart = ft.dwHighDateTime;
-    u.QuadPart -= static_cast<ULONGLONG>(std::max(days - 1, 0)) * 24ull * 3600ull * 10000000ull;
-    ft.dwLowDateTime  = u.LowPart;
-    ft.dwHighDateTime = u.HighPart;
-    FileTimeToSystemTime(&ft, &st);
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%04u%02u%02u", st.wYear, st.wMonth, st.wDay);
+    using namespace std::chrono;
+    const sys_days       last = year{std::stoi(today.substr(0, 4))} / std::stoi(today.substr(4, 2)) / std::stoi(today.substr(6, 2));
+    const year_month_day first{last - std::chrono::days{(std::max)(days - 1, 0)}};
+    char                 buf[32];
+    std::snprintf(buf, sizeof(buf), "%04d%02u%02u", static_cast<int>(first.year()), static_cast<unsigned>(first.month()),
+                  static_cast<unsigned>(first.day()));
     return buf;
-}
-
-std::string OsBuild() {
-    wchar_t build[32] = L"?";
-    DWORD   size      = sizeof(build);
-    RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber",
-                 RRF_RT_REG_SZ, nullptr, build, &size);
-    DWORD ubr = 0, ubr_size = sizeof(ubr);
-    RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD,
-                 nullptr, &ubr, &ubr_size);
-    return NarrowUtf8(build) + "." + std::to_string(ubr);
 }
 
 constexpr const char* kReadme =
@@ -183,20 +152,6 @@ constexpr const char* kReadme =
     "they may hold other folder names or window titles. Delete them before sharing if that matters to you.\r\n";
 
 }  // namespace
-
-ScrubContext MachineScrubContext() {
-    ScrubContext ctx;
-    wchar_t      user[UNLEN + 1];
-    DWORD        n = UNLEN + 1;
-    if (GetUserNameW(user, &n)) ctx.names.push_back({NarrowUtf8(user), "<user>"});
-    const std::wstring profile = EnvOr(L"USERPROFILE");
-    const size_t       slash   = profile.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) ctx.names.push_back({NarrowUtf8(profile.substr(slash + 1)), "<user>"});
-    wchar_t computer[MAX_COMPUTERNAME_LENGTH + 1];
-    n = MAX_COMPUTERNAME_LENGTH + 1;
-    if (GetComputerNameW(computer, &n)) ctx.names.push_back({NarrowUtf8(computer), "<computer>"});
-    return ctx;
-}
 
 std::string ScrubText(std::string_view text, const ScrubContext& ctx) {
     std::string out;
@@ -221,7 +176,7 @@ std::string ScrubText(std::string_view text, const ScrubContext& ctx) {
             size_t last = end;
             while (last > i && !IsSep(text[last - 1])) --last;
             // A JSON-escaped path keeps its escaping, so config.json stays valid JSON.
-            out += kind == 2 ? "<path>\\\\" : "<path>\\";
+            out += kind == 2 ? "<path>\\\\" : text[i] == '/' ? "<path>/" : "<path>\\";
             out.append(text.substr(last, end - last));
             i = end;
             continue;
@@ -309,31 +264,6 @@ size_t MaskNamesInDump(std::string& dump, const ScrubContext& ctx) {
 
 std::string SystemInfo() { return std::string("Ombra ") + AppVersion() + " (" + BuildCommit() + ")\n" + MachineInfo(); }
 
-std::string MachineInfo() {
-    std::string s = "Windows build " + OsBuild() + "\n";
-    IDXGIFactory1* factory = nullptr;
-    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
-        IDXGIAdapter1* adapter = nullptr;
-        for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
-            DXGI_ADAPTER_DESC1 d{};
-            adapter->GetDesc1(&d);
-            LARGE_INTEGER umd{};
-            char          driver[48] = "?";
-            if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &umd)))
-                std::snprintf(driver, sizeof(driver), "%u.%u.%u.%u", HIWORD(umd.HighPart), LOWORD(umd.HighPart),
-                              HIWORD(umd.LowPart), LOWORD(umd.LowPart));
-            char line[400];
-            std::snprintf(line, sizeof(line), "GPU %u: %s  vendor 0x%04X  driver %s  %llu MB\n", i,
-                          NarrowUtf8(d.Description).c_str(), d.VendorId, driver,
-                          static_cast<unsigned long long>(d.DedicatedVideoMemory / (1024 * 1024)));
-            s += line;
-            adapter->Release();
-        }
-        factory->Release();
-    }
-    return s;
-}
-
 std::string BugReportUrl(const std::string& machine_info, const std::string& reference) {
     const auto enc = [](std::string_view v) {
         std::string out;
@@ -353,6 +283,7 @@ std::string BugReportUrl(const std::string& machine_info, const std::string& ref
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.rfind("Windows build ", 0) == 0) windows = "Windows 11 (build " + line.substr(14) + ")";
+        if (line.rfind("Linux system ", 0) == 0) windows = line.substr(13);  // the form has one field for the system
         if (line.rfind("GPU ", 0) != 0) continue;
         const size_t colon = line.find(": "), end = line.find("  vendor 0x");
         if (colon == std::string::npos || end == std::string::npos || end <= colon) continue;
@@ -371,18 +302,16 @@ std::wstring DefaultBundlePath() {
     if (Instance().isolated) {
         dir = Instance().data_dir;  // tests and --drive never write into the user's Downloads
     } else {
-        PWSTR downloads = nullptr;
-        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, KF_FLAG_CREATE, nullptr, &downloads))) dir = downloads;
-        CoTaskMemFree(downloads);
+        dir = DownloadsFolder();
     }
     if (dir.empty()) return {};
-    SYSTEMTIME st{};
-    GetLocalTime(&st);
-    wchar_t when[32];
-    swprintf_s(when, L"%04u-%02u-%02u %02u-%02u", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
-    const std::wstring stem = dir + L"\\" OMBRA_PRODUCT_NAME L" logs " + when;
+    const std::tm now = LocalTimeNow();
+    wchar_t       when[32];
+    std::swprintf(when, std::size(when), L"%04d-%02d-%02d %02d-%02d", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday,
+                  now.tm_hour, now.tm_min);
+    const std::wstring stem = JoinPath(dir, OMBRA_PRODUCT_NAME L" logs ") + when;
     std::wstring       path = stem + L".zip";
-    for (int n = 2; GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && n < 100; ++n)
+    for (int n = 2; LookAtFile(path) && n < 100; ++n)
         path = stem + L"-" + std::to_wstring(n) + L".zip";
     return path;
 }
@@ -396,10 +325,9 @@ BundleResult WriteDiagnosticsBundle(const std::wstring& zip_path, const BundleOp
     }
     std::string today = options.today;
     if (today.empty()) {
-        SYSTEMTIME st{};
-        GetLocalTime(&st);
-        char buf[16];
-        std::snprintf(buf, sizeof(buf), "%04u%02u%02u", st.wYear, st.wMonth, st.wDay);
+        const std::tm now = LocalTimeNow();
+        char          buf[40];
+        std::snprintf(buf, sizeof(buf), "%04d%02d%02d", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday);
         today = buf;
     }
     const std::string  first = FirstDay(today, options.days);
@@ -408,38 +336,33 @@ BundleResult WriteDiagnosticsBundle(const std::wstring& zip_path, const BundleOp
 
     zip.Add("README.txt", kReadme);
     zip.Add("system.txt", ScrubText(SystemInfo(), ctx));
-    auto add_dated = [&](const wchar_t* sub, const wchar_t* pattern, const char* folder) {
-        const std::wstring dir = data + L"\\" + sub;
-        for (const std::wstring& name : List(dir, pattern)) {
+    auto add_dated = [&](const wchar_t* sub, const wchar_t* extension, const char* folder) {
+        const std::wstring dir = JoinPath(data, sub);
+        for (const std::wstring& name : List(dir, extension)) {
             const std::string date = DateOf(name);
             if (date.empty() || date < first || date > today) continue;
-            zip.Add(std::string(folder) + "/" + NarrowUtf8(name), ScrubText(ReadShared(dir + L"\\" + name), ctx));
+            zip.Add(std::string(folder) + "/" + NarrowUtf8(name), ScrubText(ReadWhileWritten(JoinPath(dir, name)), ctx));
         }
     };
-    add_dated(L"logs", L"*.log", "logs");
-    add_dated(L"telemetry", L"*.csv", "telemetry");
+    add_dated(L"logs", L".log", "logs");
+    add_dated(L"telemetry", L".csv", "telemetry");
     // Crash reports: every one kept (crash.h prunes to 5), whatever their age.
-    const std::wstring crashes = data + L"\\crashes";
-    for (const std::wstring& name : List(crashes, L"*.txt"))
-        zip.Add("crashes/" + NarrowUtf8(name), ScrubText(ReadShared(crashes + L"\\" + name), ctx));
-    for (const std::wstring& name : List(crashes, L"*.dmp")) {
-        const std::wstring        path = crashes + L"\\" + name;
-        WIN32_FILE_ATTRIBUTE_DATA info{};
-        if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info)) {
-            const uint64_t size = (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
-            if (size > crash::kMaxDumpBytes) {
-                zip.Add("crashes/" + NarrowUtf8(name) + ".left-out.txt",
-                        "Too big for this zip: " + std::to_string(size) + " bytes.\n");
-                continue;
-            }
+    const std::wstring crashes = JoinPath(data, L"crashes");
+    for (const std::wstring& name : List(crashes, L".txt"))
+        zip.Add("crashes/" + NarrowUtf8(name), ScrubText(ReadWhileWritten(JoinPath(crashes, name)), ctx));
+    for (const std::wstring& name : List(crashes, L".dmp")) {
+        const std::wstring path = JoinPath(crashes, name);
+        if (const auto dump_file = LookAtFile(path); dump_file && dump_file->bytes > crash::kMaxDumpBytes) {
+            zip.Add("crashes/" + NarrowUtf8(name) + ".left-out.txt",
+                    "Too big for this zip: " + std::to_string(dump_file->bytes) + " bytes.\n");
+            continue;
         }
-        std::string dump = ReadShared(path);
+        std::string dump = ReadWhileWritten(path);
         MaskNamesInDump(dump, ctx);
         zip.Add("crashes/" + NarrowUtf8(name), dump);
     }
-    const std::wstring config = ConfigDirW() + L"\\config.json";
-    if (GetFileAttributesW(config.c_str()) != INVALID_FILE_ATTRIBUTES)
-        zip.Add("config.json", ScrubText(ReadShared(config), ctx));
+    const std::wstring config = JoinPath(ConfigDirW(), L"config.json");
+    if (LookAtFile(config)) zip.Add("config.json", ScrubText(ReadWhileWritten(config), ctx));
 
     zip.Finish();
     result.files = zip.Count();
@@ -449,7 +372,7 @@ BundleResult WriteDiagnosticsBundle(const std::wstring& zip_path, const BundleOp
         return result;
     }
     result.ok    = zip.Write(zip_path);
-    if (!result.ok) result.error = "could not write the zip (error " + std::to_string(GetLastError()) + ")";
+    if (!result.ok) result.error = "could not write the zip (error " + std::to_string(LastFileError()) + ")";
     return result;
 }
 

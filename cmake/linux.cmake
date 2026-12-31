@@ -49,6 +49,8 @@ add_library(ombra_core STATIC
     src/ombra/config.cpp
     src/ombra/config_linux.cpp
     src/ombra/crash_linux.cpp
+    src/ombra/diagnostics.cpp
+    src/ombra/diagnostics_linux.cpp
     src/ombra/display_id.cpp
     src/ombra/files_linux.cpp
     src/ombra/games.cpp
@@ -73,7 +75,8 @@ add_library(ombra_core STATIC
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
-    src/ombra/window_target.cpp)
+    src/ombra/window_target.cpp
+    src/ombra/zip_writer.cpp)
 target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO)
 add_dependencies(ombra_core ombra_build_info)
 
@@ -166,6 +169,7 @@ add_executable(ombra-tests
     tests/hotkey_spec_tests.cpp
     tests/hud_layout_tests.cpp
     tests/i18n_linux_tests.cpp
+    tests/diagnostics_linux_tests.cpp
     tests/i18n_tests.cpp
     tests/json_tests.cpp
     tests/log_tests.cpp

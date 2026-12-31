@@ -1,6 +1,6 @@
 #include "ombra/zip_writer.h"
 
-#include <windows.h>
+#include "ombra/files.h"
 
 #include <array>
 
@@ -104,12 +104,8 @@ void ZipWriter::Finish() {
 
 bool ZipWriter::Write(const std::wstring& path) const {
     if (!finished_) return false;
-    const HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return false;
-    DWORD      written = 0;
-    const BOOL ok = WriteFile(f, out_.data(), static_cast<DWORD>(out_.size()), &written, nullptr);
-    CloseHandle(f);
-    return ok && written == out_.size();
+    DiskFile file(path, DiskFile::Mode::kCreate);
+    return file.IsOpen() && file.Write(out_.data(), out_.size());
 }
 
 }  // namespace ombra

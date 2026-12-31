@@ -109,6 +109,7 @@ add_library(ombra_core STATIC
     src/ombra/crash.cpp
     src/ombra/crash_upload.cpp
     src/ombra/diagnostics.cpp
+    src/ombra/diagnostics_win.cpp
     src/ombra/sent_records.cpp
     src/ombra/zip_writer.cpp
     src/ombra/version.cpp
@@ -502,6 +503,7 @@ add_executable(ombra-ui WIN32
     src/ombra/flight_recorder.cpp
     src/ombra/diagnostics.cpp
     src/ombra/sent_records.cpp
+    src/ombra/diagnostics_win.cpp
     src/ombra/zip_writer.cpp
     src/ombra/util.cpp
     src/ombra/util_win.cpp

@@ -5,7 +5,8 @@
 //   - every «...» span (log.h: window titles, device names) becomes «redacted»;
 //   - an absolute path keeps only its last part: C:\Users\Ana\Videos\Ombra\Game 2026.mp4 ->
 //     <path>\Game 2026.mp4, so exe and clip names survive and folders don't;
-//   - the Windows user name and the computer name become <user> and <computer> wherever they appear.
+//     (on Linux /home/ana/Videos/Game.mp4 -> <path>/Game.mp4);
+//   - the user name and the computer name become <user> and <computer> wherever they appear.
 // Crash dumps are memory snapshots and can't be scrubbed; the bundle's README says so.
 //
 // Runs in the overlay as well as the engine: a user whose engine won't start still needs it.
@@ -37,7 +38,7 @@ std::string ScrubText(std::string_view text, const ScrubContext& ctx);
 // Returns how many it masked.
 size_t MaskNamesInDump(std::string& dump, const ScrubContext& ctx);
 
-// Ombra's version, the Windows build and each GPU with its driver.
+// Ombra's version, the Windows build (on Linux: the distribution, kernel and desktop) and each GPU with its driver.
 std::string SystemInfo();
 // SystemInfo without Ombra's version: a crash report names the crashed build in its release, and
 // the process sending it may be a newer one.
