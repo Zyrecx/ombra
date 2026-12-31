@@ -387,6 +387,37 @@ TEST_CASE("clip sound: a sound is heard at its time in the clip") {
     }
 }
 
+TEST_CASE("clip sound: a clip begins with its picture, also where the file's sound begins earlier") {
+    const Quiet quiet;
+    for (const char* frames : {"", "-bf 2 "}) {  // the second order of frames shifts the file's own times
+        CAPTURE(frames);
+        const std::wstring clip = Made(*frames ? "late_picture_b" : "late_picture", std::string("-itsoffset 1 -f lavfi -i testsrc2=size=320x180:rate=30:duration=4 "
+            "-f lavfi -i \"aevalsrc='if(between(t,2,2.1),0.5*sin(2*PI*1000*t),0)':s=48000:d=5\" -map 0:v -map 1:a -c:a aac ") + kVideo + frames);
+        const auto mixer = OpenClipMixer(clip, std::make_shared<TrackGains>());
+        REQUIRE(mixer);
+        for (const double from : {0.0, 0.9}) {
+            CAPTURE(from);
+            mixer->Seek(std::llround(from * 48000));
+            std::vector<float> pcm(48000 * 3);
+            mixer->Read(pcm.data(), static_cast<int64_t>(pcm.size() / 2));
+            double first = -1.0;
+            for (size_t i = 0; i < pcm.size() / 2 && first < 0; ++i)
+                if (std::abs(pcm[i * 2]) > 0.2f) first = from + static_cast<double>(i) / 48000;
+            CHECK(first == doctest::Approx(1.0).epsilon(0.002));
+        }
+        // The picture counts from the same moment: at 0 its first, a second later its 30th after that.
+        const auto p = Opened(clip);
+        const std::vector<uint8_t> start = Pixels(*p->Frame(), 320, 180);
+        SeekTo(*p, 1.0);
+        const std::vector<uint8_t> later = Pixels(*p->Frame(), 320, 180);
+        const auto same = Opened(Made(*frames ? "on_time_b" : "on_time", std::string("-f lavfi -i testsrc2=size=320x180:rate=30:duration=4 ") + kVideo + frames));
+        CHECK(Pixels(*same->Frame(), 320, 180) == start);
+        SeekTo(*same, 1.0);
+        CHECK(Pixels(*same->Frame(), 320, 180) == later);
+        CHECK(start != later);
+    }
+}
+
 TEST_CASE("clip sound: a track that starts late or ends early doesn't take the others along") {
     const std::wstring clip = Made("uneven", std::string("-f lavfi -i testsrc2=size=320x180:rate=30:duration=6 "
         "-itsoffset 4 -f lavfi -i sine=frequency=400:r=48000:duration=2 -f lavfi -i sine=frequency=800:r=48000:duration=1 "

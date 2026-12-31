@@ -13,6 +13,7 @@ extern "C" {
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -90,21 +91,19 @@ private:
         // before `at` (one may have ended long before), else the one that starts first.
         const AVStream* lead = nullptr;
         double          lead_s = 0.0;
-        int64_t         lead_ts = 0;
         for (const Stream& s : streams_) {
             if (s.stream->discard == AVDISCARD_ALL) continue;
             const double  tick = av_q2d(s.stream->time_base);
             const int     i = av_index_search_timestamp(s.stream, static_cast<int64_t>(at / tick), AVSEEK_FLAG_BACKWARD);
             const AVIndexEntry* e = avformat_index_get_entry(s.stream, (std::max)(i, 0));
-            if (!e) continue;
-            const double there = static_cast<double>(e->timestamp) * tick;
+            // Without an entry its place isn't known yet (a file in fragments): only for want of another.
+            const double there = e ? static_cast<double>(e->timestamp) * tick : (std::numeric_limits<double>::max)();
             const bool   before = there <= at, lead_before = lead && lead_s <= at;
             if (lead && (before != lead_before ? lead_before : before ? there <= lead_s : there >= lead_s)) continue;
             lead = s.stream;
             lead_s = there;
-            lead_ts = e->timestamp;
         }
-        if (lead) av_seek_frame(file_, lead->index, lead_ts, AVSEEK_FLAG_BACKWARD);
+        if (lead) av_seek_frame(file_, lead->index, static_cast<int64_t>(at / av_q2d(lead->time_base)), AVSEEK_FLAG_BACKWARD);
         for (Stream& s : streams_) {
             Drop(s);
             s.drained = false;
