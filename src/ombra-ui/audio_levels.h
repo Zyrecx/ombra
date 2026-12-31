@@ -2,7 +2,8 @@
 // Live levels for the Audio page's meters. On Windows (audio_levels_win.cpp) the UI reads the system's own
 // peak meters (IAudioMeterInformation) on the endpoint or the app's audio sessions: no stream is opened,
 // nothing is captured, and nothing crosses the engine pipe. A capture endpoint only reads while some client
-// streams from it, so a mic shows a level while the engine records it. Linux has no reader yet: no meters move.
+// streams from it, so a mic shows a level while the engine records it. The same on Linux
+// (audio_levels_linux.cpp), with listening streams that wake nothing.
 
 #include <functional>
 #include <map>
@@ -16,8 +17,8 @@ namespace ombra_ui {
 struct LevelTarget {
     std::string id;      // audio.sources id; the reader keys its cache by it
     bool input = false;  // a capture endpoint (mic), else a render endpoint
-    std::string device;  // endpoint id (UTF-8), "" or "default" = Windows' default
-    std::string app;     // exe name: that app's sessions on the endpoint, not the whole endpoint
+    std::string device;  // endpoint id (UTF-8; on Linux the node's name), "" or "default" = the system's default
+    std::string app;     // exe name: that app's sessions on the endpoint, not the whole endpoint (Linux: wherever it plays)
 };
 
 class LevelReader {
@@ -31,7 +32,8 @@ public:
 using LevelReaderFactory = std::function<std::unique_ptr<LevelReader>()>;
 void SetLevelReaderFactory(LevelReaderFactory factory);
 std::unique_ptr<LevelReader> MakeLevelReader();
-std::unique_ptr<LevelReader> MakeWasapiLevelReader();  // Windows
+std::unique_ptr<LevelReader> MakeWasapiLevelReader();    // Windows
+std::unique_ptr<LevelReader> MakePipeWireLevelReader();  // Linux
 
 // The same level every read, by source id (tests and --drive's `fixture meters`).
 class FixedLevelReader final : public LevelReader {

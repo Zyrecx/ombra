@@ -90,6 +90,7 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/addon_settings.cpp
     src/ombra-ui/addons_page.cpp
     src/ombra-ui/audio_levels.cpp
+    src/ombra-ui/audio_levels_linux.cpp
     src/ombra-ui/clip_export.cpp
     src/ombra-ui/clip_export_linux.cpp
     src/ombra-ui/clip_mix.cpp
@@ -160,6 +161,7 @@ add_executable(ombra-tests
     tests/support/h264_fixture.cpp
     tests/support/hevc_fixture.cpp
     tests/support/test_env_linux.cpp
+    tests/audio_levels_linux_tests.cpp
     tests/canvas_gsk_tests.cpp
     tests/clip_export_tests.cpp
     tests/clip_ops_tests.cpp

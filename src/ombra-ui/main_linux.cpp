@@ -90,6 +90,9 @@ int main(int argc, char** argv) {
             return 1;
         }
         setenv("OMBRA_HOME", home.c_str(), 1);
+    } else {
+        // --drive keeps the meters still (its `fixture meters` sets them), so snapshots repeat.
+        ombra_ui::SetLevelReaderFactory(ombra_ui::MakePipeWireLevelReader);
     }
     Log::SetProcessTag('U');
     Log::SetThreadName("main");
