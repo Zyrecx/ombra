@@ -1,5 +1,6 @@
 #include "ombra/pacer.h"
 #include "ombra/log.h"
+#include "ombra/util.h"
 
 #include <windows.h>
 #include <mmsystem.h>  // timeBeginPeriod/timeEndPeriod (winmm) — the timer fallback path
@@ -8,14 +9,6 @@
 #include <chrono>
 
 namespace ombra {
-
-namespace {
-int64_t QpcNow() {
-    LARGE_INTEGER li;
-    QueryPerformanceCounter(&li);
-    return li.QuadPart;
-}
-}  // namespace
 
 void Pacer::Start(ICaptureSource& capture, IVideoEncoder& encoder, uint32_t fps, AuCallback cb,
                    PreEncodeCallback pre_encode_cb, FrameScaler* scaler) {

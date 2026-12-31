@@ -25,10 +25,7 @@ public:
     std::optional<uint64_t> NodeBusy(const GpuNode& node) override;
     GpuSensors Sensors(const LUID& adapter) override;
     int64_t Now() override {
-        LARGE_INTEGER freq, now;
-        QueryPerformanceFrequency(&freq);
-        QueryPerformanceCounter(&now);
-        return static_cast<int64_t>(static_cast<double>(now.QuadPart) * 1e7 / static_cast<double>(freq.QuadPart));
+        return static_cast<int64_t>(static_cast<double>(QpcNow()) * 1e7 / static_cast<double>(QpcFrequency()));
     }
 };
 

@@ -29,17 +29,16 @@
 namespace ombra {
 
 SYSTEMTIME LocalTimeAtQpc(int64_t qpc) {
-    LARGE_INTEGER now_qpc{}, freq{};
-    QueryPerformanceCounter(&now_qpc);
-    QueryPerformanceFrequency(&freq);
+    const int64_t now_qpc = QpcNow();
+    const int64_t freq    = QpcFrequency();
     FILETIME ft{};
     GetSystemTimePreciseAsFileTime(&ft);
     ULARGE_INTEGER t{};
     t.LowPart  = ft.dwLowDateTime;
     t.HighPart = ft.dwHighDateTime;
-    const int64_t ago_ticks = now_qpc.QuadPart - qpc;
-    if (ago_ticks >= 0 && ago_ticks <= 600 * freq.QuadPart)
-        t.QuadPart -= static_cast<uint64_t>(ago_ticks * 10000000 / freq.QuadPart);
+    const int64_t ago_ticks = now_qpc - qpc;
+    if (ago_ticks >= 0 && ago_ticks <= 600 * freq)
+        t.QuadPart -= static_cast<uint64_t>(ago_ticks * 10000000 / freq);
     FILETIME utc{t.LowPart, t.HighPart};
     SYSTEMTIME st_utc{}, st{};
     FileTimeToSystemTime(&utc, &st_utc);

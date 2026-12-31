@@ -3,6 +3,7 @@
 #include "ombra/aac_encoder.h"
 #include "ombra/log.h"
 #include "ombra/ring.h"
+#include "ombra/util.h"
 
 #include <objbase.h>
 
@@ -597,9 +598,7 @@ void AudioTrackHub::Start() {
         bool settled = false;
         while (running_.load()) {
             WaitForSingleObject(wake_, settled ? INFINITE : 20);
-            LARGE_INTEGER now;
-            QueryPerformanceCounter(&now);
-            settled = EncodeThrough(now.QuadPart - lag, /*hold_idle_cursors=*/false);
+            settled = EncodeThrough(QpcNow() - lag, /*hold_idle_cursors=*/false);
         }
         {
             std::lock_guard<std::mutex> lock(encode_mutex_);
