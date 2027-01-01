@@ -569,7 +569,8 @@ private:
     void QueueSyncLocked();  // under mutex_
     // Keeps a config file in CS2's folder for each add-on with scope cs2_data that may run and
     // whose settings don't switch CS2 off, and for no other (cs2_data.h). Under sync_mutex_, never mutex_.
-    void SyncCs2();
+    // Returns the approvals it went by; none when it needed none.
+    std::optional<std::vector<AddonApproval>> SyncCs2();
     // Under sync_mutex_, never mutex_ (CloseGame waits for the callback of its end, which takes it). GameAlive:
     // whether the game's process is still running; it opens it, and its wait, the first time.
     bool GameAlive(const Game& game);

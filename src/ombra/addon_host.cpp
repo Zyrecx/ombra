@@ -2525,13 +2525,13 @@ void AddonHost::CloseGame() {
     game_process_session_ = 0;
 }
 
-void AddonHost::SyncCs2() {
+std::optional<std::vector<AddonApproval>> AddonHost::SyncCs2() {
     std::vector<std::pair<AddonManifest, AddonKind>> asking;
     std::vector<AddonDevLink>                        links;
     JsonValue                                        stored;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (stopped_) return;
+        if (stopped_) return std::nullopt;
         for (const InstalledAddon& a : installed_)
             if (HasScope(a.manifest.scopes, AddonScope::kCs2Data)) asking.emplace_back(a.manifest, a.Kind());
         links  = dev_links_;
@@ -2546,9 +2546,9 @@ void AddonHost::SyncCs2() {
         }
     }
     cs2_retry_at_ = 0;
-    if (asking.empty() && !cs2_->HasRecords()) return;
-    const std::vector<AddonApproval> approvals = LoadAddonApprovals();
-    std::vector<std::string>         ids;
+    if (asking.empty() && !cs2_->HasRecords()) return std::nullopt;
+    std::vector<AddonApproval> approvals = LoadAddonApprovals();
+    std::vector<std::string>   ids;
     for (const auto& [m, kind] : asking) {
         if (AddonGameSwitchedOff(m, kCs2Exe, stored.Find(m.id))) continue;
         const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
@@ -2557,11 +2557,12 @@ void AddonHost::SyncCs2() {
             ids.push_back(m.id);
     }
     if (!cs2_->Sync(ids)) cs2_retry_at_ = GetTickCount64() + cs2_retry_ms_;
+    return approvals;
 }
 
 void AddonHost::SyncGames() {
     std::lock_guard<std::mutex> sync(sync_mutex_);
-    SyncCs2();
+    std::optional<std::vector<AddonApproval>> approvals = SyncCs2();
     std::optional<Game>                              game;
     std::vector<std::pair<AddonManifest, AddonKind>> covering;  // the add-ons whose "games" name it
     std::vector<std::pair<AddonManifest, AddonKind>> always;    // those with a panel up all the time
@@ -2609,9 +2610,10 @@ void AddonHost::SyncGames() {
 
     std::vector<std::string> wanted, desktop;  // for the game, and for the desktop with every game
     if (!covering.empty() || !always.empty()) {
-        const std::vector<AddonApproval> approvals = LoadAddonApprovals();
+        // Not read again after SyncCs2: an add-on allowed since would start before its file is there. Its own sync follows.
+        if (!approvals) approvals = LoadAddonApprovals();
         for (const auto& [m, kind] : always) {
-            const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
+            const std::optional<AddonApproval> approval = AddonApprovalOf(*approvals, m, kind);
             if (!AddonOutdated(m.api, platform_) &&
                 !AddonApprovalProblem(m, approval ? &*approval : nullptr, kind == AddonKind::kDev))
                 desktop.push_back(m.id);
@@ -2633,7 +2635,7 @@ void AddonHost::SyncGames() {
             if (std::find(desktop.begin(), desktop.end(), m.id) != desktop.end()) continue;
             if (AddonGameSwitchedOff(m, exe, stored.Find(m.id))) continue;
             if (!panels_on && AddonOnlyShowsPanels(m)) continue;
-            const std::optional<AddonApproval> approval = AddonApprovalOf(approvals, m, kind);
+            const std::optional<AddonApproval> approval = AddonApprovalOf(*approvals, m, kind);
             if (!AddonOutdated(m.api, platform_) &&
                 !AddonApprovalProblem(m, approval ? &*approval : nullptr, kind == AddonKind::kDev))
                 wanted.push_back(m.id);
