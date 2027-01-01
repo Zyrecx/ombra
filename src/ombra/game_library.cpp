@@ -65,6 +65,15 @@ std::string ReadFileText(const fs::path& p) {
     return text;
 }
 
+// What is in `folder`, as far as it can be read: a range-for over directory_iterator throws when the drive
+// goes away halfway.
+std::vector<fs::directory_entry> ListFolder(const fs::path& folder) {
+    std::vector<fs::directory_entry> out;
+    std::error_code                  ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) out.push_back(*it);
+    return out;
+}
+
 std::wstring ParentOf(const std::wstring& p) {
     const size_t slash = p.find_last_of(kPathSeparator);
     return slash == std::wstring::npos ? std::wstring{} : p.substr(0, slash);
@@ -87,7 +96,7 @@ std::wstring SteamIcon(const std::wstring& steam_root, const std::string& appid)
     std::error_code ec;
     std::wstring found;
     int          hashed = 0;
-    for (const auto& f : fs::directory_iterator(cache / id, ec)) {
+    for (const auto& f : ListFolder(cache / id)) {
         if (!f.is_regular_file(ec)) continue;
         const std::wstring stem = PathText(f.path().stem());
         if (LowerAscii(PathText(f.path().extension())) != L".jpg" || stem.size() != 40 ||
@@ -234,7 +243,7 @@ std::vector<GameEntry> ScanRiot(const std::wstring& program_data) {
     if (program_data.empty()) return out;
     const fs::path meta = fs::path(program_data) / L"Riot Games" / L"Metadata";
     std::error_code ec;
-    for (const auto& dir : fs::directory_iterator(meta, ec)) {
+    for (const auto& dir : ListFolder(meta)) {
         if (!dir.is_directory(ec)) continue;
         const std::wstring id = PathText(dir.path().filename());
         const fs::path settings = dir.path() / (id + L".product_settings.yaml");
@@ -293,10 +302,9 @@ std::vector<GameEntry> ScanSteam(const std::wstring& steam_root) {
     std::vector<GameEntry> out;
     if (steam_root.empty()) return out;
 
-    std::error_code ec;
     for (const std::wstring& lib : SteamLibraries(steam_root)) {
         const fs::path apps = fs::path(lib) / L"steamapps";
-        for (const auto& f : fs::directory_iterator(apps, ec)) {
+        for (const auto& f : ListFolder(apps)) {
             const std::wstring name = LowerAscii(PathText(f.path().filename()));
             // Exact suffix check: a directory pattern like *.acf also matches a .tmp manifest's
             // 8.3 short name on some volumes.
@@ -331,7 +339,7 @@ std::vector<GameEntry> ScanEpic(const std::wstring& program_data) {
     if (program_data.empty()) return out;
     const fs::path manifests = fs::path(program_data) / L"Epic" / L"EpicGamesLauncher" / L"Data" / L"Manifests";
     std::error_code ec;
-    for (const auto& f : fs::directory_iterator(manifests, ec)) {
+    for (const auto& f : ListFolder(manifests)) {
         if (!f.is_regular_file(ec) || LowerAscii(PathText(f.path().extension())) != L".item") continue;
         JsonValue m;
         try {
