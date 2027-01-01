@@ -24,8 +24,6 @@
 // setup has finished.
 #pragma once
 
-#include <windows.h>
-
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -141,8 +139,6 @@ int RunUpdateCheckChild(int argc, wchar_t** argv);
 
 // Lowercase hex SHA-256 of a file, empty on any read error.
 std::string Sha256File(const std::wstring& path);
-// The same of an open file (read access) from its current position to the end.
-std::string Sha256OfFile(HANDLE file);
 // The same of bytes in memory.
 std::string Sha256Hex(std::string_view data);
 

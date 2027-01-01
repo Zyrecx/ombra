@@ -1,4 +1,5 @@
 #include "ombra/update.h"
+#include "ombra/update_win.h"
 
 #include "ombra/crash_upload.h"
 #include "ombra/http.h"
