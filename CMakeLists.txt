@@ -172,6 +172,7 @@ add_library(ombra_core STATIC
     src/ombra/supervisor.cpp
     src/ombra/supervisor_win.cpp
     src/ombra/fullscreen.cpp
+    src/ombra/fullscreen_win.cpp
     src/ombra/controller.cpp
     src/ombra/hotkeys.cpp
     src/ombra/hotkey_spec.cpp
@@ -465,6 +466,7 @@ add_executable(ombra-tests
     tests/capture_gpu_tests.cpp
     tests/window_target_tests.cpp
     tests/fullscreen_tests.cpp
+    tests/fullscreen_win_tests.cpp
     tests/games_tests.cpp
     tests/game_library_win_tests.cpp
     tests/controller_tests.cpp
