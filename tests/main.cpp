@@ -5,7 +5,8 @@
 // OMBRA_TEST_GPU is set. The "audio-hw" suite opens the real audio
 // device (silent, no GPU) and runs only with `--audio` or OMBRA_TEST_AUDIO. The "large" suite
 // writes files past 4 GB (about 9 GB in all, deleted after) and runs only with `--large` or
-// OMBRA_TEST_LARGE. A variable set to "" or "0" counts as unset.
+// OMBRA_TEST_LARGE. OMBRA_TEST_NO_GPU draws the UI tests in software, as on a
+// machine with no GPU. A variable set to "" or "0" counts as unset.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
@@ -16,6 +17,7 @@
 #include "ombra/log.h"
 #include "ombra/mux.h"
 #include "ombra/util.h"
+#include "ombra-ui/overlay_window.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -62,6 +64,7 @@ int main(int argc, char** argv) {
         return wargv && wargc > 3 ? ombra::test::RunDumpChild(wargv[2], wargv[3]) : 1;
     }
     ombra::test::InitTestEnvironment();
+    if (EnvOn(L"OMBRA_TEST_NO_GPU")) ombra_ui::SetSoftwareRendering(true);
 
     bool                gpu   = EnvOn(L"OMBRA_TEST_GPU");
     bool                audio = EnvOn(L"OMBRA_TEST_AUDIO");
