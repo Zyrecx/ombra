@@ -151,10 +151,10 @@ public:
     // the health probe (encoder_health.h) encoded frames in a child. Once EncodersLeaked() reaches
     // kLeakedEncodersBeforeRestart (each holds ~50 MB RAM and ~30 MB VRAM, AMF 1080p, until exit),
     // the next passing probe calls this instead of rebuilding, on the watchdog thread, with the
-    // gate's HangGate::Strikes for the successor. It returns whether the engine is restarting;
-    // false rebuilds here. Set before Start().
+    // gate's HangGate::Strikes and Auto's preset and encoder ("3 AMF", empty when not on Auto) for the
+    // successor. It returns whether the engine is restarting; false rebuilds here. Set before Start().
     static constexpr uint32_t kLeakedEncodersBeforeRestart = 3;
-    using EncoderLeakCallback = std::function<bool(uint32_t leaked, int strikes)>;
+    using EncoderLeakCallback = std::function<bool(uint32_t leaked, int strikes, const std::string& auto_preset)>;
     void SetEncoderLeakCallback(EncoderLeakCallback cb) { encoder_leak_cb_ = std::move(cb); }
     // AMF is about to open, but the AMD driver was replaced since this process loaded its runtime
     // (AmfRuntimeReplaced, encode_target.h): called instead of opening it, on the watchdog thread,
@@ -172,6 +172,9 @@ public:
     void InheritHangStrikes(int strikes) {
         if (strikes > 0) hang_gate_.Inherit(strikes, std::chrono::steady_clock::now());
     }
+    // And its Auto preset ("3 AMF"), used if encode.preset is still auto and the first encoder is that
+    // one: another monitor's GPU may keep up fine, and Auto never steps back. Call before Start().
+    void InheritAutoPreset(std::string preset) { inherited_preset_ = std::move(preset); }
     // Recording is down though armed: from a fault (counted before the old generation closes, which
     // can block for a minute on a hung GPU) or a build that keeps failing, until one succeeds. None
     // while disarmed, and waiting for a target starts none; one from before its display went dark stays,
@@ -432,6 +435,7 @@ private:
     // encode.preset as PresetIndex. A Free-tier reconfigure stores it without reconfig_mutex_; the
     // running pacer applies it live (Pacer::SetPresetSource) and every Open reads it.
     std::atomic<int> preset_{4};
+    std::string       inherited_preset_;          // InheritAutoPreset, until the first encoder opens
     std::atomic<bool> preset_auto_{false};        // encode.preset "auto": the watchdog may step preset_
     std::atomic<bool> preset_overloaded_{false};  // PresetOverloadedAfter's verdict (auto_preset.h)
     std::atomic<int>  running_preset_{0};         // RunningPreset(); JudgePreset publishes it

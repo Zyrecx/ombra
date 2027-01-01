@@ -521,6 +521,13 @@ bool PipelineSupervisor::OpenEncodeStage(ICaptureSource& capture, bool fatal_ope
                   context, wanted.width, wanted.height, adapter.av1_align_w, adapter.av1_align_h,
                   opts.av1_unaligned.c_str(), VideoCodecName(plan.codec), out.width, out.height);
     opts.codec = plan.codec;
+    if (const std::string inherited = std::exchange(inherited_preset_, {}); preset_auto_ && !inherited.empty()) {
+        const int preset = inherited[0] - '0';
+        if (preset >= 1 && preset < kAutoStartPreset && inherited.substr(1) == std::string(" ") + BackendName(encode_adapter_.backend)) {
+            Log::Info("pipeline  auto: p%d, as before the restart", preset);
+            preset_.store(preset, std::memory_order_relaxed);
+        }
+    }
     opened_preset_ = preset_.load(std::memory_order_relaxed);
     opts.preset    = PresetName(opened_preset_);
     // Null at the source size; else a scaler from the capture's slots to `size`.
@@ -1036,7 +1043,9 @@ bool PipelineSupervisor::SettleProbe(const EncoderHealthRequest& req, const Enco
                                   {{"verdict", HealthVerdictName(r.verdict)}, {"detail", r.detail}});
     }
     if (!passed) return false;
-    if (encoder_leak_cb_ && hang_gate_.TakeRestart() && encoder_leak_cb_(EncodersLeaked(), hang_gate_.Strikes())) {
+    if (encoder_leak_cb_ && hang_gate_.TakeRestart() &&
+        encoder_leak_cb_(EncodersLeaked(), hang_gate_.Strikes(), 
+                         preset_auto_ ? std::to_string(preset_.load()) + " " + BackendName(req.backend) : std::string())) {
         restarting_ = true;
         return false;
     }

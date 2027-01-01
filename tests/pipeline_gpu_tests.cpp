@@ -1902,9 +1902,14 @@ TEST_CASE("gpu: a device removed while the faulted encoder closes makes the GPU 
 // kLeakedEncodersBeforeRestart leaks the restart is asked for only after a pass; never on Stop.
 TEST_CASE("gpu: after a leak, nothing opens until a test encode passes; the restart waits for it" *
           doctest::test_suite("gpu")) {
-    bool restarts = false;
-    SUBCASE("the restart starts") { restarts = true; }
-    SUBCASE("the restart can't start") {}
+    bool           restarts = false, same_encoder = true;
+    EncoderOptions opts;
+    SUBCASE("the restart starts, on Auto") { restarts = opts.preset_auto = true; }
+    SUBCASE("the restart starts, on Auto with another encoder's preset") {
+        restarts = opts.preset_auto = true;
+        same_encoder = false;
+    }
+    SUBCASE("the restart can't start, on a picked preset") {}
 
     // The process-wide count (other tests may have leaked): one more leak reaches the threshold.
     while (EncodersLeaked() + 1 < PipelineSupervisor::kLeakedEncodersBeforeRestart) NoteEncoderLeaked();
@@ -1912,9 +1917,13 @@ TEST_CASE("gpu: after a leak, nothing opens until a test encode passes; the rest
     // Declared before the rig: its destructor joins the watchdog that calls the lambdas reading them.
     std::atomic<uint32_t> made{0}, probes{0}, made_at_probe2{0}, calls{0}, probes_at_call{0}, leaked_arg{0};
     std::atomic<int>      strikes_arg{-1};
+    std::string           preset_arg;  // written before `calls` counts it
     std::mutex            req_mutex;
     EncoderHealthRequest  probed;
-    PipelineRig rig(L"encoder-leak-gate");
+    PipelineRig rig(L"encoder-leak-gate", opts);
+    const auto picked = PickEncodeAdapter(EnumerateAdapters(nullptr), "auto", EncoderProbeCapsSnapshot());
+    const std::string encoder = picked ? BackendName(picked->backend) : "";
+    rig.supervisor.InheritAutoPreset("3 " + (same_encoder ? encoder : "other"));  // as after an earlier leak restart
     rig.supervisor.SetEncoderFactory([&](EncoderBackend) -> std::unique_ptr<IVideoEncoder> {
         return std::make_unique<LeakingEncoder>(++made == 1);  // the first one hangs
     });
@@ -1928,7 +1937,8 @@ TEST_CASE("gpu: after a leak, nothing opens until a test encode passes; the rest
         r.verdict = probes.load() == 1 ? HealthVerdict::kHung : HealthVerdict::kPassed;
         return r;
     });
-    rig.supervisor.SetEncoderLeakCallback([&](uint32_t leaked, int strikes) {
+    rig.supervisor.SetEncoderLeakCallback([&](uint32_t leaked, int strikes, const std::string& auto_preset) {
+        if (calls.load() == 0) preset_arg = auto_preset;
         if (calls++ == 0) leaked_arg = leaked, strikes_arg = strikes, probes_at_call = probes.load();
         return restarts;
     });
@@ -1953,6 +1963,7 @@ TEST_CASE("gpu: after a leak, nothing opens until a test encode passes; the rest
     CHECK(probes_at_call.load() == 2);  // after the pass, not at the leak
     CHECK(leaked_arg.load() == need);
     CHECK(strikes_arg.load() == 1);  // one failed probe: the successor continues from there
+    CHECK(preset_arg == (!opts.preset_auto ? "" : (same_encoder ? "3 " : "4 ") + encoder));
     CHECK_FALSE(rig.supervisor.HangGated());
     if (restarts) {
         std::this_thread::sleep_for(1500ms);
@@ -2177,7 +2188,7 @@ TEST_CASE("gpu: test encodes that lose the GPU stop, and the CPU records instead
         r.verdict = HealthVerdict::kDeviceLost;
         return r;
     });
-    rig.supervisor.SetEncoderLeakCallback([&](uint32_t, int) { return ++restarts, false; });
+    rig.supervisor.SetEncoderLeakCallback([&](uint32_t, int, const std::string&) { return ++restarts, false; });
     rig.supervisor.SetEncoderFallbackCallback([&](const std::string&) { ++fallbacks; });
     rig.Start();
     const auto on_cpu = [&](uint32_t made) {

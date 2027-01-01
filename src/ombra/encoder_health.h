@@ -159,5 +159,8 @@ private:
 
 // Environment variable an engine restart hands its successor: HangGate::Strikes at the restart.
 inline constexpr wchar_t kHangStrikesEnv[] = L"OMBRA_HANG_STRIKES";
+// And the preset Auto had stepped to with its encoder ("3 AMF"), so the successor doesn't overload that
+// encoder learning it again.
+inline constexpr wchar_t kAutoPresetEnv[] = L"OMBRA_AUTO_PRESET";
 
 }  // namespace ombra

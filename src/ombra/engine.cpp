@@ -193,9 +193,16 @@ void WaitForSelfRestartPredecessor() {
     CloseHandle(predecessor);
 }
 
-// A leak restart's successor continues the hang schedule (encoder_health.h) where it left off.
+// A leak restart's successor continues the hang schedule (encoder_health.h) and Auto's preset where
+// they were. Of several pipelines, the one that asked for the restart hands over its preset.
 int g_inherited_hang_strikes = 0;
-void TakeInheritedHangStrikes() {
+std::string g_inherited_auto_preset;
+void TakeInheritedEncoderState() {
+    wchar_t preset[16]{};
+    if (GetEnvironmentVariableW(kAutoPresetEnv, preset, DWORD(std::size(preset))) != 0) {
+        SetEnvironmentVariableW(kAutoPresetEnv, nullptr);
+        g_inherited_auto_preset = NarrowUtf8(preset);
+    }
     wchar_t value[16]{};
     if (GetEnvironmentVariableW(kHangStrikesEnv, value, DWORD(std::size(value))) == 0) return;
     SetEnvironmentVariableW(kHangStrikesEnv, nullptr);
@@ -957,7 +964,7 @@ int RunEngine(int argc, wchar_t** argv) {
         // however long its shutdown takes (running saves finish, a hung encoder is closed). The
         // retry covers any other engine that is just exiting.
         WaitForSelfRestartPredecessor();
-        TakeInheritedHangStrikes();
+        TakeInheritedEncoderState();
         for (int attempt = 0; !instance_lock && attempt < 20; ++attempt) {
             instance_lock = AcquireEngineInstanceLock();
             if (!instance_lock) Sleep(250);
@@ -1432,6 +1439,7 @@ int RunEngine(int argc, wchar_t** argv) {
         mp.supervisor->SetGameFilter([&games] { return games.GameFilter(); });
         mp.supervisor->SetCaptureResolution(cfg.capture_resolution);
         mp.supervisor->InheritHangStrikes(g_inherited_hang_strikes);
+        mp.supervisor->InheritAutoPreset(g_inherited_auto_preset);
 
         mp.save_ctx.ring             = &mp.ring;
         mp.save_ctx.audio            = &audio_hub;
@@ -1557,13 +1565,15 @@ int RunEngine(int argc, wchar_t** argv) {
             });
             mp->supervisor->SetRingStorageLostCallback([problem] { problem(L"buffer_storage_lost"); });
             // Quick and non-blocking (spawn, then WM_QUIT to the pump), so the watchdog can call it.
-            mp->supervisor->SetEncoderLeakCallback([problem](uint32_t leaked, int strikes) {
+            mp->supervisor->SetEncoderLeakCallback([problem](uint32_t leaked, int strikes, const std::string& auto_preset) {
                 Log::Warn("engine            %u encoder sessions leaked after GPU hangs: restarting to free them", leaked);
                 // The successor's copy of the environment (EngineSelfRestart) carries the schedule.
                 SetEnvironmentVariableW(kHangStrikesEnv, std::to_wstring(strikes).c_str());
+                if (!auto_preset.empty()) SetEnvironmentVariableW(kAutoPresetEnv, WideFromUtf8(auto_preset).c_str());
                 // Its toast comes from the exit path, before those of the recordings the exit ends.
                 if (!EngineSelfRestart("encoder_leaks")) {
-                    SetEnvironmentVariableW(kHangStrikesEnv, nullptr);  // no later child or restart inherits it
+                    SetEnvironmentVariableW(kHangStrikesEnv, nullptr);  // no later child or restart inherits them
+                    SetEnvironmentVariableW(kAutoPresetEnv, nullptr);
                     return false;
                 }
                 return true;
