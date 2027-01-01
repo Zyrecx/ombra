@@ -105,6 +105,15 @@ TEST_CASE("ScreenshotPathsFor: the fallback keeps the name and the game folder")
     CHECK(ScreenshotPathsFor(L"Z:\\clips", L"", L"League", true, 0).fallback.empty());
 }
 
+TEST_CASE("ScreenshotPathIn: a taken name gets the shot's number before its extension") {
+    const std::wstring dir = TestOutputPath(L"shot-names.d");
+    std::filesystem::create_directories(dir);
+    CHECK(ScreenshotPathIn(dir, L"free.png", 7) == dir + L"\\free.png");
+    std::ofstream(std::filesystem::path(dir + L"\\a.b.png")) << "x";
+    CHECK(ScreenshotPathIn(dir, L"a.b.png", 7) == dir + L"\\a.b_007.png");
+    std::filesystem::remove_all(dir);
+}
+
 namespace {
 
 // One job through the real worker; returns the toasts it asked for.

@@ -46,6 +46,8 @@ Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk
 // A new folder in one that exists. kTaken: something has that name.
 enum class FolderMade { kDone, kTaken, kOther };
 FolderMade MakeNewFolder(const std::wstring& path);
+// Never a file, nor a folder with something in it.
+bool RemoveEmptyFolder(const std::wstring& path);
 // The room on the disk `folder` is on. Empty: it can't be asked, or the file system doesn't count it.
 std::optional<uint64_t> FreeBytesAt(const std::wstring& folder);
 

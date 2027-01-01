@@ -114,6 +114,9 @@ std::tm LocalTimeOf(std::chrono::system_clock::time_point at) {
     return local;
 }
 
+// TODO: ask the desktop, once the engine captures on Linux.
+int DisplayRefreshHz(const std::string&) { return 0; }
+
 size_t FirstCreatableDirOffset(const std::wstring&) { return 0; }
 
 bool EnsureParentDir(const std::wstring& path, OsError* error, std::wstring* failed_dir) {

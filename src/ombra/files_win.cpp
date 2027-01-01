@@ -60,6 +60,8 @@ FolderMade MakeNewFolder(const std::wstring& path) {
     return GetLastError() == ERROR_ALREADY_EXISTS ? FolderMade::kTaken : FolderMade::kOther;
 }
 
+bool RemoveEmptyFolder(const std::wstring& path) { return RemoveDirectoryW(path.c_str()) != 0; }
+
 std::optional<uint64_t> FreeBytesAt(const std::wstring& folder) {
     std::wstring dir = folder.empty() ? L"." : folder;
     if (dir.back() != L'\\' && dir.back() != L'/') dir += L'\\';  // a share's root needs it

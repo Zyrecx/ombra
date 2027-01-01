@@ -9,7 +9,6 @@
 #include "ombra/audio_devices.h"
 #include "ombra/capture_picker.h"
 #include "ombra/capturebench.h"
-#include "ombra/child_process.h"
 #include "ombra/clip.h"
 #include "ombra/conditions.h"
 #include "ombra/displays_down.h"
@@ -21,6 +20,8 @@
 #include "ombra/encode_target.h"
 #include "ombra/encoder.h"
 #include "ombra/engine_loop.h"
+#include "ombra/engine_pipe_system.h"
+#include "ombra/files.h"
 #include "ombra/gpu_summary.h"
 #include "ombra/hotkeys.h"
 #include "ombra/json.h"
@@ -44,17 +45,6 @@
 #include "ombra/save.h"
 #include "ombra/util.h"
 #include "ombra/telemetry.h"
-
-#include <windows.h>
-
-#include <winrt/base.h>
-#include <winrt/Windows.Foundation.h>
-
-#include <knownfolders.h>
-#include <psapi.h>
-#include <shellapi.h>
-#include <shlobj.h>
-#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -105,12 +95,12 @@ JsonValue WriteThumbnailReply(const std::wstring& final_path,
         tr = grab(tmp_path);
         if (!tr.ok) {
             error = tr.error;
-        } else if (!MoveFileExW(tmp_path.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-            error = "rename failed, err=" + std::to_string(GetLastError());
+        } else if (!RenameOver(tmp_path, final_path)) {
+            error = "rename failed, err=" + std::to_string(LastFileError());
         }
     }
     if (!error.empty()) {
-        DeleteFileW(tmp_path.c_str());
+        RemoveFile(tmp_path);
         Log::Warn("%s thumbnail failed: %s", what.c_str(), error.c_str());
         resp.Set("ok", JsonValue::MakeBool(false));
         resp.Set("error", JsonValue::MakeStr(error));
@@ -121,50 +111,6 @@ JsonValue WriteThumbnailReply(const std::wstring& final_path,
     resp.Set("width", JsonValue::MakeNum(static_cast<double>(tr.width)));
     resp.Set("height", JsonValue::MakeNum(static_cast<double>(tr.height)));
     return resp;
-}
-
-// The audio "Add app" picker (list_processes pipe query, main.cpp's HandlePipeRequest). Distinct
-// process image names currently running, so the Settings UI can offer them as a picker instead of
-// a free-text field -- deduped by name, since per-app audio targets match by exe name, not pid.
-//
-// Filtered to processes that own at least one capturable top-level window (the same universe
-// EnumerateCapturableWindows offers for the window-target picker), not every process in the
-// Toolhelp32 snapshot -- a raw snapshot is mostly services/background processes (svchost.exe and
-// friends) that game-mode's foreground detection could never mistake for a game in the first
-// place, so listing them just makes the real, pickable entries hard to find.
-std::vector<std::pair<std::string, std::string>> ListRunningProcessesUtf8() {
-    std::vector<std::pair<std::string, std::string>> out;  // {name, full path}
-
-    std::set<std::wstring> windowed_names_lower;
-    for (const WindowInfo& w : EnumerateCapturableWindows()) {
-        if (w.process.empty()) continue;
-        std::wstring name_lower = WideFromUtf8(w.process);
-        for (auto& c : name_lower) c = static_cast<wchar_t>(towlower(c));
-        windowed_names_lower.insert(std::move(name_lower));
-    }
-
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return out;
-
-    std::set<std::wstring> seen_lower;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4) continue;  // System Idle / System
-            std::wstring name = pe.szExeFile;
-            std::wstring name_lower = name;
-            for (auto& c : name_lower) c = static_cast<wchar_t>(towlower(c));
-            if (name_lower == L"" OMBRA_ENGINE_EXE || name_lower == L"" OMBRA_UI_EXE) continue;
-            if (!windowed_names_lower.count(name_lower)) continue;
-            if (!seen_lower.insert(name_lower).second) continue;
-
-            out.emplace_back(NarrowUtf8(name), NarrowUtf8(ProcessImagePath(pe.th32ProcessID)));
-        } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
-    std::sort(out.begin(), out.end());
-    return out;
 }
 
 }  // namespace
@@ -197,43 +143,10 @@ bool EngineSelfRestart(const char* reason) {
         started = false;
         return false;
     }
-    wchar_t exe_path[MAX_PATH]{};
-    if (GetModuleFileNameW(nullptr, exe_path, MAX_PATH) == 0) {
-        Log::Warn("EngineSelfRestart: GetModuleFileNameW failed (%lu) -- not restarting", GetLastError());
-        started = false;
-        return false;
-    }
-    STARTUPINFOW si = { sizeof(si) };
-    PROCESS_INFORMATION pi = {};
-    // The new process's AcquireEngineInstanceLock() retries for a few seconds (wmain) precisely so
-    // it can win the named mutex once this instance actually releases it during shutdown below --
-    // spawn first, then quit, not the other way around, so there's a live successor as early as
-    // possible.
-    // The successor waits for this process to exit before taking the lock (wmain): shutdown finishes
-    // running saves and closes encoders first, which has no useful upper bound. Its own copy of the
-    // environment carries our pid, so no other child spawned meanwhile sees it.
-    std::wstring env;
-    if (wchar_t* block = GetEnvironmentStringsW()) {
-        const std::wstring_view key = kSelfRestartEnv;
-        for (const wchar_t* var = block; *var; var += wcslen(var) + 1) {
-            const std::wstring_view v = var;
-            if (v.size() > key.size() && v[key.size()] == L'=' &&
-                CompareStringOrdinal(v.data(), int(key.size()), key.data(), int(key.size()), TRUE) == CSTR_EQUAL)
-                continue;
-            env.append(v).push_back(L'\0');
-        }
-        FreeEnvironmentStringsW(block);
-    }
-    env.append(kSelfRestartEnv).append(L"=").append(std::to_wstring(GetCurrentProcessId())).push_back(L'\0');
-    env.push_back(L'\0');
-    const BOOL spawned = CreateProcessW(exe_path, nullptr, nullptr, nullptr, FALSE,
-                                        CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, env.data(), nullptr, &si, &pi);
-    const DWORD spawn_error = GetLastError();
-    if (spawned) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    } else {
-        Log::Warn("EngineSelfRestart: CreateProcessW failed (%lu) -- not restarting", spawn_error);
+    // Spawn first, then quit, so there's a live successor as early as possible: it waits for this
+    // process to exit before taking the instance lock (wmain). Shutdown finishes running saves and
+    // closes encoders first, which has no useful upper bound.
+    if (!StartSuccessorEngine()) {
         started = false;
         return false;
     }
@@ -272,7 +185,7 @@ void WaitForAutotuneCompletion(AutotuneContext* ctx, const std::function<bool()>
     const std::wstring path = AutotuneResultFilePath();
     // A refused/failed run may leave the previous run's JSON behind. It is not fresh advice.
     if (completed && !path.empty()) {
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in(std::filesystem::path(path), std::ios::binary);
         if (in) {
             std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             try {
@@ -309,20 +222,17 @@ std::wstring TrayTooltip(bool enabled) {
 ScreenshotPaths ScreenshotPathsFor(const std::wstring& root, const std::wstring& fallback_root,
                                    const std::wstring& game_name, bool per_game_folders, int n) {
     std::wstring name = FormatFilename("{game} {date} {time}{monitor_suffix}.png", game_name, L"");
-    if (per_game_folders && !game_name.empty()) name = game_name + L"\\" + name;
+    if (per_game_folders && !game_name.empty()) name = JoinPath(game_name, name);
     return {ScreenshotPathIn(root, name, n),
             fallback_root.empty() ? std::wstring() : ScreenshotPathIn(fallback_root, name, n), name, n};
 }
 
 std::wstring ScreenshotPathIn(const std::wstring& folder, const std::wstring& name, int n) {
-    std::wstring full = folder + L"\\" + name;
-    if (GetFileAttributesW(full.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        size_t dot = full.rfind(L'.');
-        std::wstring base = (dot == std::wstring::npos) ? full : full.substr(0, dot);
-        std::wstring ext = (dot == std::wstring::npos) ? L"" : full.substr(dot);
-        wchar_t suffixed[MAX_PATH];
-        swprintf_s(suffixed, L"%s_%03d%s", base.c_str(), n, ext.c_str());
-        full = suffixed;
+    std::wstring full = JoinPath(folder, name);
+    if (LookAtFile(full)) {
+        wchar_t suffix[16];
+        std::swprintf(suffix, std::size(suffix), L"_%03d", n);
+        full.insert(std::min(full.rfind(L'.'), full.size()), suffix);
     }
     return full;
 }
@@ -765,30 +675,14 @@ JsonValue PipeRequest::OnSetConfig() {
                 return resp;
             }
 
-            STARTUPINFOW si = { sizeof(si) };
-            PROCESS_INFORMATION pi = {};
-            wchar_t cmd[] = L"" OMBRA_ENGINE_EXE " capturebench";
-            if (!CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) {
+            std::function<bool()> wait = StartCapturebench();
+            if (!wait) {
                 autotune_ctx->state.store(AutotuneContext::State::Idle, std::memory_order_release);
                 resp.Set("ok", JsonValue::MakeBool(false));
                 resp.Set("error", JsonValue::MakeStr("failed to launch capturebench"));
                 return resp;
             }
-            CloseHandle(pi.hThread);
-            // Without this, capturebench.cpp's own SetForegroundWindow(window.Hwnd()) call
-            // (after its countdown) is a different, unrelated process from Windows' point of
-            // view -- this engine process is a headless background service that was never
-            // itself the foreground window, so it has no foreground-setting right of its own to
-            // implicitly hand to a child it spawns. Confirmed live: closing
-            // the Settings overlay before firing "run" (screens.cpp) was necessary but not
-            // sufficient -- capturebench still logged frames=0 aborted_focus=1, instantly, even
-            // with the overlay gone. AllowSetForegroundWindow explicitly grants capturebench's
-            // PID the right regardless of which process currently owns the foreground, which is
-            // the standard fix for exactly this "spawned helper needs to grab focus itself"
-            // pattern.
-            AllowSetForegroundWindow(pi.dwProcessId);
-            std::thread(WaitForAutotuneCompletion, autotune_ctx,
-                        [process = pi.hProcess] { return WaitForSuccess(process); }).detach();
+            std::thread(WaitForAutotuneCompletion, autotune_ctx, std::move(wait)).detach();
 
             resp.Set("ok", JsonValue::MakeBool(true));
             return resp;
@@ -1466,14 +1360,10 @@ JsonValue PipeRequest::OnGetStatus() {
     }
     resp.Set("rss_ws_mb", JsonValue::MakeNum(ws_mb));
     resp.Set("rss_private_mb", JsonValue::MakeNum(private_mb));
-    {
-        // Device RAM, so the memory card can say what share of the machine Ombra holds.
-        MEMORYSTATUSEX mem{};
-        mem.dwLength = sizeof(mem);
-        if (GlobalMemoryStatusEx(&mem)) {
-            resp.Set("sys_mem_total_mb", JsonValue::MakeNum(static_cast<double>(mem.ullTotalPhys) / (1024.0 * 1024.0)));
-            resp.Set("sys_mem_load_pct", JsonValue::MakeNum(static_cast<double>(mem.dwMemoryLoad)));
-        }
+    // Device RAM, so the memory card can say what share of the machine Ombra holds.
+    if (const auto mem = ReadSystemMemory()) {
+        resp.Set("sys_mem_total_mb", JsonValue::MakeNum(mem->total_mb));
+        resp.Set("sys_mem_load_pct", JsonValue::MakeNum(mem->load_pct));
     }
     // VRAM (capture textures + NVENC surfaces). The telemetry sampler's last read rather than
     // a second PDH query here; left out when telemetry is off.
@@ -1994,8 +1884,8 @@ JsonValue GameTitles(const AddonManifest& m) {
             return SameFileName(g.game, name);
         });
         if (own != m.game_settings.end()) name = own->title;
-        else if (_stricmp(name.c_str(), "cs2.exe") == 0) name = "Counter-Strike 2";
-        else if (name.size() > 4 && _stricmp(name.c_str() + name.size() - 4, ".exe") == 0) name.resize(name.size() - 4);
+        else if (SameIgnoringCase(name, std::string("cs2.exe"))) name = "Counter-Strike 2";
+        else if (name.size() > 4 && SameIgnoringCase(name.substr(name.size() - 4), std::string(".exe"))) name.resize(name.size() - 4);
         titles.arr.push_back(JsonValue::MakeStr(std::move(name)));
     }
     return titles;
@@ -2267,7 +2157,7 @@ JsonValue PipeRequest::OnAddonCatalog() {
             if (!source.empty()) item.Set("source", JsonValue::MakeStr(source));
             // A shared list's pictures are never fetched.
             if (const std::wstring icon = source.empty() ? AddonCatalogIconPath(*newest) : std::wstring(); !icon.empty()) {
-                if (GetFileAttributesW(icon.c_str()) != INVALID_FILE_ATTRIBUTES)
+                if (LookAtFile(icon))
                     item.Set("icon", JsonValue::MakeStr(NarrowUtf8(icon)));
                 else
                     icons_missing = true;
@@ -2873,6 +2763,10 @@ JsonValue PipeRequest::OnUntickFullscreenFlag() {
 
 namespace {
 
+bool EndsInSeparator(const std::wstring& path) {
+    return !path.empty() && std::wstring_view(kPathSeparators).find(path.back()) != std::wstring_view::npos;
+}
+
 // Writes and deletes a file in `root` (a resolved path without a trailing slash), creating the
 // folders it needs and removing the ones it made while they are empty.
 FolderCheck ProbeFolder(const std::wstring& root) {
@@ -2880,23 +2774,23 @@ FolderCheck ProbeFolder(const std::wstring& root) {
     for (std::wstring dir = root;;) {
         const size_t first = FirstCreatableDirOffset(dir);
         if (first == std::wstring::npos || dir.size() <= first + 1) break;
-        if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) break;
+        if (LookAtFile(dir)) break;
         missing.push_back(dir);
-        const size_t slash = dir.find_last_of(L"\\/");
+        const size_t slash = dir.find_last_of(kPathSeparators);
         if (slash == std::wstring::npos || slash <= first) break;
         dir.resize(slash);
     }
     // Each check its own probe name: two at once mustn't refuse each other's file.
     static std::atomic<uint32_t> checks{0};
-    const bool         slash = !root.empty() && (root.back() == L'\\' || root.back() == L'/');
-    const std::wstring probe = root + (slash ? L"" : L"\\") + OMBRA_PRODUCT_NAME L"-check-" + std::to_wstring(++checks);
+    const std::wstring name  = L"" OMBRA_PRODUCT_NAME "-check-" + std::to_wstring(++checks);
+    const std::wstring probe = EndsInSeparator(root) ? root + name : JoinPath(root, name);
     const FolderCheck  check = CheckFolder(probe, 0);
-    for (const std::wstring& dir : missing) RemoveDirectoryW(dir.c_str());  // only an empty folder goes
+    for (const std::wstring& dir : missing) RemoveEmptyFolder(dir);
     return check;
 }
 
 std::wstring TrimSlashes(std::wstring path) {
-    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.pop_back();
+    while (path.size() > 3 && EndsInSeparator(path)) path.pop_back();
     return path;
 }
 
@@ -2911,7 +2805,7 @@ std::wstring TrimSlashes(std::wstring path) {
 // Those are tried for a few seconds at most (a sleeping disk wakes slowly, and the setup waits
 // for this answer); `instead_unchecked` says the time ran out before one took a file.
 JsonValue PipeRequest::OnCheckFolder() {
-    const ULONGLONG  until = GetTickCount64() + 3000;
+    const auto       until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     const JsonValue* raw  = req.Find("root");
     JsonValue        resp = JsonValue::MakeObject();
     if (!raw || raw->type != JsonValue::Type::String) {
@@ -2928,13 +2822,13 @@ JsonValue PipeRequest::OnCheckFolder() {
     resp.Set("error_code", JsonValue::MakeNum(static_cast<double>(check.error)));
     resp.Set("controlled_folder_access", JsonValue::MakeStr(ControlledFolderAccessMode()));
     Log::Warn("check_folder: \"%ls\" refused (%s %lu, volume read-only %d)", root.c_str(), check.refusal.c_str(),
-              check.error, check.volume_read_only);
+              static_cast<unsigned long>(check.error), check.volume_read_only);
     std::vector<std::wstring> tried = {root};
     bool                      late  = false;
     const auto take = [&](const std::wstring& dir) {
         for (const std::wstring& t : tried)
-            if (_wcsicmp(t.c_str(), dir.c_str()) == 0) return false;  // it has just refused
-        if (GetTickCount64() >= until) {
+            if (SamePath(t, dir)) return false;  // it has just refused
+        if (std::chrono::steady_clock::now() >= until) {
             late = true;
             return true;  // stop looking
         }

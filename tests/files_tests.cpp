@@ -155,6 +155,19 @@ TEST_CASE("files: a new folder is made once, in one that exists, and says how mu
     CHECK_FALSE(FreeBytesAt(dir));
 }
 
+TEST_CASE("files: only an empty folder is removed as one") {
+    const std::wstring dir = TestOutputPath(L"empty_folder_\u00e9"), file = JoinPath(dir, L"kept");
+    std::filesystem::remove_all(std::filesystem::path(dir));
+    REQUIRE(MakeNewFolder(dir) == FolderMade::kDone);
+    Put(file, "1");
+    CHECK_FALSE(RemoveEmptyFolder(file));
+    CHECK_FALSE(RemoveEmptyFolder(dir));
+    CHECK(LookAtFile(file));
+    CHECK(RemoveFile(file));
+    CHECK(RemoveEmptyFolder(dir));
+    CHECK_FALSE(LookAtFile(dir));
+}
+
 TEST_CASE("last resort: a folder used once is listed once") {
     const std::wstring dir = TestOutputPath(L"last_\u00e9");
     RememberLastResortDir(dir);

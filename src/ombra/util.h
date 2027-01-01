@@ -74,12 +74,13 @@ FolderCheck CheckFolder(const std::wstring& path, uint64_t bytes);
 // `path` if it can take the file, else `fallback` if that can (empty: no fallback), else empty.
 std::wstring PickWritablePath(const std::wstring& path, const std::wstring& fallback, uint64_t bytes);
 
-#ifdef _WIN32
 // Current refresh rate of `device` ("primary", or a `\\.\DISPLAYn` name as MonitorSpec carries
 // it), rounded to the nearest Hz from the exact rate the display path runs at (143.98 -> 144,
-// 59.94 -> 60). Falls back to DEVMODE's whole-Hz figure, which rounds down. 0 if neither reads.
+// 59.94 -> 60). Falls back to DEVMODE's whole-Hz figure, which rounds down. 0 if neither reads, and on
+// Linux so far.
 int DisplayRefreshHz(const std::string& device);
 
+#ifdef _WIN32
 // Windows' "Choose your app mode" (Settings > Personalisation > Colours): true for Light, and when
 // the value can't be read (Windows' own default).
 bool WindowsAppsUseLightTheme();

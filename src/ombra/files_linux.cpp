@@ -130,6 +130,8 @@ FolderMade MakeNewFolder(const std::wstring& path) {
     return errno == EEXIST ? FolderMade::kTaken : FolderMade::kOther;
 }
 
+bool RemoveEmptyFolder(const std::wstring& path) { return rmdir(NarrowUtf8(path).c_str()) == 0; }
+
 std::optional<uint64_t> FreeBytesAt(const std::wstring& folder) {
     struct statvfs fs{};
     if (statvfs(folder.empty() ? "." : NarrowUtf8(folder).c_str(), &fs) != 0) return std::nullopt;

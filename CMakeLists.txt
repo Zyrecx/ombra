@@ -235,7 +235,8 @@ add_library(ombra_core STATIC
     src/ombra/derived_clip.cpp
     src/ombra/frame_pass.cpp
     src/ombra/addon_launch.cpp
-    src/ombra/engine_pipe.cpp)
+    src/ombra/engine_pipe.cpp
+    src/ombra/engine_pipe_win.cpp)
 target_include_directories(ombra_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_dependencies(ombra_core ombra_build_info)
 # The CPU encoder (x264_encoder.cpp). Static: its code pages are file-backed and only paged in
