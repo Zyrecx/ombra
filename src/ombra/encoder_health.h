@@ -13,10 +13,7 @@
 
 #include "ombra/encode_target.h"
 #include "ombra/video_codec.h"
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include "ombra/wake_event.h"
 
 #include <chrono>
 #include <cstdint>
@@ -67,7 +64,7 @@ EncoderHealthResult FinishEncoderHealth(const ChildRun& run);
 
 // Parent side: runs the child and waits; `stop` (may be null) ends it early as kStopped. Up to
 // ~20 s when the child hangs. Not on any thread that must stay responsive without `stop`.
-EncoderHealthResult CheckEncoderHealth(const EncoderHealthRequest& req, HANDLE stop);
+EncoderHealthResult CheckEncoderHealth(const EncoderHealthRequest& req, WakeEvent* stop);
 
 // Child side (`ombra.exe encprobe ...`): prints "key=value" lines, exit code 0 only on a pass. Runs
 // before Log::Init, the instance lock and crash::Install, like the vendor probes.

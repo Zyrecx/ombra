@@ -38,6 +38,7 @@
 #include "ombra/pacer.h"
 #include "ombra/ring.h"
 #include "ombra/save_context.h"
+#include "ombra/wake_event.h"
 
 #include <atomic>
 #include <chrono>
@@ -166,7 +167,7 @@ public:
     void SetRuntimeReplacedCheck(std::function<bool()> check) { runtime_replaced_check_ = std::move(check); }
     // The health probe: unset is CheckEncoderHealth. Tests stand in for a GPU that stays hung or
     // comes back. Called on the watchdog thread with an event set on Stop, disarm and reconfigure.
-    using HealthProbe = std::function<EncoderHealthResult(const EncoderHealthRequest&, HANDLE stop)>;
+    using HealthProbe = std::function<EncoderHealthResult(const EncoderHealthRequest&, WakeEvent* stop)>;
     void SetHealthProbe(HealthProbe probe) { health_probe_ = std::move(probe); }
     // A leak restart's successor: continue the predecessor's probe schedule. Call before Start().
     void InheritHangStrikes(int strikes) {
@@ -514,8 +515,9 @@ private:
     std::vector<AdapterId> adapters_at_hang_;  // the same for the encoder that closed the gate
     bool                     hung_gpu_back_ = false;  // HungGpuIsBack at the last build held at the gate
     bool                     leaked_while_gated_ = false;  // another GPU's encoder hung too: don't stay on it
-    // Manual-reset; set by Stop, SetArmed(false) and RequestReconfigure so a running probe ends.
-    HANDLE                   probe_interrupt_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    // Set by Stop, SetArmed(false) and RequestReconfigure so a running probe ends. Only one probe runs
+    // at a time, and it stops at the first wait that sees this. Before probe_task_, which uses it.
+    WakeEvent                probe_interrupt_;
     // Why the last BuildGeneration failed when the hang gate held it: RebuildWithBackoff polls each
     // second (the gate's schedule decides when a probe runs) instead of backing off.
     bool                     last_build_gated_ = false;

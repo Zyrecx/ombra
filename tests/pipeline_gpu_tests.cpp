@@ -1918,7 +1918,7 @@ TEST_CASE("gpu: after a leak, nothing opens until a test encode passes; the rest
     rig.supervisor.SetEncoderFactory([&](EncoderBackend) -> std::unique_ptr<IVideoEncoder> {
         return std::make_unique<LeakingEncoder>(++made == 1);  // the first one hangs
     });
-    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest& req, HANDLE) {
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest& req, WakeEvent*) {
         {
             std::lock_guard<std::mutex> lock(req_mutex);
             probed = req;
@@ -1990,7 +1990,7 @@ TEST_CASE("gpu: a replaced AMD runtime restarts the engine before AMF opens agai
     });
     rig.supervisor.SetEncoderFallbackCallback([&](const std::string&) { ++fallbacks; });
     // Losing the device leaks the stand-in encoder, as a real one does: the test encode passes first.
-    rig.supervisor.SetHealthProbe([](const EncoderHealthRequest&, HANDLE) {
+    rig.supervisor.SetHealthProbe([](const EncoderHealthRequest&, WakeEvent*) {
         EncoderHealthResult r;
         r.verdict = HealthVerdict::kPassed;
         return r;
@@ -2091,13 +2091,13 @@ TEST_CASE("gpu: a GPU that disappears after a leak is waited for before the CPU 
         if (first) gone = true;  // by the time it has hung
         return std::make_unique<LeakingEncoder>(first);
     });
-    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, HANDLE stop) {
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, WakeEvent* stop) {
         EncoderHealthResult r;
         r.verdict = HealthVerdict::kPassed;
         if (++probes == 1 && !returns) {  // hangs until the test lets it end
             r.verdict = HealthVerdict::kHung;
             while (!probe_ends.load())
-                if (WaitForSingleObject(stop, 20) == WAIT_OBJECT_0) {
+                if (stop->Wait(20)) {
                     r.verdict = HealthVerdict::kStopped;
                     break;
                 }
@@ -2211,7 +2211,7 @@ TEST_CASE("gpu: a hung GPU back as a new adapter is tested there, or not waited 
         if (++hw_made == 1) return std::make_unique<HangsAndLeaves>(state);
         return std::make_unique<LeakingEncoder>(false);
     });
-    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest& req, HANDLE) {
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest& req, WakeEvent*) {
         ++probes;
         if (SameLuid(req.luid, second->luid)) ++probes_there;
         EncoderHealthResult r;
@@ -2266,12 +2266,12 @@ TEST_CASE("gpu: a move for the game that waited on a test encode is logged as th
         if (first) gone = true;  // by the time it has hung
         return std::make_unique<LeakingEncoder>(first);
     });
-    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, HANDLE stop) {
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, WakeEvent* stop) {
         ++probes;
         EncoderHealthResult r;
         r.verdict = HealthVerdict::kPassed;
         while (!probe_ends.load())
-            if (WaitForSingleObject(stop, 20) == WAIT_OBJECT_0) {
+            if (stop->Wait(20)) {
                 r.verdict = HealthVerdict::kStopped;
                 break;
             }
@@ -2334,12 +2334,12 @@ TEST_CASE("gpu: a rebuild on another GPU stays there while the hung one is untes
         if (first) on_other = true;  // by the time it has hung
         return std::make_unique<LeakingEncoder>(first);
     });
-    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, HANDLE stop) {
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, WakeEvent* stop) {
         ++probes;
         EncoderHealthResult r;
         r.verdict = HealthVerdict::kPassed;
         while (!probe_ends.load())
-            if (WaitForSingleObject(stop, 20) == WAIT_OBJECT_0) {
+            if (stop->Wait(20)) {
                 r.verdict = HealthVerdict::kStopped;
                 break;
             }

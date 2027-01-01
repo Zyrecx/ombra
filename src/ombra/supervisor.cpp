@@ -74,7 +74,6 @@ PipelineSupervisor::PipelineSupervisor(uint32_t fps, uint32_t bitrate_kbps, uint
 
 PipelineSupervisor::~PipelineSupervisor() {
     if (running_.load(std::memory_order_acquire)) Stop();
-    if (probe_interrupt_) CloseHandle(probe_interrupt_);
 }
 
 void PipelineSupervisor::Start(AuCallback cb, bool initial_armed) {
@@ -106,7 +105,7 @@ void PipelineSupervisor::SetArmed(bool want_armed) {
     bool expected = !want_armed;
     if (!armed_.compare_exchange_strong(expected, want_armed, std::memory_order_acq_rel)) return;
     if (want_armed && on_arm_) on_arm_();
-    if (!want_armed) SetEvent(probe_interrupt_);  // a running test encode ends (PassHangGate)
+    if (!want_armed) probe_interrupt_.Set();  // a running test encode ends (PassHangGate)
     Log::Info("pipeline %s requested", want_armed ? "arm" : "disarm");
     // The actual teardown/build happens on the watchdog thread's next poll (see WatchdogLoop) —
     // it's the only thread allowed to touch capture_/encoder_ once Start() has returned, same
@@ -117,7 +116,7 @@ void PipelineSupervisor::Stop() {
     // Stop the watchdog first: TeardownGeneration() below must not race a rebuild the watchdog
     // could otherwise start concurrently.
     running_.store(false, std::memory_order_release);
-    SetEvent(probe_interrupt_);  // a running test encode ends (PassHangGate)
+    probe_interrupt_.Set();  // a running test encode ends (PassHangGate)
     if (watchdog_.joinable()) watchdog_.join();
     if (probe_task_.valid()) probe_task_.wait();
     EndOutage();
@@ -959,18 +958,18 @@ bool PipelineSupervisor::PassHangGate(const EncodeAdapter& adapter, bool recordi
     hung_gpu_back_ = false;
     if (probe_task_.valid()) {
         if (recording) return false;  // ShouldReturnToPickedAdapter takes the outcome
-        SetEvent(probe_interrupt_);   // the recording it ran beside is gone
+        probe_interrupt_.Set();      // the recording it ran beside is gone
         const EncoderHealthResult r = probe_task_.get();
         if (r.verdict != HealthVerdict::kStopped) return SettleProbe(probe_request_, r);
     }
     if (!hang_gate_.ProbeDue(std::chrono::steady_clock::now())) return false;
-    ResetEvent(probe_interrupt_);
-    // Set before the reset is seen: a Stop, disarm or reconfigure that already happened.
+    probe_interrupt_.Wait(0);  // clears one left from before
+    // Set before that is seen here: a Stop, disarm or reconfigure that already happened.
     if (!running_.load(std::memory_order_acquire) || reconfig_requested_.load(std::memory_order_acquire) ||
         !armed_.load(std::memory_order_acquire))
         return false;
     const EncoderHealthRequest req = hang_gate_.Request();
-    const auto run = [probe = health_probe_, stop = probe_interrupt_, req] {
+    const auto run = [probe = health_probe_, stop = &probe_interrupt_, req] {
         return probe ? probe(req, stop) : CheckEncoderHealth(req, stop);
     };
     if (!recording) return SettleProbe(req, run());
@@ -1670,7 +1669,7 @@ bool PipelineSupervisor::RequestReconfigure(const SupervisorReconfigParams& req)
     // attempt instead of making this call block behind it. Cleared on every return path below so a
     // genuine future fault still gets its normal backoff.
     reconfig_requested_.store(true, std::memory_order_release);
-    SetEvent(probe_interrupt_);  // and a running test encode (PassHangGate), up to ~17 s otherwise
+    probe_interrupt_.Set();  // and a running test encode (PassHangGate), up to ~17 s otherwise
     struct ReconfigRequestedGuard {
         std::atomic<bool>& flag;
         ~ReconfigRequestedGuard() { flag.store(false, std::memory_order_release); }
