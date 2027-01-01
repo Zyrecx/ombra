@@ -140,10 +140,12 @@ std::optional<FILE_ID_INFO> FileIdentity(const std::wstring& path) {
 constexpr DWORD kMaxImagePath = 32768;
 
 // The full image path of the process on the other end of `pipe`, empty when it can't be read.
-std::wstring ClientImagePath(HANDLE pipe, DWORD& pid) {
-    pid = 0;
-    if (!GetNamedPipeClientProcessId(pipe, &pid)) return {};
-    return ProcessImagePath(pid);
+std::wstring ClientImagePath(HANDLE pipe, uint32_t& pid) {
+    DWORD client = 0;
+    pid          = 0;
+    if (!GetNamedPipeClientProcessId(pipe, &client)) return {};
+    pid = client;
+    return ProcessImagePath(client);
 }
 
 JsonValue ErrorReply(const std::string& type, const char* code, const std::string& message) {
@@ -444,7 +446,7 @@ std::optional<PipeSurface> PipeServer::Hello(const JsonValue& req, HANDLE pipe, 
             return refuse("bad_request", "every request needs an \"id\" (number or string)");
         if (!api_handler_) return refuse("not_allowed", "this engine takes no API connections");
         if (addon) {
-            Log::Info("pipe: add-on %s connected (pid %lu)", caller.addon.c_str(), caller.pid);
+            Log::Info("pipe: add-on %s connected (pid %u)", caller.addon.c_str(), caller.pid);
             resp.Set("ok", JsonValue::MakeBool(true));
             resp.Set("api", JsonValue::MakeNum(api));
             resp.Set("engine", JsonValue::MakeStr(AppVersion()));
@@ -467,7 +469,7 @@ std::optional<PipeSurface> PipeServer::Hello(const JsonValue& req, HANDLE pipe, 
                       caller.command_line ? "command line" : "app");
             return refuse("too_many_connections", "too many apps are connected to Ombra");
         }
-        Log::Info("pipe: app \"%s\" connected (pid %lu, %ls%ls)", caller.app.c_str(), caller.pid,
+        Log::Info("pipe: app \"%s\" connected (pid %u, %ls%ls)", caller.app.c_str(), caller.pid,
                   caller.exe.empty() ? L"image unknown" : caller.exe.c_str(),
                   caller.command_line ? L", command line" : L"");
         resp.Set("ok", JsonValue::MakeBool(true));
@@ -479,7 +481,7 @@ std::optional<PipeSurface> PipeServer::Hello(const JsonValue& req, HANDLE pipe, 
     if (req.Find("v")) {
         if (addon) return refuse("not_allowed", "the internal protocol is only for ombra-ui; add-ons say hello with \"api\"");
         if (!internal_gate_(caller.pid, caller.exe)) {
-            Log::Warn("pipe: refused the internal protocol to pid %lu (%ls)", caller.pid,
+            Log::Warn("pipe: refused the internal protocol to pid %u (%ls)", caller.pid,
                       caller.exe.empty() ? L"image unknown" : caller.exe.c_str());
             return refuse("not_allowed", "the internal protocol is only for ombra-ui; apps say hello with \"api\"");
         }

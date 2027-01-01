@@ -41,7 +41,7 @@
 #include "ombra/panel_watch.h"
 #include "ombra/perf_feed.h"
 #include "ombra/events.h"
-#include "ombra/pipe.h"
+#include "ombra/pipe_caller.h"
 
 #include <windows.h>
 

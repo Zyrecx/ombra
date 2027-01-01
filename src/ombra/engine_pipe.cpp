@@ -31,7 +31,7 @@
 #include "ombra/pacer.h"
 #include "ombra/paths.h"
 #include "ombra/audio_tracks.h"
-#include "ombra/pipe.h"
+#include "ombra/pipe_caller.h"
 #include "ombra/resource.h"
 #include "ombra/tray.h"
 #include "ombra/update.h"
@@ -45,6 +45,8 @@
 #include "ombra/save.h"
 #include "ombra/util.h"
 #include "ombra/telemetry.h"
+
+#include <windows.h>
 
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
