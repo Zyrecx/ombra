@@ -166,8 +166,11 @@ TEST_CASE("panel process: failures long past don't count against one that lasted
     const std::wstring out = FreshOutput(L"panels-lasted.txt");
     Rig                rig(out, times);
     const auto         kill = [&](size_t n) {
-        for (int i = 0; i < 1000 && rig.launches <= static_cast<int>(n); ++i) Sleep(10);
-        Sleep(20);
+        // The launch counts before its process is there to end.
+        for (int i = 0; i < 1000; ++i, Sleep(10)) {
+            std::lock_guard<std::mutex> lock(rig.mutex);
+            if (rig.started.size() > n) break;
+        }
         std::lock_guard<std::mutex> lock(rig.mutex);
         REQUIRE(rig.started.size() > n);
         TerminateProcess(rig.started[n], 9);
