@@ -3,8 +3,8 @@
 
 #include "ombra/addon_path.h"
 #include "ombra/addon_pictures.h"
-
-#include <windows.h>
+#include "ombra/files.h"
+#include "ombra/util.h"
 
 #include <filesystem>
 
@@ -32,7 +32,7 @@ std::string Base64(const std::string& in) {
 }
 
 struct Rig {
-    std::wstring  dir = (std::filesystem::temp_directory_path() / (L"ombra-pictures-" + std::to_wstring(GetCurrentProcessId()))).wstring();
+    std::wstring  dir = PathText(std::filesystem::temp_directory_path() / ("ombra-pictures-" + std::to_string(OwnProcessId())));
     AddonPictures pictures{dir};
     std::string   error;
     ~Rig() { pictures.Clear(); }

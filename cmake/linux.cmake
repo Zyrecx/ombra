@@ -43,6 +43,7 @@ add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
     src/ombra/addon_manifest.cpp
     src/ombra/addon_path.cpp
+    src/ombra/addon_pictures.cpp
     src/ombra/audio_targets.cpp
     src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
@@ -103,6 +104,7 @@ add_library(ombra_core STATIC
     src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
     src/ombra/panel_process.cpp
+    src/ombra/panel_registry.cpp
     src/ombra/panel_visibility.cpp
     src/ombra/panel_watch.cpp
     src/ombra/panel_watch_linux.cpp
@@ -241,6 +243,7 @@ add_executable(ombra-tests
     tests/support/process_linux.cpp
     tests/support/test_env_linux.cpp
     tests/aac_bench_tests.cpp
+    tests/addon_pictures_tests.cpp
     tests/audio_levels_linux_tests.cpp
     tests/audio_targets_tests.cpp
     tests/audio_tests.cpp
@@ -286,6 +289,7 @@ add_executable(ombra-tests
     tests/overlay_window_gtk_tests.cpp
     tests/pacer_tests.cpp
     tests/panel_layout_tests.cpp
+    tests/panel_registry_tests.cpp
     tests/panel_stack_tests.cpp
     tests/panel_visibility_tests.cpp
     tests/panel_watch_tests.cpp

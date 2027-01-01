@@ -1,11 +1,10 @@
 #include "ombra/addon_pictures.h"
 
 #include "ombra/addon_path.h"
+#include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/sha256.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -62,23 +61,21 @@ std::optional<std::string> AddonPictures::Add(uint64_t run_id, const GivenPictur
         return name;
     }
     const std::wstring path = GivenPicturePath(dir_, name);
-    const HANDLE file = !dir_.empty() && EnsureParentDir(path)
-                            ? CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)
-                            : INVALID_HANDLE_VALUE;
-    DWORD      wrote = 0;
-    const bool ok = file != INVALID_HANDLE_VALUE && WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &wrote, nullptr) &&
-                    wrote == bytes.size();
-    if (!ok) Log::Warn("addons: keeping a panel's picture at %ls failed (%lu)", path.c_str(), GetLastError());
-    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    bool               ok   = !dir_.empty() && EnsureParentDir(path);
+    if (ok) {
+        DiskFile file(path, DiskFile::Mode::kCreate);
+        ok = file.IsOpen() && file.Write(bytes.data(), bytes.size());
+        if (!ok) Log::Warn("addons: keeping a panel's picture at %ls failed (%d)", path.c_str(), LastFileError());
+    }
     if (!ok) {
-        DeleteFileW(path.c_str());
+        RemoveFile(path);
         error = "Ombra couldn't keep the picture";
         return std::nullopt;
     }
     if (std::count_if(given_.begin(), given_.end(), [&](const Given& g) { return g.run_id == run_id; }) >= static_cast<ptrdiff_t>(kGivenPicturesMax)) {
         const auto old = std::find_if(given_.begin(), given_.end(), [&](const Given& g) { return g.run_id == run_id && std::find(in_use.begin(), in_use.end(), g.name) == in_use.end(); });
         if (old != given_.end()) {
-            DeleteFileW(GivenPicturePath(dir_, old->name).c_str());
+            RemoveFile(GivenPicturePath(dir_, old->name));
             given_.erase(old);
         }
     }
@@ -93,7 +90,7 @@ bool AddonPictures::Has(uint64_t run_id, const std::string& name) const {
 void AddonPictures::Drop(uint64_t run_id) {
     std::erase_if(given_, [&](const Given& g) {
         if (g.run_id != run_id) return false;
-        DeleteFileW(GivenPicturePath(dir_, g.name).c_str());
+        RemoveFile(GivenPicturePath(dir_, g.name));
         return true;
     });
 }
