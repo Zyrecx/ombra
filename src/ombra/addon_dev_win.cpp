@@ -75,7 +75,13 @@ bool ListBelow(const std::wstring& from, const std::wstring& rel, AddonFolderSou
             break;
         }
     } while (FindNextFileW(find, &fd));
+    const DWORD ended = GetLastError();  // only says something when the loop ran to its end
     FindClose(find);
+    if (ok && ended != ERROR_NO_MORE_FILES) {  // a share that dropped, a drive pulled out
+        error = "couldn't read the add-on's folder";
+        Log::Warn("%s listing %ls stopped (%lu)", LogTag(source), pattern.c_str(), ended);
+        return false;
+    }
     return ok;
 }
 
