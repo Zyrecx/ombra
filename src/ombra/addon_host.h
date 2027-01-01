@@ -42,46 +42,48 @@
 #include "ombra/perf_feed.h"
 #include "ombra/events.h"
 #include "ombra/pipe_caller.h"
-
-#include <windows.h>
+#include "ombra/wake_event.h"
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ombra {
 
 inline constexpr int       kAddonStrikes        = 3;
-inline constexpr ULONGLONG kAddonStrikeWindowMs = 5 * 60 * 1000;
+inline constexpr uint64_t  kAddonStrikeWindowMs = 5 * 60 * 1000;
 inline constexpr size_t    kMaxRunningAddons    = 4;  // at once and per trigger, one run per add-on
 // How long an add-on has to exit by itself once its game ended (event "stopping").
-inline constexpr DWORD     kAddonStopGraceMs    = 3000;
+inline constexpr uint32_t  kAddonStopGraceMs    = 3000;
 // How often at most to look whether Counter-Strike 2 was installed meanwhile.
-inline constexpr ULONGLONG kCs2RetryMs          = 30 * 1000;
+inline constexpr uint64_t  kCs2RetryMs          = 30 * 1000;
 // A game add-on that couldn't be started (its exe held open by a virus scanner, say) is tried this
 // often for one game, the first wait this long and each next one kGameStartBackoff times longer.
 inline constexpr int       kGameStartAttempts   = 3;
-inline constexpr ULONGLONG kGameStartRetryMs    = 2000;
-inline constexpr ULONGLONG kGameStartBackoff    = 5;
+inline constexpr uint64_t  kGameStartRetryMs    = 2000;
+inline constexpr uint64_t  kGameStartBackoff    = 5;
 // Saved clips waiting for one add-on; past that a new one is left out, with a log line.
 inline constexpr size_t    kAddonSavedClipsMax  = 32;
 // A saved clip that is being trimmed is tried again after this long, then twice as long each time
 // up to the second.
-inline constexpr ULONGLONG kSavedClipRetryMs    = 2000;
-inline constexpr ULONGLONG kSavedClipRetryMaxMs = 30 * 1000;
+inline constexpr uint64_t  kSavedClipRetryMs    = 2000;
+inline constexpr uint64_t  kSavedClipRetryMaxMs = 30 * 1000;
 inline constexpr size_t    kAddonLabelMaxBytes  = 32;   // clip_write's "label"
 inline constexpr size_t    kAddonProgressTextMaxBytes = 128;
 // `fail`'s sentence, which the failure toast shows in full (save_toast.h kToastReasonUnits).
 inline constexpr size_t    kAddonFailTextMaxBytes = 120;
 // How long clip_write_finish waits for a frame pass's export to exit.
-inline constexpr DWORD     kFramePassFinishWaitMs = 15000;
+inline constexpr uint32_t  kFramePassFinishWaitMs = 15000;
 
 // The `log` request: longer lines are cut; past the per-run count, Ombra's log takes no more (a
 // developer's add-on's own record still does, up to kAddonDevLogLines).
@@ -145,7 +147,7 @@ std::vector<std::string> AddonLogLines(const std::string& text);
 struct AddonDevRecord {
     bool                     running = false;
     bool                     ended   = false;   // ran and exited
-    DWORD                    exit_code = 0;
+    uint32_t                 exit_code = 0;
     bool                     crashed = false;
     bool                     cancelled = false;
     std::string              error;             // why it didn't start (a manifest error...)
@@ -158,11 +160,11 @@ struct AddonDevRecord {
 
 // An exception's or a fast fail's exit (0xC0000005, 0xC0000409...): an NTSTATUS of error severity.
 // Not a negative return (-1 is 0xFFFFFFFF), which is the add-on reporting a failure.
-constexpr bool AddonExitIsCrash(DWORD exit_code) { return (exit_code & 0xF0000000u) == 0xC0000000u; }
+constexpr bool AddonExitIsCrash(uint32_t exit_code) { return (exit_code & 0xF0000000u) == 0xC0000000u; }
 
 // How a run ended.
 struct AddonRunEnd {
-    DWORD exit_code = 0;
+    uint32_t exit_code = 0;
     bool  crashed   = false;  // AddonExitIsCrash: a strike
     bool  disabled  = false;  // that strike turned it off
     bool  cancelled = false;  // the user ended it (Cancel), or its game did: never a strike
@@ -294,12 +296,12 @@ std::wstring AddonStagingRoot();
 std::wstring AddonRunSlot(const std::string& id);
 
 // The exit code of a run the user cancelled.
-inline constexpr DWORD kAddonCancelledExit = ERROR_CANCELLED;
+inline constexpr uint32_t kAddonCancelledExit = 1223;  // ERROR_CANCELLED
 
 class AddonHost {
 public:
     // Serves a started add-on's connection (PipeServer::ServeAddon); false refuses it.
-    using Serve = std::function<bool(HANDLE pipe, PipeCaller caller)>;
+    using Serve = std::function<bool(WakeEvent::NativeHandle pipe, PipeCaller caller)>;
     // A run ended (on a thread-pool thread). Not called for runs ended by Stop, nor for a game run
     // that crashed and starts again.
     using OnEnd = std::function<void(const std::string& id, const AddonRunEnd& end)>;
@@ -379,7 +381,7 @@ public:
     bool RunForGame(const std::string& id, const std::string& exe, std::string& error);
     // The game that has the focus now (its exe's full path, its shown name, its process), or an
     // empty `exe` when what has it is no game. Its add-ons start on a thread-pool thread. Any thread.
-    void SetGame(const std::wstring& exe, const std::string& name, DWORD pid);
+    void SetGame(const std::wstring& exe, const std::string& name, uint32_t pid);
     // Ombra saved these clips, wherever it put them (maybe outside the clips folder): each add-on
     // with the trigger gets one run per file, started on a thread-pool thread. Any thread.
     void ClipSaved(const std::vector<std::wstring>& clips);
@@ -466,7 +468,7 @@ public:
     }
     // The screen, looked at while a panel is up, once a second and after FrontChanged, by default; tests answer themselves.
     // Before the first run.
-    void SetPanelLook(PanelWatch::Look look, DWORD period_ms) {
+    void SetPanelLook(PanelWatch::Look look, uint32_t period_ms) {
         look_for_panels_ = std::move(look);
         panel_period_ms_ = period_ms;
     }
@@ -495,7 +497,7 @@ public:
     // The frames Ombra's clips lost over the last kDroppedSeconds. Before the first run.
     void SetDroppedFrames(PerfFeed::Dropped dropped) { dropped_frames_ = std::move(dropped); }
     // The system's counters, read once a second, by default; tests answer themselves. Before the first run.
-    void SetPerfSource(std::function<std::unique_ptr<PerfSource>()> make, DWORD period_ms) {
+    void SetPerfSource(std::function<std::unique_ptr<PerfSource>()> make, uint32_t period_ms) {
         make_perf_source_ = std::move(make);
         perf_period_ms_   = period_ms;
     }
@@ -504,11 +506,11 @@ public:
     // point it at the one built beside them.
     void SetExporter(std::wstring exe) { exporter_ = std::move(exe); }
     // kCs2RetryMs by default; tests don't wait that long. Before Scan.
-    void SetCs2RetryMs(ULONGLONG ms) { cs2_retry_ms_ = ms; }
+    void SetCs2RetryMs(uint64_t ms) { cs2_retry_ms_ = ms; }
     // kGameStartRetryMs by default; for tests too, before SetGame.
-    void SetGameStartRetryMs(ULONGLONG ms) { game_start_retry_ms_ = ms; }
+    void SetGameStartRetryMs(uint64_t ms) { game_start_retry_ms_ = ms; }
     // kSavedClipRetryMs by default; for tests too, before ClipSaved.
-    void SetSavedClipRetryMs(ULONGLONG ms) { saved_retry_ms_ = ms; }
+    void SetSavedClipRetryMs(uint64_t ms) { saved_retry_ms_ = ms; }
 
     // Settings (config "addons", AddonSetting). Each add-on gets its values in its hello reply
     // ("settings", AddonSettingValues: stored over defaults) and a `settings` event when they are
@@ -536,7 +538,7 @@ private:
     struct Game {
         std::wstring exe;
         std::string  name;
-        DWORD        pid     = 0;
+        uint32_t     pid     = 0;
         uint64_t     session = 0;  // counts games: a run belongs to one
     };
     // What a run is started for: a clip action on a clip, a clip that was saved, or a game.
@@ -558,7 +560,6 @@ private:
     // can start. One at a time, on a thread-pool thread (QueueSavedLocked).
     void SyncSaved();
     void QueueSavedLocked();  // under mutex_; nothing when no clip waits
-    static void CALLBACK OnSaved(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK);
     // Starts and ends game runs so the add-ons running are the ones the game calls for, and those with a
     // panel that is always up, which run once for the desktop and every game. One at a time, on a
     // thread-pool thread (QueueSyncLocked).
@@ -567,7 +568,7 @@ private:
     // Keeps a config file in CS2's folder for each add-on with scope cs2_data that may run and
     // whose settings don't switch CS2 off, and for no other (cs2_data.h). Under sync_mutex_, never mutex_.
     void SyncCs2();
-    // Under sync_mutex_, never mutex_ (CloseGame waits for OnGameExit, which takes it). GameAlive:
+    // Under sync_mutex_, never mutex_ (CloseGame waits for System::OnGameExit, which takes it). GameAlive:
     // whether the game's process is still running; it opens it, and its wait, the first time.
     bool GameAlive(const Game& game);
     void CloseGame();
@@ -578,11 +579,7 @@ private:
     // the user has no way to wait for its end. Not under mutex_ or sync_mutex_.
     class PauseDesktop;
     void ForgetTriesLocked(const std::string& id);  // it may start again
-    static constexpr ULONGLONG kStopDone = UINT64_MAX;  // Run::stop_at once its process was ended
-    static void CALLBACK OnSync(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK);
-    static void CALLBACK OnGameExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
-    static void CALLBACK OnTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER);
-    static void CALLBACK OnProcessExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
+    static constexpr uint64_t kStopDone = UINT64_MAX;  // Run::stop_at once its process was ended
     void Exited(Run* run);
     // Counts a crash of `id`; true when that turned it off.
     bool Strike(const std::string& id);
@@ -631,13 +628,13 @@ private:
     std::vector<std::unique_ptr<Run>>             runs_;
     std::map<std::string, AddonFailure>           failures_;  // by add-on id
     std::map<std::string, uint64_t>               last_asked_;  // the latest clip action's run id: an older one's failure is old news
-    std::map<std::string, std::deque<ULONGLONG>> strikes_;  // crash times per id, within the window
+    std::map<std::string, std::deque<uint64_t>>  strikes_;  // crash times per id, within the window
     JsonValue                                     stored_settings_ = JsonValue::MakeObject();  // config "addons"
     std::function<std::string()>                  language_;
     EventHub*                                     events_ = nullptr;
     PerfFeed::Dropped                             dropped_frames_;
     std::function<std::unique_ptr<PerfSource>()>  make_perf_source_ = MakePerfSource;
-    DWORD                                         perf_period_ms_   = 1000;
+    uint32_t                                      perf_period_ms_   = 1000;
     // Made by the first `numbers` request (under mutex_), kept until this goes. Its Drop and Set may
     // be called under mutex_; it calls nothing of ours.
     std::unique_ptr<PerfFeed>                     perf_;
@@ -654,7 +651,7 @@ private:
     void ReadDevPanels();
     void KeepDevPanels(const AddonManifest& m);  // of a linked add-on, just read; not under mutex_
     PanelWatch::Look                              look_for_panels_ = LookForPanels;
-    DWORD                                         panel_period_ms_ = 1000;
+    uint32_t                                      panel_period_ms_ = 1000;
     std::unique_ptr<PanelWatch>                   panel_watch_;  // as perf_, by the first panel
     std::atomic<PanelWatch*>                      nudged_{nullptr};  // panel_watch_, readable without mutex_
     PanelProcess::Launch                          launch_panels_;
@@ -694,20 +691,19 @@ private:
     struct GameTry {
         bool      done     = false;  // its run ended by itself, or it can't start: not again for game_
         int       attempts = 0;      // failed starts
-        ULONGLONG retry_at = 0;      // GetTickCount64 of the next one; 0: none waits
+        uint64_t  retry_at = 0;      // GetTickCount64 of the next one; 0: none waits
     };
     std::map<std::string, GameTry> game_tries_;
     std::map<std::string, GameTry> desktop_tries_;   // the same for the runs that no game ends
     std::multiset<std::string>     desktop_paused_;  // PauseDesktop
-    ULONGLONG                game_start_retry_ms_ = kGameStartRetryMs;
-    std::mutex               sync_mutex_;      // held across SyncGames; guards the three below
-    HANDLE                   game_process_ = nullptr;  // held only while an add-on covers the game
+    uint64_t                 game_start_retry_ms_ = kGameStartRetryMs;
+    std::mutex               sync_mutex_;      // held across SyncGames; guards the two below and System::game_process
     uint64_t                 game_process_session_ = 0;
     std::atomic<bool>        game_unwatched_ = false;  // it couldn't be opened to wait on
     std::unique_ptr<Cs2Data> cs2_;
     // When to look for CS2 again (GetTickCount64), as a focus change comes; 0: nothing waits for it.
-    std::atomic<ULONGLONG>   cs2_retry_at_ = 0;
-    ULONGLONG                cs2_retry_ms_ = kCs2RetryMs;
+    std::atomic<uint64_t>    cs2_retry_at_ = 0;
+    uint64_t                 cs2_retry_ms_ = kCs2RetryMs;
     // A run to start for a clip that was saved.
     struct SavedClip {
         uint64_t     number = 0;
@@ -716,18 +712,16 @@ private:
         int          attempts  = 0;      // starts that failed
         int          waits     = 0;      // times the clip was busy
         bool         clip_busy = false;  // that is what retry_at waits for
-        ULONGLONG    retry_at  = 0;      // GetTickCount64 of the next try; 0: as soon as it can
+        uint64_t     retry_at  = 0;      // GetTickCount64 of the next try; 0: as soon as it can
     };
     std::mutex                saved_mutex_;    // held across SyncSaved, never taken under mutex_
     std::vector<std::wstring> saved_new_;      // under mutex_: not yet given to the add-ons
     std::deque<SavedClip>     saved_waiting_;  // under mutex_; oldest first
     uint64_t                  saved_number_   = 0;
-    ULONGLONG                 saved_retry_ms_ = kSavedClipRetryMs;
-    PTP_WAIT                 game_wait_  = nullptr;
-    // Thread-pool objects: no thread and no handle of their own until used.
-    PTP_WORK                 sync_work_  = nullptr;
-    PTP_WORK                 saved_work_ = nullptr;
-    PTP_TIMER                timer_      = nullptr;
+    uint64_t                  saved_retry_ms_ = kSavedClipRetryMs;
+    // The system's objects behind the above: no thread and no handle of their own until used.
+    struct System;
+    const std::unique_ptr<System> system_;
 };
 
 }  // namespace ombra
