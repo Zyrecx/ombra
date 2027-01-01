@@ -2,6 +2,7 @@
 
 #include "ombra/addon_launch.h"
 #include "ombra/app_name.h"
+#include "ombra/brand.h"
 #include "ombra/clip_file.h"
 #include "ombra/clip_ops.h"
 #include "ombra/derived_clip.h"
@@ -17,8 +18,6 @@
 #include "ombra/util.h"
 #include "ombra/video_codec.h"
 #include "ombra/window_target.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <atomic>
@@ -154,7 +153,7 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
 
 std::wstring AddonApprovalsPath() {
     const std::wstring root = AddonsRoot();
-    return root.empty() ? std::wstring() : root + L"\\approvals.json";
+    return root.empty() ? std::wstring() : JoinPath(root, L"approvals.json");
 }
 
 std::vector<AddonApproval> LoadAddonApprovals() {
@@ -239,7 +238,7 @@ bool ReplaceInstalled(const std::string& id) {
             if (!SaveLocked(approvals)) return false;
         }
     }
-    RemoveFolder(AddonsRoot() + L"\\" + WideFromUtf8(id));
+    RemoveFolder(JoinPath(AddonsRoot(), WideFromUtf8(id)));
     return true;
 }
 
@@ -381,8 +380,6 @@ struct AddonHost::Run {
     std::unique_ptr<ProcessWatch> watch;  // after `process`, so gone before it
 };
 
-static_assert(kAddonCancelledExit == ERROR_CANCELLED);
-
 namespace {
 
 // One that quits this soon after the user wants its panels again does so for what it heard before.
@@ -447,27 +444,23 @@ bool ClipActionOf(const AddonManifest& m, const std::string& action) {
 
 AddonHost::AddonHost(Serve serve, ClipsRoot clips_root, OnEnd on_end)
     : serve_(std::move(serve)), clips_root_(std::move(clips_root)), on_end_(std::move(on_end)),
-      cs2_(std::make_unique<Cs2Data>(Cs2RecordFile(), &Cs2SteamRoots, Instance().isolated)) {
-    wchar_t self[MAX_PATH * 2];
-    const DWORD n = GetModuleFileNameW(nullptr, self, static_cast<DWORD>(std::size(self)));
-    if (n > 0 && n < std::size(self)) exporter_.assign(self, n);
-}
+      cs2_(std::make_unique<Cs2Data>(Cs2RecordFile(), &Cs2SteamRoots, Instance().isolated)) {}
 
 AddonHost::~AddonHost() { Stop(); }
 
 std::wstring AddonStagingRoot() {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addon-staging";
+    return data.empty() ? std::wstring() : JoinPath(data, L"addon-staging");
 }
 
 static std::wstring AddonRunRoot() {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addon-run";
+    return data.empty() ? std::wstring() : JoinPath(data, L"addon-run");
 }
 
 std::wstring AddonRunSlot(const std::string& id) {
     const std::wstring root = AddonRunRoot();
-    return root.empty() ? std::wstring() : root + L"\\" + WideFromUtf8(id);
+    return root.empty() ? std::wstring() : JoinPath(root, WideFromUtf8(id));
 }
 
 void AddonHost::Scan() {
@@ -594,14 +587,14 @@ bool AddonHost::LinkDev(const std::wstring& folder, AddonManifest& manifest, std
         error = "that folder can't be found";
         return false;
     }
-    const std::wstring dir = fs::weakly_canonical(folder, ec).wstring();
+    const std::wstring dir = PathText(fs::weakly_canonical(folder, ec));
     std::optional<AddonManifest> m = ReadDevManifest(dir, error, platform_);
     if (!m) return false;
     if (AddonOutdated(m->api, platform_)) {
         error = DevOutdatedError(*m, platform_);
         return false;
     }
-    if (GetFileAttributesW((dir + L"\\" + WideFromUtf8(m->entry)).c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (!LookAtFile(JoinPath(dir, WideFromUtf8(m->entry)))) {
         error = "its entry, " + m->entry + ", isn't in the folder (build it first)";
         return false;
     }
@@ -1024,7 +1017,7 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
         error = "couldn't make room for the add-on";
         return std::nullopt;
     }
-    offer.dir       = staging + L"\\" + WideFromUtf8(offer.token);
+    offer.dir       = JoinPath(staging, WideFromUtf8(offer.token));
     const auto fail = [&]() -> std::optional<AddonInstallOffer> {
         RemoveFolder(offer.dir);
         return std::nullopt;
@@ -1044,7 +1037,7 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
     }
     for (const std::string& w : m->warnings) Log::Warn("addons: install: %s: %s", m->id.c_str(), w.c_str());
     std::error_code    entry_ec;
-    const std::wstring entry = offer.dir + L"\\" + WideFromUtf8(m->entry);
+    const std::wstring entry = JoinPath(offer.dir, WideFromUtf8(m->entry));
     if (fs::is_regular_file(entry, entry_ec)) offer.entry_sha256 = Sha256File(entry);
     if (offer.entry_sha256.empty()) {
         error = "its entry, " + m->entry + ", isn't in the folder";
@@ -1152,9 +1145,9 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
         };
         const auto installed = std::find_if(installed_.begin(), installed_.end(),
                                             [&](const InstalledAddon& a) { return a.manifest.id == m.id; });
-        const std::wstring id_dir = AddonsRoot() + L"\\" + WideFromUtf8(m.id);
-        const std::wstring target = id_dir + L"\\" + WideFromUtf8(AddonVersionText(m.version));
-        const std::wstring entry  = offer.dir + L"\\" + WideFromUtf8(m.entry);
+        const std::wstring id_dir = JoinPath(AddonsRoot(), WideFromUtf8(m.id));
+        const std::wstring target = JoinPath(id_dir, WideFromUtf8(AddonVersionText(m.version)));
+        const std::wstring entry  = JoinPath(offer.dir, WideFromUtf8(m.entry));
         std::error_code    ec;
         if (std::any_of(dev_links_.begin(), dev_links_.end(), [&](const AddonDevLink& l) { return l.id == m.id; })) {
             refuse("a developer's add-on is linked as \"" + m.id + "\": unlink it first");
@@ -1195,10 +1188,10 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
                 InstalledAddon addon;
                 addon.manifest   = m;
                 addon.dir        = target;
-                addon.entry_path = target + L"\\" + WideFromUtf8(m.entry);
+                addon.entry_path = JoinPath(target, WideFromUtf8(m.entry));
                 if (installed != installed_.end()) {
                     for (const fs::directory_entry& old : fs::directory_iterator(id_dir, ec))
-                        if (old.path().wstring() != target) remove.push_back(old.path().wstring());
+                        if (std::wstring dir = PathText(old.path()); dir != target) remove.push_back(std::move(dir));
                     *installed = std::move(addon);
                 } else {
                     installed_.insert(std::lower_bound(installed_.begin(), installed_.end(), m.id,
@@ -1250,8 +1243,8 @@ bool AddonHost::Uninstall(const std::string& id, std::string& error) {
             error = "couldn't remove the add-on";
             return false;
         }
-        moved = staging + L"\\removed-" + WideFromUtf8(token);
-        const std::wstring id_dir = AddonsRoot() + L"\\" + WideFromUtf8(id);
+        moved = JoinPath(staging, L"removed-" + WideFromUtf8(token));
+        const std::wstring id_dir = JoinPath(AddonsRoot(), WideFromUtf8(id));
         if (const Renamed done = RenameNew(id_dir, moved); done != Renamed::kDone) {
             Log::Warn("addons: uninstall: can't move %ls (%d)", id_dir.c_str(), LastFileError());
             error = done == Renamed::kInUse
@@ -1301,9 +1294,8 @@ std::vector<AddonRunInfo> AddonHost::Runs() const {
 }
 
 static uint64_t SizeOnDisk(const std::wstring& path) {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return 0;
-    return (uint64_t{a.nFileSizeHigh} << 32) | a.nFileSizeLow;
+    const std::optional<FileFacts> file = LookAtFile(path);
+    return file ? file->bytes : 0;
 }
 
 std::vector<AddonFailure> AddonHost::Failures() const {
@@ -2007,7 +1999,7 @@ JsonValue AddonHost::FramePass(uint64_t run_id, const JsonValue& req) {
     if (!state->derived.Begin(state->clip, label, writer, error)) return Refused("failed", error);
     FramePassExport::Ask ask;
     ask.id      = state->id;
-    ask.exe     = exporter_;
+    ask.exe     = ProgramBeside(L"" OMBRA_ENGINE_EXE);
     ask.clip    = state->clip;
     ask.out     = state->derived.TempPath();
     ask.end_s   = state->info.video_offset_s + state->info.duration_s + 1.0;  // the whole clip: ReencodeClip clamps it
@@ -2166,7 +2158,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
         if (!warnings.empty()) dev->Append(warnings);
         addon.emplace();
         addon->dir        = AddonDevSlot(id);
-        addon->entry_path = addon->dir + L"\\" + WideFromUtf8(manifest->entry);
+        addon->entry_path = JoinPath(addon->dir, WideFromUtf8(manifest->entry));
         addon->dev_source = dev_folder;
         addon->manifest   = std::move(*manifest);
     }
@@ -2189,8 +2181,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
     }
     auto state = std::make_shared<RunState>();
     if (!for_game && !desktop) {
-        const DWORD attrs = GetFileAttributesW(clip.c_str());
-        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (const std::optional<FileFacts> file = LookAtFile(clip); !file || file->folder) {
             error = "that clip can't be found";
             return failed();
         }
@@ -2259,7 +2250,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
         }
         if (!CopyAddonFolder(addon->dir, slot, AddonFolderSource::kBundled, error)) return failed();
         addon->dir        = slot;
-        addon->entry_path = slot + L"\\" + WideFromUtf8(m.entry);
+        addon->entry_path = JoinPath(slot, WideFromUtf8(m.entry));
     }
     state->icon = AddonIconPath(addon->dir, m);
     state->dir  = addon->dir;

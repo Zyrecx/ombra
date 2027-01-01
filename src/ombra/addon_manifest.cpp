@@ -3,6 +3,7 @@
 #include "ombra/addon_path.h"
 
 #include "ombra/app_name.h"
+#include "ombra/files.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/panel_layout.h"
@@ -971,7 +972,7 @@ std::optional<AddonManifest> ParseAddonManifest(const std::string& text, std::st
 
 std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::string& error, const AddonPlatform& platform) {
     bool              read_ok = false;
-    const std::string text    = ReadSmallFile(dir + L"\\addon.json", read_ok);
+    const std::string text    = ReadSmallFile(JoinPath(dir, L"addon.json"), read_ok);
     if (!read_ok) {
         error = "addon.json is missing, unreadable or over " + std::to_string(kAddonManifestMaxBytes / 1024) + " KB";
         return std::nullopt;
@@ -984,13 +985,13 @@ std::optional<AddonManifest> ReadAddonManifest(const std::wstring& dir, std::str
 }
 
 std::wstring AddonIconPath(const std::wstring& dir, const AddonManifest& m) {
-    return m.icon.empty() ? std::wstring() : dir + L"\\" + WideFromUtf8(m.icon);
+    return m.icon.empty() ? std::wstring() : JoinPath(dir, WideFromUtf8(m.icon));
 }
 
 // `<dir>\addon.json` as an object, nothing in it checked.
 static std::optional<JsonValue> ReadManifestObject(const std::wstring& dir) {
     bool              read_ok = false;
-    const std::string text    = ReadSmallFile(dir + L"\\addon.json", read_ok);
+    const std::string text    = ReadSmallFile(JoinPath(dir, L"addon.json"), read_ok);
     if (!read_ok) return std::nullopt;
     try {
         JsonValue root = ParseJson(text);
@@ -1058,8 +1059,8 @@ std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlat
         std::error_code ec2;
         for (const fs::directory_entry& version_dir : fs::directory_iterator(id_dir.path(), ec2)) {
             if (!version_dir.is_directory(ec2)) continue;
-            const std::wstring dir      = version_dir.path().wstring();
-            const std::wstring manifest = dir + L"\\addon.json";
+            const std::wstring dir      = PathText(version_dir.path());
+            const std::wstring manifest = JoinPath(dir, L"addon.json");
             if (!fs::is_regular_file(manifest, ec2)) continue;
             std::string                  error;
             std::optional<AddonManifest> m = ReadAddonManifest(dir, error, platform);
@@ -1073,8 +1074,8 @@ std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlat
                 continue;
             }
             // The folders must say what the manifest says, or two copies could claim one id.
-            if (WideFromUtf8(m->id) != id_dir.path().filename().wstring() ||
-                WideFromUtf8(AddonVersionText(m->version)) != version_dir.path().filename().wstring()) {
+            if (WideFromUtf8(m->id) != PathText(id_dir.path().filename()) ||
+                WideFromUtf8(AddonVersionText(m->version)) != PathText(version_dir.path().filename())) {
                 Log::Warn("addons: skipped %ls: it says it is %s %s", dir.c_str(), m->id.c_str(),
                           AddonVersionText(m->version).c_str());
                 continue;
@@ -1088,7 +1089,7 @@ std::vector<InstalledAddon> ScanAddons(const std::wstring& root, const AddonPlat
             }
             InstalledAddon addon;
             addon.dir = dir;
-            if (!too_new) addon.entry_path = dir + L"\\" + WideFromUtf8(m->entry);
+            if (!too_new) addon.entry_path = JoinPath(dir, WideFromUtf8(m->entry));
             addon.manifest = std::move(*m);
             best[addon.manifest.id] = std::move(addon);
         }
@@ -1106,16 +1107,16 @@ std::vector<InstalledAddon> ScanBundledAddons(const std::wstring& root, const Ad
     for (const fs::directory_entry& entry : fs::directory_iterator(root, ec)) {
         std::error_code ec2;
         if (!entry.is_directory(ec2)) continue;
-        const std::wstring           dir = entry.path().wstring();
+        const std::wstring           dir = PathText(entry.path());
         std::string                  error;
         std::optional<AddonManifest> m = ReadAddonManifest(dir, error, platform);
-        if (m && WideFromUtf8(m->id) != entry.path().filename().wstring()) {
+        if (m && WideFromUtf8(m->id) != PathText(entry.path().filename())) {
             error = "it says it is " + m->id;
             m.reset();
         } else if (m && m->access != AddonAccess::kConfined) {
             error = "it asks for full access";
             m.reset();
-        } else if (m && !fs::is_regular_file(dir + L"\\" + WideFromUtf8(m->entry), ec2)) {
+        } else if (m && !fs::is_regular_file(JoinPath(dir, WideFromUtf8(m->entry)), ec2)) {
             error = "its " + m->entry + " is missing";  // it would replace an installed one that runs
             m.reset();
         }
@@ -1126,7 +1127,7 @@ std::vector<InstalledAddon> ScanBundledAddons(const std::wstring& root, const Ad
         for (const std::string& w : m->warnings) Log::Warn("addons: %ls: %s", dir.c_str(), w.c_str());
         InstalledAddon addon;
         addon.dir        = dir;
-        addon.entry_path = dir + L"\\" + WideFromUtf8(m->entry);
+        addon.entry_path = JoinPath(dir, WideFromUtf8(m->entry));
         addon.manifest   = std::move(*m);
         addon.bundled    = true;
         out.push_back(std::move(addon));
@@ -1135,19 +1136,12 @@ std::vector<InstalledAddon> ScanBundledAddons(const std::wstring& root, const Ad
 }
 
 std::wstring BundledAddonsRoot() {
-    wchar_t buf[MAX_PATH * 2];
-    if (Instance().isolated) {
-        const DWORD n = GetEnvironmentVariableW(L"OMBRA_TEST_BUNDLED_ADDONS", buf, ARRAYSIZE(buf));
-        return n > 0 && n < ARRAYSIZE(buf) ? std::wstring(buf, n) : std::wstring();
-    }
-    const DWORD n = GetModuleFileNameW(nullptr, buf, ARRAYSIZE(buf));
-    if (n == 0 || n >= ARRAYSIZE(buf)) return {};
-    return fs::path(std::wstring(buf, n)).parent_path().wstring() + L"\\addons";
+    return Instance().isolated ? EnvVar("OMBRA_TEST_BUNDLED_ADDONS") : ProgramBeside(L"addons");
 }
 
 std::wstring AddonsRoot() {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addons";
+    return data.empty() ? std::wstring() : JoinPath(data, L"addons");
 }
 
 }  // namespace ombra

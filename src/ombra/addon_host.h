@@ -504,9 +504,6 @@ public:
         perf_period_ms_   = period_ms;
     }
 
-    // The exe that runs frame passes (`export`): this process's own by default (ombra.exe); tests
-    // point it at the one built beside them.
-    void SetExporter(std::wstring exe) { exporter_ = std::move(exe); }
     // kCs2RetryMs by default; tests don't wait that long. Before Scan.
     void SetCs2RetryMs(uint64_t ms) { cs2_retry_ms_ = ms; }
     // kGameStartRetryMs by default; for tests too, before SetGame.
@@ -610,7 +607,6 @@ private:
 
     Serve                                         serve_;
     ClipsRoot                                     clips_root_;
-    std::wstring                                  exporter_;
     AddonPlatform                                 platform_ = ThisAddonPlatform();
     OnEnd                                         on_end_;
     uint64_t                                      next_run_id_ = 1;

@@ -3006,15 +3006,6 @@ TEST_CASE("addons host: a run shows its progress, holds its clip, and cancelling
 
 namespace {
 
-// The rig with frame passes run by the ombra.exe built beside the tests.
-void UseBuiltExporter(HostRig& rig) {
-    wchar_t self[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, self, MAX_PATH);
-    const std::wstring exe = (fs::path(self).parent_path() / L"ombra.exe").wstring();
-    REQUIRE(fs::exists(exe));
-    rig.host.SetExporter(exe);
-}
-
 // When the process started, in FILETIME units; 0 if it can't be read.
 uint64_t StartTime(HANDLE process) {
     FILETIME created{}, exited{}, kernel{}, user{};
@@ -3049,7 +3040,6 @@ TEST_CASE("gpu: an add-on's frame pass writes the frames it hands back, at its r
     const uint32_t         half  = fx.fps / 2;
     const InstalledAddon   addon = InstallStub("stub-frames", "frames\n" + std::to_string(half) + "\n", false, kClipTools);
     HostRig rig;
-    UseBuiltExporter(rig);
     const std::optional<AddonRunEnd> end = RunToEnd(rig, addon, clip, 0);
     REQUIRE(end);
     CHECK(end->exit_code == 0);  // 10-22: the stub's step that failed
@@ -3089,7 +3079,6 @@ TEST_CASE("gpu: a frame pass that holds back its first frames starts the clip at
     const InstalledAddon addon =
         InstallStub("stub-frames-late", "frames-late\n" + std::to_string(kLate) + "\n", false, kClipTools);
     HostRig rig;
-    UseBuiltExporter(rig);
     const std::optional<AddonRunEnd> end = RunToEnd(rig, addon, clip, 0);
     REQUIRE(end);
     CHECK(end->exit_code == 0);
@@ -3140,7 +3129,6 @@ TEST_CASE("addons bench: frame pass cost at 1080p60" * doctest::test_suite("gpu"
     }
     const InstalledAddon addon = InstallStub("stub-frames-bench", "frames\n\n", false, kClipTools);
     HostRig rig;
-    UseBuiltExporter(rig);
     const auto now_ms = [] { return static_cast<double>(GetTickCount64()); };
 
     double alone = 1e9, through = 1e9;
@@ -3175,7 +3163,6 @@ TEST_CASE("gpu: a frame pass that hangs or crashes leaves no clip and no export 
     const std::wstring     clip  = AClip(L"addons-frames-bad.mp4");
     const InstalledAddon   addon = InstallStub("stub-frames-bad", "frames-hang\n", false, kClipTools);
     HostRig rig;
-    UseBuiltExporter(rig);
     std::string error;
     REQUIRE(ApproveAddon(addon, error));
     rig.host.Scan();
@@ -4792,7 +4779,6 @@ TEST_CASE("gpu: a developer's frame pass may hold a frame past the deadline an i
     const std::wstring     clip   = AClip(L"addons-dev-slow.mp4");
     const fs::path         folder = DevFolder("stub-dev-slow", "frames-slow\n" + std::to_string(kFramePassSyncTimeoutMs + 1500) + "\n");
     DevRig rig;
-    UseBuiltExporter(rig);
     AddonManifest m;
     std::string   error;
     REQUIRE_MESSAGE(rig.host.LinkDev(folder.wstring(), m, error), error);
