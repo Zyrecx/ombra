@@ -5,10 +5,17 @@
 // `encode.adapter` is persisted as a vendor ("auto" | "nvidia" | "amd" | "intel" | "cpu"), never a LUID: LUIDs change
 // on reboot. It is re-resolved on every pipeline build, so an adapter that vanished (MUX switch,
 // driver reset) falls back to auto on the next rebuild instead of refusing to start.
+//
+// What names a GPU is shared. Finding, probing and picking one is Windows only so far.
 #pragma once
 
-#include "ombra/amf_probe.h"
 #include "ombra/gpu_types.h"
+
+#include <cstdint>
+#include <string>
+
+#ifdef _WIN32
+#include "ombra/amf_probe.h"
 #include "ombra/gputopo.h"
 #include "ombra/qsv_probe.h"
 
@@ -20,29 +27,36 @@
 #include <chrono>
 #include <functional>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <vector>
+#endif
 
 namespace ombra {
 
-inline constexpr UINT kVendorNvidia = 0x10DE;
-inline constexpr UINT kVendorAmd    = 0x1002;
-inline constexpr UINT kVendorIntel  = 0x8086;
+// PCI vendor ids.
+inline constexpr uint32_t kVendorNvidia = 0x10DE;
+inline constexpr uint32_t kVendorAmd    = 0x1002;
+inline constexpr uint32_t kVendorIntel  = 0x8086;
 
 const char* BackendName(EncoderBackend b);  // "NVENC" / "AMF" / "x264" / "Quick Sync"
 
 struct EncodeAdapter {
     EncoderBackend backend = EncoderBackend::Nvenc;
-    LUID           luid{};
+    AdapterId      luid{};
     std::wstring   description;
     // Sizes its AV1 encoder codes exactly (PlanEncode). 1x1 for NVENC, the probe's caps for AMF.
     uint32_t       av1_align_w = 1, av1_align_h = 1;
 };
 
-inline bool SameLuid(const LUID& a, const LUID& b) {
+inline bool SameLuid(const AdapterId& a, const AdapterId& b) {
+#ifdef _WIN32
     return a.HighPart == b.HighPart && a.LowPart == b.LowPart;
+#else
+    return a.value == b.value;
+#endif
 }
+
+#ifdef _WIN32
 
 // How the probe children write one (amf_probe.h, qsv_probe.h).
 inline uint64_t LuidToU64(const LUID& l) {
@@ -210,5 +224,7 @@ EncodeAdapter RequireEncodeAdapter(std::string_view preference);
 bool CreateD3D11DeviceOnAdapter(const LUID& luid, winrt::com_ptr<ID3D11Device>& device,
                                 winrt::com_ptr<ID3D11DeviceContext>& context, std::string& error,
                                 UINT extra_flags = 0);
+
+#endif  // _WIN32
 
 }  // namespace ombra

@@ -59,6 +59,7 @@ add_library(ombra_core STATIC
     src/ombra/diagnostics_linux.cpp
     src/ombra/display_id.cpp
     src/ombra/display_id_linux.cpp
+    src/ombra/encode_target.cpp
     src/ombra/encoder.cpp
     src/ombra/events.cpp
     src/ombra/exit_watchdog.cpp

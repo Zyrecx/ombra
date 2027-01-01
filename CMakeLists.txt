@@ -143,6 +143,7 @@ add_library(ombra_core STATIC
     src/ombra/nvenc13.cpp
     src/ombra/nvenc11.cpp
     src/ombra/encode_target.cpp
+    src/ombra/encode_target_win.cpp
     src/ombra/amf_encoder.cpp
     src/ombra/qsv_encoder.cpp
     src/ombra/nv12_converter.cpp
