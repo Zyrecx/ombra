@@ -16,8 +16,10 @@ class WakeEvent {
 public:
 #ifdef _WIN32
     using NativeHandle = void*;
+    static constexpr NativeHandle kNoHandle = nullptr;
 #else
     using NativeHandle = int;
+    static constexpr NativeHandle kNoHandle = -1;
 #endif
     static constexpr unsigned long kForever     = 0xFFFFFFFF;
     static constexpr unsigned long kBlindWaitMs = 20;  // the audio hub's own pace

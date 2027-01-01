@@ -386,7 +386,7 @@ AddonProcess& AddonProcess::operator=(AddonProcess&& o) noexcept {
 
 HANDLE AddonProcess::TakePipe() { return std::exchange(pipe_, nullptr); }
 
-void AddonProcess::Terminate(UINT exit_code) const {
+void AddonProcess::Terminate(uint32_t exit_code) const {
     if (job_) TerminateJobObject(job_, exit_code);
 }
 

@@ -28,19 +28,22 @@
 #pragma once
 
 #include "ombra/addon_manifest.h"
+#include "ombra/wake_event.h"
 
-#include <windows.h>
-
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace ombra {
 
 // A running add-on's handles. Destroying it closes the job, which ends the process if it still runs.
 class AddonProcess {
 public:
+    using NativeHandle = WakeEvent::NativeHandle;  // kNoHandle: none
+
     AddonProcess() = default;
-    AddonProcess(HANDLE process, DWORD pid, HANDLE job, HANDLE pipe)
+    AddonProcess(NativeHandle process, uint32_t pid, NativeHandle job, NativeHandle pipe)
         : process_(process), pid_(pid), job_(job), pipe_(pipe) {}
     ~AddonProcess() { Close(); }
     AddonProcess(AddonProcess&& o) noexcept { *this = std::move(o); }
@@ -48,21 +51,21 @@ public:
     AddonProcess(const AddonProcess&)            = delete;
     AddonProcess& operator=(const AddonProcess&) = delete;
 
-    HANDLE process() const { return process_; }  // signalled when it exits
-    DWORD  pid() const { return pid_; }
+    NativeHandle process() const { return process_; }  // signalled when it exits
+    uint32_t     pid() const { return pid_; }
     // The server end of its connection (overlapped, already connected). Whoever serves it takes
     // it: TakePipe leaves this object without one.
-    HANDLE TakePipe();
+    NativeHandle TakePipe();
     // Ends the process (and anything it started) with `exit_code`, keeping the handles.
-    void Terminate(UINT exit_code) const;
+    void Terminate(uint32_t exit_code) const;
     // Ends the process now (the job's TerminateJobObject), then closes everything.
     void Close();
 
 private:
-    HANDLE process_ = nullptr;
-    DWORD  pid_     = 0;
-    HANDLE job_     = nullptr;
-    HANDLE pipe_    = nullptr;
+    NativeHandle process_ = WakeEvent::kNoHandle;
+    uint32_t     pid_     = 0;
+    NativeHandle job_     = WakeEvent::kNoHandle;
+    NativeHandle pipe_    = WakeEvent::kNoHandle;
 };
 
 // Makes the hidden desktop now, for a process that still has one thread: making it switches the
@@ -89,7 +92,7 @@ std::optional<AddonProcess> LaunchAddon(const InstalledAddon& addon, const std::
 
 // A connected pipe pair only its two ends reach (the add-on's own connection is one): `server`
 // overlapped, not inheritable; `client` synchronous and inheritable. Both the caller's.
-bool MakeAddonConnection(HANDLE& server, HANDLE& client, std::string& error);
+bool MakeAddonConnection(WakeEvent::NativeHandle& server, WakeEvent::NativeHandle& client, std::string& error);
 
 // Removes add-on `id`'s AppContainer profile (uninstall, test cleanup). True if it is gone.
 bool DeleteAddonContainer(const std::string& id);
