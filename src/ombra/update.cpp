@@ -1,15 +1,14 @@
 #include "ombra/update.h"
-#include "ombra/update_win.h"
 
 #include "ombra/crash_upload.h"
 #include "ombra/http.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
+#include "ombra/sha256.h"
 #include "ombra/util.h"
 #include "ombra/version.h"
 
-#include <bcrypt.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <winhttp.h>
@@ -334,67 +333,7 @@ UpdateCheckResult ParseUpdateCheckOutput(const std::string& text) {
     return r;
 }
 
-// ---- Hashing and HTTP (child side, plus a re-hash before an apply) ----
-
-namespace {
-
-struct Sha256 {
-    BCRYPT_ALG_HANDLE  alg  = nullptr;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    bool               ok   = false;
-    Sha256() {
-        ok = BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
-             BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) >= 0;
-    }
-    ~Sha256() {
-        if (hash) BCryptDestroyHash(hash);
-        if (alg) BCryptCloseAlgorithmProvider(alg, 0);
-    }
-    void Update(const void* data, size_t n) {
-        if (ok && BCryptHashData(hash, static_cast<PUCHAR>(const_cast<void*>(data)), static_cast<ULONG>(n), 0) < 0)
-            ok = false;
-    }
-    std::string Finish() {
-        unsigned char digest[32];
-        if (!ok || BCryptFinishHash(hash, digest, sizeof(digest), 0) < 0) return {};
-        static const char kHex[] = "0123456789abcdef";
-        std::string out;
-        for (unsigned char b : digest) {
-            out.push_back(kHex[b >> 4]);
-            out.push_back(kHex[b & 15]);
-        }
-        return out;
-    }
-};
-
-}  // namespace
-
-std::string Sha256File(const std::wstring& path) {
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                           FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return {};
-    std::string hash = Sha256OfFile(f);
-    CloseHandle(f);
-    return hash;
-}
-
-std::string Sha256Hex(std::string_view data) {
-    Sha256 h;
-    h.Update(data.data(), data.size());
-    return h.Finish();
-}
-
-std::string Sha256OfFile(HANDLE file) {
-    Sha256               h;
-    std::vector<uint8_t> buf(1 << 16);
-    DWORD                got = 0;
-    for (;;) {
-        if (!ReadFile(file, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr)) return {};
-        if (got == 0) break;
-        h.Update(buf.data(), got);
-    }
-    return h.Finish();
-}
+// ---- HTTP (child side, plus a re-hash before an apply) ----
 
 namespace {
 

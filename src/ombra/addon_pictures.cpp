@@ -2,7 +2,7 @@
 
 #include "ombra/addon_path.h"
 #include "ombra/log.h"
-#include "ombra/update.h"
+#include "ombra/sha256.h"
 #include "ombra/util.h"
 
 #include <windows.h>

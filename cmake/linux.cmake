@@ -34,7 +34,7 @@ add_custom_target(ombra_build_info
     COMMENT "Reading the git commit"
     VERBATIM)
 
-# GIO: the trash (clip_ops_linux.cpp). FFmpeg: the sound encoder here, and in the UI playing clips and
+# GIO: the trash (clip_ops_linux.cpp), and GLib's SHA-256. FFmpeg: the sound encoder here, and in the UI playing clips and
 # taking pictures from them; 7.1 is the first that reads an MP4's clean aperture.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
@@ -122,6 +122,8 @@ add_library(ombra_core STATIC
     src/ombra/save_context.cpp
     src/ombra/sent_records.cpp
     src/ombra/setup_plan.cpp
+    src/ombra/sha256.cpp
+    src/ombra/sha256_linux.cpp
     src/ombra/supervisor.cpp
     src/ombra/supervisor_linux.cpp
     src/ombra/telemetry.cpp
@@ -302,6 +304,7 @@ add_executable(ombra-tests
     tests/save_context_tests.cpp
     tests/save_tests.cpp
     tests/setup_tests.cpp
+    tests/sha256_tests.cpp
     tests/supervisor_tests.cpp
     tests/telemetry_tests.cpp
     tests/ui_linux_tests.cpp

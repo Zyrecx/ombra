@@ -139,11 +139,6 @@ inline constexpr const wchar_t* kDefaultUpdateFeed =
 // Child (`ombra.exe update-check [--download]`): never touches the log, the config or the lock.
 int RunUpdateCheckChild(int argc, wchar_t** argv);
 
-// Lowercase hex SHA-256 of a file, empty on any read error.
-std::string Sha256File(const std::wstring& path);
-// The same of bytes in memory.
-std::string Sha256Hex(std::string_view data);
-
 // Setup's log after an attempt at `attempted_unix`: "missing" (setup never got as far as opening it),
 // "stale" (an earlier attempt's), "unreadable" or "present".
 const char* SetupLogState(const std::wstring& path, int64_t attempted_unix);

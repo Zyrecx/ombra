@@ -1,8 +1,9 @@
 #include "ombra/addon_launch.h"
 
+#include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
-#include "ombra/update_win.h"
+#include "ombra/sha256.h"
 #include "ombra/util.h"
 
 #include <windows.h>
@@ -461,7 +462,7 @@ std::optional<AddonProcess> LaunchAddon(const InstalledAddon& addon, const std::
         entry.reset(CreateFileW(addon.entry_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                 FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         DWORD             read_error = entry.h ? ERROR_SUCCESS : GetLastError();
-        const std::string sha256     = entry.h ? Sha256OfFile(entry.h) : std::string();
+        const std::string sha256     = entry.h ? Sha256OfFile(DiskFile(entry.h)) : std::string();
         if (entry.h && sha256.empty()) read_error = GetLastError();
         if (sha256.empty()) {  // held open by another program, say: not a changed one
             error = "couldn't start the add-on";

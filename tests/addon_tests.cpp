@@ -22,6 +22,7 @@
 #include "ombra/panel_layout.h"
 #include "ombra/pipe.h"
 #include "ombra/util.h"
+#include "ombra/sha256.h"
 #include "ombra/update.h"
 #include "ombra/zip_writer.h"
 

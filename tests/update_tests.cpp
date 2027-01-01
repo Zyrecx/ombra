@@ -218,20 +218,6 @@ TEST_CASE("update: notes survive the child's one-line report") {
     CHECK(r.notes_more);
 }
 
-TEST_CASE("update: file hash") {
-    wchar_t tmp[MAX_PATH];
-    GetTempPathW(MAX_PATH, tmp);
-    const std::wstring path = std::wstring(tmp) + L"ombra-tests\\update-hash.bin";
-    CreateDirectoryW((std::wstring(tmp) + L"ombra-tests").c_str(), nullptr);
-    {
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        out << "abc";
-    }
-    CHECK(Sha256File(path) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    DeleteFileW(path.c_str());
-    CHECK(Sha256File(path).empty());
-}
-
 TEST_CASE("update: setup's log is told apart from an earlier attempt's") {
     const std::filesystem::path log = std::filesystem::temp_directory_path() /
                                       (L"ombra-setup-log-" + std::to_wstring(GetCurrentProcessId()) + L".log");

@@ -14,6 +14,7 @@
 #include "ombra/paths.h"
 #include "ombra/process_watch.h"
 #include "ombra/save.h"
+#include "ombra/sha256.h"
 #include "ombra/update.h"
 #include "ombra/util.h"
 #include "ombra/video_codec.h"

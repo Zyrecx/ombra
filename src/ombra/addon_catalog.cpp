@@ -5,6 +5,7 @@
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
+#include "ombra/sha256.h"
 #include "ombra/update.h"
 #include "ombra/util.h"
 #include "ombra/zip_reader.h"
