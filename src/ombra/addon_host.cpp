@@ -399,25 +399,16 @@ static_assert(kAddonCancelledExit == ERROR_CANCELLED);
 struct AddonHost::System {
     HANDLE    game_process = nullptr;  // held only while an add-on covers the game (under sync_mutex_)
     PTP_WAIT  game_wait    = nullptr;
-    PTP_WORK  sync_work    = nullptr;
-    PTP_WORK  saved_work   = nullptr;
-    PTP_TIMER timer        = nullptr;
 
     System() = default;
     // After Stop: no callback runs or can come.
     ~System() {
-        if (sync_work) CloseThreadpoolWork(sync_work);
-        if (saved_work) CloseThreadpoolWork(saved_work);
         if (game_wait) CloseThreadpoolWait(game_wait);
-        if (timer) CloseThreadpoolTimer(timer);
     }
     System(const System&)            = delete;
     System& operator=(const System&) = delete;
 
-    static void CALLBACK OnSaved(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK);
-    static void CALLBACK OnSync(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK);
     static void CALLBACK OnGameExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
-    static void CALLBACK OnTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER);
     static void CALLBACK OnProcessExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
 };
 
@@ -2548,18 +2539,14 @@ void AddonHost::QueueSyncLocked() {
                      }) ||
                      std::any_of(runs_.begin(), runs_.end(), [](const std::unique_ptr<Run>& r) { return r->game_session != 0; });
     if (!any) return;
-    if (!system_->sync_work) system_->sync_work = CreateThreadpoolWork(&System::OnSync, this, nullptr);
+    if (!sync_timer_) sync_timer_ = PoolTimer::Create([this] { SyncGames(); });
     if (!system_->game_wait) system_->game_wait = CreateThreadpoolWait(&System::OnGameExit, this, nullptr);
-    if (!system_->timer) system_->timer = CreateThreadpoolTimer(&System::OnTimer, this, nullptr);
-    if (!system_->sync_work || !system_->game_wait || !system_->timer) {
+    if (!due_timer_) due_timer_ = PoolTimer::Create([this] { OnDue(); });
+    if (!sync_timer_ || !system_->game_wait || !due_timer_) {
         Log::Warn("addons: no thread pool: game add-ons won't start");
         return;
     }
-    SubmitThreadpoolWork(system_->sync_work);
-}
-
-void CALLBACK AddonHost::System::OnSync(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) {
-    static_cast<AddonHost*>(context)->SyncGames();
+    sync_timer_->Arm(0);
 }
 
 void CALLBACK AddonHost::System::OnGameExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
@@ -2793,19 +2780,15 @@ size_t AddonHost::SavedClipsWaiting() const {
 
 void AddonHost::QueueSavedLocked() {
     if (stopped_ || (saved_new_.empty() && saved_waiting_.empty())) return;
-    if (!system_->saved_work) system_->saved_work = CreateThreadpoolWork(&System::OnSaved, this, nullptr);
-    if (!system_->timer) system_->timer = CreateThreadpoolTimer(&System::OnTimer, this, nullptr);
-    if (!system_->saved_work || !system_->timer) {
+    if (!saved_timer_) saved_timer_ = PoolTimer::Create([this] { SyncSaved(); });
+    if (!due_timer_) due_timer_ = PoolTimer::Create([this] { OnDue(); });
+    if (!saved_timer_ || !due_timer_) {
         Log::Warn("addons: no thread pool: no add-on runs for the saved clips");
         saved_new_.clear();
         saved_waiting_.clear();
         return;
     }
-    SubmitThreadpoolWork(system_->saved_work);
-}
-
-void CALLBACK AddonHost::System::OnSaved(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) {
-    static_cast<AddonHost*>(context)->SyncSaved();
+    saved_timer_->Arm(0);
 }
 
 void AddonHost::SyncSaved() {
@@ -2896,7 +2879,7 @@ void AddonHost::SyncSaved() {
         }
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!stopped_ && system_->timer) ArmTimerLocked();
+    ArmTimerLocked();
 }
 
 void AddonHost::EndGameRunLocked(Run& run) {
@@ -2909,6 +2892,7 @@ void AddonHost::EndGameRunLocked(Run& run) {
 }
 
 void AddonHost::ArmTimerLocked() {
+    if (!due_timer_) return;  // Stop took it
     ULONGLONG first = kStopDone;
     for (const std::unique_ptr<Run>& run : runs_)
         if (run->stop_at) first = (std::min)(first, run->stop_at);
@@ -2920,39 +2904,35 @@ void AddonHost::ArmTimerLocked() {
     if (first == kStopDone) return;
     const ULONGLONG now = GetTickCount64();
     const ULONGLONG ms  = first > now ? first - now : 0;
-    ULARGE_INTEGER  due{};
-    due.QuadPart = static_cast<ULONGLONG>(-(static_cast<LONGLONG>(ms) * 10000));
-    FILETIME at{due.LowPart, due.HighPart};
-    SetThreadpoolTimer(system_->timer, &at, 0, 0);
+    due_timer_->Arm(static_cast<uint32_t>((std::min)(ms, ULONGLONG{UINT32_MAX})));
 }
 
-void CALLBACK AddonHost::System::OnTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER) {
-    AddonHost*                  host = static_cast<AddonHost*>(context);
-    std::lock_guard<std::mutex> lock(host->mutex_);
-    if (host->stopped_) return;
+void AddonHost::OnDue() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stopped_) return;
     const ULONGLONG now = GetTickCount64();
-    for (const std::unique_ptr<Run>& run : host->runs_) {
+    for (const std::unique_ptr<Run>& run : runs_) {
         if (!run->stop_at || run->stop_at == kStopDone || now + 16 < run->stop_at) continue;  // 16: the tick's own step
         run->process.Terminate(kAddonCancelledExit);
         run->stop_at = kStopDone;
     }
     bool retry = false;
-    for (auto* tries : {&host->game_tries_, &host->desktop_tries_}) {
+    for (auto* tries : {&game_tries_, &desktop_tries_}) {
         for (auto& [id, tried] : *tries) {
             if (!tried.retry_at || now + 16 < tried.retry_at) continue;
             tried.retry_at = 0;  // SyncGames may start it now
             retry          = true;
         }
     }
-    if (retry) host->QueueSyncLocked();
+    if (retry) QueueSyncLocked();
     bool saved = false;
-    for (SavedClip& s : host->saved_waiting_) {
+    for (SavedClip& s : saved_waiting_) {
         if (!s.retry_at || now + 16 < s.retry_at) continue;
         s.retry_at = 0;  // SyncSaved may start it now
         saved      = true;
     }
-    if (saved) host->QueueSavedLocked();
-    host->ArmTimerLocked();
+    if (saved) QueueSavedLocked();
+    ArmTimerLocked();
 }
 
 bool AddonHost::Strike(const std::string& id) {
@@ -2989,6 +2969,7 @@ bool AddonHost::Strike(const std::string& id) {
 
 void AddonHost::Stop() {
     std::vector<std::unique_ptr<Run>> runs;
+    std::unique_ptr<PoolTimer>        sync_timer, saved_timer, due_timer;
     {
         std::unique_lock<std::mutex> lock(mutex_);
         stopped_ = true;
@@ -3006,17 +2987,17 @@ void AddonHost::Stop() {
             Log::Info("addons: closing with %zu runs for saved clips not started", left);
         saved_new_.clear();
         saved_waiting_.clear();
+        sync_timer  = std::move(sync_timer_);
+        saved_timer = std::move(saved_timer_);
+        due_timer   = std::move(due_timer_);
     }
     if (perf_) perf_->Stop();
     if (panel_watch_) panel_watch_->Stop();
     if (panel_process_) panel_process_->Stop();
-    // stopped_ lets nothing be queued any more; what already was finds it set.
-    if (system_->sync_work) WaitForThreadpoolWorkCallbacks(system_->sync_work, TRUE);
-    if (system_->saved_work) WaitForThreadpoolWorkCallbacks(system_->saved_work, TRUE);
-    if (system_->timer) {
-        SetThreadpoolTimer(system_->timer, nullptr, 0, 0);
-        WaitForThreadpoolTimerCallbacks(system_->timer, TRUE);
-    }
+    // Each waits for a callback under way, which takes mutex_ and finds stopped_ set.
+    sync_timer.reset();
+    saved_timer.reset();
+    due_timer.reset();
     {
         std::lock_guard<std::mutex> sync(sync_mutex_);
         CloseGame();

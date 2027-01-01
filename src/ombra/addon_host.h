@@ -42,6 +42,7 @@
 #include "ombra/perf_feed.h"
 #include "ombra/events.h"
 #include "ombra/pipe_caller.h"
+#include "ombra/pool_timer.h"
 #include "ombra/wake_event.h"
 
 #include <atomic>
@@ -574,7 +575,8 @@ private:
     void CloseGame();
     // Asks a game run to end ("stopping"), and ends it kAddonStopGraceMs later (under mutex_).
     void EndGameRunLocked(Run& run);
-    void ArmTimerLocked();  // for the first run to end or start to try again
+    void ArmTimerLocked();  // for the first run to end or start to try again; nothing once Stop has taken the timer
+    void OnDue();           // due_timer_'s: ends the runs and tries the starts whose time has come
     // Ends the run of `id` that lasts as long as Ombra does, and keeps it from starting, while its files change:
     // the user has no way to wait for its end. Not under mutex_ or sync_mutex_.
     class PauseDesktop;
@@ -719,6 +721,10 @@ private:
     std::deque<SavedClip>     saved_waiting_;  // under mutex_; oldest first
     uint64_t                  saved_number_   = 0;
     uint64_t                  saved_retry_ms_ = kSavedClipRetryMs;
+    // Under mutex_; made when first needed, taken by Stop. Apart, so a slow start never holds up a run's end.
+    std::unique_ptr<PoolTimer> sync_timer_;   // SyncGames, at once
+    std::unique_ptr<PoolTimer> saved_timer_;  // SyncSaved, at once
+    std::unique_ptr<PoolTimer> due_timer_;    // OnDue
     // The system's objects behind the above: no thread and no handle of their own until used.
     struct System;
     const std::unique_ptr<System> system_;
