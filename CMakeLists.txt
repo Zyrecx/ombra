@@ -174,6 +174,7 @@ add_library(ombra_core STATIC
     src/ombra/fullscreen.cpp
     src/ombra/fullscreen_win.cpp
     src/ombra/controller.cpp
+    src/ombra/controller_win.cpp
     src/ombra/hotkeys.cpp
     src/ombra/hotkey_spec.cpp
     src/ombra/screenshot.cpp
@@ -470,6 +471,7 @@ add_executable(ombra-tests
     tests/games_tests.cpp
     tests/game_library_win_tests.cpp
     tests/controller_tests.cpp
+    tests/controller_win_tests.cpp
     tests/ui_tests.cpp
     tests/color_tests.cpp
     tests/controls_tests.cpp
@@ -506,7 +508,7 @@ add_dependencies(ombra-tests ombra-addon-stub)
 # nvEncodeAPI64.dll is loaded with LoadLibrary at runtime — no import library on purpose.
 # winmm supplies timeBeginPeriod/timeEndPeriod, the pacer's fallback path when the high-resolution
 # waitable timer flag is not supported (pre-Windows 10 1803) -- pacer_timer_win.cpp.
-# version supplies GetFileVersionInfoSizeW/GetFileVersionInfoW/VerQueryValueW — controller.cpp's
+# version supplies GetFileVersionInfoSizeW/GetFileVersionInfoW/VerQueryValueW — controller_win.cpp's
 # per-game-folder name resolution.
 # windowscodecs supplies WIC (screenshot.cpp's PNG encode/decode) -- an OS API,
 # not a vendored PNG library, same posture as WASAPI/Media Foundation elsewhere in this list.

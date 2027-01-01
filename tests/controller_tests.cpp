@@ -2,7 +2,6 @@
 
 #include <doctest/doctest.h>
 
-#include "support/test_env.h"
 #include "ombra/controller.h"
 #include "ombra/game_library.h"
 #include "ombra/games.h"
@@ -11,13 +10,13 @@
 #include "ombra/util.h"
 #include "ombra/window_target.h"
 
-#include <windows.h>
-
 #include <atomic>
-#include <filesystem>
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -25,7 +24,7 @@ namespace ombra::test {
 
 namespace {
 
-namespace fs = std::filesystem;
+void SleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
 GameEntry Entry(const wchar_t* name, const wchar_t* path, bool is_game) {
     GameEntry g;
@@ -124,20 +123,19 @@ TEST_CASE("Always + displays still names the game it's recording") {
     const std::wstring exe = L"C:\\Games\\Renderer\\renderer.exe";
     GameLibrary lib(LauncherRoots{}, L"");
     lib.SetDecisions({Entry(L"Renderer", exe.c_str(), true)});
-    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-    REQUIRE(hwnd);
     std::mutex mutex;
     std::vector<WindowCandidate> windows;
     WindowCandidate candidate;
-    candidate.id         = reinterpret_cast<uint64_t>(hwnd);
+    candidate.id         = 1;
+    candidate.pid        = OwnProcessId();
     candidate.image_path = exe;
     candidate.foreground = true;
     {
         std::lock_guard<std::mutex> lock(mutex);
         windows = {candidate};
     }
-    const auto wait_for_pid = [&](BufferController& c, DWORD pid) {
-        for (int i = 0; i < 300 && c.CurrentGamePid() != pid; ++i) Sleep(10);
+    const auto wait_for_pid = [&](BufferController& c, uint32_t pid) {
+        for (int i = 0; i < 300 && c.CurrentGamePid() != pid; ++i) SleepMs(10);
         return c.CurrentGamePid() == pid;
     };
     {
@@ -156,7 +154,7 @@ TEST_CASE("Always + displays still names the game it's recording") {
             return sessions;
         };
         controller.Start();
-        CHECK(wait_for_pid(controller, GetCurrentProcessId()));
+        CHECK(wait_for_pid(controller, OwnProcessId()));
         CHECK(controller.CurrentGameFolder() == L"Renderer");
         CHECK(sessions_now() == std::vector<std::wstring>{exe});
         // It closes: the next foreground change clears it. A target change wakes the same pass.
@@ -166,7 +164,7 @@ TEST_CASE("Always + displays still names the game it's recording") {
         }
         controller.SetTarget("monitor", "wake");
         CHECK(wait_for_pid(controller, 0));
-        for (int i = 0; i < 300 && !controller.CurrentGameFolder().empty(); ++i) Sleep(10);
+        for (int i = 0; i < 300 && !controller.CurrentGameFolder().empty(); ++i) SleepMs(10);
         CHECK(controller.CurrentGameFolder().empty());
         CHECK(sessions_now() == std::vector<std::wstring>{exe, L""});
         // Back, then the engine stops mid-game: Stop ends the session.
@@ -175,11 +173,10 @@ TEST_CASE("Always + displays still names the game it's recording") {
             windows = {candidate};
         }
         controller.SetTarget("monitor", "wake again");
-        CHECK(wait_for_pid(controller, GetCurrentProcessId()));
+        CHECK(wait_for_pid(controller, OwnProcessId()));
         controller.Stop();
         CHECK(sessions_now() == std::vector<std::wstring>{exe, L"", exe, L""});
     }
-    DestroyWindow(hwnd);
 }
 
 // Displays and One window find no game to arm for, so each needs its own way to the exclusive check.
@@ -187,8 +184,6 @@ TEST_CASE("a game in exclusive fullscreen: reported for every target, even minim
     const std::wstring exe = L"C:\\Games\\Renderer\\renderer.exe";
     GameLibrary lib(LauncherRoots{}, L"");
     lib.SetDecisions({Entry(L"Renderer", exe.c_str(), true)});
-    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-    REQUIRE(hwnd);
     for (const char* target : {"monitor", "game", "window"}) {
         CAPTURE(target);
         std::atomic<bool> exclusive{true}, minimized{false};
@@ -198,14 +193,15 @@ TEST_CASE("a game in exclusive fullscreen: reported for every target, even minim
         PipelineSupervisor sup(60, 10000, 2, &ring);
         const bool displays = std::string(target) == "monitor";
         const auto wait_armed = [&](bool want) {
-            for (int i = 0; i < 500 && sup.Armed() != want; ++i) Sleep(10);
+            for (int i = 0; i < 500 && sup.Armed() != want; ++i) SleepMs(10);
             return sup.Armed() == want;
         };
         BufferController controller("desktop", target, "renderer.exe", {&sup}, &lib);
         controller.SetWindowSnapshotForTest([&] {
             ++looks;
             WindowCandidate w;
-            w.id         = reinterpret_cast<uint64_t>(hwnd);
+            w.id         = 1;
+            w.pid        = OwnProcessId();
             w.image_path = exe;
             w.foreground = !minimized;
             w.minimized  = minimized;
@@ -213,19 +209,19 @@ TEST_CASE("a game in exclusive fullscreen: reported for every target, even minim
         });
         controller.SetExclusiveProbeForTest([&](uint64_t) { return exclusive.load(); });
         const auto wait = [&](bool want) {
-            for (int i = 0; i < 500 && controller.CurrentExclusiveGame().has_value() != want; ++i) Sleep(10);
+            for (int i = 0; i < 500 && controller.CurrentExclusiveGame().has_value() != want; ++i) SleepMs(10);
             return controller.CurrentExclusiveGame().has_value() == want;
         };
         controller.Start();
         REQUIRE(wait(true));
-        CHECK(controller.CurrentExclusiveGame()->pid == GetCurrentProcessId());
+        CHECK(controller.CurrentExclusiveGame()->pid == OwnProcessId());
         CHECK(controller.CurrentExclusiveGame()->exe_path == exe);
         CHECK(controller.CurrentExclusiveGame()->flag == FullscreenFlag::None);
         CHECK(wait_armed(displays));
         minimized = true; // what opening the overlay does
         exclusive = false;
         const int from = looks;  // the 4th look starts after 2 whole passes that saw it minimized
-        for (int i = 0; i < 1000 && looks < from + 4; ++i) Sleep(10);
+        for (int i = 0; i < 1000 && looks < from + 4; ++i) SleepMs(10);
         REQUIRE(looks >= from + 4);
         CHECK(controller.CurrentExclusiveGame().has_value());
         CHECK(sup.Armed() == displays);
@@ -234,7 +230,6 @@ TEST_CASE("a game in exclusive fullscreen: reported for every target, even minim
         CHECK(wait_armed(true));
         controller.Stop();
     }
-    DestroyWindow(hwnd);
 }
 
 TEST_CASE("arm rule: every display off stops recording after the settle, and coming back is immediate") {
@@ -262,7 +257,7 @@ TEST_CASE("controller: Always + a display disarms with the display off and re-ar
     controller.SetDisarmSettleForTest(50);
     controller.Start();
     const auto wait_for = [&](bool armed) {
-        for (int i = 0; i < 300 && sup.Armed() != armed; ++i) Sleep(10);
+        for (int i = 0; i < 300 && sup.Armed() != armed; ++i) SleepMs(10);
         return sup.Armed() == armed;
     };
     controller.SetDisplayOff(true);
@@ -270,7 +265,7 @@ TEST_CASE("controller: Always + a display disarms with the display off and re-ar
     // Switching on while it's off doesn't start a recording.
     controller.SetUserEnabled(false);
     controller.SetUserEnabled(true);
-    Sleep(50);
+    SleepMs(50);
     CHECK_FALSE(sup.Armed());
     controller.SetDisplayOff(false);
     CHECK(wait_for(true));
@@ -288,17 +283,17 @@ TEST_CASE("controller: a recording keeps capture armed with the switch off, and 
     controller.SetReachSink([&](bool replay_on, bool recording) { reach.emplace_back(replay_on, recording); });
     controller.Start();
     const auto wait_for = [&](bool armed) {
-        for (int i = 0; i < 300 && sup.Armed() != armed; ++i) Sleep(10);
+        for (int i = 0; i < 300 && sup.Armed() != armed; ++i) SleepMs(10);
         return sup.Armed() == armed;
     };
     std::shared_ptr<void> hold = controller.HoldRecording();
     std::shared_ptr<void> second = controller.HoldRecording();  // a second monitor's: no change
     controller.SetUserEnabled(false);
     CHECK(sup.Armed());  // no immediate disarm
-    Sleep(50);
+    SleepMs(50);
     CHECK(sup.Armed());  // nor on the worker's pass
     second.reset();
-    Sleep(50);
+    SleepMs(50);
     CHECK(sup.Armed());
     hold.reset();
     CHECK(wait_for(false));
@@ -313,19 +308,15 @@ TEST_CASE("Always + displays with two games: the clip follows the one in front")
     const std::wstring first = L"C:\\Games\\First\\first.exe", second = L"C:\\Games\\Second\\second.exe";
     GameLibrary lib(LauncherRoots{}, L"");
     lib.SetDecisions({Entry(L"First", first.c_str(), true), Entry(L"Second", second.c_str(), true)});
-    HWND a = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-    HWND b = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-    REQUIRE(a);
-    REQUIRE(b);
     std::mutex mutex;
     bool second_in_front = false;
     const auto snapshot = [&] {
         std::lock_guard<std::mutex> lock(mutex);
         WindowCandidate one, two;
-        one.id = reinterpret_cast<uint64_t>(a);
+        one.id = 1;
         one.image_path = first;
         one.foreground = !second_in_front;
-        two.id = reinterpret_cast<uint64_t>(b);
+        two.id = 2;
         two.image_path = second;
         two.foreground = second_in_front;
         return std::vector<WindowCandidate>{one, two};
@@ -335,7 +326,7 @@ TEST_CASE("Always + displays with two games: the clip follows the one in front")
         controller.SetWindowSnapshotForTest(snapshot);
         controller.Start();
         const auto wait_for_folder = [&](const std::wstring& want) {
-            for (int i = 0; i < 300 && controller.CurrentGameFolder() != want; ++i) Sleep(10);
+            for (int i = 0; i < 300 && controller.CurrentGameFolder() != want; ++i) SleepMs(10);
             return controller.CurrentGameFolder() == want;
         };
         CHECK(wait_for_folder(L"First"));
@@ -347,8 +338,6 @@ TEST_CASE("Always + displays with two games: the clip follows the one in front")
         CHECK(wait_for_folder(L"Second"));
         controller.Stop();
     }
-    DestroyWindow(a);
-    DestroyWindow(b);
 }
 
 TEST_CASE("arming: a game that goes away disarms only after the settle; one that comes back costs nothing") {
@@ -375,20 +364,6 @@ TEST_CASE("arming: a game that goes away disarms only after the settle; one that
     CHECK(StepArm(s, Inputs(true, true, false, true), 100'002, kSettle));
 }
 
-TEST_CASE("arming: the window poll is cheap on this desktop (read-only)") {
-    LARGE_INTEGER f, a, b;
-    QueryPerformanceFrequency(&f);
-    SnapshotTargetWindows();  // first call loads whatever it loads
-    constexpr int kRuns = 20;
-    QueryPerformanceCounter(&a);
-    size_t windows = 0;
-    for (int i = 0; i < kRuns; ++i) windows = SnapshotTargetWindows().size();
-    QueryPerformanceCounter(&b);
-    const double ms = 1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart) / kRuns;
-    MESSAGE("SnapshotTargetWindows: " << windows << " windows, " << ms << " ms per call");
-    CHECK(ms < 20.0);
-}
-
 }  // TEST_SUITE
 
 TEST_CASE("SanitizeFolderName: reserved device names, with or without an extension") {
@@ -399,35 +374,6 @@ TEST_CASE("SanitizeFolderName: reserved device names, with or without an extensi
     CHECK(SanitizeFolderName(L"Control") == L"Control");
     CHECK(SanitizeFolderName(L"CONSOLE.foo") == L"CONSOLE.foo");
     CHECK(SanitizeFolderName(std::wstring(100, L'x')).size() == 64);
-}
-
-TEST_CASE("ProcessImagePath: a game under a path longer than MAX_PATH is still named") {
-    wchar_t self[MAX_PATH]{};
-    REQUIRE(GetModuleFileNameW(nullptr, self, MAX_PATH) > 0);
-    const std::wstring top = TestRoot() + L"\\long";
-    std::wstring       dir = top;
-    for (int i = 0; i < 5; ++i) dir += L"\\" + std::wstring(60, L'd');
-    const std::wstring exe = dir + L"\\Game.exe";
-    REQUIRE(exe.size() > MAX_PATH);
-    const std::wstring prefix = L"\\\\?\\";
-    fs::create_directories(prefix + dir);
-    fs::copy_file(fs::path(self).parent_path() / L"ombra-addon-stub.exe", prefix + exe,
-                  fs::copy_options::overwrite_existing);
-
-    std::wstring        cmd = L"\"" + exe + L"\" --play";
-    STARTUPINFOW        si{sizeof(si)};
-    PROCESS_INFORMATION pi{};
-    REQUIRE(CreateProcessW((prefix + exe).c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                           nullptr, &si, &pi));
-    CHECK(ProcessImagePath(pi.dwProcessId) == exe);
-    CHECK(ProcessImagePath(pi.hProcess) == exe);
-    TerminateProcess(pi.hProcess, 0);
-    WaitForSingleObject(pi.hProcess, 5000);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    std::error_code ec;
-    fs::remove_all(prefix + top, ec);
-    CHECK(ProcessImagePath(DWORD{0}).empty());
 }
 
 TEST_CASE("ForegroundRescoreDue: every 5 s for the first minute of focus") {

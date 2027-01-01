@@ -66,7 +66,7 @@ namespace ombra {
 // Refuse if a window already covers its whole monitor — the exclusive/borderless-
 // fullscreen shape a game uses. Program Manager and the WorkerW desktop-wallpaper host also cover
 // their monitor at idle, so they're excluded by class name rather than being (wrongly) treated as
-// "a game is running." Exported (capturebench.h) so controller.cpp's game-mode arming
+// "a game is running." Exported (capturebench.h) so controller_win.cpp's game-mode arming
 // uses this exact definition rather than a second, driftable copy.
 bool ForegroundLooksFullscreen(HWND window, std::wstring* out_label) {
     HWND fg = window ? window : GetForegroundWindow();

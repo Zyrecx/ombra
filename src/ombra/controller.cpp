@@ -1,18 +1,19 @@
 #include "ombra/controller.h"
 #include "ombra/brand.h"
 
-#include "ombra/capturebench.h"
+#include "ombra/controller_system.h"
 #include "ombra/log.h"
 #include "ombra/protocol.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
 #include "ombra/window_target.h"
 
-#include <winver.h>
-
 #include <algorithm>
+#include <chrono>
+#include <cwchar>
 #include <cwctype>
 #include <map>
+#include <utility>
 
 namespace ombra {
 
@@ -47,7 +48,7 @@ bool IsReservedDeviceName(std::wstring stem) {
 // a fixed MAX_PATH buffer alongside the output directory and filename (main.cpp's DoSave). An
 // oversized result there overflows swprintf_s, which calls the CRT's invalid-parameter handler and
 // terminates the process — exactly the always-resident-process failure class this exists
-// to eliminate, reached here from data this process doesn't control (advisor review).
+// to eliminate, reached here from data this process doesn't control.
 constexpr size_t kMaxFolderNameChars = 64;
 
 }  // namespace
@@ -84,45 +85,6 @@ std::wstring ExeStem(const std::wstring& path_or_name) {
 }
 
 }  // namespace
-
-// FileDescription first, ProductName as a fallback. Returns empty if the file has
-// no version resource at all (common for indie/homebrew games), which the caller treats as "fall
-// back to the exe name." Exposed via controller.h (not anonymous-namespace-private like this
-// file's other helpers) so audio.cpp/main.cpp can resolve the same friendly name Windows' own
-// Volume Mixer shows for a process, instead of the bare .exe filename -- see controller.h's own
-// comment on why this is safe to call from a pipe-handler worker thread (disk I/O) but never from
-// the WinEventHook callback thread.
-std::wstring ReadVersionResourceName(const std::wstring& exe_path) {
-    DWORD handle = 0;
-    DWORD size   = GetFileVersionInfoSizeW(exe_path.c_str(), &handle);
-    if (size == 0) return L"";
-    std::vector<uint8_t> buf(size);
-    if (!GetFileVersionInfoW(exe_path.c_str(), handle, size, buf.data())) return L"";
-
-    struct LangCodepage { WORD lang; WORD codepage; };
-    LangCodepage* translations = nullptr;
-    UINT translations_len = 0;
-    if (!VerQueryValueW(buf.data(), L"\\VarFileInfo\\Translation",
-                          reinterpret_cast<void**>(&translations), &translations_len) ||
-        translations_len < sizeof(LangCodepage))
-        return L"";
-
-    for (UINT i = 0; i * sizeof(LangCodepage) < translations_len; ++i) {
-        for (const wchar_t* field : {L"FileDescription", L"ProductName"}) {
-            wchar_t subblock[128];
-            swprintf_s(subblock, L"\\StringFileInfo\\%04x%04x\\%ls", translations[i].lang,
-                       translations[i].codepage, field);
-            wchar_t* value = nullptr;
-            UINT     value_len = 0;
-            if (VerQueryValueW(buf.data(), subblock, reinterpret_cast<void**>(&value), &value_len) &&
-                value_len > 1 && value && value[0] != L'\0')
-                return value;
-        }
-    }
-    return L"";
-}
-
-std::atomic<BufferController*> BufferController::self_for_hook_{nullptr};
 
 namespace {
 // The heuristic. A process clearing kGameArmThreshold (controller.h) counts as a game for the rest
@@ -224,24 +186,17 @@ void BufferController::Start() {
     running_.store(true, std::memory_order_release);
     worker_ = std::thread(&BufferController::WorkerLoop, this);
 
-    self_for_hook_ = this;
-    hook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, WinEventProcThunk,
-                            0, 0, WINEVENT_OUTOFCONTEXT);
-    if (!hook_)
-        Log::Error("buffer controller  SetWinEventHook failed (err=%lu) -- programs not in the Games "
-                   "list are never scored as games",
-                   GetLastError());
+    foreground_watch_ = controller_system::WatchForeground([this](uint64_t window) {
+        Wake(window);
+        if (front_changed_sink_) front_changed_sink_();
+    });
     std::lock_guard<std::mutex> lock(settings_mutex_);
     Log::Info("buffer controller  when=%s  what=%s  games=%zu", settings_.mode.c_str(), settings_.target.c_str(),
               games_ ? games_->Games().size() : size_t{0});
 }
 
 void BufferController::Stop() {
-    if (hook_) {
-        UnhookWinEvent(hook_);
-        hook_ = nullptr;
-    }
-    self_for_hook_ = nullptr;
+    foreground_watch_.reset();
     {
         // Under the worker's lock: stored between its predicate check and its wait, the notify
         // would be lost and the join below would never return.
@@ -268,7 +223,7 @@ void BufferController::SetMode(const std::string& mode) {
         ApplyGameFallback();
     }
     Log::Info("buffer controller  when -> %s", mode.c_str());
-    Wake(nullptr);
+    Wake(0);
 }
 
 void BufferController::SetTarget(const std::string& capture_target, const std::string& target_window) {
@@ -278,7 +233,7 @@ void BufferController::SetTarget(const std::string& capture_target, const std::s
         settings_.target        = capture_target;
         settings_.target_window = target_window;
     }
-    Wake(nullptr);
+    Wake(0);
 }
 
 void BufferController::SetUserEnabled(bool enabled) {
@@ -301,7 +256,7 @@ void BufferController::SetUserEnabled(bool enabled) {
         if (!enabled && !recording) ApplyArmed(false);
         else if (enabled && always) ApplyArmed(true);
     }
-    Wake(nullptr);
+    Wake(0);
 }
 
 std::shared_ptr<void> BufferController::HoldRecording() {
@@ -320,7 +275,7 @@ void BufferController::ChangeRecordings(int delta) {
             ApplyGameFallback();
         }
     }
-    Wake(nullptr);
+    Wake(0);
 }
 
 void BufferController::ApplyGameFallback() {
@@ -335,7 +290,7 @@ void BufferController::ApplyGameFallback() {
 
 void BufferController::SetDisplayOff(bool off) {
     if (display_off_.exchange(off, std::memory_order_acq_rel) == off) return;
-    Wake(nullptr);
+    Wake(0);
 }
 
 bool BufferController::ToggleUserEnabled() {
@@ -352,18 +307,8 @@ void BufferController::ApplyArmed(bool armed) {
     if (buffering_sink_) buffering_sink_(armed);
 }
 
-void CALLBACK BufferController::WinEventProcThunk(HWINEVENTHOOK /*hook*/, DWORD event, HWND hwnd, LONG id_object,
-                                                  LONG /*id_child*/, DWORD /*thread_id*/, DWORD /*event_time*/) {
-    // id_object != OBJID_WINDOW filters out sub-element events EVENT_SYSTEM_FOREGROUND can carry.
-    if (event != EVENT_SYSTEM_FOREGROUND || id_object != OBJID_WINDOW || !hwnd) return;
-    BufferController* self = self_for_hook_.load(std::memory_order_acquire);
-    if (!self) return;
-    self->Wake(hwnd);
-    if (self->front_changed_sink_) self->front_changed_sink_();
-}
-
 // Runs on the pump thread when `foreground` is set: latch and wake, nothing else.
-void BufferController::Wake(HWND foreground) {
+void BufferController::Wake(uint64_t foreground) {
     {
         std::lock_guard<std::mutex> lock(queue_mutex_);
         if (foreground) pending_foreground_ = foreground;
@@ -382,7 +327,7 @@ void BufferController::WorkerLoop() {
         }
         const bool poll = NeedsWindowPoll(s.mode, s.target) || arm_.leaving || game_gpu_pending_;
 
-        HWND foreground = nullptr;
+        uint64_t foreground = 0;
         bool woken = true;
         {
             std::unique_lock<std::mutex> lock(queue_mutex_);
@@ -391,7 +336,7 @@ void BufferController::WorkerLoop() {
             else                          queue_cv_.wait(lock, ready);
             if (!running_.load(std::memory_order_acquire)) return;
             foreground          = pending_foreground_;
-            pending_foreground_ = nullptr;
+            pending_foreground_ = 0;
             dirty_              = false;
         }
         // Always + displays polls only for exclusive fullscreen: one system call, unless there is some.
@@ -408,25 +353,25 @@ void BufferController::WorkerLoop() {
         if (scoring && !gpu_watcher_) {
             gpu_watcher_ = std::make_unique<GpuLoadWatcher>();
             // A game already focused when scoring starts sends no foreground event.
-            if (!foreground) foreground = GetForegroundWindow();
+            if (!foreground) foreground = controller_system::ForegroundWindow();
         }
         if (!scoring) gpu_watcher_.reset();
         if (!scoring) {
-            scored_window_ = nullptr;
+            scored_window_ = 0;
         } else if (foreground) {
-            scored_window_ = ScoreForeground(foreground, false) ? nullptr : foreground;
+            scored_window_ = ScoreForeground(foreground, false) ? 0 : foreground;
             scored_at_ms_ = last_score_ms_ = SteadyMs();
         } else if (scored_window_) {
             const int64_t now = SteadyMs();
             if (ForegroundRescoreDue(now - scored_at_ms_, now - last_score_ms_)) {
                 last_score_ms_ = now;
-                if (GetForegroundWindow() != scored_window_) {
-                    scored_window_ = nullptr;
+                if (controller_system::ForegroundWindow() != scored_window_) {
+                    scored_window_ = 0;
                 } else if (ScoreForeground(scored_window_, true)) {
-                    foreground = std::exchange(scored_window_, nullptr);  // published below as the game it is
+                    foreground = std::exchange(scored_window_, 0);  // published below as the game it is
                 }
             } else if (now - scored_at_ms_ >= kRescoreForMs) {
-                scored_window_ = nullptr;
+                scored_window_ = 0;
             }
         }
         // After scoring, so a heuristic hit counts at once. A game already focused at start sends
@@ -436,7 +381,7 @@ void BufferController::WorkerLoop() {
         if (foreground) {
             PublishForegroundGame(foreground);
         } else if (!foreground_seen_ || foreground_game_window_) {
-            const HWND now = GetForegroundWindow();
+            const uint64_t now = controller_system::ForegroundWindow();
             if (!foreground_seen_ || now != foreground_game_window_) PublishForegroundGame(now);
         }
 
@@ -445,18 +390,18 @@ void BufferController::WorkerLoop() {
 }
 
 // One exe lookup per focus change; the list's copy (GameFilter) is taken only then too.
-void BufferController::PublishForegroundGame(HWND hwnd) {
+void BufferController::PublishForegroundGame(uint64_t window) {
     foreground_seen_ = true;
     if (!foreground_game_sink_ && !game_process_sink_) return;
     std::wstring name, exe;
-    DWORD        pid = 0;
-    if (hwnd && games_) {
-        GetWindowThreadProcessId(hwnd, &pid);
-        exe = ProcessImagePath(pid);
+    uint32_t     pid = 0;
+    if (window && games_) {
+        pid = controller_system::ProcessOf(window);
+        exe = controller_system::ImageOf(pid);
         games_->RescanIfOlderThan(kGameRescanAge);
         if (!exe.empty() && games_->GameFilter()(exe)) name = ResolveGameName(exe);
     }
-    foreground_game_window_ = name.empty() ? nullptr : hwnd;
+    foreground_game_window_ = name.empty() ? 0 : window;
     if (game_process_sink_) {
         if (name.empty()) game_process_sink_(L"", L"", 0);
         else game_process_sink_(exe, name, pid);
@@ -468,14 +413,12 @@ void BufferController::PublishForegroundGame(HWND hwnd) {
 }
 
 // True when there's nothing more to learn from this window: the list knows it, it's ours, or it armed.
-bool BufferController::ScoreForeground(HWND hwnd, bool rescore) {
-    wchar_t cls[256]{};
-    GetClassNameW(hwnd, cls, 255);
-    if (wcscmp(cls, kOverlayWindowClassW) == 0) return true;  // fullscreen and on the GPU, never a game
+bool BufferController::ScoreForeground(uint64_t window, bool rescore) {
+    const std::wstring cls = controller_system::ClassOf(window);
+    if (cls == kOverlayWindowClassW) return true;  // fullscreen and on the GPU, never a game
 
-    DWORD pid = 0;
-    GetWindowThreadProcessId(hwnd, &pid);
-    const std::wstring exe = ProcessImagePath(pid);
+    const uint32_t     pid = controller_system::ProcessOf(window);
+    const std::wstring exe = controller_system::ImageOf(pid);
     GameVerdict verdict = GameVerdict::Unknown;
     if (games_) {
         games_->RescanIfOlderThan(kGameRescanAge);
@@ -483,11 +426,11 @@ bool BufferController::ScoreForeground(HWND hwnd, bool rescore) {
     }
     if (verdict != GameVerdict::Unknown) return true;  // the list decides; Evaluate reads it
 
-    const bool   covers_monitor = ForegroundLooksFullscreen(hwnd, nullptr);
+    const bool   covers_monitor = controller_system::CoversMonitor(window);
     const double confidence     = ComputeGameConfidence(pid, covers_monitor);
     const GameArmDecision decision = DecideGameArm(verdict, confidence);
     if (!rescore || decision.arm)
-        Log::Info("foreground  not in the Games list  class=\"%ls\"  covers_monitor=%s  confidence=%.0f  game=%s", cls,
+        Log::Info("foreground  not in the Games list  class=\"%ls\"  covers_monitor=%s  confidence=%.0f  game=%s", cls.c_str(),
                   covers_monitor ? "yes" : "no", confidence, decision.arm ? "yes" : "no");
     if (decision.arm && games_) games_->NoteHeuristicArm(ResolveGameName(exe), exe);
     return decision.arm;
@@ -565,15 +508,13 @@ void BufferController::Evaluate(const Settings& s) {
     if (armed != was || out_of_step) ApplyArmed(armed);
 
     if (armed && game) {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(reinterpret_cast<HWND>(game->id), &pid);
         if (game->id != game_window_) {
             game_window_ = game->id;
             const std::wstring name = ResolveGameName(game->image_path);
-            Log::InfoW(L"buffer controller  game  \"%s\"  %s", name.c_str(), game->image_path.c_str());
-            Publish(name, pid);
+            Log::InfoW(L"buffer controller  game  \"%ls\"  %ls", name.c_str(), game->image_path.c_str());
+            Publish(name, game->pid);
         } else {
-            Publish(CurrentGameFolder(), pid);
+            Publish(CurrentGameFolder(), game->pid);
         }
     } else if (!armed) {
         Publish(CurrentGameFolder(), 0);  // keep the name: the ring holds that game's footage
@@ -594,7 +535,7 @@ void BufferController::Evaluate(const Settings& s) {
     }
 }
 
-double BufferController::ComputeGameConfidence(DWORD pid, bool covers_monitor) const {
+double BufferController::ComputeGameConfidence(uint32_t pid, bool covers_monitor) const {
     double score = 0.0;
     if (gpu_watcher_) {
         const double util = gpu_watcher_->Utilization3D(pid);
@@ -634,24 +575,18 @@ void BufferController::UpdateGameGpu(const WindowCandidate* game) {
         changed          = game_gpu_.has_value();
         game_gpu_.reset();
     }
-    DWORD pid = 0;
-    if (game) GetWindowThreadProcessId(reinterpret_cast<HWND>(game->id), &pid);
+    const uint32_t pid = game ? game->pid : 0;
     if (pid && !game_gpu_ && game_gpu_tries_ < kTries) {
-        LUID luid{};
-        bool found = false;
         if (gpu_watcher_) {
-            found = gpu_watcher_->RenderAdapter(pid, &luid);  // a lookup: no limit
+            AdapterId adapter{};
+            if (gpu_watcher_->RenderAdapter(pid, &adapter)) game_gpu_ = adapter;  // a lookup: no limit
         } else {
             ++game_gpu_tries_;
-            const ProcessAdapterResult r = QueryProcessAdapter(pid);  // ~1 s, once per poll at most
-            found = r.found && r.util_percent > 0;
-            luid  = r.luid;
+            game_gpu_ = controller_system::RenderAdapterOf(pid);  // ~1 s, once per poll at most
         }
-        if (found) {
-            game_gpu_ = luid;
-            changed   = true;
-            Log::Info("buffer controller  game renders on adapter %08lX:%08lX",
-                      static_cast<unsigned long>(luid.HighPart), luid.LowPart);
+        if (game_gpu_) {
+            changed = true;
+            Log::Info("buffer controller  game renders on adapter %s", controller_system::AdapterText(*game_gpu_).c_str());
         }
     }
     game_gpu_pending_ = pid && !game_gpu_ && game_gpu_tries_ < kTries;
@@ -661,12 +596,11 @@ void BufferController::UpdateGameGpu(const WindowCandidate* game) {
 
 void BufferController::UpdateExclusive(const WindowCandidate* subject) {
     watch_exclusive_ = subject != nullptr;
-    DWORD pid = 0;
-    if (subject) GetWindowThreadProcessId(reinterpret_cast<HWND>(subject->id), &pid);
+    const uint32_t pid = subject ? subject->pid : 0;
     const bool exclusive = subject && !subject->minimized &&
                            (exclusive_probe_ ? exclusive_probe_(subject->id) : OwnsDisplayExclusively(subject->id));
-    const DWORD before = exclusive_.pid;
-    const DWORD now    = StepExclusive(exclusive_, pid, exclusive, subject && subject->minimized);
+    const uint32_t before = exclusive_.pid;
+    const uint32_t now    = StepExclusive(exclusive_, pid, exclusive, subject && subject->minimized);
     if (now == before) return;
 
     std::optional<ExclusiveGame> found;
@@ -674,7 +608,7 @@ void BufferController::UpdateExclusive(const WindowCandidate* subject) {
         found = ExclusiveGame{now, ResolveGameName(subject->image_path), subject->image_path,
                               ReadFullscreenFlag(subject->image_path)};
         const char* flag = FullscreenFlagName(found->flag);
-        Log::WarnW(L"exclusive fullscreen  \"%s\" can't be recorded in this mode  flag=%hs  %s", found->name.c_str(),
+        Log::WarnW(L"exclusive fullscreen  \"%ls\" can't be recorded in this mode  flag=%hs  %ls", found->name.c_str(),
                    flag, found->exe_path.c_str());
         if (Telemetry::Enabled()) Telemetry::Event("exclusive_fullscreen", "on=1 flag=%s", flag);
     } else {
@@ -695,12 +629,12 @@ std::wstring BufferController::CurrentGameFolder() const {
     return folder_snapshot_;
 }
 
-DWORD BufferController::CurrentGamePid() const {
+uint32_t BufferController::CurrentGamePid() const {
     std::lock_guard<std::mutex> lock(folder_mutex_);
     return pid_snapshot_;
 }
 
-void BufferController::Publish(const std::wstring& folder, DWORD pid) {
+void BufferController::Publish(const std::wstring& folder, uint32_t pid) {
     std::lock_guard<std::mutex> lock(folder_mutex_);
     folder_snapshot_ = folder;
     pid_snapshot_    = pid;

@@ -25,17 +25,16 @@
 // THREADING: SetWinEventHook's callback (WINEVENT_OUTOFCONTEXT) runs on the thread that installed
 // it, inside its message pump -- wmain's pump thread, the one that latches WM_HOTKEY's t_end. So
 // the hook is installed once in Start() (on that thread), never from a reconfig thread, and the
-// callback only latches the hwnd. Everything slow (PDH, window enumeration, version resources)
+// callback only latches the window. Everything slow (PDH, window enumeration, version resources)
 // runs on the worker thread.
 #pragma once
 
 #include "ombra/fullscreen.h"
 #include "ombra/game_library.h"
-#include "ombra/gputopo.h"
+#include "ombra/gpu_types.h"
 #include "ombra/gpuwatch.h"
 #include "ombra/supervisor.h"
-
-#include <windows.h>
+#include "ombra/window_target.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -153,7 +152,7 @@ public:
     // Called on the worker thread, in every mode, armed or not, when the focus moves: the focused
     // game's exe (full path), shown name and process, or empties when it isn't a game. The add-ons'
     // "game" trigger (AddonHost::SetGame). Set before Start.
-    using GameProcessSink = std::function<void(const std::wstring& exe_path, const std::wstring& name, DWORD pid)>;
+    using GameProcessSink = std::function<void(const std::wstring& exe_path, const std::wstring& name, uint32_t pid)>;
     void SetGameProcessSink(GameProcessSink sink) { game_process_sink_ = std::move(sink); }
     // Called on the pump thread (the one Start and the window procedure run on) at every change of the
     // window in front, before anything is known of it. It must only wake something. Set on that thread.
@@ -177,12 +176,12 @@ public:
     // game's folder: the ring holds only its footage. Empty when no game was involved.
     std::wstring CurrentGameFolder() const override;
     // The game's PID while armed for it, else 0 (audio "game_only" captures this process).
-    DWORD CurrentGamePid() const;
+    uint32_t CurrentGamePid() const;
 
     // The game (or One window's program) running in exclusive fullscreen, where capture gets the
     // desktop or nothing. Kept while it is minimized, so the overlay can tell the user.
     struct ExclusiveGame {
-        DWORD          pid = 0;
+        uint32_t       pid = 0;
         std::wstring   name;
         std::wstring   exe_path;
         FullscreenFlag flag = FullscreenFlag::None;  // when it was first seen; unticking it later doesn't change it
@@ -198,13 +197,10 @@ private:
         std::string target_window;
     };
 
-    static void CALLBACK WinEventProcThunk(HWINEVENTHOOK hook, DWORD event, HWND hwnd,
-                                            LONG id_object, LONG id_child, DWORD thread_id,
-                                            DWORD event_time);
-    void Wake(HWND foreground);
+    void Wake(uint64_t foreground);
     void WorkerLoop();
-    bool ScoreForeground(HWND hwnd, bool rescore);
-    void PublishForegroundGame(HWND hwnd);
+    bool ScoreForeground(uint64_t window, bool rescore);
+    void PublishForegroundGame(uint64_t window);
     void Evaluate(const Settings& s);
     std::function<std::vector<WindowCandidate>()> window_snapshot_;  // SetWindowSnapshotForTest
     void ApplyArmed(bool armed);
@@ -213,7 +209,7 @@ private:
     std::wstring ResolveGameName(const std::wstring& exe_path);
     void UpdateGameGpu(const WindowCandidate* game);
     void UpdateExclusive(const WindowCandidate* subject);
-    double ComputeGameConfidence(DWORD pid, bool covers_monitor) const;
+    double ComputeGameConfidence(uint32_t pid, bool covers_monitor) const;
 
     std::vector<PipelineSupervisor*> supervisors_;
     GameLibrary*      games_ = nullptr;  // thread-safe itself
@@ -225,14 +221,12 @@ private:
     mutable std::mutex settings_mutex_;
     Settings           settings_;
 
-    HWINEVENTHOOK hook_ = nullptr;
-    // SetWinEventHook's callback has no user-data parameter; one controller per process.
-    static std::atomic<BufferController*> self_for_hook_;
+    std::shared_ptr<void> foreground_watch_;  // controller_system::WatchForeground's
 
     std::thread             worker_;
     std::mutex              queue_mutex_;
     std::condition_variable queue_cv_;
-    HWND                    pending_foreground_ = nullptr;
+    uint64_t                pending_foreground_ = 0;
     bool                    dirty_ = true;
     std::atomic<bool>       running_{false};
 
@@ -245,7 +239,7 @@ private:
     ForegroundGameSink     foreground_game_sink_;
     std::wstring           foreground_game_;  // what foreground_game_sink_ was last told
     bool                   foreground_seen_ = false;  // the first pass looks without an event
-    HWND                   foreground_game_window_ = nullptr;  // the focused game's window, while one is
+    uint64_t               foreground_game_window_ = 0;  // the focused game's window, while one is
     ChangeSink             replay_sink_;
     ChangeSink             buffering_sink_;
     std::function<void()>  front_changed_sink_;  // pump thread only
@@ -256,14 +250,14 @@ private:
     std::mutex             armed_mutex_;   // SetArmed, applied_armed_ and buffering_sink_
     int                    applied_armed_ = -1;  // what buffering_sink_ was last told; -1: nothing yet
     std::wstring           session_exe_;  // what game_sink_ was last told
-    HWND                   scored_window_ = nullptr;  // focused, unknown, not armed: scored again for a while
+    uint64_t               scored_window_ = 0;  // focused, unknown, not armed: scored again for a while
     int64_t                scored_at_ms_ = 0;
     int64_t                last_score_ms_ = 0;
     // The adapter the named game renders on, passed to every supervisor (SetGameGpu). A game can
     // open its device a while after its window, so an unknown one is asked again on the poll.
     uint64_t               game_gpu_window_ = 0;
     int                    game_gpu_tries_  = 0;
-    std::optional<LUID>    game_gpu_;
+    std::optional<AdapterId> game_gpu_;
     bool                   game_gpu_pending_ = false;
     std::function<bool(uint64_t)> exclusive_probe_;  // SetExclusiveProbeForTest
     ExclusiveState         exclusive_;
@@ -271,9 +265,9 @@ private:
 
     mutable std::mutex folder_mutex_;
     std::wstring       folder_snapshot_;
-    DWORD              pid_snapshot_ = 0;
+    uint32_t           pid_snapshot_ = 0;
     std::optional<ExclusiveGame> exclusive_game_;
-    void Publish(const std::wstring& folder, DWORD pid);
+    void Publish(const std::wstring& folder, uint32_t pid);
 };
 
 }  // namespace ombra
