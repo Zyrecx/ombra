@@ -7,12 +7,16 @@
 // encoder opens there in-process until the child encoded frames with the same settings. Probes
 // space out while they fail and never stop: a GPU that recovers gets its hardware encoder back
 // without x264 in between, and one that stays hung costs a child process every few minutes.
+//
+// The gate is shared; the child is Windows only so far.
 #pragma once
 
 #include "ombra/encode_target.h"
 #include "ombra/video_codec.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <chrono>
 #include <cstdint>
@@ -23,22 +27,16 @@
 
 namespace ombra {
 
-struct ChildRun;
-
 // What the hung encoder was opened with: the child opens the same.
 struct EncoderHealthRequest {
     EncoderBackend backend = EncoderBackend::Amf;
-    LUID           luid{};
+    AdapterId      luid{};
     VideoCodec     codec = VideoCodec::H264;
     uint32_t       width = 0, height = 0, fps = 0, kbps = 0, keyframe_sec = 2;
     std::string    preset = "p4";
     std::string    rate_control = "vbr";
     uint32_t       cq = 20, max_bitrate_kbps = 0;
 };
-
-// The child's command line after the verb, and back. Nullopt for anything malformed.
-std::wstring                        EncoderHealthArgs(const EncoderHealthRequest& req);
-std::optional<EncoderHealthRequest> ParseEncoderHealthArgs(const std::wstring& args);
 
 enum class HealthVerdict {
     kPassed,        // encoded every frame and closed
@@ -56,6 +54,14 @@ struct EncoderHealthResult {
     bool          lingering = false;   // the child outlived TerminateProcess (stuck in the driver)
 };
 
+#ifdef _WIN32
+
+// The child's command line after the verb, and back. Nullopt for anything malformed.
+std::wstring                        EncoderHealthArgs(const EncoderHealthRequest& req);
+std::optional<EncoderHealthRequest> ParseEncoderHealthArgs(const std::wstring& args);
+
+struct ChildRun;
+
 // Pure, for tests: the verdict from what the child printed and how it ended.
 EncoderHealthResult FinishEncoderHealth(const ChildRun& run);
 
@@ -66,6 +72,8 @@ EncoderHealthResult CheckEncoderHealth(const EncoderHealthRequest& req, HANDLE s
 // Child side (`ombra.exe encprobe ...`): prints "key=value" lines, exit code 0 only on a pass. Runs
 // before Log::Init, the instance lock and crash::Install, like the vendor probes.
 int RunEncoderHealthChild(const std::wstring& args);
+
+#endif  // _WIN32
 
 // The gate's policy, kept pure (time passed in) so its schedule is tested without waiting.
 class HangGate {
@@ -82,7 +90,7 @@ public:
     // pipeline on the same GPU leaking adds nothing).
     void Close(const EncoderHealthRequest& req, Clock::time_point now);
     bool IsClosed() const { return closed_; }
-    bool Blocks(const LUID& luid, EncoderBackend backend) const;
+    bool Blocks(const AdapterId& luid, EncoderBackend backend) const;
     bool ProbeDue(Clock::time_point now) const { return closed_ && now >= next_probe_; }
     Clock::time_point NextProbe() const { return next_probe_; }
     const EncoderHealthRequest& Request() const { return request_; }
@@ -95,7 +103,7 @@ public:
     int  FailedProbes() const { return failed_probes_; }
 
     // The GPU came back from a driver restart as a new adapter: gate and probe that one instead.
-    void Follow(const LUID& luid);
+    void Follow(const AdapterId& luid);
 
     // The gated GPU isn't in the system and only the CPU is left: true while it is worth waiting for.
     // After kMissingWait of asking, whatever the schedule, the CPU may record for the rest of this
