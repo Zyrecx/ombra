@@ -594,7 +594,7 @@ bool AddonHost::LinkDev(const std::wstring& folder, AddonManifest& manifest, std
         error = DevOutdatedError(*m, platform_);
         return false;
     }
-    if (!LookAtFile(JoinPath(dir, WideFromUtf8(m->entry)))) {
+    if (const auto entry = LookAtFile(JoinPath(dir, WideFromUtf8(m->entry))); !entry || entry->folder) {
         error = "its entry, " + m->entry + ", isn't in the folder (build it first)";
         return false;
     }

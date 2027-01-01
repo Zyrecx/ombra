@@ -3276,6 +3276,21 @@ TEST_CASE("addons dev: nothing links or runs with the Developer switch off") {
     CHECK(rig.host.Running() == 0);
 }
 
+TEST_CASE("addons dev: a folder named as the entry doesn't link") {
+    const DevCleanup       dev;
+    const ContainerCleanup cleanup{"stub-dev-entry"};
+    const fs::path         folder = DevFolder("stub-dev-entry", "exit\n");
+    DevRig        rig;
+    AddonManifest m;
+    std::string   error;
+    fs::remove(folder / "stub.exe");
+    SUBCASE("missing") {}
+    SUBCASE("a folder") { fs::create_directories(folder / "stub.exe"); }
+    CHECK_FALSE(rig.host.LinkDev(folder.wstring(), m, error));
+    CHECK(error == "its entry, stub.exe, isn't in the folder (build it first)");
+    CHECK_FALSE(rig.host.IsDevLinked("stub-dev-entry"));
+}
+
 TEST_CASE("addons dev: a linked add-on runs for a saved clip, and from the command line as if one was saved") {
     const DevCleanup       dev;
     const ContainerCleanup cleanup{"stub-dev-save"};
