@@ -220,6 +220,7 @@ add_library(ombra_core STATIC
     src/ombra/addon_catalog.cpp
     src/ombra/addon_host.cpp
     src/ombra/cs2_data.cpp
+    src/ombra/panel_child_win.cpp
     src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
     src/ombra/panel_process.cpp

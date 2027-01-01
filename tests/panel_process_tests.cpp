@@ -3,6 +3,8 @@
 
 #include <doctest/doctest.h>
 
+#include <windows.h>
+
 #include <atomic>
 #include <filesystem>
 #include <fstream>

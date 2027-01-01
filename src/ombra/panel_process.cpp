@@ -3,40 +3,17 @@
 #include "ombra/log.h"
 
 #include <algorithm>
-#include <atomic>
+#include <chrono>
 #include <utility>
 
 namespace ombra {
 namespace {
 
-constexpr DWORD kRelaunchMaxMs = 60000;
-constexpr DWORD kPipeBytes     = 64 * 1024;
+constexpr uint32_t kRelaunchMaxMs = 60000;
 
-void CloseAndClear(HANDLE& h) {
-    if (h) CloseHandle(h);
-    h = nullptr;
-}
-
-// A pipe whose write end can be given up on (an anonymous one's can't: a write waits for the reader).
-bool MakeFeedPipe(HANDLE& read, HANDLE& write) {
-    static std::atomic<uint32_t> count{0};
-    const std::wstring name = L"\\\\.\\pipe\\ombra-panels-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                              std::to_wstring(++count) + L"-" + std::to_wstring(GetTickCount64());
-    write = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
-                             PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, kPipeBytes, 0, 0, nullptr);
-    if (write == INVALID_HANDLE_VALUE) {
-        write = nullptr;
-        return false;
-    }
-    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
-    // Opened here, so the one instance is taken: nothing else can read it.
-    read = CreateFileW(name.c_str(), GENERIC_READ, 0, &inherit, OPEN_EXISTING, 0, nullptr);
-    if (read == INVALID_HANDLE_VALUE) {
-        read = nullptr;
-        CloseAndClear(write);
-        return false;
-    }
-    return true;
+uint64_t NowMs() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 }  // namespace
@@ -53,7 +30,7 @@ void PanelProcess::Show(std::optional<PanelFeed> feed) {
         wake_.emplace();
         stop_.emplace();
         if (!wake_->Valid() || !stop_->Valid()) {
-            Log::Warn("panels: no events (%lu): none are drawn", GetLastError());
+            Log::Warn("panels: no events: none are drawn");
             wake_.reset();
             stop_.reset();
             return;
@@ -86,7 +63,7 @@ void PanelProcess::Run() {
     std::optional<PanelFeed> feed;
     uint32_t                 game    = 0;
     bool                     unsent  = false;
-    ULONGLONG                send_at = 0;
+    uint64_t                 send_at = 0;
     for (;;) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -97,10 +74,10 @@ void PanelProcess::Run() {
                 if (feed) game = feed->game_pid;
             }
         }
-        const ULONGLONG now  = GetTickCount64();
-        DWORD           wait = INFINITE;
+        const uint64_t now  = NowMs();
+        uint32_t       wait = WakeEvent::kForever;
         if (!feed) {
-            if (process_ && unsent) {
+            if (child_ && unsent) {
                 unsent  = false;
                 end_at_ = now + times_.linger_ms;
                 if (!Send(WritePanelFeed({game, {}}))) {
@@ -109,11 +86,11 @@ void PanelProcess::Run() {
                 }
                 continue;
             }
-            if (process_ && now >= end_at_) End(/*wait=*/true);
-            if (process_) wait = static_cast<DWORD>(end_at_ - now);
-        } else if (!process_) {
+            if (child_ && now >= end_at_) End(/*wait=*/true);
+            if (child_) wait = static_cast<uint32_t>(end_at_ - now);
+        } else if (!child_) {
             if (now < relaunch_at_) {
-                wait = static_cast<DWORD>(relaunch_at_ - now);
+                wait = static_cast<uint32_t>(relaunch_at_ - now);
             } else {
                 if (!Start()) Failed();
                 unsent  = true;
@@ -122,7 +99,7 @@ void PanelProcess::Run() {
             }
         } else if (unsent) {
             if (now < send_at) {
-                wait = static_cast<DWORD>(send_at - now);
+                wait = static_cast<uint32_t>(send_at - now);
             } else {
                 PanelFeed line = *feed;
                 if (prepare_) prepare_(line);
@@ -132,16 +109,11 @@ void PanelProcess::Run() {
                     End(/*wait=*/false);
                     Failed();
                 }
-                send_at = GetTickCount64() + times_.between_lines_ms;
+                send_at = NowMs() + times_.between_lines_ms;
                 continue;
             }
         }
-        const HANDLE on[]  = {stop_->Native(), wake_->Native(), process_};
-        const DWORD  which = WaitForMultipleObjects(process_ ? 3 : 2, on, FALSE, wait);
-        if (which == WAIT_OBJECT_0 + 2) {
-            DWORD code = 0;
-            GetExitCodeProcess(process_, &code);
-            Log::Warn("panels: the drawing process ended by itself (0x%lx)", code);
+        if (WaitForPanelChild(*stop_, *wake_, child_.get(), wait)) {
             End(/*wait=*/false);
             Failed();
         }
@@ -150,62 +122,25 @@ void PanelProcess::Run() {
 }
 
 bool PanelProcess::Start() {
-    HANDLE read = nullptr;
-    if (!MakeFeedPipe(read, pipe_)) {
-        Log::Warn("panels: no pipe (%lu)", GetLastError());
-        return false;
-    }
-    process_ = launch_(read);
-    CloseHandle(read);  // the process has its own; with this one open its end would never show
-    if (!process_) {
-        CloseAndClear(pipe_);
-        return false;
-    }
-    started_at_ = GetTickCount64();
-    Log::Info("panels: drawing (pid %lu)", GetProcessId(process_));
+    child_ = StartPanelChild(launch_);
+    if (!child_) return false;
+    started_at_ = NowMs();
     return true;
 }
 
-bool PanelProcess::Send(const std::string& line) {
-    OVERLAPPED ov{};
-    ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!ov.hEvent) return false;
-    DWORD written = 0;
-    bool  ok      = WriteFile(pipe_, line.data(), static_cast<DWORD>(line.size()), nullptr, &ov) != FALSE;
-    DWORD error   = ok ? ERROR_SUCCESS : GetLastError();
-    if (ok || error == ERROR_IO_PENDING) {
-        const HANDLE on[]  = {ov.hEvent, stop_->Native(), process_};
-        const DWORD  which = WaitForMultipleObjects(3, on, FALSE, times_.unread_ms);
-        if (which != WAIT_OBJECT_0) CancelIoEx(pipe_, &ov);
-        ok    = GetOverlappedResult(pipe_, &ov, &written, TRUE) && written == line.size();
-        error = ok ? ERROR_SUCCESS : GetLastError();
-        if (!ok && which == WAIT_TIMEOUT) Log::Warn("panels: the drawing process doesn't answer");
-        if (!ok && which == WAIT_OBJECT_0 + 2) {
-            DWORD code = 0;
-            GetExitCodeProcess(process_, &code);
-            Log::Warn("panels: the drawing process ended by itself (0x%lx)", code);
-        }
-    }
-    CloseHandle(ov.hEvent);
-    if (!ok && error != ERROR_OPERATION_ABORTED) Log::Warn("panels: the drawing process can't be told (%lu)", error);
-    return ok;
-}
+bool PanelProcess::Send(const std::string& line) { return child_->Send(line, *stop_, times_.unread_ms); }
 
 void PanelProcess::End(bool wait) {
-    CloseAndClear(pipe_);
-    if (!process_) return;
-    if (WaitForSingleObject(process_, wait ? times_.ending_ms : 0) != WAIT_OBJECT_0) {
-        if (wait) Log::Warn("panels: the drawing process didn't end: terminated");
-        TerminateProcess(process_, 1);
-    }
-    CloseAndClear(process_);
-    if (GetTickCount64() - started_at_ >= times_.lasted_ms) failures_ = 0;
+    if (!child_) return;
+    if (wait) child_->Finish(times_.ending_ms);
+    child_.reset();
+    if (NowMs() - started_at_ >= times_.lasted_ms) failures_ = 0;
 }
 
 void PanelProcess::Failed() {
-    const ULONGLONG now = GetTickCount64();
-    const DWORD     delay = static_cast<DWORD>(
-        std::min<ULONGLONG>(static_cast<ULONGLONG>(times_.relaunch_ms) << std::min<DWORD>(failures_, 16), kRelaunchMaxMs));
+    const uint64_t now   = NowMs();
+    const uint32_t delay = static_cast<uint32_t>(
+        std::min<uint64_t>(static_cast<uint64_t>(times_.relaunch_ms) << std::min<uint32_t>(failures_, 16), kRelaunchMaxMs));
     ++failures_;
     relaunch_at_ = now + delay;
 }

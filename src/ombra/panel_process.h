@@ -2,12 +2,13 @@
 // and a few seconds more, and tells it what they are (panel_feed.h).
 #pragma once
 
+#include "ombra/panel_child.h"
 #include "ombra/panel_feed.h"
 #include "ombra/wake_event.h"
 
-#include <windows.h>
-
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -17,18 +18,16 @@ namespace ombra {
 
 class PanelProcess {
 public:
-    // Starts it with `feed` (inheritable, and still the caller's) as the pipe it reads. Its process
-    // handle, the caller's to close, or null.
-    using Launch = std::function<HANDLE(HANDLE feed)>;
+    using Launch = PanelChild::Launch;
     // Finishes a feed just before it is sent (the user's settings). Under no lock.
     using Prepare = std::function<void(PanelFeed& feed)>;
     struct Times {
-        DWORD between_lines_ms = 100;    // at least, from one line to the next; the last is always sent
-        DWORD unread_ms        = 5000;   // a line it doesn't take by then: it hangs
-        DWORD linger_ms        = 5000;   // it stays after the last panel, for the next one
-        DWORD ending_ms        = 1000;   // to end by itself once its pipe is closed
-        DWORD relaunch_ms      = 5000;   // after it failed; doubled each time in a row, up to a minute
-        DWORD lasted_ms        = 60000;  // up this long, a failure is the first again
+        uint32_t between_lines_ms = 100;    // at least, from one line to the next; the last is always sent
+        uint32_t unread_ms        = 5000;   // a line it doesn't take by then: it hangs
+        uint32_t linger_ms        = 5000;   // it stays after the last panel, for the next one
+        uint32_t ending_ms        = 1000;   // to end by itself once its pipe is closed
+        uint32_t relaunch_ms      = 5000;   // after it failed; doubled each time in a row, up to a minute
+        uint32_t lasted_ms        = 60000;  // up this long, a failure is the first again
     };
 
     PanelProcess(Launch launch, Prepare prepare, Times times);
@@ -66,12 +65,11 @@ private:
     std::optional<StopEvent> stop_;
 
     // The thread's own.
-    HANDLE    process_ = nullptr;
-    HANDLE    pipe_    = nullptr;
-    ULONGLONG started_at_  = 0;
-    ULONGLONG relaunch_at_ = 0;
-    ULONGLONG end_at_      = 0;  // while nothing is to be shown
-    DWORD     failures_    = 0;  // in a row
+    std::unique_ptr<PanelChild> child_;
+    uint64_t                    started_at_  = 0;
+    uint64_t                    relaunch_at_ = 0;
+    uint64_t                    end_at_      = 0;  // while nothing is to be shown
+    uint32_t                    failures_    = 0;  // in a row
 };
 
 }  // namespace ombra

@@ -96,8 +96,10 @@ add_library(ombra_core STATIC
     src/ombra/open_recording_linux.cpp
     src/ombra/pacer.cpp
     src/ombra/pacer_timer_linux.cpp
+    src/ombra/panel_child_linux.cpp
     src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
+    src/ombra/panel_process.cpp
     src/ombra/panel_visibility.cpp
     src/ombra/panel_watch.cpp
     src/ombra/panel_watch_linux.cpp
