@@ -1065,6 +1065,16 @@ int RunSelfTest() {
     return fails == 0 ? 0 : 1;
 }
 
+// Any other argument (--help, --version) is refused: it would open the overlay.
+bool KnownArgument(const std::wstring& arg) {
+#ifdef OMBRA_GALLERY_INC
+    if (arg == L"--gallery") return true;
+#endif
+    for (const wchar_t* known : {L"--drive", L"--snapshots", L"--selftest", L"--overlaytest", L"--toast", L"--panels", L"--toasttest"})
+        if (arg == known) return true;
+    return false;
+}
+
 }  // namespace
 
 // ombra-ui is WIN32-subsystem with Per-Monitor V2 DPI awareness.
@@ -1083,6 +1093,13 @@ int RunUi() {
     wchar_t*     cmdline = GetCommandLineW();
     int          argc    = 0;
     wchar_t**    argv    = CommandLineToArgvW(cmdline, &argc);
+
+    if (argv && argc > 1 && !KnownArgument(argv[1])) {
+        std::fprintf(stderr, "ombra-ui: unknown argument %s (run it without arguments to open the overlay)\n",
+                     ombra::NarrowUtf8(argv[1]).c_str());
+        LocalFree(argv);
+        return 2;
+    }
 
     // --drive is always an isolated instance: set before Log::Init, the first reader of OMBRA_HOME.
     const bool drive = argv && argc > 1 && std::wstring(argv[1]) == L"--drive";
