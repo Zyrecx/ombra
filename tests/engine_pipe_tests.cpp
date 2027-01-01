@@ -17,6 +17,7 @@
 #include "ombra/conditions.h"
 #include "ombra/controller.h"
 #include "ombra/displays_down.h"
+#include "ombra/engine_loop.h"
 #include "ombra/engine_pipe.h"
 #include "ombra/games.h"
 #include "ombra/json.h"
@@ -1023,6 +1024,27 @@ TEST_CASE("engine pipe api: replay switches Instant Replay for the command line 
     if (before) expected.push_back(false);
     expected.push_back(true);
     CHECK(toasts == expected);
+}
+
+TEST_CASE("engine loop: once it has ended nothing restarts the engine, and a quit still succeeds") {
+    CHECK_FALSE(EngineLoopRunning());
+    CHECK_FALSE(QuitEngineLoop());
+    bool running = false, quit = false, after = true, quit_after = false;
+    std::thread([&] {
+        MSG msg;
+        PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);  // makes the thread's queue
+        SetEngineLoopThread();
+        running = EngineLoopRunning();
+        quit    = QuitEngineLoop();
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {}
+        EngineLoopEnded();
+        after      = EngineLoopRunning();
+        quit_after = QuitEngineLoop();
+    }).join();
+    CHECK(running);
+    CHECK(quit);
+    CHECK_FALSE(after);
+    CHECK(quit_after);
 }
 
 // The command line's own path (a real WM_QUIT) runs end to end, not here: this process has no

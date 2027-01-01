@@ -2348,6 +2348,9 @@ int RunEngine(int argc, wchar_t** argv) {
             DispatchMessage(&msg);
         }
     }
+    // From here a GPU fault must not restart the engine: files may take long to finish, and the user
+    // who chose Exit would get it back.
+    EngineLoopEnded();
     g_outage_step = nullptr;  // it reaches what teardown destroys
     if (timeout_thread.joinable()) timeout_thread.join();
     // A step of teardown stuck this long is a hang, reported as a crash (exit_watchdog.h), well

@@ -7,9 +7,12 @@ namespace ombra {
 // On the loop's own thread, just before it runs. Resident engine only: a timed test's loop and a
 // test that calls the pipe handlers directly stay "not running".
 void SetEngineLoopThread();
+// The loop has ended, whatever ended it: the engine is closing.
+void EngineLoopEnded();
 // The rest: any thread.
 bool EngineLoopRunning();
-// Asks it to end, without waiting. False when there is no loop to ask.
+// Asks it to end, without waiting. False when it never ran; true while the engine is already closing,
+// as whoever asks gets what they asked for.
 bool QuitEngineLoop();
 
 }  // namespace ombra

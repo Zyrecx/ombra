@@ -188,10 +188,11 @@ bool EngineSelfRestart(const char* reason) {
     // A failed attempt clears it, so a later one can still restart.
     static std::atomic<bool> started{false};
     if (started.exchange(true)) return false;
+    // Once it has ended the engine is closing, which a restart would undo.
     // Without the loop nothing would take the quit below, leaving the successor to lose the
     // instance lock. The pipe path only exists once the loop does; the encoder-leak path may not.
     if (!EngineLoopRunning()) {
-        Log::Warn("EngineSelfRestart: no message loop yet -- not restarting (%s)", reason);
+        Log::Warn("EngineSelfRestart: starting or exiting -- not restarting (%s)", reason);
         started = false;
         return false;
     }
