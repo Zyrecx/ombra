@@ -139,6 +139,23 @@ TEST_CASE("files: a rename takes the place of the file already there") {
     }
 }
 
+TEST_CASE("files: a folder is renamed with what it holds, never over another") {
+    const std::wstring from = TestOutputPath(L"move_folder_\u00e9"), to = TestOutputPath(L"move_folder_to");
+    for (const std::wstring& dir : {from, to}) std::filesystem::remove_all(std::filesystem::path(dir));
+    REQUIRE(MakeNewFolder(from) == FolderMade::kDone);
+    Put(JoinPath(from, L"held"), "1");
+    REQUIRE(MakeNewFolder(to) == FolderMade::kDone);
+    CHECK(RenameNew(from, to) != Renamed::kDone);  // empty
+    Put(JoinPath(to, L"kept"), "2");
+    CHECK(RenameNew(from, to) != Renamed::kDone);
+    CHECK(BytesOf(JoinPath(from, L"held")) == "1");
+    CHECK(BytesOf(JoinPath(to, L"kept")) == "2");
+    std::filesystem::remove_all(std::filesystem::path(to));
+    CHECK(RenameNew(from, to) == Renamed::kDone);
+    CHECK(BytesOf(JoinPath(to, L"held")) == "1");
+    CHECK_FALSE(LookAtFile(from));
+}
+
 TEST_CASE("files: a new folder is made once, in one that exists, and says how much room its disk has") {
     const std::wstring dir = TestOutputPath(L"new_folder_\u00e9"), file = TestOutputPath(L"new_folder_file");
     std::filesystem::remove_all(std::filesystem::path(dir));

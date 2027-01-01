@@ -39,7 +39,7 @@ bool RemoveFile(const std::wstring& path);
 // Renames `from` to `to` on the same volume, in place of a file already there. `to_disk`: returns once a power
 // cut can't undo the rename.
 bool RenameOver(const std::wstring& from, const std::wstring& to, bool to_disk = false);
-// The same, but never over another file. A change of case alone is a rename too.
+// The same for a file or a folder, but never over something else. A change of case alone is a rename too.
 enum class Renamed { kDone, kTaken, kInUse, kOther };
 Renamed RenameNew(const std::wstring& from, const std::wstring& to, bool to_disk = false);
 

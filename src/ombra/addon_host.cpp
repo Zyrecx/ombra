@@ -5,6 +5,7 @@
 #include "ombra/clip_file.h"
 #include "ombra/clip_ops.h"
 #include "ombra/derived_clip.h"
+#include "ombra/files.h"
 #include "ombra/frame_pass_export.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
@@ -143,8 +144,8 @@ bool SaveLocked(const std::vector<AddonApproval>& approvals) {
         out << '\n';
         if (!out) return false;
     }
-    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        Log::Warn("addons: couldn't save %ls (%lu)", path.c_str(), GetLastError());
+    if (!RenameOver(tmp, path, /*to_disk=*/true)) {
+        Log::Warn("addons: couldn't save %ls (%d)", path.c_str(), LastFileError());
         return false;
     }
     return true;
@@ -1185,8 +1186,8 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
             // A folder of this version the scan skipped (an invalid manifest), or too new, is in the way.
             fs::remove_all(target, ec);
             fs::create_directories(id_dir, ec);
-            if (!MoveFileExW(offer.dir.c_str(), target.c_str(), 0)) {
-                Log::Warn("addons: install: can't move %ls to %ls (%lu)", offer.dir.c_str(), target.c_str(), GetLastError());
+            if (RenameNew(offer.dir, target) != Renamed::kDone) {
+                Log::Warn("addons: install: can't move %ls to %ls (%d)", offer.dir.c_str(), target.c_str(), LastFileError());
                 refuse("couldn't install the add-on");
             }
         }
@@ -1207,7 +1208,7 @@ bool AddonHost::Install(const std::string& token, std::string& id, std::string& 
                 }
             if (!SaveApproval(std::move(a), error)) {
                 // Not left installed without its permission: back where it waited, then gone.
-                if (!MoveFileExW(target.c_str(), offer.dir.c_str(), 0)) remove.push_back(target);
+                if (RenameNew(target, offer.dir) != Renamed::kDone) remove.push_back(target);
                 else remove.push_back(offer.dir);
             } else {
                 InstalledAddon addon;
@@ -1270,10 +1271,9 @@ bool AddonHost::Uninstall(const std::string& id, std::string& error) {
         }
         moved = staging + L"\\removed-" + WideFromUtf8(token);
         const std::wstring id_dir = AddonsRoot() + L"\\" + WideFromUtf8(id);
-        if (!MoveFileExW(id_dir.c_str(), moved.c_str(), 0)) {
-            const DWORD e = GetLastError();
-            Log::Warn("addons: uninstall: can't move %ls (%lu)", id_dir.c_str(), e);
-            error = e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED
+        if (const Renamed done = RenameNew(id_dir, moved); done != Renamed::kDone) {
+            Log::Warn("addons: uninstall: can't move %ls (%d)", id_dir.c_str(), LastFileError());
+            error = done == Renamed::kInUse
                         ? "a file of the add-on is in use: close what uses it and try again"
                         : "couldn't remove the add-on";
             return false;

@@ -40,14 +40,21 @@ void SyncFolderOf(const std::string& path) {
 bool RenameToFree(const std::string& from, const std::string& to) {
     if (renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) return true;
     if (errno != EINVAL && errno != ENOSYS && errno != EOPNOTSUPP) return false;
-    // A file system that can't refuse (some network and FUSE ones): claim the name with an empty file, which
-    // only one can make, and rename over that.
-    const int fd = open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    if (fd < 0) return false;
-    close(fd);
+    // A file system that can't refuse (some network and FUSE ones): claim the name with an empty file or folder,
+    // which only one can make, and rename over that.
+    struct stat st{};
+    if (lstat(from.c_str(), &st) != 0) return false;
+    const bool folder = S_ISDIR(st.st_mode);
+    if (folder) {
+        if (mkdir(to.c_str(), 0700) != 0) return false;
+    } else {
+        const int fd = open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0) return false;
+        close(fd);
+    }
     if (rename(from.c_str(), to.c_str()) == 0) return true;
     const int why = errno;
-    unlink(to.c_str());
+    folder ? rmdir(to.c_str()) : unlink(to.c_str());
     errno = why;
     return false;
 }
