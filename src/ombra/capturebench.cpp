@@ -68,8 +68,8 @@ namespace ombra {
 // their monitor at idle, so they're excluded by class name rather than being (wrongly) treated as
 // "a game is running." Exported (capturebench.h) so controller_win.cpp's game-mode arming
 // uses this exact definition rather than a second, driftable copy.
-bool ForegroundLooksFullscreen(HWND window, std::wstring* out_label) {
-    HWND fg = window ? window : GetForegroundWindow();
+bool ForegroundLooksFullscreen(uint64_t window, std::wstring* out_label) {
+    HWND fg = window ? reinterpret_cast<HWND>(window) : GetForegroundWindow();
     if (!fg) return false;
 
     wchar_t cls[256]{};
@@ -415,7 +415,7 @@ int RunCaptureBench(const Config& cfg, const std::string& monitor_device) {
     const uint32_t keyframe_sec = static_cast<uint32_t>(cfg.encode_keyframe_sec);
     const auto& current_preset = cfg.encode_preset;
     std::wstring fg_label;
-    if (ForegroundLooksFullscreen(/*window=*/nullptr, &fg_label)) {
+    if (ForegroundLooksFullscreen(/*window=*/0, &fg_label)) {
         std::wprintf(
             L"\n  REFUSED  a window covering its whole monitor is in the foreground (%s).\n"
             L"           capturebench draws on screen and will not run while that looks like a\n"

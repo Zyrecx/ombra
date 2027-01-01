@@ -99,7 +99,7 @@ std::wstring ClassOf(uint64_t window) {
 }
 
 // Never null here: that would ask about whichever window is in front.
-bool CoversMonitor(uint64_t window) { return window && ForegroundLooksFullscreen(Hwnd(window), nullptr); }
+bool CoversMonitor(uint64_t window) { return window && ForegroundLooksFullscreen(window); }
 
 std::optional<AdapterId> RenderAdapterOf(uint32_t pid) {
     const ProcessAdapterResult r = QueryProcessAdapter(pid);

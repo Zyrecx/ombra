@@ -4,8 +4,6 @@
 // comment for the full safety contract before touching this file.
 #pragma once
 
-#include <windows.h>
-
 #include <cstdint>
 #include <string>
 
@@ -33,14 +31,14 @@ std::wstring AutotuneResultFilePath();
 // (best-effort; "(unknown process)" if it couldn't be queried). One definition, two callers, so
 // the two never drift apart on what "fullscreen" means.
 //
-// `window` selects which window is being asked about: `nullptr` (capturebench's own use) means
+// `window` selects which window is being asked about: 0 (capturebench's own use) means
 // "the current foreground window, right now" (GetForegroundWindow()) — correct for a synchronous
-// gate check immediately before drawing. An explicit HWND (controller_win.cpp's use) answers the
+// gate check immediately before drawing. An explicit window (controller_win.cpp's use) answers the
 // question for *that* window specifically, which is the one a SetWinEventHook
 // EVENT_SYSTEM_FOREGROUND callback actually reported — by the time a queued event reaches the
 // worker thread, GetForegroundWindow() may already disagree with what the event was about
 // (mixing the two silently attributed one window's fullscreen-ness to a
 // different window's pid).
-bool ForegroundLooksFullscreen(HWND window = nullptr, std::wstring* out_label = nullptr);
+bool ForegroundLooksFullscreen(uint64_t window = 0, std::wstring* out_label = nullptr);
 
 }  // namespace ombra
