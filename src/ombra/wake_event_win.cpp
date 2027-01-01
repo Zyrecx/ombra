@@ -24,4 +24,19 @@ bool WakeEvent::Wait(unsigned long timeout_ms) {
     return WaitForSingleObject(handle_, timeout_ms) == WAIT_OBJECT_0;
 }
 
+bool WakeEvent::Valid() const { return handle_ != nullptr; }
+
+StopEvent::StopEvent() : handle_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+
+StopEvent::~StopEvent() {
+    if (handle_) CloseHandle(handle_);
+}
+
+void StopEvent::Set() {
+    set_.store(true, std::memory_order_release);  // first: who the event wakes finds it set
+    if (handle_) SetEvent(handle_);
+}
+
+bool StopEvent::Valid() const { return handle_ != nullptr; }
+
 }  // namespace ombra

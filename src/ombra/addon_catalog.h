@@ -33,12 +33,12 @@
 #include "ombra/addon_host.h"
 #include "ombra/addon_manifest.h"
 #include "ombra/update.h"
-
-#include <windows.h>
+#include "ombra/wake_event.h"
 
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -174,9 +174,9 @@ struct AddonFetchResult {
     std::string error;            // one sentence
     std::vector<std::pair<std::string, std::string>> values;  // the child's other key=value lines
 };
-// Runs the child; ended early when `stop` (may be null) is signalled ("stopped").
-AddonFetchResult FetchAddonCatalog(HANDLE stop);
-AddonFetchResult FetchAddonPackage(const AddonCatalogEntry& entry, const std::wstring& folder, HANDLE stop);
+// Runs the child; ended early when `stop` is set ("stopped").
+AddonFetchResult FetchAddonCatalog(const StopEvent& stop);
+AddonFetchResult FetchAddonPackage(const AddonCatalogEntry& entry, const std::wstring& folder, const StopEvent& stop);
 
 // Automatic updates: only an add-on installed from the catalog, confined,
 // not turned off after crashing, whose update is at least kAddonAutoUpdateAgeS old by the entry's
@@ -262,10 +262,10 @@ public:
     void Stop();
 
 private:
-    // A fresh stop event for one fetch, null once stopped.
-    HANDLE Begin();
-    void   End(HANDLE stop);
-    void   RefreshLists(HANDLE stop);
+    // A fresh stop event for one fetch, until its End; null once stopped.
+    StopEvent* Begin();
+    void       End(const StopEvent* stop);
+    void       RefreshLists(const StopEvent& stop);
     struct LinkRelease {
         std::string              link, tag;
         std::vector<std::string> assets;  // its files' ids and digests; empty: not looked at, or no files now
@@ -277,7 +277,7 @@ private:
 
     AddonHost&          host_;
     std::mutex          mutex_;
-    std::vector<HANDLE> stops_;  // one per fetch in flight
+    std::vector<std::unique_ptr<StopEvent>> stops_;  // one per fetch in flight
     bool                stopped_ = false;
     std::mutex          refresh_mutex_;   // one catalog fetch at a time: they share the cache file
     std::mutex          icons_mutex_;     // one FetchIcons at a time

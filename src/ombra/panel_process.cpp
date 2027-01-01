@@ -50,35 +50,35 @@ void PanelProcess::Show(std::optional<PanelFeed> feed) {
     feed_  = std::move(feed);
     fresh_ = true;
     if (!thread_.joinable()) {
-        wake_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!wake_ || !stop_) {
+        wake_.emplace();
+        stop_.emplace();
+        if (!wake_->Valid() || !stop_->Valid()) {
             Log::Warn("panels: no events (%lu): none are drawn", GetLastError());
-            CloseAndClear(wake_);
-            CloseAndClear(stop_);
+            wake_.reset();
+            stop_.reset();
             return;
         }
         thread_ = std::thread([this] { Run(); });
     }
-    SetEvent(wake_);
+    wake_->Set();
 }
 
 void PanelProcess::Refresh() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_ || !feed_ || !wake_) return;
     fresh_ = true;
-    SetEvent(wake_);
+    wake_->Set();
 }
 
 void PanelProcess::Stop() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         stopped_ = true;
-        if (stop_) SetEvent(stop_);
+        if (stop_) stop_->Set();
     }
     if (thread_.joinable()) thread_.join();
-    CloseAndClear(wake_);
-    CloseAndClear(stop_);
+    wake_.reset();
+    stop_.reset();
 }
 
 void PanelProcess::Run() {
@@ -128,7 +128,7 @@ void PanelProcess::Run() {
                 if (prepare_) prepare_(line);
                 unsent = false;
                 if (!Send(WritePanelFeed(line))) {
-                    if (WaitForSingleObject(stop_, 0) == WAIT_OBJECT_0) break;
+                    if (stop_->IsSet()) break;
                     End(/*wait=*/false);
                     Failed();
                 }
@@ -136,7 +136,7 @@ void PanelProcess::Run() {
                 continue;
             }
         }
-        const HANDLE on[]  = {stop_, wake_, process_};
+        const HANDLE on[]  = {stop_->Native(), wake_->Native(), process_};
         const DWORD  which = WaitForMultipleObjects(process_ ? 3 : 2, on, FALSE, wait);
         if (which == WAIT_OBJECT_0 + 2) {
             DWORD code = 0;
@@ -174,7 +174,7 @@ bool PanelProcess::Send(const std::string& line) {
     bool  ok      = WriteFile(pipe_, line.data(), static_cast<DWORD>(line.size()), nullptr, &ov) != FALSE;
     DWORD error   = ok ? ERROR_SUCCESS : GetLastError();
     if (ok || error == ERROR_IO_PENDING) {
-        const HANDLE on[]  = {ov.hEvent, stop_, process_};
+        const HANDLE on[]  = {ov.hEvent, stop_->Native(), process_};
         const DWORD  which = WaitForMultipleObjects(3, on, FALSE, times_.unread_ms);
         if (which != WAIT_OBJECT_0) CancelIoEx(pipe_, &ov);
         ok    = GetOverlappedResult(pipe_, &ov, &written, TRUE) && written == line.size();

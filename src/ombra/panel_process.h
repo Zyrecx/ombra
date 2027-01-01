@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ombra/panel_feed.h"
+#include "ombra/wake_event.h"
 
 #include <windows.h>
 
@@ -61,8 +62,8 @@ private:
     bool                     fresh_   = false;  // feed_ changed since the thread took it; same mutex
     bool                     stopped_ = false;  // same mutex
     std::thread              thread_;
-    HANDLE                   wake_ = nullptr;  // auto-reset
-    HANDLE                   stop_ = nullptr;  // manual-reset
+    std::optional<WakeEvent> wake_;  // both made with the thread
+    std::optional<StopEvent> stop_;
 
     // The thread's own.
     HANDLE    process_ = nullptr;

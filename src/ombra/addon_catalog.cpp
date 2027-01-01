@@ -751,47 +751,49 @@ std::optional<AddonCatalog> LoadCachedAddonCatalog(int64_t* fetched_unix) {
     return catalog;
 }
 
-AddonFetchResult FetchAddonCatalog(HANDLE stop) {
+AddonFetchResult FetchAddonCatalog(const StopEvent& stop) {
     std::string       error;
-    const std::string out = RunOmbraChild(L"addon-fetch catalog", stop, kCatalogTimeoutMs, &error);
+    const std::string out = RunOmbraChild(L"addon-fetch catalog", stop.Native(), kCatalogTimeoutMs, &error);
     return ParseFetchOutput(out, error);
 }
 
-AddonFetchResult FetchAddonPackage(const AddonCatalogEntry& entry, const std::wstring& folder, HANDLE stop) {
+AddonFetchResult FetchAddonPackage(const AddonCatalogEntry& entry, const std::wstring& folder, const StopEvent& stop) {
     // ParseAddonCatalog keeps quotes and spaces out of the URL; a Windows path holds no quote.
     const std::wstring args = L"addon-fetch package \"" + WideFromUtf8(entry.url) + L"\" " + WideFromUtf8(entry.sha256) +
                               L" " + std::to_wstring(entry.size) + L" \"" + folder + L"\"";
     std::string       error;
-    const std::string out = RunOmbraChild(args, stop, kPackageTimeoutMs, &error);
+    const std::string out = RunOmbraChild(args, stop.Native(), kPackageTimeoutMs, &error);
     return ParseFetchOutput(out, error);
 }
 
 // ---- AddonCatalogService ----
 
-HANDLE AddonCatalogService::Begin() {
+StopEvent* AddonCatalogService::Begin() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_) return nullptr;
-    HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (stop) stops_.push_back(stop);
-    else Log::Warn("addons: catalog: can't create an event (%lu)", GetLastError());
-    return stop;
+    auto stop = std::make_unique<StopEvent>();
+    if (!stop->Valid()) {
+        Log::Warn("addons: catalog: can't create an event (%lu)", GetLastError());
+        return nullptr;
+    }
+    stops_.push_back(std::move(stop));
+    return stops_.back().get();
 }
 
-void AddonCatalogService::End(HANDLE stop) {
+void AddonCatalogService::End(const StopEvent* stop) {
     std::lock_guard<std::mutex> lock(mutex_);
-    std::erase(stops_, stop);
-    CloseHandle(stop);
+    std::erase_if(stops_, [&](const auto& s) { return s.get() == stop; });
 }
 
 void AddonCatalogService::Cancel() {
     std::lock_guard<std::mutex> lock(mutex_);
-    for (HANDLE stop : stops_) SetEvent(stop);
+    for (const auto& stop : stops_) stop->Set();
 }
 
 void AddonCatalogService::Stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     stopped_ = true;
-    for (HANDLE stop : stops_) SetEvent(stop);
+    for (const auto& stop : stops_) stop->Set();
 }
 
 AddonCatalogService::~AddonCatalogService() {
@@ -806,11 +808,11 @@ AddonCatalogService::Listing AddonCatalogService::List(bool refresh) {
     if (refresh) {
         if (!AddonCatalogAllowed()) {
             out.fetch = {false, false, "this Ombra doesn't fetch add-ons until its setup is done", {}};
-        } else if (HANDLE stop = Begin()) {
+        } else if (const StopEvent* stop = Begin()) {
             {
                 std::lock_guard<std::mutex> lock(refresh_mutex_);
-                out.fetch = FetchAddonCatalog(stop);
-                RefreshLists(stop);
+                out.fetch = FetchAddonCatalog(*stop);
+                RefreshLists(*stop);
             }
             End(stop);
             CheckLinkReleasesInBackground(60 * 60);  // `newer` is for the Add-ons tab, not this reply
@@ -828,10 +830,10 @@ AddonCatalogService::Listing AddonCatalogService::List(bool refresh) {
 void AddonCatalogService::FetchIcons() {
     if (!AddonCatalogAllowed()) return;
     std::lock_guard<std::mutex> lock(icons_mutex_);
-    HANDLE stop = Begin();
+    const StopEvent* stop = Begin();
     if (!stop) return;
     std::string            error;
-    const std::string      out = RunOmbraChild(L"addon-fetch icons", stop, kCatalogTimeoutMs, &error);
+    const std::string      out = RunOmbraChild(L"addon-fetch icons", stop->Native(), kCatalogTimeoutMs, &error);
     const AddonFetchResult r   = ParseFetchOutput(out, error);
     End(stop);
     if (!r.ok) Log::Warn("addons: catalog: pictures: %s", r.error.c_str());
@@ -896,13 +898,13 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
         return std::nullopt;
     }
     const std::wstring download = staging + L"\\download-" + WideFromUtf8(token);
-    HANDLE             stop     = Begin();
+    const StopEvent*   stop     = Begin();
     if (!stop) {
         error = "stopped";
         return std::nullopt;
     }
     Log::Info("addons: catalog: downloading %s %s", id.c_str(), version.c_str());
-    const AddonFetchResult fetched = FetchAddonPackage(*entry, download, stop);
+    const AddonFetchResult fetched = FetchAddonPackage(*entry, download, *stop);
     End(stop);
     std::optional<AddonInstallOffer> offer;
     if (!fetched.ok) {
@@ -971,14 +973,14 @@ AddonCatalogService::UpdateCheck AddonCatalogService::CheckUpdates(bool updates_
     // Nothing is fetched without an add-on from the catalog (a user without add-ons never asks).
     if (from_catalog.empty() || !AddonCatalogAllowed()) return out;
     std::lock_guard<std::mutex> one_at_a_time(updates_mutex_);
-    HANDLE stop = Begin();
+    const StopEvent* stop = Begin();
     if (!stop) {
         out.fetch = {false, false, "stopped", {}};
         return out;
     }
     {
         std::lock_guard<std::mutex> lock(refresh_mutex_);
-        out.fetch = FetchAddonCatalog(stop);
+        out.fetch = FetchAddonCatalog(*stop);
     }
     End(stop);
     if (!out.fetch.ok) {
@@ -1102,10 +1104,10 @@ std::string SharedListId(const std::string& url) {
     return Sha256Hex(url).substr(0, 16);
 }
 
-AddonFetchResult FetchSharedList(const std::string& url, const std::string& id, HANDLE stop) {
+AddonFetchResult FetchSharedList(const std::string& url, const std::string& id, const StopEvent& stop) {
     const std::wstring args = L"addon-fetch list \"" + WideFromUtf8(url) + L"\" \"" + SharedListCopyPath(id) + L"\"";
     std::string        error;
-    const std::string  out = RunOmbraChild(args, stop, kCatalogTimeoutMs, &error);
+    const std::string  out = RunOmbraChild(args, stop.Native(), kCatalogTimeoutMs, &error);
     return ParseFetchOutput(out, error);
 }
 
@@ -1141,14 +1143,14 @@ std::vector<AddonSharedList> LoadAddonSharedLists() {
     return out;
 }
 
-void AddonCatalogService::RefreshLists(HANDLE stop) {
+void AddonCatalogService::RefreshLists(const StopEvent& stop) {
     std::vector<std::pair<std::string, std::string>> index;
     {
         std::lock_guard<std::mutex> lock(lists_mutex_);
         index = LoadListIndex();
     }
     for (const auto& [id, url] : index) {
-        if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) return;
+        if (stop.IsSet()) return;
         const AddonFetchResult r = FetchSharedList(url, id, stop);
         if (!r.ok) Log::Warn("addons: list %s: %s", id.c_str(), r.error.c_str());
         // Removed while it was being fetched: the child wrote the copy back.
@@ -1189,12 +1191,12 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
                 return std::nullopt;
             }
         }
-        HANDLE stop = Begin();
+        const StopEvent* stop = Begin();
         if (!stop) {
             error = "stopped";
             return std::nullopt;
         }
-        const AddonFetchResult r = FetchSharedList(link, id, stop);
+        const AddonFetchResult r = FetchSharedList(link, id, *stop);
         End(stop);
         if (!r.ok) {
             error = r.error;
@@ -1241,7 +1243,7 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
         return std::nullopt;
     }
     const std::wstring download = staging + L"\\download-" + WideFromUtf8(token);
-    HANDLE             stop     = Begin();
+    const StopEvent*   stop     = Begin();
     if (!stop) {
         error = "stopped";
         return std::nullopt;
@@ -1251,7 +1253,7 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
     const std::wstring args = L"addon-fetch link " + WideFromUtf8(repo->owner) + L" " + WideFromUtf8(repo->name) + L" " +
                               WideFromUtf8(update.empty() ? std::string("-") : update) + L" \"" + download + L"\"";
     std::string            run_error;
-    const AddonFetchResult fetched = ParseFetchOutput(RunOmbraChild(args, stop, kPackageTimeoutMs, &run_error), run_error);
+    const AddonFetchResult fetched = ParseFetchOutput(RunOmbraChild(args, stop->Native(), kPackageTimeoutMs, &run_error), run_error);
     End(stop);
     LinkResult out;
     std::string asset, zip_sha256;
@@ -1327,10 +1329,10 @@ void AddonCatalogService::CheckLinkReleases(int64_t unless_within_s) {
         any = true;
     }
     if (!any || !AddonCatalogAllowed()) return;  // nothing is asked of GitHub without a link add-on
-    HANDLE stop = Begin();
+    const StopEvent* stop = Begin();
     if (!stop) return;
     std::string            run_error;
-    const AddonFetchResult r = ParseFetchOutput(RunOmbraChild(args, stop, kCatalogTimeoutMs, &run_error), run_error);
+    const AddonFetchResult r = ParseFetchOutput(RunOmbraChild(args, stop->Native(), kCatalogTimeoutMs, &run_error), run_error);
     End(stop);
     if (r.ok) releases_checked_unix_ = now;
     std::vector<LinkRelease> found;

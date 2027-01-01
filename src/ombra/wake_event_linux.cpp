@@ -40,4 +40,20 @@ bool WakeEvent::Wait(unsigned long timeout_ms) {
     }
 }
 
+bool WakeEvent::Valid() const { return handle_ >= 0; }
+
+// Never read, so it stays readable once set.
+StopEvent::StopEvent() : handle_(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {}
+
+StopEvent::~StopEvent() {
+    if (handle_ >= 0) close(handle_);
+}
+
+void StopEvent::Set() {
+    set_.store(true, std::memory_order_release);  // first: who the event wakes finds it set
+    if (handle_ >= 0) eventfd_write(handle_, 1);
+}
+
+bool StopEvent::Valid() const { return handle_ >= 0; }
+
 }  // namespace ombra
