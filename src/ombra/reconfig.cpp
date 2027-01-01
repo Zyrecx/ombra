@@ -4,6 +4,7 @@
 #include "ombra/clip.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
+#include "ombra/tray_icon.h"
 #include "ombra/update.h"
 #include "ombra/util.h"
 
@@ -67,7 +68,7 @@ bool SetWindowsAutostart(bool enable) {
 LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,
                                 const std::vector<LivePipeline>& pipelines,
                                 BufferController& controller,
-                                Tray* tray,
+                                TrayIcon* tray,
                                 const std::vector<RecordingGpuCaps>& gpus) {
     LiveApplyResult result;
     const LivePipeline& first = pipelines.front();
@@ -278,7 +279,7 @@ LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,
                                 BufferController& controller,
                                 SaveContext& save_ctx,
                                 Ring& ring,
-                                Tray* tray,
+                                TrayIcon* tray,
                                 const std::vector<RecordingGpuCaps>& gpus) {
     return ApplyLiveConfig(live_cfg, patch_json, {LivePipeline{supervisor, save_ctx, ring, ""}}, controller, tray, gpus);
 }

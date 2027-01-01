@@ -9,7 +9,6 @@
 #include "ombra/ring.h"
 #include "ombra/save_context.h"
 #include "ombra/supervisor.h"
-#include "ombra/tray.h"
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -19,6 +18,8 @@
 #include <vector>
 
 namespace ombra {
+
+class TrayIcon;
 
 // The encode.* keys an encoder opens with. Startup and both reconfigure tiers go through this.
 EncoderOptions EncoderOptionsFor(const Config& cfg);
@@ -65,7 +66,7 @@ struct LivePipeline {
 LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,
                                 const std::vector<LivePipeline>& pipelines,
                                 BufferController& controller,
-                                Tray* tray = nullptr,
+                                TrayIcon* tray = nullptr,
                                 const std::vector<RecordingGpuCaps>& gpus = {});
 
 // The same with one pipeline, the tests' usual case.
@@ -74,7 +75,7 @@ LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,
                                 BufferController& controller,
                                 SaveContext& save_ctx,
                                 Ring& ring,
-                                Tray* tray = nullptr,
+                                TrayIcon* tray = nullptr,
                                 const std::vector<RecordingGpuCaps>& gpus = {});
 
 }  // namespace ombra

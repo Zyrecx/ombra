@@ -462,7 +462,7 @@ struct PipeRequest {
     BufferController&                                    controller;
     SaveContext&                                         save_ctx;
     const StartupGpuSummary&                             gpu_summary;
-    Tray*                                                tray;
+    TrayIcon*                                            tray;
     ScreenshotContext*                                   screenshot_ctx;
     AutotuneContext*                                     autotune_ctx;
     const std::vector<std::unique_ptr<MonitorPipeline>>* all_pipelines;
@@ -3065,7 +3065,7 @@ constexpr PipeCommand kApiCommands[] = {
 
 JsonValue HandlePipeRequest(const JsonValue& req, Config& cfg, PipelineSupervisor& supervisor,
                              BufferController& controller, SaveContext& save_ctx,
-                             const StartupGpuSummary& gpu_summary, Tray* tray,
+                             const StartupGpuSummary& gpu_summary, TrayIcon* tray,
                              ScreenshotContext* screenshot_ctx, AutotuneContext* autotune_ctx,
                              const std::vector<std::unique_ptr<MonitorPipeline>>* all_pipelines,
                              RawConfigMap* raw_store, MemoryLayout* memory,

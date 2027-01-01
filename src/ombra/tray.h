@@ -11,6 +11,7 @@
 #pragma once
 
 #include "ombra/conditions.h"
+#include "ombra/tray_icon.h"
 #include "ombra/ui_palette.h"
 
 #include <windows.h>
@@ -58,7 +59,7 @@ struct TrayMenuActions {
     std::function<void()>          install_update;
 };
 
-class Tray {
+class Tray : public TrayIcon {
 public:
     // hwnd must be the window whose WndProc forwards every message to HandleWindowMessage —
     // Shell_NotifyIconW's callback_msg and the context menu's WM_COMMAND both target it.
@@ -71,7 +72,7 @@ public:
     // keeps today's look.
     Tray(HWND hwnd, UINT callback_msg, std::function<void()> on_exit,
          const std::string& initial_accent = "mono", const std::string& initial_theme = "dark");
-    ~Tray();
+    ~Tray() override;
 
     Tray(const Tray&)            = delete;
     Tray& operator=(const Tray&) = delete;
@@ -81,7 +82,7 @@ public:
     // state change the tooltip should reflect. Only called once at startup for now; wiring it to
     // arm/disarm transitions is a follow-up (BufferController has no "state changed" callback
     // yet to hang it off).
-    void SetTooltip(const std::wstring& text);
+    void SetTooltip(const std::wstring& text) override;
 
     // Re-renders the tray icon's ring/halo in the given accent (ui.accent; "theme" takes theme_key's
     // palette accent, ui_palette.h — tray.cpp keeps its own small RGB table for the presets since the
@@ -89,14 +90,14 @@ public:
     // AccentSwatchRow calls set_config{"ui.accent":...}, which also repaints the tray. Safe to
     // call with the icon's current accent (e.g. at every Free-tier apply) — it always re-renders,
     // no dirty-check, since this only runs on an explicit settings change, not a hot path.
-    void SetAccent(const std::string& accent_key, const std::string& theme_key);
+    void SetAccent(const std::string& accent_key, const std::string& theme_key) override;
 
     // Shows a balloon notification on this same icon (NIF_INFO / NIIF_INFO) — non-blocking, no
     // focus stolen. Silent-first-run decision: ombra-ui has no tray icon of
     // its own, so it asks the engine (over the pipe's new "notify" message) to show this on the
     // one persistent icon rather than ombra-ui standing up a second, throwaway icon just to
     // balloon once.
-    void ShowBalloon(const std::wstring& title, const std::wstring& text);
+    void ShowBalloon(const std::wstring& title, const std::wstring& text) override;
 
     // Call from EngineWndProc for every message. Returns true if this call was the tray's
     // (callback_msg, a WM_COMMAND for one of the tray's own menu ids, or a re-broadcast

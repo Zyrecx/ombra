@@ -16,7 +16,6 @@
 #include "ombra/ring.h"
 #include "ombra/save.h"
 #include "ombra/supervisor.h"
-#include "ombra/tray.h"
 
 #include <windows.h>
 
@@ -36,6 +35,7 @@ namespace ombra {
 class AddonHost;
 class AddonCatalogService;
 class AppClips;
+class TrayIcon;
 struct PipeCaller;
 
 // What the public API (protocol.h) acts through, one per engine: the engine's, or a test's.
@@ -203,7 +203,7 @@ uint32_t EngineFps(const Config& cfg, const std::string& device = "primary");
 JsonValue HandlePipeRequest(const JsonValue& req, Config& cfg, PipelineSupervisor& supervisor,
                              BufferController& controller, SaveContext& save_ctx,
                              const StartupGpuSummary& gpu_summary = StartupGpuSummary{},
-                             Tray* tray = nullptr, ScreenshotContext* screenshot_ctx = nullptr,
+                             TrayIcon* tray = nullptr, ScreenshotContext* screenshot_ctx = nullptr,
                              AutotuneContext* autotune_ctx = nullptr,
                              // All monitor pipelines for status, config fan-out and replay saves.
                              const std::vector<std::unique_ptr<MonitorPipeline>>* all_pipelines = nullptr,
