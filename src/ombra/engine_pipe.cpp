@@ -6,7 +6,7 @@
 #include "ombra/i18n.h"
 #include "ombra/brand.h"
 
-#include "ombra/audio.h"
+#include "ombra/audio_devices.h"
 #include "ombra/capture.h"
 #include "ombra/capturebench.h"
 #include "ombra/child_process.h"
@@ -2749,7 +2749,7 @@ JsonValue PipeRequest::OnListProcesses() {
 // "which processes are making sound right now", for the
 // drag-to-group audio panel's auto-populated card list -- distinct from list_processes above,
 // which lists windowed processes regardless of whether they're producing audio.
-// ListActiveAudioSessions (audio.h) is a WASAPI query, not engine state, same "pure OS query"
+// ListActiveAudioSessions (audio_devices.h) is a WASAPI query, not engine state, same "pure OS query"
 // category as list_monitors/list_windows/list_processes.
 JsonValue PipeRequest::OnListAudioDevices() {
     JsonValue resp = JsonValue::MakeObject();

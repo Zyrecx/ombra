@@ -1,4 +1,5 @@
 #include "ombra/audio.h"
+#include "ombra/audio_devices.h"
 #include "ombra/audio_format.h"
 #include "ombra/brand.h"
 #include "ombra/controller.h"
