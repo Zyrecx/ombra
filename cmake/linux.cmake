@@ -109,6 +109,8 @@ add_library(ombra_core STATIC
     src/ombra/perf_feed.cpp
     src/ombra/perf_feed_linux.cpp
     src/ombra/pool_timer_linux.cpp
+    src/ombra/proc_linux.cpp
+    src/ombra/process_watch_linux.cpp
     src/ombra/reconfig.cpp
     src/ombra/reconfig_linux.cpp
     src/ombra/recording.cpp
@@ -289,6 +291,7 @@ add_executable(ombra-tests
     tests/pipe_client_linux_tests.cpp
     tests/pipeline_tests.cpp
     tests/pool_timer_tests.cpp
+    tests/process_watch_tests.cpp
     tests/reconfig_tests.cpp
     tests/recording_tests.cpp
     tests/ring_storage_linux_tests.cpp

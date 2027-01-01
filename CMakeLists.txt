@@ -414,7 +414,7 @@ add_executable(ombra-tests
     tests/perf_feed_tests.cpp
     tests/perf_feed_win_tests.cpp
     tests/pool_timer_tests.cpp
-    tests/process_watch_win_tests.cpp
+    tests/process_watch_tests.cpp
     tests/events_tests.cpp
     tests/wake_event_tests.cpp
     tests/log_tests.cpp

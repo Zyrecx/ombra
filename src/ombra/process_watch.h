@@ -59,10 +59,12 @@ private:
 // Whether process `pid` still runs `exe`. Asks for no more than a look, which a protected game allows too.
 bool ProcessRuns(uint32_t pid, const std::wstring& exe);
 
-// When process `pid`, which must still run `exe`, started (the system's own units); 0 when that can't be told.
+// When process `pid`, which must still run `exe`, started: 100 ns steps since 1601,
+// as in a FILETIME; 0 when that can't be told. On Linux by the clock as it is now: setting the clock moves it.
 uint64_t ProcessStartTime(uint32_t pid, const std::wstring& exe);
 
-// The exit code of a process that ended; 1 when it can't be read.
+// The exit code of a process that ended; 1 when it can't be read. On Linux only that of a program this one started and
+// hasn't collected yet, and 128 and the signal's number for one that a signal ended.
 uint32_t ProcessExitCode(WakeEvent::NativeHandle process);
 
 }  // namespace ombra

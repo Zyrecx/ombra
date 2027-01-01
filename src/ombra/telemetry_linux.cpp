@@ -1,32 +1,18 @@
 // The events file only so far: no TelemetrySampler on Linux yet.
+#include "ombra/proc_linux.h"
 #include "ombra/telemetry.h"
 #include "ombra/telemetry_platform.h"
 
-#include <algorithm>
 #include <fstream>
 #include <sstream>
 
-#include <time.h>
 #include <unistd.h>
 
 namespace ombra {
 
 namespace telemetry_detail {
 
-double UptimeSeconds() {
-    std::ifstream file("/proc/self/stat");
-    std::string   stat;
-    std::getline(file, stat);
-    // The program's name, in brackets, may hold spaces and brackets itself; the start is the 20th field after it.
-    std::istringstream fields(stat.substr(std::min(stat.size(), stat.rfind(')') + 1)));
-    std::string        skipped;
-    for (int i = 0; i < 19; ++i) fields >> skipped;
-    double   start = 0;
-    timespec now{};
-    if (!(fields >> start) || clock_gettime(CLOCK_BOOTTIME, &now) != 0) return 0;
-    return static_cast<double>(now.tv_sec) + static_cast<double>(now.tv_nsec) / 1e9 -
-           start / static_cast<double>(sysconf(_SC_CLK_TCK));
-}
+double UptimeSeconds() { return ProcessAgeSeconds(getpid()).value_or(0); }
 
 }  // namespace telemetry_detail
 
