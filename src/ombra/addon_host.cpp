@@ -409,11 +409,6 @@ constexpr uint64_t kDesktopSession = UINT64_MAX - 1;  // a desktop run's: likewi
 constexpr char kNoClipError[] = "this run wasn't started for a clip";
 constexpr char kNotOnSaveError[] = "that add-on doesn't run for saved clips";
 
-bool SameText(const std::wstring& a, const std::wstring& b) {
-    return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()), TRUE) ==
-           CSTR_EQUAL;
-}
-
 std::wstring ExeNameOf(const std::wstring& path) {
     const size_t slash = path.find_last_of(L"\\/");
     return slash == std::wstring::npos ? path : path.substr(slash + 1);
@@ -423,7 +418,7 @@ std::wstring ExeNameOf(const std::wstring& path) {
 bool CoversGame(const AddonManifest& m, const std::wstring& exe) {
     if (!HasTrigger(m.triggers, AddonTrigger::kGame)) return false;
     return std::any_of(m.games.begin(), m.games.end(), [&](const std::string& g) {
-        return g == kAddonAnyGame || SameText(WideFromUtf8(g), ExeNameOf(exe));
+        return g == kAddonAnyGame || SameIgnoringCase(WideFromUtf8(g), ExeNameOf(exe));
     });
 }
 
@@ -1575,7 +1570,7 @@ JsonValue AddonHost::Numbers(uint64_t run_id, const JsonValue& req) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stopped_ || state->stopping) return Refused("not_allowed", "this run is ending");
         // Started from the command line, not by the game: it gets the one that runs now, if any.
-        if (!game.pid && game_ && SameText(ExeNameOf(game_->exe), game.exe)) game = *game_;
+        if (!game.pid && game_ && SameIgnoringCase(ExeNameOf(game_->exe), game.exe)) game = *game_;
         if (!game.pid && (want & kGamePerfNumbers)) return Refused("no_game", "the game isn't running: start it, then ask again");
         if (!perf_ && want) {
             perf_ = std::make_unique<PerfFeed>(
@@ -1731,7 +1726,7 @@ bool AddonHost::OverGameLocked(const RunState& state) const {
     if (!game_ || !state.game) return false;
     // One from the command line has no game of its own: any that its add-on is for will do.
     return state.game->pid ? game_->session == state.game->session
-                           : SameText(ExeNameOf(game_->exe), ExeNameOf(state.game->exe));
+                           : SameIgnoringCase(ExeNameOf(game_->exe), ExeNameOf(state.game->exe));
 }
 
 PanelPlace AddonHost::PlaceLocked(const RunState& state, const HudPanel& how, const PanelScreen& now) const {
@@ -1920,7 +1915,7 @@ AddonPanelList AddonHost::ListPanels() const {
             found[{m.id, p.id}] = {m.id, p.id, m.name, p.title, a.dir, false, HasTrigger(m.triggers, AddonTrigger::kDesktop), p.sample};
         // One it doesn't list, and may have taken down on hearing the user hid it, can still be put back.
         for (const HudGame& g : hud_) {
-            if (in_game && !g.game.empty() && !SameFileName(g.game, out.game)) continue;  // another game's
+            if (in_game && !g.game.empty() && !SameIgnoringCase(g.game, out.game)) continue;  // another game's
             for (const HudPanel& p : g.panels)
                 if (p.addon == m.id) found.try_emplace({m.id, p.id}, AddonPanelList::Item{m.id, p.id, m.name, {}, a.dir});
         }
@@ -2465,10 +2460,10 @@ void AddonHost::SetGame(const std::wstring& exe, const std::string& name, uint32
         if (game_ && game_unwatched_) QueueSyncLocked();
         return;
     }
-    if (game_ && game_->pid == pid && SameText(game_->exe, exe)) return;
+    if (game_ && game_->pid == pid && SameIgnoringCase(game_->exe, exe)) return;
     game_ = Game{exe, name, pid, ++game_sessions_};
     PanelsMovedLocked();
-    if (SameText(ExeNameOf(exe), WideFromUtf8(kCs2Exe))) cs2_game_ = game_;
+    if (SameIgnoringCase(ExeNameOf(exe), WideFromUtf8(kCs2Exe))) cs2_game_ = game_;
     game_tries_.clear();
     quit_unshown_.clear();
     QueueSyncLocked();

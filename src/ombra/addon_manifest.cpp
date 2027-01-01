@@ -389,7 +389,7 @@ bool ParseGameSettings(const JsonValue& list, AddonManifest& m, std::string& err
         AddonGameSettings g;
         g.game = text(e, "game");
         const auto declared = std::find_if(m.games.begin(), m.games.end(), [&](const std::string& name) {
-            return SameFileName(name, g.game);
+            return SameIgnoringCase(name, g.game);
         });
         if (g.game == kAddonAnyGame || declared == m.games.end()) {
             error = "each of \"game_settings\" needs a \"game\" that \"games\" names";
@@ -397,7 +397,7 @@ bool ParseGameSettings(const JsonValue& list, AddonManifest& m, std::string& err
         }
         const std::string named = "game \"" + g.game + "\": ";
         for (const AddonGameSettings& seen : m.game_settings)
-            if (SameFileName(seen.game, g.game)) {
+            if (SameIgnoringCase(seen.game, g.game)) {
                 error = named + "listed twice in \"game_settings\"";
                 return false;
             }
@@ -508,7 +508,7 @@ void ParseL10n(const JsonValue& l10n, AddonManifest& m) {
         if (const JsonValue* games = entry.Find("game_settings"); games && games->type == JsonValue::Type::Object) {
             for (const auto& [exe, gt] : games->obj) {
                 const auto declared = std::find_if(m.game_settings.begin(), m.game_settings.end(), [&](const AddonGameSettings& g) {
-                    return SameFileName(g.game, exe);
+                    return SameIgnoringCase(g.game, exe);
                 });
                 if (declared == m.game_settings.end() || gt.type != JsonValue::Type::Object) {
                     m.warnings.push_back("l10n " + at + "names game \"" + exe + "\", which \"game_settings\" doesn't");
@@ -937,15 +937,9 @@ bool CheckAddonSettingValues(const AddonManifest& m, const JsonValue& values, st
     return true;
 }
 
-bool SameFileName(const std::string& a, const std::string& b) {
-    const std::wstring wa = WideFromUtf8(a), wb = WideFromUtf8(b);
-    return CompareStringOrdinal(wa.c_str(), static_cast<int>(wa.size()), wb.c_str(), static_cast<int>(wb.size()), TRUE) ==
-           CSTR_EQUAL;
-}
-
 bool AddonGameSwitchedOff(const AddonManifest& m, const std::string& exe, const JsonValue* stored) {
     for (const AddonGameSettings& g : m.game_settings) {
-        if (!SameFileName(g.game, exe)) continue;
+        if (!SameIgnoringCase(g.game, exe)) continue;
         const JsonValue  values = AddonSettingValues(m, stored);
         const JsonValue* on     = values.Find(g.switch_id);
         return on && !on->b;

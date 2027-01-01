@@ -1864,8 +1864,8 @@ JsonValue AddonGameJson(const AddonGameSettings& g, const std::vector<GameEntry>
     for (const GameEntry& e : games) {
         // The user's own entry is the exe itself; a launcher's is a folder, under the game's name.
         const std::string path = NarrowUtf8(e.path);
-        const bool        exe  = SameFileName(path.substr(path.find_last_of('\\') + 1), g.game);
-        if (!exe && !SameFileName(NarrowUtf8(e.name), g.name)) continue;
+        const bool        exe  = SameIgnoringCase(path.substr(path.find_last_of('\\') + 1), g.game);
+        if (!exe && !SameIgnoringCase(NarrowUtf8(e.name), g.name)) continue;
         const std::string icon = !e.icon.empty() ? NarrowUtf8(e.icon) : exe ? path : std::string();
         if (icon.empty()) continue;
         out.Set("icon", JsonValue::MakeStr(icon));
@@ -1881,7 +1881,7 @@ JsonValue GameTitles(const AddonManifest& m) {
     JsonValue titles = JsonValue::MakeArray();
     for (std::string name : m.games) {
         const auto own = std::find_if(m.game_settings.begin(), m.game_settings.end(), [&](const AddonGameSettings& g) {
-            return SameFileName(g.game, name);
+            return SameIgnoringCase(g.game, name);
         });
         if (own != m.game_settings.end()) name = own->title;
         else if (SameIgnoringCase(name, std::string("cs2.exe"))) name = "Counter-Strike 2";

@@ -362,7 +362,7 @@ TEST_CASE("addons settings: a game has its own, with a switch") {
     CHECK(AddonGameSwitchedOff(*m, "SHOOTER.exe", &off));
     CHECK_FALSE(AddonGameSwitchedOff(*m, "shooter.exe", &odd));
     CHECK_FALSE(AddonGameSwitchedOff(*m, "other.exe", &off));
-    CHECK(SameFileName("\xc3\x89" "den.exe", "\xc3\xa9" "den.EXE"));
+    CHECK(SameIgnoringCase("\xc3\x89" "den.exe", "\xc3\xa9" "den.EXE"));
 
     // A required setting of one game would hold the add-on back from the others.
     const std::string required =

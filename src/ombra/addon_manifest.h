@@ -205,8 +205,6 @@ JsonValue AddonSettingValues(const AddonManifest& m, const JsonValue* stored);
 // Whether `values` (an object) fits the declarations exactly: every key a valued setting, every
 // value of its kind and range. Settings left out take their default. False with `error` (one sentence).
 bool CheckAddonSettingValues(const AddonManifest& m, const JsonValue& values, std::string& error);
-// The same file name whatever its case, as Windows compares names (any script, unlike _stricmp).
-bool SameFileName(const std::string& a, const std::string& b);
 // Whether the user switched the add-on off for the game whose exe is named `exe` (any case), by
 // `stored` as above. A game without settings of its own has no switch.
 bool AddonGameSwitchedOff(const AddonManifest& m, const std::string& exe, const JsonValue* stored);
