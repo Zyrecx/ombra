@@ -18,8 +18,6 @@
 
 #include "ombra/games.h"
 
-#include <windows.h>
-
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -59,7 +57,7 @@ public:
     // `cs2_started` (a FILETIME; 0: none known) posts to, else the one its next start will. False
     // with `error` (one sentence) when there is none; a port another program took is replaced for
     // CS2's next start.
-    bool Listen(const std::string& id, DWORD pid, uint64_t cs2_started, Handover& out, std::string& error);
+    bool Listen(const std::string& id, uint32_t pid, uint64_t cs2_started, Handover& out, std::string& error);
     // Whether the CS2 that started at `cs2_started` posts nothing `id` could get until it restarts:
     // the file wasn't there yet, or another program had its port at the last Listen. False when the
     // last Sync couldn't write its file: a restart wouldn't help.

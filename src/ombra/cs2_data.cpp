@@ -364,7 +364,7 @@ bool Cs2Data::NeedsRestart(const std::string& id, uint64_t cs2_started) {
     return !past || past->taken;
 }
 
-bool Cs2Data::Listen(const std::string& id, DWORD pid, uint64_t cs2_started, Handover& out, std::string& error) {
+bool Cs2Data::Listen(const std::string& id, uint32_t pid, uint64_t cs2_started, Handover& out, std::string& error) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = std::find_if(records_.begin(), records_.end(), [&](const Record& r) { return r.id == id; });
     // A record alone proves nothing: its write may have failed, or CS2 may be gone since.
