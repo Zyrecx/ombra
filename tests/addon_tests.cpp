@@ -1191,9 +1191,9 @@ struct BusyGameSource final : PerfSource {
         std::atomic<int>& reads;
     };
     explicit BusyGameSource(std::atomic<int>& r) : reads(r) {}
-    std::unique_ptr<Game> Open(DWORD, const std::wstring&) override { return std::make_unique<Counted>(reads); }
+    std::unique_ptr<Game> Open(uint32_t, const std::wstring&) override { return std::make_unique<Counted>(reads); }
     std::optional<uint64_t> NodeBusy(const GpuNode&) override { return std::nullopt; }
-    GpuSensors Sensors(const LUID&) override { return {61.0, std::nullopt, std::nullopt}; }
+    GpuSensors Sensors(const AdapterId&) override { return {61.0, std::nullopt, std::nullopt}; }
     int64_t Now() override { return static_cast<int64_t>(GetTickCount64()) * 10000 + ++at; }
     std::atomic<int>& reads;
     int64_t           at = 0;

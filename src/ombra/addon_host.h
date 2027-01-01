@@ -494,7 +494,7 @@ public:
     void RefreshPanels();
     // The frames Ombra's clips lost over the last kDroppedSeconds. Before the first run.
     void SetDroppedFrames(PerfFeed::Dropped dropped) { dropped_frames_ = std::move(dropped); }
-    // Windows' counters, read once a second, by default; tests answer themselves. Before the first run.
+    // The system's counters, read once a second, by default; tests answer themselves. Before the first run.
     void SetPerfSource(std::function<std::unique_ptr<PerfSource>()> make, DWORD period_ms) {
         make_perf_source_ = std::move(make);
         perf_period_ms_   = period_ms;
@@ -636,7 +636,7 @@ private:
     std::function<std::string()>                  language_;
     EventHub*                                     events_ = nullptr;
     PerfFeed::Dropped                             dropped_frames_;
-    std::function<std::unique_ptr<PerfSource>()>  make_perf_source_ = MakeWindowsPerfSource;
+    std::function<std::unique_ptr<PerfSource>()>  make_perf_source_ = MakePerfSource;
     DWORD                                         perf_period_ms_   = 1000;
     // Made by the first `numbers` request (under mutex_), kept until this goes. Its Drop and Set may
     // be called under mutex_; it calls nothing of ours.

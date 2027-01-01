@@ -4,11 +4,12 @@
 // Costs nothing unless used: no read, thread or handle until a running add-on asks, only the numbers
 // asked for, once a second for everyone together, and the timer rests once the last one is gone.
 //
-// The frame rate needs no admin rights and nothing inside the game: Windows counts the packets each
+// On Windows the frame rate needs no admin rights and nothing inside the game: it counts the packets each
 // process queues per GPU node (D3DKMTQueryStatistics), and every Present queues one software packet.
 #pragma once
 
-#include <windows.h>
+#include "ombra/gpu_types.h"
+#include "ombra/pool_timer.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -26,7 +27,7 @@ enum class PerfNumber : uint32_t {
     kFps            = 1u << 0,  // the game's presents a second
     kGpuLoad        = 1u << 1,  // percent, of the engine the game renders on, every process counted
     kGpuTemp        = 1u << 2,  // Celsius
-    kGpuPower       = 1u << 3,  // percent of what the GPU may draw, as Windows reports it
+    kGpuPower       = 1u << 3,  // percent of what the GPU may draw, as the system reports it
     kGpuMemoryClock = 1u << 4,  // MHz
     kDropped        = 1u << 5,  // frames Ombra's clips lost over the last kDroppedSeconds
 };
@@ -55,8 +56,8 @@ struct PerfReading {
 };
 
 struct GpuNode {
-    LUID     adapter{};
-    uint32_t node = 0;
+    AdapterId adapter{};
+    uint32_t  node = 0;
 };
 
 // One process's counters on one GPU node. Both only ever grow while it runs.
@@ -71,7 +72,7 @@ struct GpuSensors {
     std::optional<double> temp, power, memory_clock;
 };
 
-// What Windows is asked, apart so tests can answer. Called from one thread at a time, except Open.
+// What the system is asked, apart so tests can answer. Called from one thread at a time, except Open.
 class PerfSource {
 public:
     // A game's process, opened to read its counters.
@@ -83,13 +84,13 @@ public:
     };
     virtual ~PerfSource() = default;
     // Null: it isn't `exe` any more, or may not be read. Any thread.
-    virtual std::unique_ptr<Game> Open(DWORD pid, const std::wstring& exe) = 0;
+    virtual std::unique_ptr<Game> Open(uint32_t pid, const std::wstring& exe) = 0;
     // The time every process kept `node` busy so far, 100 ns.
     virtual std::optional<uint64_t> NodeBusy(const GpuNode& node) = 0;
-    virtual GpuSensors Sensors(const LUID& adapter) = 0;
+    virtual GpuSensors Sensors(const AdapterId& adapter) = 0;
     virtual int64_t Now() = 0;  // 100 ns
 };
-std::unique_ptr<PerfSource> MakeWindowsPerfSource();
+std::unique_ptr<PerfSource> MakePerfSource();
 
 // Turns one game's counters into numbers: every value but the sensors is a difference of two reads.
 class GamePerfReader {
@@ -110,7 +111,7 @@ private:
 // Who asked for what, and the one timer that serves them.
 class PerfFeed {
 public:
-    // Raised on a thread-pool thread, under the feed's lock: it must not call back into the feed.
+    // Raised on the timer's thread, under the feed's lock: it must not call back into the feed.
     using Publish = std::function<void(const std::string& addon, PerfNumbers want, const PerfReading& reading)>;
     // `dropped`: frames lost over the last kDroppedSeconds; nothing while nothing records.
     using Dropped = std::function<std::optional<double>()>;
@@ -118,14 +119,14 @@ public:
     // One game as the feed reads it, shared by the add-ons that ask about it.
     struct Game;
 
-    PerfFeed(std::unique_ptr<PerfSource> source, Publish publish, Dropped dropped, DWORD period_ms = 1000);
+    PerfFeed(std::unique_ptr<PerfSource> source, Publish publish, Dropped dropped, uint32_t period_ms = 1000);
     ~PerfFeed();
     PerfFeed(const PerfFeed&) = delete;
     PerfFeed& operator=(const PerfFeed&) = delete;
 
     // The game with `session`, shared while anyone holds it. One that couldn't be opened is tried again
     // at the next call. Opens the process, so not under a lock others wait on.
-    std::shared_ptr<Game> OpenGame(uint64_t session, DWORD pid, const std::wstring& exe);
+    std::shared_ptr<Game> OpenGame(uint64_t session, uint32_t pid, const std::wstring& exe);
     static bool Readable(const Game& game);
 
     // Sends `addon` the numbers in `want` from now on, instead of what run `run_id` asked before. 0: none.
@@ -145,19 +146,17 @@ private:
         PerfNumbers           want = 0;
         bool                  fresh = true;  // no reading yet: the next one only starts its counting
     };
-    static void CALLBACK OnTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER);
     void Tick();
-    void ArmLocked(DWORD ms);
 
     const std::unique_ptr<PerfSource> source_;
     const Publish                     publish_;
     const Dropped                     dropped_;
-    const DWORD                       period_ms_;
+    const uint32_t                    period_ms_;
 
     mutable std::mutex                      mutex_;  // never held across a read
     std::map<uint64_t, Client>              clients_;  // by run id
     std::map<uint64_t, std::weak_ptr<Game>> games_;    // by session
-    PTP_TIMER                               timer_   = nullptr;  // made by the first Set, kept until Stop
+    std::unique_ptr<PoolTimer>              timer_;              // made by the first Set, kept until Stop
     bool                                    ticking_ = false;    // a read is under way, and arms the next
     bool                                    stopped_ = false;
 };
