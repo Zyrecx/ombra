@@ -20,6 +20,7 @@
 #include "ombra/amf_probe.h"
 #include "ombra/encode_target.h"
 #include "ombra/encoder.h"
+#include "ombra/engine_loop.h"
 #include "ombra/gpu_summary.h"
 #include "ombra/hotkeys.h"
 #include "ombra/json.h"
@@ -186,10 +187,9 @@ bool EngineSelfRestart(const char* reason) {
     // A failed attempt clears it, so a later one can still restart.
     static std::atomic<bool> started{false};
     if (started.exchange(true)) return false;
-    // Without the pump loop nothing would take the WM_QUIT below, leaving the successor to lose the
+    // Without the loop nothing would take the quit below, leaving the successor to lose the
     // instance lock. The pipe path only exists once the loop does; the encoder-leak path may not.
-    const DWORD pump = g_pump_thread_id_for_ctrl_handler.load();
-    if (pump == 0) {
+    if (!EngineLoopRunning()) {
         Log::Warn("EngineSelfRestart: no message loop yet -- not restarting (%s)", reason);
         started = false;
         return false;
@@ -237,7 +237,7 @@ bool EngineSelfRestart(const char* reason) {
     Log::Info("engine self-restart: %s", reason);
     Telemetry::Event("self_restart", "reason=%s", reason);
     g_self_restart_reason = reason;  // before the quit: the exit reads it
-    PostThreadMessage(pump, WM_QUIT, 0, 0);
+    QuitEngineLoop();
     return true;
 }
 
@@ -258,17 +258,6 @@ std::map<std::string, std::string> HotkeySpecsFromConfig(const Config& cfg) {
             {"hotkeys.bookmark", cfg.hotkeys_bookmark},
             {"hotkeys.overlay", cfg.hotkeys_overlay}};
 }
-
-// Ctrl+C/Ctrl+Break/console-close all need to unblock GetMessage on the pump thread the same way
-// the tray's "Exit" eventually will (DestroyWindow -> WM_DESTROY -> PostQuitMessage) — a console
-// control handler runs on its own OS-created thread, not the pump thread, so it can only post into
-// the pump thread's queue, not call PostQuitMessage directly (that only affects the calling
-// thread's own queue, same reason the pre-existing timedtest timeout thread already used
-// PostThreadMessage instead). Only meaningful for the resident mode (timedtest has its own timeout
-// thread); left registered afterward is harmless since resident mode does not return except at
-// process exit. Atomic: the console handler thread and pipe worker threads (the shutdown request)
-// read it while the pump thread sets it.
-std::atomic<DWORD> g_pump_thread_id_for_ctrl_handler{0};
 
 // Runs on a detached thread started right after CreateProcessW spawns capturebench (main.cpp's
 // set_config handler) — waits for it to exit, reads back the JSON result file it wrote, and
@@ -552,18 +541,16 @@ struct PipeRequest {
 
 }  // namespace
 
-// Same exit path as tray Exit and Ctrl+C. False while the resident message loop isn't running
-// (its thread id is zero until then, and always in harnesses that call the handlers directly).
-bool QuitMessageLoop() {
-    const DWORD pump_tid = g_pump_thread_id_for_ctrl_handler.load();
-    if (pump_tid == 0 || !PostThreadMessage(pump_tid, WM_QUIT, 0, 0)) return false;
+// Same exit path as tray Exit and Ctrl+C. False while the engine's loop isn't running.
+bool QuitFromPipe() {
+    if (!QuitEngineLoop()) return false;
     Telemetry::Event("shutdown_request", "source=pipe");
     return true;
 }
 
 JsonValue PipeRequest::OnShutdown() {
     JsonValue resp = JsonValue::MakeObject();
-    if (!QuitMessageLoop()) {
+    if (!QuitFromPipe()) {
         resp.Set("ok", JsonValue::MakeBool(false));
         resp.Set("error", JsonValue::MakeStr("the engine's message loop isn't running"));
     }
@@ -1367,7 +1354,7 @@ JsonValue PipeRequest::OnApiReplay() {
 JsonValue PipeRequest::OnApiExit() {
     if (!caller || !caller->command_line)
         return ApiError("not_allowed", "only Ombra's command line can close Ombra");
-    if (!QuitMessageLoop()) return ApiError("failed", "Ombra's message loop isn't running (starting or exiting)");
+    if (!QuitFromPipe()) return ApiError("failed", "Ombra's message loop isn't running (starting or exiting)");
     return JsonValue::MakeObject();
 }
 

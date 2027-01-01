@@ -65,10 +65,9 @@ Recordings::Started StartHeldRecording(Recordings& recordings, BufferController&
                                        const std::vector<SaveContext*>& contexts, const std::string& key,
                                        RecordRequest request, RecordFeedback feedback, const std::wstring& exe = {});
 
-// Defined in engine_pipe.cpp, set by RunEngine (engine.cpp); null/zero outside the resident engine.
+// Defined in engine_pipe.cpp, set by RunEngine (engine.cpp); null outside the resident engine.
 extern std::atomic<HotkeyRegistry*> g_hotkeys_for_engine;
 extern std::atomic<GameLibrary*>    g_games_for_engine;
-extern std::atomic<DWORD>           g_pump_thread_id_for_ctrl_handler;
 
 // Where a screenshot goes in `root`, and in `fallback_root` if `root` can't take it: the same name and
 // game folder in both, each suffixed with `n` if that file exists. `fallback` is empty without a root.

@@ -24,6 +24,7 @@
 #include "ombra/amf_probe.h"
 #include "ombra/qsv_probe.h"
 #include "ombra/encode_target.h"
+#include "ombra/engine_loop.h"
 #include "ombra/exit_watchdog.h"
 #include "ombra/encoder.h"
 #include "ombra/encoder_health.h"
@@ -220,7 +221,7 @@ constexpr wchar_t kEngineWindowClassName[] = L"OmbraEngineWindow";
 // The tray is constructed after the window (it needs the HWND to attach
 // Shell_NotifyIconW to), so EngineWndProc reaches it through a global rather than GWLP_USERDATA —
 // there is exactly one engine window per process, same single-instance precedent as
-// g_pump_thread_id_for_ctrl_handler below.
+// g_hotkeys_for_engine (engine_pipe.h).
 Tray* g_tray_for_wndproc = nullptr;
 // WM_APP-based, not a raw application-defined constant, per the standard Shell_NotifyIconW
 // callback-message guidance — avoids colliding with any other message this window might someday
@@ -387,7 +388,7 @@ BOOL WINAPI EngineConsoleCtrlHandler(DWORD ctrl_type) {
     switch (ctrl_type) {
         case CTRL_C_EVENT:
         case CTRL_BREAK_EVENT:
-            PostThreadMessage(g_pump_thread_id_for_ctrl_handler.load(), WM_QUIT, 0, 0);
+            QuitEngineLoop();
             return TRUE;
         default:
             return FALSE;
@@ -2229,8 +2230,7 @@ int RunEngine(int argc, wchar_t** argv) {
         };
         // The shutdown command's path: quit the pump, then the normal teardown (pipe, tray, hotkeys).
         hooks.request_exit = [hwnd] {
-            const DWORD tid = g_pump_thread_id_for_ctrl_handler.load();
-            if (!tid || !PostThreadMessageW(tid, WM_QUIT, 0, 0)) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            if (!QuitEngineLoop()) PostMessageW(hwnd, WM_CLOSE, 0, 0);
         };
         // Add-on updates, only as often as Ombra's own: catalog add-ons that may update by
         // themselves do, and link add-ons' latest releases are looked up (the Add-ons tab's "Update").
@@ -2318,7 +2318,7 @@ int RunEngine(int argc, wchar_t** argv) {
         });
     }
     if (resident) {
-        g_pump_thread_id_for_ctrl_handler = pump_tid;
+        SetEngineLoopThread();
         SetConsoleCtrlHandler(EngineConsoleCtrlHandler, TRUE);
     }
 

@@ -159,6 +159,7 @@ add_library(ombra_core STATIC
     src/ombra/child_process.cpp
     src/ombra/encoder_health.cpp
     src/ombra/encoder_health_win.cpp
+    src/ombra/engine_loop_win.cpp
     src/ombra/exit_watchdog.cpp
     src/ombra/probe_cache.cpp
     src/ombra/gpu_summary.cpp
