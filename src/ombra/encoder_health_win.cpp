@@ -140,7 +140,7 @@ EncoderHealthResult FinishEncoderHealth(const ChildRun& run) {
     } else {
         r.verdict = HealthVerdict::kEncodeFailed;
         char code[32];
-        _snprintf_s(code, sizeof(code), _TRUNCATE, "exit 0x%08lX", run.exit_code);
+        _snprintf_s(code, sizeof(code), _TRUNCATE, "exit 0x%08X", run.exit_code);
         r.detail = at_step(result.empty() ? std::string(code) : result) + (fault.empty() ? "" : ": " + fault);
     }
     return r;

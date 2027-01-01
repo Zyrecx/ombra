@@ -2,6 +2,8 @@
 
 #include "ombra/util.h"
 
+#include <windows.h>
+
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -12,7 +14,7 @@
 
 namespace ombra {
 
-ChildRun RunThisExe(const std::wstring& args, HANDLE stop, DWORD timeout_ms, DWORD priority_class) {
+ChildRun RunThisExe(const std::wstring& args, WakeEvent::NativeHandle stop, uint32_t timeout_ms, bool below_normal) {
     ChildRun    run;
     const DWORD started = GetTickCount();
     wchar_t     exe[MAX_PATH]{};
@@ -43,8 +45,9 @@ ChildRun RunThisExe(const std::wstring& args, HANDLE stop, DWORD timeout_ms, DWO
     si.lpAttributeList        = attrs;
     std::wstring        cmd   = L"\"" + std::wstring(exe) + L"\" " + args;
     PROCESS_INFORMATION pi{};
+    const DWORD         priority = below_normal ? BELOW_NORMAL_PRIORITY_CLASS : 0;
     const BOOL created = CreateProcessW(exe, cmd.data(), nullptr, nullptr, TRUE,
-                                        CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | priority_class, nullptr,
+                                        CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | priority, nullptr,
                                         nullptr, &si.StartupInfo, &pi);
     DeleteProcThreadAttributeList(attrs);
     CloseHandle(write_end);
@@ -74,7 +77,9 @@ ChildRun RunThisExe(const std::wstring& args, HANDLE stop, DWORD timeout_ms, DWO
         TerminateProcess(pi.hProcess, 1);
         run.lingering = WaitForSingleObject(pi.hProcess, 5000) != WAIT_OBJECT_0;
     }
-    GetExitCodeProcess(pi.hProcess, &run.exit_code);
+    DWORD exit_code = 0;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    run.exit_code = exit_code;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     if (run.lingering) {
@@ -117,7 +122,7 @@ ULONGLONG       g_last_progress = g_child_started;
 uint32_t        g_step_frames   = 0;
 }  // namespace
 
-bool WaitForSuccess(HANDLE process) {
+bool WaitForSuccess(WakeEvent::NativeHandle process) {
     WaitForSingleObject(process, INFINITE);
     DWORD      exit_code = 1;
     const bool ok = GetExitCodeProcess(process, &exit_code) && exit_code == 0;
@@ -130,13 +135,13 @@ void WriteChildLine(const std::string& line) {
     WriteLineLocked(line);
 }
 
-ChildStuck ChildStuckAfter(DWORD since_start_ms, DWORD since_progress_ms, DWORD stall_ms, DWORD cap_ms) {
+ChildStuck ChildStuckAfter(uint32_t since_start_ms, uint32_t since_progress_ms, uint32_t stall_ms, uint32_t cap_ms) {
     if (since_start_ms >= cap_ms) return ChildStuck::kCap;
     if (since_progress_ms >= stall_ms) return ChildStuck::kStall;
     return ChildStuck::kNo;
 }
 
-void EndChildWhenStuck(DWORD stall_ms, DWORD cap_ms, std::string line) {
+void EndChildWhenStuck(uint32_t stall_ms, uint32_t cap_ms, std::string line) {
     {
         std::lock_guard<std::mutex> lock(g_child_mutex);
         g_last_progress = GetTickCount64();
@@ -146,8 +151,8 @@ void EndChildWhenStuck(DWORD stall_ms, DWORD cap_ms, std::string line) {
             Sleep(100);
             std::lock_guard<std::mutex> lock(g_child_mutex);
             const ULONGLONG  now   = GetTickCount64();  // after any progress the lock let in
-            const ChildStuck stuck = ChildStuckAfter(static_cast<DWORD>(now - g_child_started),
-                                                     static_cast<DWORD>(now - g_last_progress), stall_ms, cap_ms);
+            const ChildStuck stuck = ChildStuckAfter(static_cast<uint32_t>(now - g_child_started),
+                                                     static_cast<uint32_t>(now - g_last_progress), stall_ms, cap_ms);
             if (stuck == ChildStuck::kNo) continue;
             WriteLineLocked(stuck == ChildStuck::kCap ? "timeout=cap" : "timeout=stall");
             WriteLineLocked(line);

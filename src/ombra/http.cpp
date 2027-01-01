@@ -111,7 +111,7 @@ bool HttpGet(const std::wstring& url, const wchar_t* accept, uint64_t max_bytes,
 }
 
 std::string RunOmbraChild(const std::wstring& args, HANDLE stop, DWORD timeout_ms, std::string* error) {
-    ChildRun run = RunThisExe(args, stop, timeout_ms, BELOW_NORMAL_PRIORITY_CLASS);
+    ChildRun run = RunThisExe(args, stop, timeout_ms, /*below_normal=*/true);
     if (run.stopped) *error = "stopped";
     else if (run.timed_out) *error = "timed out";
     else if (!run.error.empty()) *error = run.error;

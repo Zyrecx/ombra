@@ -11,7 +11,7 @@ namespace ombra::test {
 
 namespace {
 
-ChildRun Ran(std::string output, DWORD exit_code = 1) {
+ChildRun Ran(std::string output, uint32_t exit_code = 1) {
     ChildRun run;
     run.output    = std::move(output);
     run.exit_code = exit_code;
