@@ -1487,7 +1487,7 @@ int RunEngine(int argc, wchar_t** argv) {
     SaveContext&        save_ctx   = pipelines[0]->save_ctx;
 
     if (resident) {
-        SetWindowsAutostart(cfg.engine_autostart);
+        SetAutostart(cfg.engine_autostart);
     }
 
     // The screenshot worker starts before the pipeline so it's ready the

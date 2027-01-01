@@ -1,14 +1,10 @@
 #include "ombra/reconfig.h"
 #include "ombra/brand.h"
-#include "ombra/audio.h"
 #include "ombra/clip.h"
 #include "ombra/log.h"
 #include "ombra/paths.h"
 #include "ombra/tray_icon.h"
-#include "ombra/update.h"
 #include "ombra/util.h"
-
-#include <windows.h>
 
 namespace ombra {
 
@@ -28,41 +24,17 @@ EncoderOptions EncoderOptionsFor(const Config& cfg) {
 
 std::wstring ResolveRingFilePath(const Config& cfg, const std::string& suffix) {
     const std::wstring expanded = cfg.buffer_file_path.empty()
-                                      ? Instance().data_dir + L"\\ring.dat"
+                                      ? JoinPath(Instance().data_dir, L"ring.dat")
                                       : ExpandPathString(cfg.buffer_file_path);
     if (suffix.empty()) return expanded;
 
     const std::wstring wsuffix = WideFromUtf8(suffix);
-    const size_t last_slash = expanded.find_last_of(L"\\/");
+    const size_t last_slash = expanded.find_last_of(kPathSeparators);
     const size_t dot        = expanded.find_last_of(L'.');
     if (dot == std::wstring::npos || (last_slash != std::wstring::npos && dot < last_slash)) {
         return expanded + wsuffix;
     }
     return expanded.substr(0, dot) + wsuffix + expanded.substr(dot);
-}
-
-bool SetWindowsAutostart(bool enable) {
-    // An isolated instance (OMBRA_HOME, i.e. a test) must not rewrite the real install's Run key.
-    if (Instance().isolated) return true;
-    HKEY key;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                      0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
-        return false;
-    }
-    if (enable) {
-        wchar_t self_path[MAX_PATH];
-        DWORD n = GetModuleFileNameW(nullptr, self_path, MAX_PATH);
-        if (n > 0 && n < MAX_PATH) {
-            std::wstring val = L"\"" + ScoopStablePath(self_path) + L"\"";
-            RegSetValueExW(key, L"" OMBRA_INSTALL_ID, 0, REG_SZ,
-                            reinterpret_cast<const BYTE*>(val.c_str()),
-                            static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
-        }
-    } else {
-        RegDeleteValueW(key, L"" OMBRA_INSTALL_ID);
-    }
-    RegCloseKey(key);
-    return true;
 }
 
 LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,
@@ -246,7 +218,7 @@ LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,
 
     const std::string prev_accent = live_cfg.ui_accent, prev_theme = live_cfg.ui_theme;
 
-    SetWindowsAutostart(working.engine_autostart);
+    SetAutostart(working.engine_autostart);
     Log::SetLevel(ParseLogLevel(working.log_level));
     Log::EnablePruning(static_cast<size_t>(working.log_max_bytes));
     // The change is live either way, so ok stays true; the error says it won't survive a restart.

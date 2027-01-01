@@ -24,7 +24,8 @@ class TrayIcon;
 // The encode.* keys an encoder opens with. Startup and both reconfigure tiers go through this.
 EncoderOptions EncoderOptionsFor(const Config& cfg);
 
-bool SetWindowsAutostart(bool enable);
+// Whether the engine starts when the user signs in (engine.autostart). False when that couldn't be set.
+bool SetAutostart(bool enable);
 
 // The file path a file-backed ring maps, derived from buffer.file_path (or a
 // default when that's empty — %LOCALAPPDATA%\Ombra\ring.dat, matching where autotune_result.json

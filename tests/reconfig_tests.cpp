@@ -20,16 +20,18 @@
 #include "ombra/supervisor.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
 namespace ombra::test {
+
+static void Nap() { std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
 
 TEST_CASE("capture: a frame back at the capture size withdraws a pending resize") {
     using Step = PendingResize::Step;
@@ -144,8 +146,8 @@ TEST_CASE("reconfig: a live change reaches every monitor's pipeline, or none") {
     CHECK(ctx_b.buffer_seconds == 30.0);
     CHECK_FALSE(ctx_a.save_in_flight.load());  // the save slots it held are free again
     CHECK_FALSE(ctx_b.save_in_flight.load());
-    CHECK(GetFileAttributesW(base.c_str()) != INVALID_FILE_ATTRIBUTES);
-    CHECK(GetFileAttributesW(second.c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(std::filesystem::exists(base));
+    CHECK(std::filesystem::exists(second));
     ring_a.Init(1 * kMb, 64 * 1024);  // lets go of the files
     ring_b.Init(1 * kMb, 64 * 1024);
 
@@ -172,12 +174,12 @@ TEST_CASE("reconfig: a config.json that can't be written is reported, and the ch
     save_ctx.ring = &video;
 
     // A folder where the atomic write puts its temp file.
-    const std::wstring blocker = Instance().config_dir + L"\\config.json.tmp";
-    CreateDirectoryW(blocker.c_str(), nullptr);
+    const std::wstring blocker = JoinPath(Instance().config_dir, L"config.json.tmp");
+    std::filesystem::create_directory(blocker);
     JsonValue patch = JsonValue::MakeObject();
     patch.Set("output.root", JsonValue::MakeStr("D:\\Clips"));
     const LiveApplyResult res = ApplyLiveConfig(cfg, patch, sup, controller, save_ctx, video);
-    RemoveDirectoryW(blocker.c_str());
+    std::filesystem::remove(blocker);
 
     CHECK(res.ok);
     CHECK(res.error.find("config.json") != std::string::npos);
@@ -197,9 +199,13 @@ TEST_CASE("reconfig: a disk buffer it can't create is refused, and nothing chang
     SaveContext save_ctx;
     save_ctx.ring = &video;
 
+    // Its folder is a file.
+    const std::wstring blocker = TestOutputPath(L"reconfig\\not a folder");
+    std::ofstream(std::filesystem::path(blocker)) << "x";
+    REQUIRE(std::filesystem::is_regular_file(blocker));
     JsonValue patch = JsonValue::MakeObject();
     patch.Set("buffer.storage", JsonValue::MakeStr("file"));
-    patch.Set("buffer.file_path", JsonValue::MakeStr("C:\\bad?folder\\ring.dat"));
+    patch.Set("buffer.file_path", JsonValue::MakeStr(NarrowUtf8(JoinPath(blocker, L"ring.dat"))));
     const LiveApplyResult res = ApplyLiveConfig(cfg, patch, sup, controller, save_ctx, video);
     CHECK_FALSE(res.ok);
     CHECK(res.error.find("disk") != std::string::npos);
@@ -267,7 +273,7 @@ struct FedPipeline {
         ctx.fps            = fx.fps;
         ctx.buffer_seconds = 10.0;
         ctx.out_path       = TestOutputPath(std::wstring(L"reconfig\\") + name + L".mp4");
-        DeleteFileW(ctx.out_path.c_str());
+        std::filesystem::remove(ctx.out_path);
         sup.SetArmed(false);  // no generation to build: nothing touches the GPU
         cfg.buffer_seconds = 10.0;
         longer.Set("buffer.seconds", JsonValue::MakeNum(30));
@@ -346,20 +352,20 @@ TEST_CASE("clip: a buffer reallocation ends a hold that is past its end, and no 
     // Fed from this thread, which also applies the settings; the clip's own only waits.
     ClipSession::Result result;
     std::thread writer([&] {
-        result = clip->Run([&] { return p.At(3.0); }, [] { Sleep(2); });  // a still clock: no stall
+        result = clip->Run([&] { return p.At(3.0); }, Nap);  // a still clock: no stall
         clip->Close();
     });
-    const ULONGLONG before    = GetTickCount64();
-    const bool      inside_ok = p.MakeLonger().ok;
-    const ULONGLONG inside_ms = GetTickCount64() - before;
+    const auto before    = std::chrono::steady_clock::now();
+    const bool inside_ok = p.MakeLonger().ok;
+    const auto inside    = std::chrono::steady_clock::now() - before;
     p.FeedTo(6.0);
-    for (int i = 0; i < 500 && !clip->PastEnd(); ++i) Sleep(2);
+    for (int i = 0; i < 500 && !clip->PastEnd(); ++i) Nap();
     const bool past = clip->PastEnd(), open = ClipsOpen(&p.ctx);
     const bool past_ok = p.MakeLonger().ok;
     clip->Stop();
     writer.join();
     CHECK_FALSE(inside_ok);
-    CHECK(inside_ms < kHoldEndWaitMs);  // refused at once
+    CHECK(inside < std::chrono::milliseconds(kHoldEndWaitMs));  // refused at once
     CHECK((past && open));              // that refusal left it held
     CHECK(past_ok);
     CHECK(result.outcome == SaveOutcome::kSaved);
@@ -410,15 +416,15 @@ namespace {
 class ClosedWindowCapture final : public ICaptureSource {
 public:
     explicit ClosedWindowCapture(bool minimized = false) : minimized_(minimized) {}
-    bool Open(bool, const CaptureTarget&, const LUID&) override { return false; }
-    bool TryOpen(bool, const CaptureTarget&, const LUID&) override { return false; }
+    bool Open(bool, const CaptureTarget&, const AdapterId&) override { return false; }
+    bool TryOpen(bool, const CaptureTarget&, const AdapterId&) override { return false; }
     const std::string& FaultReason() const override { return reason_; }
     bool DeclinedMinimized() const override { return minimized_; }
     void StartCapture() override {}
     void Close() override {}
     void SetCursorCaptureEnabled(bool) override {}
-    ID3D11Device* Device() const override { return nullptr; }
-    ID3D11Texture2D* SlotTexture(uint32_t) const override { return nullptr; }
+    GpuDevice* Device() const override { return nullptr; }
+    GpuTexture* SlotTexture(uint32_t) const override { return nullptr; }
     uint32_t Width() const override { return 0; }
     uint32_t Height() const override { return 0; }
     SlotClaim ClaimSlotForEncoding() override { return {kNoSlot, 0}; }
@@ -453,11 +459,11 @@ public:
         std::atomic<bool> lit{false};
     };
     explicit DarkDisplayCapture(Counts& counts) : counts_(counts) {}
-    bool Open(bool, const CaptureTarget&, const LUID&) override {
+    bool Open(bool, const CaptureTarget&, const AdapterId&) override {
         ++counts_.fatal_opens;
         return Answer();
     }
-    bool TryOpen(bool, const CaptureTarget&, const LUID&) override {
+    bool TryOpen(bool, const CaptureTarget&, const AdapterId&) override {
         ++counts_.try_opens;
         return Answer();
     }
@@ -466,8 +472,8 @@ public:
     void StartCapture() override {}
     void Close() override {}
     void SetCursorCaptureEnabled(bool) override {}
-    ID3D11Device* Device() const override { return nullptr; }
-    ID3D11Texture2D* SlotTexture(uint32_t) const override { return nullptr; }
+    GpuDevice* Device() const override { return nullptr; }
+    GpuTexture* SlotTexture(uint32_t) const override { return nullptr; }
     uint32_t Width() const override { return 0; }
     uint32_t Height() const override { return 0; }
     SlotClaim ClaimSlotForEncoding() override { return {kNoSlot, 0}; }

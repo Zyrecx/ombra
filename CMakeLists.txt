@@ -101,7 +101,7 @@ endforeach()
 
 # --- engine: always resident, < 50 MB + ring ---------------------------------------------------
 # WIN32 (not console-subsystem): the engine autostarts via a Run-key registry entry
-# (reconfig.cpp's SetWindowsAutostart) and is meant to sit resident forever with just a tray icon —
+# (reconfig_win.cpp's SetAutostart) and is meant to sit resident forever with just a tray icon —
 # a console-subsystem exe holds a console window open the whole time it's resident (2026-09-05).
 # Entry point is wWinMain (main.cpp); test modes (timedtest, jsontest, etc.) still print to an
 # interactive terminal via AttachConsole(ATTACH_PARENT_PROCESS), same technique as ombra-ui.
@@ -201,6 +201,7 @@ add_library(ombra_core STATIC
     src/ombra/audio_tracks.cpp
     src/ombra/aac_encoder_win.cpp
     src/ombra/reconfig.cpp
+    src/ombra/reconfig_win.cpp
     src/ombra/last_resort.cpp
     src/ombra/last_resort_win.cpp
     src/ombra/notice_log.cpp
