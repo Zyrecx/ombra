@@ -7,6 +7,7 @@
 #endif
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <string>
@@ -36,6 +37,13 @@ int64_t QpcFrequency();
 uint64_t NowMs();
 // The wall clock where the user is, down to the second (no tm_wday, tm_yday or tm_isdst on Windows).
 std::tm LocalTimeOf(std::chrono::system_clock::time_point at);
+
+// Two lower-case hex digits for each byte.
+std::string HexOf(const void* data, size_t size);
+// Bytes nobody can guess, from the system. False when its generator failed.
+bool RandomBytes(void* to, size_t size);
+// HexOf that many of them; empty when the generator failed.
+std::string RandomHex(size_t bytes);
 
 std::wstring  EnvVar(const char* name);  // empty when unset
 unsigned long OwnProcessId();

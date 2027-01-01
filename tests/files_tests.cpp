@@ -39,6 +39,15 @@ void Put(const std::wstring& path, const std::string& bytes) {
 
 }  // namespace
 
+TEST_CASE("util: bytes as hex, and random ones of the length asked for") {
+    const unsigned char bytes[] = {0x00, 0x0f, 0xa5, 0xff};
+    CHECK(HexOf(bytes, sizeof(bytes)) == "000fa5ff");
+    const std::string one = RandomHex(16), two = RandomHex(16);
+    CHECK(one.size() == 32);
+    CHECK(one.find_first_not_of("0123456789abcdef") == std::string::npos);
+    CHECK(one != two);
+}
+
 TEST_CASE("files: what a file is, and what a missing one says") {
     const std::wstring path = TestOutputPath(L"facts_\u00e9.bin");
     CHECK_FALSE(LookAtFile(path));

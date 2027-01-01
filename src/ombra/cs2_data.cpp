@@ -10,8 +10,6 @@
 #include "ombra/paths.h"
 #include "ombra/util.h"
 
-#include <bcrypt.h>
-
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -31,25 +29,6 @@ constexpr uintmax_t kRecordMaxBytes = 256 * 1024;
 // A file written this soon after CS2's process began was there when CS2 read its folder (100 ms;
 // also the two clocks' steps).
 constexpr uint64_t  kReadAfterStart = 100 * 10'000;
-
-std::string Hex(const void* data, size_t size) {
-    static constexpr char kDigits[] = "0123456789abcdef";
-    const uint8_t*        bytes     = static_cast<const uint8_t*>(data);
-    std::string           out;
-    out.reserve(size * 2);
-    for (size_t i = 0; i < size; ++i) {
-        out += kDigits[bytes[i] >> 4];
-        out += kDigits[bytes[i] & 15];
-    }
-    return out;
-}
-
-// Empty when the system's generator failed.
-std::string NewToken() {
-    uint8_t bytes[16];
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return {};
-    return Hex(bytes, sizeof(bytes));
-}
 
 bool IsHex(const std::string& s) {
     return !s.empty() && s.find_first_not_of("0123456789abcdef") == std::string::npos;
@@ -317,7 +296,7 @@ bool Cs2Data::Sync(const std::vector<std::string>& ids) {
             Record r;
             r.id    = id;
             r.port  = PickPortLocked();
-            r.token = NewToken();
+            r.token = RandomHex(16);
             if (!r.port || r.token.empty()) {
                 Log::Warn("cs2: no port or token for %s", id.c_str());
                 unwritten_.push_back(id);
@@ -403,7 +382,7 @@ bool Cs2Data::Listen(const std::string& id, uint32_t pid, uint64_t cs2_started, 
         error = "couldn't listen for Counter-Strike 2 (error " + std::to_string(why) + ")";
         return false;
     }
-    out.socket = Hex(&info, sizeof(info));
+    out.socket = HexOf(&info, sizeof(info));
     out.token  = it->token;
     return true;  // the add-on's process has its own handle to the socket now; this one closes
 }

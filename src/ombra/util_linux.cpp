@@ -8,6 +8,7 @@
 
 #include <fcntl.h>
 #include <locale.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
@@ -102,6 +103,17 @@ int64_t QpcFrequency() { return 1000000000; }
 std::wstring EnvVar(const char* name) {
     const char* value = std::getenv(name);
     return value ? WideFromUtf8(value) : std::wstring();
+}
+
+bool RandomBytes(void* to, size_t size) {
+    for (char* at = static_cast<char*>(to); size > 0;) {
+        const ssize_t n = getrandom(at, size, 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        at += n;
+        size -= static_cast<size_t>(n);
+    }
+    return true;
 }
 
 unsigned long OwnProcessId() { return static_cast<unsigned long>(getpid()); }

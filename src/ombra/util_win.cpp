@@ -2,6 +2,8 @@
 
 #include "ombra/log.h"
 
+#include <bcrypt.h>
+
 #include <iterator>
 #include <vector>
 
@@ -56,6 +58,10 @@ std::wstring EnvVar(const char* name) {
     const DWORD n = GetEnvironmentVariableW(wide.c_str(), value.data(), static_cast<DWORD>(value.size()));
     value.resize(n < value.size() ? n : 0);  // more: another thread set a longer one meanwhile
     return value;
+}
+
+bool RandomBytes(void* to, size_t size) {
+    return BCRYPT_SUCCESS(BCryptGenRandom(nullptr, static_cast<PUCHAR>(to), static_cast<ULONG>(size), BCRYPT_USE_SYSTEM_PREFERRED_RNG));
 }
 
 unsigned long OwnProcessId() { return GetCurrentProcessId(); }

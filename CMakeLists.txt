@@ -601,10 +601,11 @@ set_source_files_properties(src/ombra-ui/lang.rc PROPERTIES
 set_source_files_properties(src/ombra-ui/sounds.rc PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}"
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ombra-ui/toast_sounds.h;${CMAKE_CURRENT_SOURCE_DIR}/src/ombra-ui/sounds/toast-success.wav;${CMAKE_CURRENT_SOURCE_DIR}/src/ombra-ui/sounds/toast-problem.wav;${CMAKE_CURRENT_SOURCE_DIR}/src/ombra-ui/sounds/toast-neutral.wav")
-target_link_libraries(ombra-ui PRIVATE ombra_ui_core dwmapi)
+target_link_libraries(ombra-ui PRIVATE ombra_ui_core dwmapi bcrypt)
 add_dependencies(ombra-ui ombra_build_info)
 # The generated icon (ombra/ombra.ico) for ombra-ui.rc; ombra gets this dir from ombra_core.
 target_include_directories(ombra-ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+# bcrypt: util_win.cpp's RandomBytes.
 # dwmapi: window_target_win.cpp's snapshot skips cloaked windows (DwmGetWindowAttribute).
 # log.cpp: ombra-ui/main.cpp and pipe_client.cpp both call into Log:: directly.
 # json.cpp is shared with ombra: the pipe protocol speaks the same JSON DOM

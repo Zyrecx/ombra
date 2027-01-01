@@ -2,10 +2,8 @@
 
 #include "ombra/log.h"
 #include "ombra/paths.h"
+#include "ombra/util.h"
 
-#include <sys/random.h>
-
-#include <cstdio>
 #include <cstdlib>
 
 namespace ombra::crash {
@@ -27,16 +25,6 @@ std::wstring UnansweredCrash() { return {}; }
 void         AnswerCrash(const std::wstring&, bool) {}
 void         SetContext(Context, const std::string&) {}
 
-std::string NewReportId() {
-    unsigned char bytes[16] = {};
-    if (getrandom(bytes, sizeof(bytes), 0) != static_cast<ssize_t>(sizeof(bytes))) return {};
-    std::string id;
-    for (const unsigned char b : bytes) {
-        char hex[3];
-        std::snprintf(hex, sizeof(hex), "%02x", b);
-        id += hex;
-    }
-    return id;
-}
+std::string NewReportId() { return RandomHex(16); }
 
 }  // namespace ombra::crash

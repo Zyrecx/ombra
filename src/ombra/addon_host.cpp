@@ -19,7 +19,6 @@
 #include "ombra/window_target.h"
 
 #include <windows.h>
-#include <bcrypt.h>
 
 #include <algorithm>
 #include <atomic>
@@ -204,19 +203,6 @@ AddonApproval* ApprovalToChange(std::vector<AddonApproval>& approvals, const std
     made.id      = id;
     made.bundled = true;
     return &made;
-}
-
-// 24 hex digits, or empty when the system's generator failed.
-std::string RandomToken() {
-    uint8_t bytes[12];
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return {};
-    static constexpr char kHex[] = "0123456789abcdef";
-    std::string out;
-    for (const uint8_t b : bytes) {
-        out += kHex[b >> 4];
-        out += kHex[b & 15];
-    }
-    return out;
 }
 
 // What can't be removed now is logged; the next Scan sweeps the staging folder again.
@@ -1031,7 +1017,7 @@ std::optional<AddonInstallOffer> AddonHost::OfferInstall(const std::wstring& fol
     }
     const std::wstring staging = AddonStagingRoot();
     Offer              offer;
-    offer.token = RandomToken();
+    offer.token = RandomHex(12);
     offer.source = source;
     offer.link   = link;
     if (staging.empty() || offer.token.empty()) {
@@ -1257,7 +1243,7 @@ bool AddonHost::Uninstall(const std::string& id, std::string& error) {
         // Moved out in one step, so it is either all there or gone from the add-ons root; deleting
         // what was moved may then take a while, or fail on a file something holds.
         const std::wstring staging = AddonStagingRoot();
-        const std::string  token   = RandomToken();
+        const std::string  token   = RandomHex(12);
         std::error_code    ec;
         if (!staging.empty()) fs::create_directories(staging, ec);
         if (staging.empty() || token.empty() || ec) {

@@ -10,7 +10,6 @@
 #include "ombra/zip_reader.h"
 
 #include <windows.h>
-#include <bcrypt.h>
 
 #include <algorithm>
 #include <chrono>
@@ -492,18 +491,6 @@ AddonFetchResult ParseFetchOutput(const std::string& out, const std::string& run
     return r;
 }
 
-std::string RandomHex() {
-    uint8_t bytes[8];
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return {};
-    static constexpr char kHex[] = "0123456789abcdef";
-    std::string out;
-    for (const uint8_t b : bytes) {
-        out += kHex[b >> 4];
-        out += kHex[b & 15];
-    }
-    return out;
-}
-
 }  // namespace
 
 std::optional<int64_t> ParseUtcTimestamp(const std::string& text) {
@@ -893,7 +880,7 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
         return std::nullopt;
     }
     const std::wstring staging = AddonStagingRoot();
-    const std::string  token   = RandomHex();
+    const std::string  token   = RandomHex(8);
     if (staging.empty() || token.empty()) {
         error = "couldn't make room for the add-on";
         return std::nullopt;
@@ -1238,7 +1225,7 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
         }
     }
     const std::wstring staging = AddonStagingRoot();
-    const std::string  token   = RandomHex();
+    const std::string  token   = RandomHex(8);
     if (staging.empty() || token.empty()) {
         error = "couldn't make room for the add-on";
         return std::nullopt;
