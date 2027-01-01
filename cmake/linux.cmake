@@ -41,6 +41,8 @@ pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
+    src/ombra/addon_dev.cpp
+    src/ombra/addon_dev_linux.cpp
     src/ombra/addon_manifest.cpp
     src/ombra/addon_path.cpp
     src/ombra/addon_pictures.cpp
@@ -243,6 +245,7 @@ add_executable(ombra-tests
     tests/support/process_linux.cpp
     tests/support/test_env_linux.cpp
     tests/aac_bench_tests.cpp
+    tests/addon_dev_tests.cpp
     tests/addon_pictures_tests.cpp
     tests/audio_levels_linux_tests.cpp
     tests/audio_targets_tests.cpp

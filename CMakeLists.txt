@@ -236,6 +236,7 @@ add_library(ombra_core STATIC
     src/ombra/pool_timer_win.cpp
     src/ombra/process_watch_win.cpp
     src/ombra/addon_dev.cpp
+    src/ombra/addon_dev_win.cpp
     src/ombra/derived_clip.cpp
     src/ombra/derived_clip_win.cpp
     src/ombra/frame_pass.cpp
@@ -408,6 +409,7 @@ add_executable(ombra-tests
     tests/panel_layout_tests.cpp
     tests/panel_process_tests.cpp
     tests/panel_registry_tests.cpp
+    tests/addon_dev_tests.cpp
     tests/addon_pictures_tests.cpp
     tests/panel_stack_tests.cpp
     tests/panel_visibility_tests.cpp

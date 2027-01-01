@@ -3888,59 +3888,6 @@ TEST_CASE("addons host: an add-on that needs a newer Ombra stays listed, starts 
     CHECK_FALSE(listed());
 }
 
-TEST_CASE("addons dev: the copy follows a linked file, skips a linked folder and clears the last one") {
-    const DevCleanup dev;
-    const fs::path   src  = fs::path(Instance().data_dir) / "dev-src" / "links";
-    const fs::path   out  = fs::path(Instance().data_dir) / "dev-src" / "links-target";
-    const fs::path   slot = AddonDevSlot("stub-links");
-    fs::create_directories(src / "sub");
-    fs::create_directories(out / "deep");
-    WriteText(src / "sub" / "plain.txt", "plain");
-    WriteText(out / "entry.txt", "linked file");
-    WriteText(out / "deep" / "x.txt", "outside");
-    const bool file_link =
-        CreateSymbolicLinkW((src / "entry.txt").c_str(), (out / "entry.txt").c_str(), SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE);
-    // A junction: no privilege needed, unlike a symlink.
-    std::wstring cmd = L"cmd.exe /c mklink /J \"" + (src / "outside").wstring() + L"\" \"" + (out / "deep").wstring() + L"\"";
-    STARTUPINFOW        si{sizeof(si)};
-    PROCESS_INFORMATION pi{};
-    REQUIRE(CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
-    WaitForSingleObject(pi.hProcess, 10000);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    REQUIRE(fs::exists(src / "outside" / "x.txt"));
-    if (!file_link) MESSAGE("file symlinks need Developer Mode here: a linked file isn't checked");
-
-    // A last run's copy with something the new one doesn't have.
-    for (int i = 0; i < 50; ++i) WriteText(slot / ("stale" + std::to_string(i) + ".dll"), "old");
-    std::string error;
-    // An install takes no link at all: the add-on would read what it points to.
-    const fs::path staged = fs::path(Instance().data_dir) / "dev-src" / "links-staged";
-    CHECK_FALSE(CopyAddonFolder(src.wstring(), staged.wstring(), AddonFolderSource::kInstall, error));
-    CHECK(error == std::string(file_link ? "entry.txt" : "outside") +
-                       " is a link to something else: an add-on's folder can only hold its own files");
-    fs::remove_all(staged);
-    REQUIRE_MESSAGE(CopyAddonFolder(src.wstring(), slot.wstring(), AddonFolderSource::kDeveloper, error), error);
-    CHECK(fs::exists(slot / "sub" / "plain.txt"));
-    CHECK_FALSE(fs::exists(slot / "stale0.dll"));
-    CHECK(std::distance(fs::directory_iterator(slot), fs::directory_iterator()) == (file_link ? 2 : 1));
-    if (file_link) {
-        CHECK_FALSE(fs::is_symlink(slot / "entry.txt"));
-        std::ifstream     in(slot / "entry.txt", std::ios::binary);
-        const std::string copied((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        CHECK(copied == "linked file");
-    }
-    CHECK_FALSE(fs::exists(slot / "outside"));
-
-    fs::remove(out / "entry.txt");  // a link to nothing fails the copy, naming it
-    if (file_link) {
-        CHECK_FALSE(CopyAddonFolder(src.wstring(), slot.wstring(), AddonFolderSource::kDeveloper, error));
-        CHECK(error == "entry.txt is a link to a file that can't be found");
-    }
-    fs::remove(src / "outside");  // the junction, not what it points to
-    fs::remove_all(out);
-}
-
 TEST_CASE("addons dev: a developer's add-on may say hello after the deadline an app has") {
     const DevCleanup       dev;
     const ContainerCleanup cleanup{"stub-dev-late"};
