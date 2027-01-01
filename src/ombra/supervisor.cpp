@@ -2,18 +2,15 @@
 
 #include "ombra/auto_preset.h"
 #include "ombra/av1.h"
-#include "ombra/capture.h"
 #include "ombra/crash.h"
 #include "ombra/crash_upload.h"
 #include "ombra/log.h"
+#include "ombra/supervisor_system.h"
 #include "ombra/telemetry.h"
 #include "ombra/util.h"
 
-#include <windows.h>
-
-#include <winrt/base.h>
-
 #include <chrono>
+#include <cstdio>
 
 namespace ombra {
 
@@ -29,9 +26,9 @@ constexpr int kBackoffSteps     = static_cast<int>(sizeof(kBackoffSeconds) / siz
 constexpr int kRecurringFaultReport = 5;
 
 uint32_t UtcDay() {
-    SYSTEMTIME t;
-    GetSystemTime(&t);
-    return t.wYear * 10000u + t.wMonth * 100u + t.wDay;
+    const std::chrono::year_month_day d{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())};
+    return static_cast<uint32_t>(static_cast<int>(d.year())) * 10000u + static_cast<unsigned>(d.month()) * 100u +
+           static_cast<unsigned>(d.day());
 }
 
 // Reset the backoff after this long healthy, not on the first good watchdog poll — a fault that
@@ -82,12 +79,7 @@ void PipelineSupervisor::Start(AuCallback cb, bool initial_armed) {
     // (not even x264) stops the engine at launch instead of when the first game arms. A capture that can't open yet
     // doesn't: the engine starts at sign-in, often before any display is lit, so the watchdog
     // retries it like any rebuild.
-    try {
-        BuildGeneration(/*fatal_open=*/true);
-    } catch (winrt::hresult_error const& e) {
-        Log::Warn("pipeline startup build threw 0x%08lX %ls -- retrying",
-                  static_cast<unsigned long>(static_cast<HRESULT>(e.code())), e.message().c_str());
-    }
+    TryBuild("pipeline startup", /*fatal_open=*/true);
     if (!initial_armed) {
         // Nothing has been appended to this generation yet, so there is nothing to preserve —
         // tear it straight back down and leave the watchdog to build the real one on SetArmed(true).
@@ -186,9 +178,6 @@ void PipelineSupervisor::SetWait(TargetWait wait) {
     if (changed && outage_cb_) outage_cb_();
 }
 
-// Note: BuildGeneration() can leave *this* function throwing winrt::hresult_error to its caller
-// (some WGC calls throw rather than returning an HRESULT) -- every caller below catches it.
-//
 // Capture always opens with TryOpen: a capture that won't open fails the build and the backoff loop
 // retries, at startup too. fatal_open only decides the encoder: at startup the hardware encoder is
 // still tried (TryOpen) and falls back to x264, whose Open() dies if even it can't start.
@@ -216,7 +205,7 @@ std::optional<AdapterId> PipelineSupervisor::EffectiveGameGpu() const {
 }
 
 std::vector<AdapterFacts> PipelineSupervisor::ListAdapters() const {
-    return adapter_lister_ ? adapter_lister_() : EnumerateAdapters(nullptr);
+    return adapter_lister_ ? adapter_lister_() : supervisor_system::ListAdapters();
 }
 
 std::optional<EncodeAdapter> PipelineSupervisor::ResolveAdapter(const CaptureTarget& target, const AdapterId* exclude) {
@@ -224,21 +213,11 @@ std::optional<EncodeAdapter> PipelineSupervisor::ResolveAdapter(const CaptureTar
     const AdapterId* game = game_gpu ? &*game_gpu : nullptr;
     if (!exclude && unusable_gpu_ && encoder_opts_.adapter == "auto") exclude = &*unusable_gpu_;
     if (adapter_resolver_) return adapter_resolver_(exclude, game);
-    // A window's monitor is wherever the window Capture will pick is now; a move to a monitor on
-    // another GPU is caught by the periodic recheck (ShouldReturnToPickedAdapter).
-    HMONITOR monitor = nullptr;
-    if (target.mode == CaptureTarget::Mode::Window) {
-        const std::vector<WindowCandidate> windows = SnapshotTargetWindows();
-        if (const int pick = ChooseWindowToOpen(target.window, windows, target.preferred_window); pick >= 0)
-            monitor = MonitorFromWindow(reinterpret_cast<HWND>(windows[static_cast<size_t>(pick)].id), MONITOR_DEFAULTTONULL);
-    } else {
-        monitor = MonitorForDevice(target.monitor_device);
-    }
-    return ResolveEncodeAdapter(encoder_opts_.adapter, monitor, exclude, game);
+    return supervisor_system::ResolveAdapter(encoder_opts_.adapter, target, exclude, game);
 }
 
 bool PipelineSupervisor::RuntimeReplaced() const {
-    return runtime_replaced_cb_ && (runtime_replaced_check_ ? runtime_replaced_check_() : AmfRuntimeReplaced());
+    return runtime_replaced_cb_ && (runtime_replaced_check_ ? runtime_replaced_check_() : supervisor_system::RuntimeReplaced());
 }
 
 bool PipelineSupervisor::ShouldReturnToPickedAdapter() {
@@ -324,15 +303,7 @@ bool PipelineSupervisor::ReturnToPickedAdapter(int& backoff_index) {
     TeardownGeneration();
     CutSegment(BarrierKind::kInterruption);  // another codec or GPU can't share a segment
 
-    const auto try_build = [this] {
-        try {
-            return BuildGeneration(/*fatal_open=*/false);
-        } catch (winrt::hresult_error const& e) {
-            Log::Warn("encode adapter    build threw 0x%08lX %ls", static_cast<unsigned long>(static_cast<HRESULT>(e.code())),
-                       e.message().c_str());
-            return false;
-        }
-    };
+    const auto try_build = [this] { return TryBuild("encode adapter return"); };
     const std::optional<AdapterId> refused = std::exchange(refused_gpu_, std::nullopt);  // this try is for it
     bool built = try_build();
     if (built) {
@@ -355,6 +326,10 @@ bool PipelineSupervisor::ReturnToPickedAdapter(int& backoff_index) {
     }
     const int attempt = static_cast<int>(rebuild_count_.load(std::memory_order_acquire)) + 1;
     return RebuildWithBackoff(attempt, backoff_index);
+}
+
+bool PipelineSupervisor::TryBuild(const char* context, bool fatal_open) {
+    return supervisor_system::GuardBuild(context, [&] { return BuildGeneration(fatal_open); });
 }
 
 bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
@@ -399,7 +374,7 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
     {
         std::lock_guard<std::mutex> lock(params_mutex_);
         if (!SameLuid(encode_adapter_.luid, adapter->luid) || encode_adapter_.backend != adapter->backend)
-            Log::InfoW(L"encode adapter    %s  (%hs)", adapter->description.c_str(),
+            Log::InfoW(L"encode adapter    %ls  (%hs)", adapter->description.c_str(),
                        BackendName(adapter->backend));
         encode_adapter_ = *adapter;
         // The CPU on purpose is not a fallback.
@@ -407,15 +382,15 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
     }
 
     std::unique_ptr<ICaptureSource> capture =
-        capture_factory_ ? capture_factory_() : std::make_unique<Capture>();
+        capture_factory_ ? capture_factory_() : supervisor_system::MakeCapture();
     const bool opened_with_cursor = capture_cursor_.load();
     if (!capture->TryOpen(opened_with_cursor, EffectiveTarget(), adapter->luid)) {
         if (capture->WaitingForDisplay()) {
             if (target_wait_logged_ != TargetWait::NoDisplay) {
                 Log::Info("pipeline build: no display shows the monitor to record (%s, %d active display paths, "
                           "up %llus) -- checking every second",
-                          capture->FaultReason().c_str(), ActiveDisplayPaths(),
-                          static_cast<unsigned long long>(GetTickCount64() / 1000));
+                          capture->FaultReason().c_str(), supervisor_system::DisplayPaths(),
+                          static_cast<unsigned long long>(QpcNow() / QpcFrequency()));
                 target_wait_logged_ = TargetWait::NoDisplay;
             }
             last_build_wait_ = TargetWait::NoDisplay;
@@ -527,7 +502,7 @@ bool PipelineSupervisor::OpenEncodeStage(ICaptureSource& capture, bool fatal_ope
     const auto open_scaler = [&](VideoSize size) {
         scaler.reset();
         if (size.width == src_w && size.height == src_h) return true;
-        std::vector<ID3D11Texture2D*> slots;
+        std::vector<GpuTexture*> slots;
         for (uint32_t slot = 0; slot < ICaptureSource::kSlots; ++slot) slots.push_back(capture.SlotTexture(slot));
         scaler = std::make_unique<FrameScaler>();
         std::string error;
@@ -548,7 +523,7 @@ bool PipelineSupervisor::OpenEncodeStage(ICaptureSource& capture, bool fatal_ope
     // encoder opens fatally at startup: with that failing, nothing can record.
     const bool hardware = adapter.backend != EncoderBackend::X264;
     auto make_encoder = [this](EncoderBackend b) {
-        return encoder_factory_ ? encoder_factory_(b) : CreateVideoEncoder(b);
+        return encoder_factory_ ? encoder_factory_(b) : supervisor_system::MakeEncoder(b);
     };
     // The bitrate fits the codec the encoder will open (CodecFor: x264 and NVENC API 11.1 are H.264
     // only). A GPU that lacks AV1 outright opens H.264 inside Open and keeps AV1's bitrate.
@@ -657,7 +632,7 @@ bool PipelineSupervisor::OpenEncodeStage(ICaptureSource& capture, bool fatal_ope
     // capture's stage slots, in slot order.
     const uint32_t inputs = scaler ? 1 : ICaptureSource::kSlots;
     for (uint32_t slot = 0; slot < inputs; ++slot) {
-        ID3D11Texture2D* tex = scaler ? scaler->Output() : capture.SlotTexture(slot);
+        GpuTexture* tex = scaler ? scaler->Output() : capture.SlotTexture(slot);
         if (!encoder->RegisterSlot(tex, out.width, out.height)) {
             Log::Warn("%s: RegisterSlot(%u) failed -- %s", context, slot, encoder->FaultReason().c_str());
             encoder.reset();
@@ -716,9 +691,9 @@ void PipelineSupervisor::StartSegment(ICaptureSource& capture, IVideoEncoder& en
         // crash inside an encoder's Close needs it; with one pipeline per monitor, the latest one.
         const EncodeAdapter adapter = CurrentEncodeAdapter();
         char line[256];
-        _snprintf_s(line, sizeof(line), _TRUNCATE, "%s %s %ux%u@%u from %ux%u on %ls", BackendName(adapter.backend),
+        std::snprintf(line, sizeof(line), "%s %s %ux%u@%u from %ux%u on %s", BackendName(adapter.backend),
                     VideoCodecName(seg->codec), seg->width, seg->height, fps_, capture.Width(), capture.Height(),
-                    adapter.description.c_str());
+                    NarrowUtf8(adapter.description).c_str());
         crash::SetContext(crash::Context::Pipeline, line);
     }
 
@@ -972,7 +947,7 @@ bool PipelineSupervisor::PassHangGate(const EncodeAdapter& adapter, bool recordi
         return false;
     const EncoderHealthRequest req = hang_gate_.Request();
     const auto run = [probe = health_probe_, stop = &probe_interrupt_, req] {
-        return probe ? probe(req, stop) : CheckEncoderHealth(req, stop);
+        return probe ? probe(req, stop) : supervisor_system::CheckHealth(req, stop);
     };
     if (!recording) return SettleProbe(req, run());
     probe_request_ = req;
@@ -1210,7 +1185,7 @@ bool PipelineSupervisor::RebuildWithBackoff(int attempt, int& backoff_index) {
         // doesn't list): report it once so it can't hide forever.
         if (wait == TargetWait::NoDisplay && !reported_display_wait &&
             std::chrono::steady_clock::now() - down_since >= kDisplayWaitReport) {
-            if (const int paths = ActiveDisplayPaths(); paths > 0) {
+            if (const int paths = supervisor_system::DisplayPaths(); paths > 0) {
                 reported_display_wait = true;
                 Log::Error("pipeline  no capturable display for %llds though %d display paths are active -- still waiting",
                            down_seconds(), paths);
@@ -1269,7 +1244,7 @@ bool PipelineSupervisor::RebuildWithBackoff(int attempt, int& backoff_index) {
         // kDisplayWaitBuild: a wrong guess costs a delay, never the session.
         if (wait == TargetWait::NoDisplay) {
             const auto now = std::chrono::steady_clock::now();
-            if (!(display_probe_ ? display_probe_() : DisplayShowsMonitor(EffectiveTarget().monitor_device)) &&
+            if (!(display_probe_ ? display_probe_() : supervisor_system::DisplayShows(EffectiveTarget().monitor_device)) &&
                 now - last_display_wait_build < kDisplayWaitBuild)
                 continue;
             last_display_wait_build = now;
@@ -1279,16 +1254,7 @@ bool PipelineSupervisor::RebuildWithBackoff(int attempt, int& backoff_index) {
             if (pick < 0 || windows[static_cast<size_t>(pick)].minimized) continue;
         }
 
-        bool built = false;
-        try {
-            built = BuildGeneration(/*fatal_open=*/false);
-        } catch (winrt::hresult_error const& e) {
-            Log::Warn("pipeline rebuild attempt=%d threw 0x%08lX %ls -- retrying", attempt,
-                      static_cast<unsigned long>(static_cast<HRESULT>(e.code())),
-                      e.message().c_str());
-            continue;
-        }
-        if (!built) continue;  // already logged by BuildGeneration; retry on the same backoff
+        if (!TryBuild("pipeline rebuild")) continue;  // already logged; retry on the same backoff
 
         rebuild_count_.fetch_add(1, std::memory_order_release);
         rebuilding_.store(false, std::memory_order_release);
@@ -1302,7 +1268,7 @@ CaptureTarget PipelineSupervisor::EffectiveTarget() const {
     CaptureTarget t = target_;
     if (t.mode == CaptureTarget::Mode::WindowWithFallback) {
         t.window.match.clear();  // capture.target_window is One window's, never the game's
-        t.window.is_game = games_ ? games_->GameFilter() : [](const std::wstring&) { return false; };
+        t.window.is_game = game_filter_ ? game_filter_() : [](const std::wstring&) { return false; };
         if (!game_fallback_.load(std::memory_order_acquire)) t.mode = CaptureTarget::Mode::Window;
     }
     return t;
@@ -1331,7 +1297,7 @@ bool PipelineSupervisor::MaybeSwitchWindow(ICaptureSource& capture, int& backoff
     const auto ms = [](std::chrono::steady_clock::time_point t) {
         return std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count();
     };
-    const bool current_exists = current != 0 && IsWindow(reinterpret_cast<HWND>(current));
+    const bool current_exists = current != 0 && supervisor_system::WindowExists(current);
     if (StepWindowSwitch(window_switch_, want, current, current_exists, ms(now),
                          std::chrono::duration_cast<std::chrono::milliseconds>(kWindowSwitchSettle).count()) !=
         WindowSwitchAction::Switch) {
@@ -1340,7 +1306,7 @@ bool PipelineSupervisor::MaybeSwitchWindow(ICaptureSource& capture, int& backoff
 
     if (pick >= 0) {
         const WindowCandidate& w = windows[static_cast<size_t>(pick)];
-        Log::InfoW(L"capture target  switching window -> %s  «%s»", w.image_path.c_str(), w.title.c_str());
+        Log::InfoW(L"capture target  switching window -> %ls  «%ls»", w.image_path.c_str(), w.title.c_str());
     } else {
         Log::Info("capture target  the recorded window no longer matches the target -- rebuilding");
     }
@@ -1348,14 +1314,7 @@ bool PipelineSupervisor::MaybeSwitchWindow(ICaptureSource& capture, int& backoff
     TeardownGeneration();
     CutSegment(BarrierKind::kHard);
     target_.preferred_window = want;
-    bool built = false;
-    try {
-        built = BuildGeneration(/*fatal_open=*/false);
-    } catch (winrt::hresult_error const& e) {
-        Log::Warn("window switch build threw 0x%08lX %ls -- retrying on backoff",
-                   static_cast<unsigned long>(static_cast<HRESULT>(e.code())), e.message().c_str());
-    }
-    if (built) {
+    if (TryBuild("window switch")) {
         rebuild_count_.fetch_add(1, std::memory_order_release);
         rebuilding_.store(false, std::memory_order_release);
         return true;
@@ -1419,15 +1378,7 @@ void PipelineSupervisor::WatchdogLoop() {
             // drops it once this generation's SPS/PPS exist to attach to it.
             Log::Info("pipeline arm  building generation");
             rebuilding_.store(true, std::memory_order_release);
-            bool built = false;
-            try {
-                built = BuildGeneration(/*fatal_open=*/false);
-            } catch (winrt::hresult_error const& e) {
-                Log::Warn("pipeline arm build threw 0x%08lX %ls -- retrying on backoff",
-                          static_cast<unsigned long>(static_cast<HRESULT>(e.code())),
-                          e.message().c_str());
-            }
-            if (!built) {
+            if (!TryBuild("pipeline arm")) {
                 const int attempt =
                     static_cast<int>(rebuild_count_.load(std::memory_order_acquire)) + 1;
                 if (!RebuildWithBackoff(attempt, backoff_index)) {
@@ -1726,18 +1677,7 @@ bool PipelineSupervisor::RequestReconfigure(const SupervisorReconfigParams& req)
     target_.window.match = WideFromUtf8(req.capture_target_window);
     capture_resolution_  = req.capture_resolution;
 
-    bool built = false;
-    if (armed_.load(std::memory_order_acquire)) {
-        try {
-            built = BuildGeneration(/*fatal_open=*/false);
-        } catch (winrt::hresult_error const& e) {
-            Log::Warn("pipeline reconfigure build threw 0x%08lX %ls",
-                       static_cast<unsigned long>(static_cast<HRESULT>(e.code())),
-                       e.message().c_str());
-        }
-    } else {
-        built = true;
-    }
+    const bool built = !armed_.load(std::memory_order_acquire) || TryBuild("pipeline reconfigure");
 
     rebuild_count_.fetch_add(1, std::memory_order_relaxed);
     rebuilding_.store(false, std::memory_order_release);

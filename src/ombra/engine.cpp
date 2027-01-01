@@ -1429,7 +1429,7 @@ int RunEngine(int argc, wchar_t** argv) {
         mp.supervisor = std::make_unique<PipelineSupervisor>(
             fps, bitrate_kbps, static_cast<uint32_t>(cfg.encode_keyframe_sec), &mp.ring, enc_opts,
             cfg.capture_capture_cursor, capture_target);
-        mp.supervisor->SetGameLibrary(&games);
+        mp.supervisor->SetGameFilter([&games] { return games.GameFilter(); });
         mp.supervisor->SetCaptureResolution(cfg.capture_resolution);
         mp.supervisor->InheritHangStrikes(g_inherited_hang_strikes);
 

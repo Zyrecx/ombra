@@ -33,7 +33,6 @@
 #include "ombra/config.h"
 #include "ombra/encoder.h"
 #include "ombra/encoder_health.h"
-#include "ombra/game_library.h"
 #include "ombra/flight_recorder.h"
 #include "ombra/pacer.h"
 #include "ombra/ring.h"
@@ -193,9 +192,10 @@ public:
     bool HangGated() const { return hang_gated_.load(std::memory_order_acquire); }
 
     // The Games list "The game" target (capture.target "game") records from; shared by every
-    // pipeline, owned by the caller. Read on every window resolve, so a list change needs no
+    // pipeline. The source is asked for the filter on every window resolve, so a list change needs no
     // rebuild. Unset: "The game" matches nothing and records the display. Call before Start().
-    void SetGameLibrary(const GameLibrary* games) { games_ = games; }
+    using GameFilterSource = std::function<std::function<bool(const std::wstring& image_path)>()>;
+    void SetGameFilter(GameFilterSource source) { game_filter_ = std::move(source); }
     // capture.resolution ("native"|"1440p"|...): each build encodes at ResolveOutputSize of the
     // captured size, through a FrameScaler when that differs. Call before Start(); afterwards it
     // changes through RequestReconfigure.
@@ -385,9 +385,11 @@ private:
     bool PresetWaitsForReopen(const Pacer& pacer) const;
     // Moves the current Pacer out, joins it, and records its per-generation counters.
     std::unique_ptr<Pacer> DetachAndStopPacer();
-    // Capture::TryOpen + the encoder + RegisterSlot*kSlots + StartSegment. Throws
-    // winrt::hresult_error if a WGC call throws instead of returning an HRESULT -- callers must
-    // catch it. `fatal_open` is true only for the very first generation (Start()): the x264
+    // BuildGeneration, with what a capture call throws instead of returning logged (prefixed with
+    // `context`) and counted as a failed build. Everything but BuildGeneration itself calls this one.
+    bool TryBuild(const char* context, bool fatal_open = false);
+    // Capture::TryOpen + the encoder + RegisterSlot*kSlots + StartSegment. Some capture calls throw
+    // instead of returning an error (WGC's winrt::hresult_error): call TryBuild. `fatal_open` is true only for the very first generation (Start()): the x264
     // fallback opens with Open() there, which dies if even the CPU encoder can't start. Returns
     // false if the generation could not be built.
     bool BuildGeneration(bool fatal_open);
@@ -457,7 +459,7 @@ private:
     // costs no adapter enumeration: nothing is broken, and a game launched late or a display that
     // lights after sign-in would otherwise go unrecorded for up to the 30 s backoff cap.
     TargetWait      last_build_wait_ = TargetWait::None;
-    const GameLibrary* games_ = nullptr;
+    GameFilterSource   game_filter_;  // see SetGameFilter()
     std::atomic<bool>  game_fallback_{true};
     std::function<void()> on_ring_released_;
     std::function<void()> on_arm_;

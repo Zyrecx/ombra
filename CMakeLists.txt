@@ -169,6 +169,7 @@ add_library(ombra_core STATIC
     src/ombra/frame_scaler.cpp
     ${OMBRA_SHADER_HEADERS}
     src/ombra/supervisor.cpp
+    src/ombra/supervisor_win.cpp
     src/ombra/fullscreen.cpp
     src/ombra/controller.cpp
     src/ombra/hotkeys.cpp
