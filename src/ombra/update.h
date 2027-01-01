@@ -24,6 +24,8 @@
 // setup has finished.
 #pragma once
 
+#include "ombra/wake_event.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -201,6 +203,7 @@ private:
     std::wstring            updates_dir_;
     mutable std::mutex      mutex_;
     std::condition_variable cv_;
+    StopEvent               stop_child_;  // ends a running check child
     Status                  status_;
     std::wstring            ready_installer_;   // verified path, when state == ready
     std::string             ready_sha256_;

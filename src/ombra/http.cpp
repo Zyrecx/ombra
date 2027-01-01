@@ -4,6 +4,7 @@
 #include "ombra/util.h"
 #include "ombra/version.h"
 
+#include <windows.h>
 #include <winhttp.h>
 
 #include <utility>
@@ -39,7 +40,7 @@ std::string DescribeWinHttpError(DWORD code) {
 }  // namespace
 
 bool HttpGet(const std::wstring& url, const wchar_t* accept, uint64_t max_bytes,
-             const std::function<bool(const char*, size_t)>& sink, std::string* error, DWORD* status_out) {
+             const std::function<bool(const char*, size_t)>& sink, std::string* error, uint32_t* status_out) {
     if (status_out) *status_out = 0;
     URL_COMPONENTS parts{};
     parts.dwStructSize      = sizeof(parts);
@@ -110,7 +111,7 @@ bool HttpGet(const std::wstring& url, const wchar_t* accept, uint64_t max_bytes,
     }
 }
 
-std::string RunOmbraChild(const std::wstring& args, HANDLE stop, DWORD timeout_ms, std::string* error) {
+std::string RunOmbraChild(const std::wstring& args, WakeEvent::NativeHandle stop, uint32_t timeout_ms, std::string* error) {
     ChildRun run = RunThisExe(args, stop, timeout_ms, /*below_normal=*/true);
     if (run.stopped) *error = "stopped";
     else if (run.timed_out) *error = "timed out";

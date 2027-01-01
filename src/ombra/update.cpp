@@ -435,7 +435,7 @@ int RunUpdateCheckChild(int argc, wchar_t** argv) {
     };
 
     std::string body, error;
-    DWORD       status = 0;
+    uint32_t    status = 0;
     if (!HttpGet(FeedUrl(), L"application/vnd.github+json", 4 << 20,
                  [&](const char* p, size_t n) { body.append(p, n); return true; }, &error, &status))
         return report_error(DescribeFeedError(status, error));
@@ -578,8 +578,6 @@ void WriteState(const PersistedState& st) {
     out << WriteJsonCompact(v);
 }
 
-HANDLE g_updater_stop_event = nullptr;  // owned by the one Updater, ends a running check child
-
 int64_t UnixFromFileTime(uint64_t ticks) { return static_cast<int64_t>(ticks / 10'000'000) - 11'644'473'600; }
 
 // When this Windows session was signed in to; 0 when unknown. Not the uptime: Fast Startup keeps that
@@ -678,7 +676,6 @@ void Updater::Start() {
         st.attempt_checked = true;
         WriteState(st);
     }
-    if (!g_updater_stop_event) g_updater_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     worker_ = std::thread([this] { WorkerLoop(); });
 }
 
@@ -687,7 +684,7 @@ void Updater::Stop() {
         std::lock_guard<std::mutex> lock(mutex_);
         stop_ = true;
     }
-    if (g_updater_stop_event) SetEvent(g_updater_stop_event);
+    stop_child_.Set();
     cv_.notify_all();
     if (worker_.joinable()) worker_.join();
 }
@@ -729,7 +726,7 @@ void Updater::RunCheck(bool download) {
     SetState(download ? "downloading" : "checking");
     std::string error;
     const std::string out = RunOmbraChild(download ? L"update-check --download" : L"update-check",
-                                          g_updater_stop_event, kChildTimeoutMs, &error);
+                                          stop_child_.Native(), kChildTimeoutMs, &error);
     if (error == "stopped") return;
     const UpdateCheckResult r = ParseUpdateCheckOutput(out);
     const int64_t now = static_cast<int64_t>(std::time(nullptr));

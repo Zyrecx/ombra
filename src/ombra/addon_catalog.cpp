@@ -9,6 +9,7 @@
 #include "ombra/util.h"
 #include "ombra/zip_reader.h"
 
+#include <windows.h>
 #include <bcrypt.h>
 
 #include <algorithm>
@@ -27,10 +28,10 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr size_t kDescriptionMaxBytes = 500;  // as the manifest's
-constexpr size_t kUrlMaxChars         = 2048;
-constexpr DWORD  kCatalogTimeoutMs    = 60 * 1000;
-constexpr DWORD  kPackageTimeoutMs    = 10 * 60 * 1000;
+constexpr size_t   kDescriptionMaxBytes = 500;  // as the manifest's
+constexpr size_t   kUrlMaxChars         = 2048;
+constexpr uint32_t kCatalogTimeoutMs    = 60 * 1000;
+constexpr uint32_t kPackageTimeoutMs    = 10 * 60 * 1000;
 
 const JsonValue* Member(const JsonValue& obj, const char* key, JsonValue::Type type) {
     const JsonValue* v = obj.Find(key);
@@ -254,7 +255,7 @@ int FetchCatalogInto(const std::wstring& source, const std::wstring& dest, const
         if (!ReadLocalFile(source, kAddonCatalogMaxBytes, body, &missing))
             return missing ? Report(missing_text, true) : Report("couldn't read " + what);
     } else {
-        DWORD status = 0;
+        uint32_t status = 0;
         if (!HttpGet(source, L"application/json", kAddonCatalogMaxBytes,
                      [&](const char* p, size_t n) { body.append(p, n); return true; }, &error, &status)) {
             // The catalog's repo answers 404 until it is public.
@@ -318,7 +319,7 @@ bool Download(const std::string& url, uint64_t max_bytes, std::string& out, std:
 
 // GitHub's answer for `repo`'s `what` ("" for the repo itself, "/releases/latest"), or the stand-in's
 // <owner>\<repo>.json for the latter. *status: the HTTP status (200, 404, ...), 0 when offline.
-bool GithubGet(const AddonRepo& repo, const char* what, std::string& body, DWORD& status, std::string& error) {
+bool GithubGet(const AddonRepo& repo, const char* what, std::string& body, uint32_t& status, std::string& error) {
     status                     = 0;
     const std::wstring stand_in = GithubStandIn();
     if (!stand_in.empty()) {
@@ -344,12 +345,12 @@ bool GithubGet(const AddonRepo& repo, const char* what, std::string& body, DWORD
 std::optional<ReleaseInfo> LatestRelease(const AddonRepo& repo, std::string& error, bool* missing = nullptr) {
     const std::string where = AddonRepoLinkText(repo);
     std::string       body, why;
-    DWORD             status = 0;
+    uint32_t          status = 0;
     if (!GithubGet(repo, "/releases/latest", body, status, why)) {
         if (status == 404) {
             // The same answer for "no such repo", "private" and "no release": ask which.
             std::string repo_body, ignored;
-            DWORD       repo_status = 0;
+            uint32_t    repo_status = 0;
             GithubGet(repo, "", repo_body, repo_status, ignored);
             if (repo_status == 200) {
                 error = where + " has no release yet (drafts and pre-releases don't count)";
