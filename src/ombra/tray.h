@@ -34,10 +34,6 @@ namespace ombra {
 std::wstring ResolveOmbraUiExePath();
 
 // What the context menu shows, read on the pump thread each time it opens.
-// ui.themes as loaded or as set_config last wrote it, for a ui.theme naming one (the menu's light or
-// dark). Any thread.
-void SetTrayUserThemes(std::vector<UserTheme> themes);
-
 struct TrayMenuState {
     bool         replay_on = false;   // the Instant Replay switch (BufferController::UserEnabled)
     bool         recording = false;   // the pipelines are armed (footage is going into the ring)

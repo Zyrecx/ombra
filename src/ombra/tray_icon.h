@@ -1,7 +1,10 @@
 // The engine's icon in the system's tray, as the code both systems share sees it. Windows': tray.h.
 #pragma once
 
+#include "ombra/ui_palette.h"
+
 #include <string>
+#include <vector>
 
 namespace ombra {
 
@@ -17,5 +20,9 @@ public:
     // A notification on this icon. Doesn't block or take the focus.
     virtual void ShowBalloon(const std::wstring& title, const std::wstring& text) = 0;
 };
+
+// ui.themes as loaded or as set_config last wrote it, for a ui.theme naming one (the menu's light or
+// dark). Any thread.
+void SetTrayUserThemes(std::vector<UserTheme> themes);
 
 }  // namespace ombra
