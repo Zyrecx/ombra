@@ -67,6 +67,8 @@ add_library(ombra_core STATIC
     src/ombra/files_linux.cpp
     src/ombra/flight_recorder.cpp
     src/ombra/frame_scaler_linux.cpp
+    src/ombra/game_library.cpp
+    src/ombra/game_library_linux.cpp
     src/ombra/games.cpp
     src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
@@ -237,6 +239,8 @@ add_executable(ombra-tests
     tests/exit_watchdog_tests.cpp
     tests/files_tests.cpp
     tests/flight_recorder_tests.cpp
+    tests/game_library_linux_tests.cpp
+    tests/games_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hud_layout_tests.cpp
     tests/i18n_linux_tests.cpp
