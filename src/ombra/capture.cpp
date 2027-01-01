@@ -378,7 +378,8 @@ static bool CreateThumbnailDevice(winrt::com_ptr<ID3D11Device>& device,
     return true;
 }
 
-ThumbnailResult CaptureWindowThumbnailToPng(HWND hwnd, uint32_t max_dim, const std::wstring& out_path) {
+ThumbnailResult CaptureWindowThumbnailToPng(uint64_t window, uint32_t max_dim, const std::wstring& out_path) {
+    const HWND      hwnd = reinterpret_cast<HWND>(window);
     ThumbnailResult result;
     if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) {
         result.error = "window no longer available";

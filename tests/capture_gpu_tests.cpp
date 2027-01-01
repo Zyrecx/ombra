@@ -396,7 +396,7 @@ TEST_CASE("gpu: a window thumbnail of an open window is a PNG no larger than the
     const std::wstring    path = TestOutputPath(L"capture\\window-thumb.png");
     REQUIRE(EnsureParentDir(path));
     const ThumbnailResult r =
-        CaptureWindowThumbnailToPng(reinterpret_cast<HWND>(static_cast<uintptr_t>(target->hwnd)), 320, path);
+        CaptureWindowThumbnailToPng(target->hwnd, 320, path);
     REQUIRE_MESSAGE(r.ok, r.error);
     CHECK(r.width <= 320);
     CHECK(r.height <= 320);

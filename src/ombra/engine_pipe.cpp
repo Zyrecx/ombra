@@ -7,7 +7,7 @@
 #include "ombra/brand.h"
 
 #include "ombra/audio_devices.h"
-#include "ombra/capture.h"
+#include "ombra/capture_picker.h"
 #include "ombra/capturebench.h"
 #include "ombra/child_process.h"
 #include "ombra/clip.h"
@@ -2669,7 +2669,7 @@ JsonValue PipeRequest::OnCaptureWindowThumbnail() {
     }
     const uint64_t hwnd_u = static_cast<uint64_t>(hwnd_v->num);
     return WriteThumbnailReply(WindowThumbPath(hwnd_u), [hwnd_u](const std::wstring& path) {
-        return CaptureWindowThumbnailToPng(reinterpret_cast<HWND>(hwnd_u), /*max_dim=*/320, path);
+        return CaptureWindowThumbnailToPng(hwnd_u, /*max_dim=*/320, path);
     }, "window");
 }
 
