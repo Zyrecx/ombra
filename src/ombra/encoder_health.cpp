@@ -10,6 +10,7 @@ const char* HealthVerdictName(HealthVerdict v) {
     case HealthVerdict::kPassed:       return "passed";
     case HealthVerdict::kHung:         return "hung";
     case HealthVerdict::kEncodeFailed: return "encode_failed";
+    case HealthVerdict::kDeviceLost:   return "device_lost";
     case HealthVerdict::kOpenFailed:   return "open_failed";
     case HealthVerdict::kStopped:      return "stopped";
     }
@@ -32,6 +33,7 @@ void HangGate::Close(const EncoderHealthRequest& req, Clock::time_point now) {
     request_   = req;
     failed_probes_ = 0;
     open_failures_ = 0;
+    device_losses_ = 0;
     missing_since_.reset();
     cpu_allowed_   = false;
     next_probe_    = now + DelayAfter(strikes_);
@@ -56,7 +58,7 @@ bool HangGate::AwaitMissing(Clock::time_point now) {
 }
 
 void HangGate::Record(HealthVerdict verdict, Clock::time_point now) {
-    if (!closed_ || verdict == HealthVerdict::kStopped) return;
+    if (!closed_ || verdict == HealthVerdict::kStopped || GaveUp()) return;
     // A GPU mid-reset often has no device or encoder yet: wait like a hang. Only a refusal that
     // lasts goes back to the normal open path, which falls back (other GPU, x264) instead of
     // leaving recording down behind the gate.
@@ -67,6 +69,7 @@ void HangGate::Record(HealthVerdict verdict, Clock::time_point now) {
         if (verdict == HealthVerdict::kPassed) last_pass_ = now;
         return;
     }
+    if (verdict == HealthVerdict::kDeviceLost) ++device_losses_;
     ++strikes_;
     ++failed_probes_;
     next_probe_ = now + DelayAfter(strikes_);

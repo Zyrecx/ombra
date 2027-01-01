@@ -5,8 +5,9 @@
 //
 // The supervisor keeps a HangGate per pipeline: a leak closes it for that GPU and backend, and no
 // encoder opens there in-process until the child encoded frames with the same settings. Probes
-// space out while they fail and never stop: a GPU that recovers gets its hardware encoder back
-// without x264 in between, and one that stays hung costs a child process every few minutes.
+// space out while they fail: a GPU that recovers gets its hardware encoder back without x264 in
+// between, and one that stays hung costs a child process every few minutes. They stop only when the
+// test encodes themselves lose the GPU (kDeviceLost): a reset takes down everything drawing on it.
 //
 // The gate is shared; the child is Windows only so far.
 #pragma once
@@ -39,6 +40,7 @@ enum class HealthVerdict {
     kPassed,        // encoded every frame and closed
     kHung,          // stopped moving (the child's deadline, or ours)
     kEncodeFailed,  // opened, then failed or crashed while encoding
+    kDeviceLost,    // the GPU worked until the test encoded on it, then its device was removed
     kOpenFailed,    // the GPU answered but its encoder won't open: not a hang (see HangGate)
     kStopped,       // interrupted by the engine (exit, reconfigure, disarm): says nothing
 };
@@ -88,7 +90,7 @@ public:
     void Close(const EncoderHealthRequest& req, Clock::time_point now);
     bool IsClosed() const { return closed_; }
     bool Blocks(const AdapterId& luid, EncoderBackend backend) const;
-    bool ProbeDue(Clock::time_point now) const { return closed_ && now >= next_probe_; }
+    bool ProbeDue(Clock::time_point now) const { return closed_ && !GaveUp() && now >= next_probe_; }
     Clock::time_point NextProbe() const { return next_probe_; }
     const EncoderHealthRequest& Request() const { return request_; }
 
@@ -96,6 +98,10 @@ public:
     // times in a row (the encoder refuses, not hangs); kStopped changes nothing.
     static constexpr int kOpenFailuresBeforeOpening = 3;
     void Record(HealthVerdict verdict, Clock::time_point now);
+    // This many kDeviceLost in one closure, in a row or not: no more probes, and the gate stays closed
+    // until the engine restarts. Two, since one may be the reset that closed the gate still going on.
+    static constexpr int kDeviceLossesBeforeGivingUp = 2;
+    bool GaveUp() const { return closed_ && device_losses_ >= kDeviceLossesBeforeGivingUp; }
     int  Strikes() const { return strikes_; }
     int  FailedProbes() const { return failed_probes_; }
 
@@ -131,6 +137,7 @@ private:
     int                  strikes_ = 0;
     int                  failed_probes_ = 0;  // this closure's
     int                  open_failures_ = 0;  // kOpenFailed in a row
+    int                  device_losses_ = 0;  // this closure's, also across Follow
     bool                 restart_pending_ = false;
 };
 

@@ -255,12 +255,16 @@ bool PipelineSupervisor::ShouldReturnToPickedAdapter() {
                                               : pref == "amd"    ? std::optional(EncoderBackend::Amf)
                                               : pref == "intel"  ? std::optional(EncoderBackend::Qsv)
                                                                  : std::nullopt;
-    const bool can_improve = !on_cpu_fallback_ && (pref == "auto" || (named && current.backend != *named));
+    // The CPU because a GPU was given up on is different: another GPU may have come back since.
+    const bool gave_up     = hang_gate_.GaveUp();
+    const bool cpu_is_last = on_cpu_fallback_ && !(gave_up && !leaked_while_gated_ && CpuFallbackCode() == kFaultTestsLoseGpu);
+    const bool can_improve = !cpu_is_last && (pref == "auto" || (named && current.backend != *named));
     if (!can_improve) {
         return_for_game_ = adapter_differed_ = false;
         return false;
     }
-    const std::optional<EncodeAdapter> picked = ResolveAdapter(EffectiveTarget());
+    std::optional<EncodeAdapter> picked = ResolveAdapter(EffectiveTarget());
+    if (gave_up && picked && IsHungGpu(*picked)) picked = InsteadOfGivenUp(EffectiveTarget(), *picked);
     // AMF would need an engine restart (BuildGeneration), which costs the buffer: not worth it while
     // another GPU records well. The CPU is.
     const bool restart_only = picked && picked->backend == EncoderBackend::Amf &&
@@ -346,13 +350,30 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
     // that GPU was away, or another GPU, where a game ran. A rebuild for another reason stays there
     // (ShouldReturnToPickedAdapter tests the hung one), unless that GPU has hung as well.
     bool stay = false;
+    const bool hung    = adapter && !restarting_ && IsHungGpu(*adapter);
+    const bool gave_up = hung && hang_gate_.GaveUp();
     if (const EncodeAdapter current = CurrentEncodeAdapter();
-        adapter && !restarting_ && IsHungGpu(*adapter) && !hang_gate_.Blocks(current.luid, current.backend) &&
-        (current.backend == EncoderBackend::X264 || !leaked_while_gated_)) {
+        hung && !hang_gate_.Blocks(current.luid, current.backend) &&
+        (current.backend == EncoderBackend::X264 ? !gave_up
+                                                 : !leaked_while_gated_ && (!gave_up || encoder_opts_.adapter == "auto"))) {
         for (const AdapterFacts& a : ListAdapters())
             if (SameLuid(a.luid, current.luid)) stay = true;
         if (stay) adapter = current;
     }
+    // Test encodes kept losing that GPU, so none runs again: another GPU on Auto, else the CPU, as when
+    // an encoder won't open. Capture stays on the hung one, which still draws. Once another GPU's
+    // encoder has hung as well, the CPU whichever is picked: the gate can't test a second GPU.
+    if (gave_up && !stay) {
+        if (const auto other = InsteadOfGivenUp(target, *adapter); other && !trying_other_gpu_)
+            adapter = other;
+        else
+            adapter->backend = EncoderBackend::X264;
+    } else if (adapter && !stay && hang_gate_.GaveUp() && leaked_while_gated_) {
+        adapter->backend = EncoderBackend::X264;
+    }
+    // Also when that GPU is out of the system and the CPU is all there is.
+    const bool cpu_instead = adapter && !stay && hang_gate_.GaveUp() &&
+                             adapter->backend == EncoderBackend::X264 && encoder_opts_.adapter != "cpu";
     if (!adapter) {
         // Not even a software adapter: nothing can capture, so the CPU encoder can't help either.
         // Retried like any failed build.
@@ -365,7 +386,10 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
         last_build_gated_ = true;
         return false;
     }
-    if (adapter->backend == EncoderBackend::Amf && RuntimeReplaced() && runtime_replaced_cb_(hang_gate_.Strikes())) {
+    // A new driver is also what may fix a GPU that was given up on, when that left only the CPU.
+    const bool wants_amf = adapter->backend == EncoderBackend::Amf ||
+                           (gave_up && cpu_instead && hang_gate_.Request().backend == EncoderBackend::Amf);
+    if (wants_amf && RuntimeReplaced() && runtime_replaced_cb_(hang_gate_.Strikes())) {
         restarting_       = true;
         last_build_gated_ = true;
         return false;
@@ -378,7 +402,7 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
                        BackendName(adapter->backend));
         encode_adapter_ = *adapter;
         // The CPU on purpose is not a fallback.
-        if (adapter->backend == EncoderBackend::X264) cpu_fallback_code_.clear();
+        if (adapter->backend == EncoderBackend::X264 && !cpu_instead) cpu_fallback_code_.clear();
     }
 
     std::unique_ptr<ICaptureSource> capture =
@@ -433,6 +457,7 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
         } trying(trying_other_gpu_);
         return BuildGeneration(fatal_open);
     }
+    if (cpu_instead) NoteCpuAfterLostGpu(hang_gate_.Request().backend);
 
     capture->SetOutputFramerate(fps_);
     capture->StartCapture();
@@ -880,6 +905,26 @@ void PipelineSupervisor::NoteLeak() {
     if (leaked >= kLeakedEncodersBeforeRestart && encoder_leak_cb_) hang_gate_.RequestRestart();
 }
 
+void PipelineSupervisor::NoteCpuAfterLostGpu(EncoderBackend from) {
+    {
+        std::lock_guard<std::mutex> lock(params_mutex_);
+        cpu_fallback_code_ = kFaultTestsLoseGpu;
+    }
+    if (std::exchange(on_cpu_fallback_, true)) return;  // once per fallback, as in OpenEncodeStage
+    Log::Warn("pipeline  test encodes kept losing the GPU -- recording on the CPU (x264) instead");
+    Telemetry::Event("encoder_fallback", "from=%s reason=\"%s\"", BackendName(from), kFaultTestsLoseGpu);
+    crash_upload::ReportError(crash_upload::ErrorKind::Encoder, std::string("fallback:") + kFaultTestsLoseGpu,
+                              BackendName(from), "test encodes kept losing the GPU, recording on the CPU");
+    if (encoder_fallback_cb_) encoder_fallback_cb_(kFaultTestsLoseGpu);
+}
+
+std::optional<EncodeAdapter> PipelineSupervisor::InsteadOfGivenUp(const CaptureTarget& target, const EncodeAdapter& hung) {
+    if (encoder_opts_.adapter != "auto" || leaked_while_gated_) return std::nullopt;
+    std::optional<EncodeAdapter> other = ResolveAdapter(target, &hung.luid);
+    if (other && (other->backend == EncoderBackend::X264 || IsHungGpu(*other))) other.reset();
+    return other;
+}
+
 bool PipelineSupervisor::IsHungGpu(const EncodeAdapter& adapter) {
     if (!hang_gate_.IsClosed()) return false;
     if (hang_gate_.Blocks(adapter.luid, adapter.backend)) return true;
@@ -917,7 +962,8 @@ bool PipelineSupervisor::PassHangGate(const EncodeAdapter& adapter, bool recordi
     if (restarting_) return false;
     if (!hang_gate_.IsClosed()) return true;
     if (!IsHungGpu(adapter)) {
-        if (adapter.backend != EncoderBackend::X264 || encoder_opts_.adapter == "cpu") return true;
+        if (adapter.backend != EncoderBackend::X264 || encoder_opts_.adapter == "cpu" || hang_gate_.GaveUp())
+            return true;
         // The hung GPU left the system (a driver reset can do that) and only the CPU is left. The gate
         // stays closed for the GPU, and a leak restart waits for its passing test.
         // Back as a new adapter that failed its encoder probe, there is nothing to wait for. Seen twice:
@@ -970,6 +1016,12 @@ bool PipelineSupervisor::SettleProbe(const EncoderHealthRequest& req, const Enco
     } else if (passed) {
         Log::Warn("pipeline  test encode refused %d times in a row (%s): the usual fallback decides",
                   HangGate::kOpenFailuresBeforeOpening, r.detail.c_str());
+    } else if (hang_gate_.GaveUp()) {
+        Log::Warn("pipeline  test encode failed: %s (%lldms): %d of them lost the GPU, so no more until Ombra restarts",
+                  r.detail.c_str(), static_cast<long long>(r.elapsed_ms), HangGate::kDeviceLossesBeforeGivingUp);
+        // The CPU took over while that GPU was away: nothing rebuilds now, so nothing else would say it stays.
+        if (encoder_opts_.adapter != "cpu" && CurrentEncodeAdapter().backend == EncoderBackend::X264)
+            NoteCpuAfterLostGpu(req.backend);
     } else {
         const auto wait = std::chrono::duration_cast<std::chrono::seconds>(hang_gate_.NextProbe() - now).count();
         Log::Warn("pipeline  test encode failed: %s%s%s (%lldms, %d failed so far) -- next in %llds",

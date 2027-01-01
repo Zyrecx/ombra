@@ -131,6 +131,9 @@ EncoderHealthResult FinishEncoderHealth(const ChildRun& run) {
         r.detail  = at_step(run.timed_out ? "no answer" : "stopped moving");
     } else if (result == "ok" && run.exit_code == 0) {
         r.verdict = HealthVerdict::kPassed;
+    } else if (const std::string removed = LineValue(run.output, "removed"); !removed.empty()) {
+        r.verdict = HealthVerdict::kDeviceLost;
+        r.detail  = at_step("GPU lost (" + removed + ")") + (fault.empty() ? "" : ": " + fault);
     } else if (result == "open_failed" || result == "no_device") {
         r.verdict = HealthVerdict::kOpenFailed;
         r.detail  = result + (fault.empty() ? "" : ": " + fault);
@@ -187,6 +190,15 @@ int RunEncoderHealthChild(const std::wstring& args) {
         return 1;
     }
 
+    // Only from here on: a device that couldn't be made is a GPU already resetting, not one this lost.
+    const auto note_removed = [&] {
+        const HRESULT reason = device->GetDeviceRemovedReason();
+        if (reason == S_OK) return;
+        char line[32];
+        _snprintf_s(line, sizeof(line), _TRUNCATE, "removed=0x%08lX", static_cast<unsigned long>(reason));
+        WriteChildLine(line);
+    };
+
     ChildStep("open");
     std::unique_ptr<IVideoEncoder> encoder = CreateVideoEncoder(req->backend);
     EncoderOptions                 opts;
@@ -198,6 +210,7 @@ int RunEncoderHealthChild(const std::wstring& args) {
     if (!encoder->TryOpen(device.get(), req->width, req->height, req->fps, req->kbps, req->keyframe_sec, opts) ||
         !encoder->RegisterSlot(texture.get(), req->width, req->height)) {
         WriteChildLine("fault=" + encoder->FaultCode() + " " + encoder->FaultReason());
+        note_removed();
         WriteChildLine("result=open_failed");
         return 1;
     }
@@ -207,6 +220,7 @@ int RunEncoderHealthChild(const std::wstring& args) {
         const IVideoEncoder::AccessUnit au = encoder->EncodeSlot(0, req->width, req->height, i);
         if (!au.ok) {
             WriteChildLine("fault=" + encoder->FaultCode() + " " + encoder->FaultReason());
+            note_removed();
             WriteChildLine("result=encode_failed");
             return 1;  // no Close: a faulted session is what leaks, and exiting frees it
         }
@@ -217,6 +231,7 @@ int RunEncoderHealthChild(const std::wstring& args) {
     ChildStep("close");
     encoder->Close();
     if (EncodersLeaked() > 0) {  // Close found the last frame still out, or the device removed
+        note_removed();
         WriteChildLine("result=close_leaked");
         return 1;
     }

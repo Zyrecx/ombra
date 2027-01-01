@@ -85,6 +85,18 @@ TEST_CASE("encoder health: verdicts from what the child printed and how it ended
     CHECK(FinishEncoderHealth(Ran("try=close\nresult=close_leaked\n")).verdict == HealthVerdict::kEncodeFailed);
     CHECK(FinishEncoderHealth(Ran("try=encode\n", 0xC0000005)).verdict == HealthVerdict::kEncodeFailed);
 
+    // The device worked until the test used it: what an encoder's own fault looked like there (AMF).
+    const EncoderHealthResult lost = FinishEncoderHealth(
+        Ran("try=device\ntry=open\ntry=encode\nfault=GPU removed with a frame in flight:24 GPU removed with a frame "
+            "in flight  (AMF_REPEAT)\nremoved=0x887A0007\nresult=encode_failed\n"));
+    CHECK(lost.verdict == HealthVerdict::kDeviceLost);
+    CHECK(lost.detail.find("at encode") != std::string::npos);
+    CHECK(lost.detail.find("0x887A0007") != std::string::npos);
+    CHECK(FinishEncoderHealth(Ran("try=open\nremoved=0x887A0005\nresult=open_failed\n")).verdict == HealthVerdict::kDeviceLost);
+    // No device to begin with: a GPU still resetting.
+    CHECK(FinishEncoderHealth(Ran("try=device\nfault=D3D11CreateDevice 0x887A0005\nresult=no_device\n")).verdict ==
+          HealthVerdict::kOpenFailed);
+
     ChildRun stopped = Ran("try=encode\n");
     stopped.stopped = true;
     CHECK(FinishEncoderHealth(stopped).verdict == HealthVerdict::kStopped);

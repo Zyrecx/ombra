@@ -227,8 +227,8 @@ public:
     // The adapter and backend the most recent generation was built on (encode_target.h). Before the
     // first build: a default (NVENC, zero LUID). Safe from any thread.
     EncodeAdapter CurrentEncodeAdapter() const;
-    // The hardware encoder's FaultCode() while recording on the CPU after it would not open; empty
-    // otherwise.
+    // The hardware encoder's FaultCode() while recording on the CPU after it would not open, or
+    // kFaultTestsLoseGpu; empty otherwise.
     std::string CpuFallbackCode() const;
 
     // A barrier caller, with resolution change and fault-rebuild (ring.h). Disarming tears the current generation down and leaves it down — the watchdog
@@ -526,6 +526,12 @@ private:
     // This pipeline's encoder leaked in a teardown: closes the gate (and asks for the restart at
     // the threshold).
     void NoteLeak();
+    // The CPU records because the gate gave up on the GPU (HangGate::GaveUp): says so, once.
+    static constexpr const char* kFaultTestsLoseGpu = "tests_lose_gpu";
+    void NoteCpuAfterLostGpu(EncoderBackend from);
+    // Another GPU to record on instead of `hung`, which the gate gave up on: only on Auto, and none once
+    // another GPU's encoder hung too.
+    std::optional<EncodeAdapter> InsteadOfGivenUp(const CaptureTarget& target, const EncodeAdapter& hung);
     // The gate check for `adapter`: true when it may open an encoder there. Runs the probe when one
     // is due: here when nothing records, on its own thread while something does, or a fault there
     // would wait for it. False also when the leak restart began, and while a hung GPU that left the

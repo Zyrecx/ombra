@@ -148,6 +148,33 @@ TEST_CASE("hang gate: follows a GPU that came back as a new adapter, on the same
     CHECK(gate.IsClosed());
 }
 
+TEST_CASE("hang gate: test encodes that lose the GPU twice are the last ones") {
+    const EncoderHealthRequest req = AmfRequest();
+    const Clock::time_point    t0{std::chrono::hours(1)};
+    HangGate gate;
+    gate.Close(req, t0);
+    gate.Record(HealthVerdict::kDeviceLost, t0);
+    CHECK_FALSE(gate.GaveUp());
+    CHECK(gate.ProbeDue(t0 + 5s));
+    SUBCASE("in a row") {}
+    SUBCASE("with a refusal and a new LUID in between") {
+        gate.Record(HealthVerdict::kOpenFailed, t0 + 5s);
+        gate.Follow(Gpu(0x5678));
+    }
+    SUBCASE("not when one passed in between") {
+        gate.Record(HealthVerdict::kPassed, t0 + 5s);
+        gate.Close(req, t0 + 6s);
+        gate.Record(HealthVerdict::kDeviceLost, t0 + 20s);
+        CHECK_FALSE(gate.GaveUp());
+    }
+    gate.Record(HealthVerdict::kDeviceLost, t0 + 1min);
+    CHECK(gate.GaveUp());
+    CHECK(gate.IsClosed());
+    CHECK_FALSE(gate.ProbeDue(t0 + std::chrono::hours(24)));
+    for (int i = 0; i < HangGate::kOpenFailuresBeforeOpening; ++i) gate.Record(HealthVerdict::kOpenFailed, t0 + 2min);
+    CHECK(gate.GaveUp());  // one still running when it gave up can't open it
+}
+
 TEST_CASE("hang gate: a missing GPU is waited for a fixed time, however long the schedule has grown") {
     const Clock::time_point t0{std::chrono::hours(1)};
     HangGate gate;

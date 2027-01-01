@@ -2152,6 +2152,130 @@ TEST_CASE("gpu: a GPU that disappears after a leak is waited for before the CPU 
     CHECK_FALSE(rig.supervisor.HangGated());
 }
 
+// Test encodes that keep losing the GPU reset it under the game: two, then the CPU records for good.
+TEST_CASE("gpu: test encodes that lose the GPU stop, and the CPU records instead" * doctest::test_suite("gpu")) {
+    std::atomic<uint32_t> hw_made{0}, cpu_made{0}, probes{0}, fallbacks{0}, restarts{0};
+    const auto adapters = EnumerateAdapters(nullptr);
+    const auto gpu = PickEncodeAdapter(adapters, "auto", EncoderProbeCapsSnapshot());
+    if (!gpu || gpu->backend == EncoderBackend::X264) {
+        MESSAGE("no hardware encode adapter: skipped");
+        return;
+    }
+    // Last: its destructor joins the watchdog that calls the lambdas reading the above.
+    PipelineRig rig(L"encoder-tests-lose-gpu");
+    rig.supervisor.SetAdapterResolver([&](const LUID*, const LUID*) -> std::optional<EncodeAdapter> { return *gpu; }, 200ms);
+    rig.supervisor.SetEncoderFactory([&](EncoderBackend backend) -> std::unique_ptr<IVideoEncoder> {
+        if (backend == EncoderBackend::X264) {
+            ++cpu_made;
+            return CreateVideoEncoder(backend);
+        }
+        return std::make_unique<LeakingEncoder>(++hw_made == 1);
+    });
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, WakeEvent*) {
+        ++probes;
+        EncoderHealthResult r;
+        r.verdict = HealthVerdict::kDeviceLost;
+        return r;
+    });
+    rig.supervisor.SetEncoderLeakCallback([&](uint32_t, int) { return ++restarts, false; });
+    rig.supervisor.SetEncoderFallbackCallback([&](const std::string&) { ++fallbacks; });
+    rig.Start();
+    const auto on_cpu = [&](uint32_t made) {
+        return WaitFor([&] { return cpu_made.load() == made && !rig.supervisor.Rebuilding(); }, 15000ms);
+    };
+    const auto check = [&] {
+        CHECK(probes.load() == 2);
+        CHECK(hw_made.load() == 1);
+        CHECK(fallbacks.load() == 1);
+        CHECK(restarts.load() == 0);
+        CHECK_FALSE(rig.supervisor.CpuFallbackCode().empty());
+        CHECK(rig.supervisor.CurrentEncodeAdapter().backend == EncoderBackend::X264);
+        CHECK(SameLuid(rig.supervisor.CurrentEncodeAdapter().luid, gpu->luid));  // capture stays where the display is
+    };
+    REQUIRE(on_cpu(1));
+    std::this_thread::sleep_for(1500ms);  // several adapter rechecks
+    CHECK(cpu_made.load() == 1);
+    CHECK_FALSE(rig.supervisor.CurrentOutage());
+    check();
+
+    PipelineSupervisor::SupervisorReconfigParams req;
+    req.tier         = ApplyTier::Rebuild;
+    req.fps          = kFps;
+    req.bitrate_kbps = kBitrateKbps;
+    req.keyframe_sec = kKeyframeSec;
+    REQUIRE(rig.supervisor.RequestReconfigure(req));
+    REQUIRE(on_cpu(2));
+    check();
+
+    rig.supervisor.SetArmed(false);
+    std::this_thread::sleep_for(1000ms);
+    rig.supervisor.SetArmed(true);
+    REQUIRE(on_cpu(3));
+    check();
+    rig.supervisor.Stop();
+}
+
+// The other GPU was away when the gate gave up: it takes over from the CPU once it is there. When its
+// encoder hangs too, the CPU is what is left, whichever GPU is picked.
+TEST_CASE("gpu: another GPU takes over from the CPU after tests kept losing the first" * doctest::test_suite("gpu")) {
+    const auto caps     = EncoderProbeCapsSnapshot();
+    const auto adapters = EnumerateAdapters(nullptr);
+    const auto gpu      = PickEncodeAdapter(adapters, "auto", caps);
+    std::vector<AdapterFacts> rest;
+    for (const AdapterFacts& a : adapters)
+        if (gpu && !SameLuid(a.luid, gpu->luid)) rest.push_back(a);
+    const auto second = PickEncodeAdapter(rest, "auto", caps);
+    if (!gpu || !second || gpu->backend == EncoderBackend::X264 || second->backend == EncoderBackend::X264) {
+        MESSAGE("needs two GPUs with an encoder: skipped");
+        return;
+    }
+    std::atomic<bool>     second_here{false}, pick_second{false};
+    std::atomic<uint32_t> hw_made{0}, cpu_made{0}, probes{0};
+    PipelineRig rig(L"encoder-second-gpu-after-giving-up");
+    rig.supervisor.SetAdapterResolver(
+        [&](const LUID*, const LUID* skip) -> std::optional<EncodeAdapter> {
+            const bool first_skipped = skip && SameLuid(*skip, gpu->luid);
+            if (pick_second || (first_skipped && second_here)) return *second;
+            EncodeAdapter a = *gpu;
+            if (first_skipped) a.backend = EncoderBackend::X264;
+            return a;
+        },
+        200ms);
+    rig.supervisor.SetEncoderFactory([&](EncoderBackend backend) -> std::unique_ptr<IVideoEncoder> {
+        if (backend == EncoderBackend::X264) {
+            ++cpu_made;
+            return CreateVideoEncoder(backend);
+        }
+        return std::make_unique<LeakingEncoder>(++hw_made == 1);
+    });
+    rig.supervisor.SetHealthProbe([&](const EncoderHealthRequest&, WakeEvent*) {
+        ++probes;
+        EncoderHealthResult r;
+        r.verdict = HealthVerdict::kDeviceLost;
+        return r;
+    });
+    rig.Start();
+    REQUIRE(WaitFor([&] { return cpu_made.load() == 1 && !rig.supervisor.Rebuilding(); }, 15000ms));
+    second_here = true;
+    REQUIRE(WaitFor([&] { return hw_made.load() == 2 && !rig.supervisor.Rebuilding(); }, 15000ms));
+    CHECK(SameLuid(rig.supervisor.CurrentEncodeAdapter().luid, second->luid));
+    CHECK(rig.supervisor.CurrentEncodeAdapter().backend == second->backend);
+
+    pick_second = true;
+    PipelineSupervisor::SupervisorReconfigParams req;
+    req.tier         = ApplyTier::Rebuild;
+    req.fps          = kFps;
+    req.bitrate_kbps = kBitrateKbps;
+    req.keyframe_sec = kKeyframeSec;
+    REQUIRE(rig.supervisor.RequestReconfigure(req));  // the stand-in leaks when closed, like a hang
+    REQUIRE(WaitFor([&] { return cpu_made.load() == 2 && !rig.supervisor.Rebuilding(); }, 15000ms));
+    std::this_thread::sleep_for(1500ms);  // several adapter rechecks
+    CHECK(hw_made.load() == 2);
+    CHECK(cpu_made.load() == 2);
+    CHECK(probes.load() == 2);
+    rig.supervisor.Stop();
+}
+
 // A driver reset can bring the hung GPU back as another adapter. `second` stands in for it: a real
 // one, so capture opens there.
 TEST_CASE("gpu: a hung GPU back as a new adapter is tested there, or not waited for when it can't encode" *
