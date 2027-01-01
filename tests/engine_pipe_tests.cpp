@@ -12,6 +12,7 @@
 #include "ombra/addon_host.h"
 #include "ombra/config.h"
 #include "ombra/capturebench.h"
+#include "ombra/child_process.h"
 #include "ombra/clip.h"
 #include "ombra/conditions.h"
 #include "ombra/controller.h"
@@ -1283,9 +1284,8 @@ TEST_CASE("engine pipe: a failed Auto-Tune run cannot reuse an earlier recommend
                           CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child));
     CloseHandle(child.hThread);
     AutotuneContext ctx;
-    ctx.process = child.hProcess;
     ctx.state = AutotuneContext::State::Running;
-    WaitForAutotuneCompletion(&ctx);
+    WaitForAutotuneCompletion(&ctx, [&] { return WaitForSuccess(child.hProcess); });
     CHECK(ctx.state.load() == (success ? AutotuneContext::State::Done : AutotuneContext::State::Failed));
     CHECK((ctx.last_result.Find("recommended_preset") != nullptr) == success);
     DeleteFileW(AutotuneResultFilePath().c_str());

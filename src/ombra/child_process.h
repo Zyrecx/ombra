@@ -24,6 +24,9 @@ struct ChildRun {
 // environment (OMBRA_HOME) and no handle but its output.
 ChildRun RunThisExe(const std::wstring& args, HANDLE stop, DWORD timeout_ms, DWORD priority_class = 0);
 
+// Waits for any child to end, without a limit, and closes `process`. True when its exit code is 0.
+bool WaitForSuccess(HANDLE process);
+
 // The child's side. Writes one line to stdout at once, so it survives a crash or kill right after.
 void WriteChildLine(const std::string& line);
 

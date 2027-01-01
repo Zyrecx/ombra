@@ -9,6 +9,7 @@
 #include "ombra/audio.h"
 #include "ombra/capture.h"
 #include "ombra/capturebench.h"
+#include "ombra/child_process.h"
 #include "ombra/clip.h"
 #include "ombra/conditions.h"
 #include "ombra/displays_down.h"
@@ -259,17 +260,10 @@ std::map<std::string, std::string> HotkeySpecsFromConfig(const Config& cfg) {
             {"hotkeys.overlay", cfg.hotkeys_overlay}};
 }
 
-// Runs on a detached thread started right after CreateProcessW spawns capturebench (main.cpp's
-// set_config handler) — waits for it to exit, reads back the JSON result file it wrote, and
-// updates ctx for the next get_status poll to report. Detached rather than joined: this thread
-// only touches ctx's own atomic/mutex-guarded state and a HANDLE it exclusively owns, so letting
-// the OS tear it down at process exit (same as every other thread here) loses nothing.
-void WaitForAutotuneCompletion(AutotuneContext* ctx) {
-    WaitForSingleObject(ctx->process, INFINITE);
-    DWORD exit_code = 1;
-    const bool completed = GetExitCodeProcess(ctx->process, &exit_code) && exit_code == 0;
-    CloseHandle(ctx->process);
-    ctx->process = nullptr;
+// Detached rather than joined: this thread only touches ctx's own atomic/mutex-guarded state and what
+// `wait` exclusively owns, so letting the OS tear it down at process exit loses nothing.
+void WaitForAutotuneCompletion(AutotuneContext* ctx, const std::function<bool()>& wait) {
+    const bool completed = wait();
 
     JsonValue result;
     bool ok = false;
@@ -791,8 +785,8 @@ JsonValue PipeRequest::OnSetConfig() {
             // the standard fix for exactly this "spawned helper needs to grab focus itself"
             // pattern.
             AllowSetForegroundWindow(pi.dwProcessId);
-            autotune_ctx->process = pi.hProcess;  // owned by the watcher thread from here on
-            std::thread(WaitForAutotuneCompletion, autotune_ctx).detach();
+            std::thread(WaitForAutotuneCompletion, autotune_ctx,
+                        [process = pi.hProcess] { return WaitForSuccess(process); }).detach();
 
             resp.Set("ok", JsonValue::MakeBool(true));
             return resp;

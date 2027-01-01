@@ -2485,7 +2485,7 @@ int RunEngine(int argc, wchar_t** argv) {
     screenshot_ctx.worker.join();
 
     // WaitForAutotuneCompletion runs detached (AutotuneContext's own comment: it only touches
-    // autotune_ctx and a HANDLE it exclusively owns, so letting the OS reclaim it at process exit
+    // autotune_ctx and a process handle it exclusively owns, so letting the OS reclaim it at process exit
     // is fine) -- but autotune_ctx is a *local* here, not heap-owned, so if it's still running when
     // this function returns and the stack unwinds, that thread would go on writing through a
     // dangling pointer. capturebench.cpp's kMaxSeconds+kControlSeconds wall-clock cap (~14s) bounds

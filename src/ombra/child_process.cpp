@@ -117,6 +117,14 @@ ULONGLONG       g_last_progress = g_child_started;
 uint32_t        g_step_frames   = 0;
 }  // namespace
 
+bool WaitForSuccess(HANDLE process) {
+    WaitForSingleObject(process, INFINITE);
+    DWORD      exit_code = 1;
+    const bool ok = GetExitCodeProcess(process, &exit_code) && exit_code == 0;
+    CloseHandle(process);
+    return ok;
+}
+
 void WriteChildLine(const std::string& line) {
     std::lock_guard<std::mutex> lock(g_child_mutex);
     WriteLineLocked(line);

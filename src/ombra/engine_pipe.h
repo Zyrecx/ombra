@@ -17,8 +17,6 @@
 #include "ombra/save.h"
 #include "ombra/supervisor.h"
 
-#include <windows.h>
-
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -120,7 +118,6 @@ struct AutotuneContext {
     std::atomic<State> state{State::Idle};
     std::mutex          result_mutex;
     JsonValue           last_result;  // valid when state is Done or Failed; Null otherwise
-    HANDLE              process = nullptr;
 };
 
 // One monitor's whole pipeline — its own Ring (video, encoded bitstream) and
@@ -179,7 +176,9 @@ const char* SelfRestartReason();
 // Set in a self-restarted engine's environment to the predecessor's pid: it waits for that process
 // to exit before taking the instance lock.
 inline constexpr wchar_t kSelfRestartEnv[] = L"OMBRA_SELF_RESTARTED";
-void WaitForAutotuneCompletion(AutotuneContext* ctx);
+// On the run's own thread, `ctx` Running: `wait` blocks until the benchmark ends and says whether it
+// succeeded; then its result file is read and Done or Failed published, the last touch of `ctx`.
+void WaitForAutotuneCompletion(AutotuneContext* ctx, const std::function<bool()>& wait);
 std::wstring TrayTooltip(bool enabled);
 // Writes each queued screenshot; returns once `running` is false and no job is left.
 void ScreenshotWorkerLoop(ScreenshotContext* ctx);
