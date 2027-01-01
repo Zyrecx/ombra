@@ -1,8 +1,9 @@
 #pragma once
 
-#include <windows.h>
+#include "ombra/gpu_types.h"
 
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -26,25 +27,25 @@ public:
 
     // Most recently sampled 3D-engine utilization percent for `pid`, or 0.0 if the process
     // currently holds no GPU Engine instances, or no sample has completed yet.
-    double Utilization3D(DWORD pid) const;
+    double Utilization3D(uint32_t pid) const;
 
     // The adapter `pid`'s 3D engines were busiest on at the last sample; false with no 3D load.
-    bool RenderAdapter(DWORD pid, LUID* luid) const;
+    bool RenderAdapter(uint32_t pid, AdapterId* luid) const;
 
 private:
     void Run();
 
     struct Sample {
-        double util_3d = 0;      // summed over every adapter
-        LUID   busiest{};        // the adapter with the most of it
-        double busiest_util = 0;
+        double    util_3d = 0;   // summed over every adapter
+        AdapterId busiest{};     // the adapter with the most of it
+        double    busiest_util = 0;
     };
 
     std::thread       thread_;
     std::atomic<bool> running_{true};
 
-    mutable std::mutex                snapshot_mutex_;
-    std::unordered_map<DWORD, Sample> snapshot_;
+    mutable std::mutex                   snapshot_mutex_;
+    std::unordered_map<uint32_t, Sample> snapshot_;
 };
 
 }  // namespace ombra

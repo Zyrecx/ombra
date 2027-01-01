@@ -32,13 +32,13 @@ GpuLoadWatcher::~GpuLoadWatcher() {
     if (thread_.joinable()) thread_.join();
 }
 
-double GpuLoadWatcher::Utilization3D(DWORD pid) const {
+double GpuLoadWatcher::Utilization3D(uint32_t pid) const {
     std::lock_guard<std::mutex> lock(snapshot_mutex_);
     auto it = snapshot_.find(pid);
     return it == snapshot_.end() ? 0.0 : it->second.util_3d;
 }
 
-bool GpuLoadWatcher::RenderAdapter(DWORD pid, LUID* luid) const {
+bool GpuLoadWatcher::RenderAdapter(uint32_t pid, AdapterId* luid) const {
     std::lock_guard<std::mutex> lock(snapshot_mutex_);
     auto it = snapshot_.find(pid);
     if (it == snapshot_.end() || it->second.busiest_util <= 0) return false;
@@ -89,7 +89,7 @@ void GpuLoadWatcher::Run() {
                 Sleep(kSampleGapMs);
                 PdhCollectQueryData(query);
 
-                std::unordered_map<DWORD, Sample> fresh;
+                std::unordered_map<uint32_t, Sample> fresh;
                 struct PerAdapter {
                     DWORD  pid;
                     LUID   luid;
