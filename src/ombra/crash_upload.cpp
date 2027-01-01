@@ -823,6 +823,14 @@ std::string BuildErrorEnvelope(const std::string& event_id, const std::string& e
     return out;
 }
 
+std::string TodaysLogWith(const std::wstring& path, const std::string& heading) {
+    std::string log = TodaysLogTail();
+    if (!log.empty() && log.back() != '\n') log += '\n';
+    std::string other = ReadFileTail(path, kErrorLogBytes, 300);  // setup's whole log is about 125 lines
+    if (other.starts_with("\xEF\xBB\xBF")) other.erase(0, 3);
+    return log + "--- " + heading + " ---\n" + other;
+}
+
 void ReportError(ErrorKind kind, const std::string& code, const std::string& vendor, const std::string& detail,
                  const std::optional<std::string>& log, const ErrorContext& context) {
     if (!UploadAllowed()) return;  // never queued while Off, so never sent later

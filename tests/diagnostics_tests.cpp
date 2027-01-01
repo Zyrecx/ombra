@@ -50,6 +50,21 @@ void WriteFile(const std::wstring& path, const std::string& bytes) {
 
 TEST_SUITE("diagnostics") {
 
+// Lines as Inno Setup writes them, sent with the report of an update that didn't install.
+TEST_CASE("scrub: a setup log keeps its switches and file names, no folder") {
+    const std::string log =
+        "2026-12-27 06:12:09.178   Setup command line: /SL5=\"$2A040C,4124770,891392,C:\\Users\\ana.silva\\AppData\\Local\\Ombra\\updates\\Ombra-Setup-1.2.3.exe\" "
+        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE /ENGINEPID=4242 /LOG=\"C:\\Users\\ana.silva\\AppData\\Local\\Ombra\\updates\\setup.log\" /DIR=C:\\Users\\ana.silva\\My Apps\\Ombra\n"
+        "2026-12-27 06:12:09.621   Dest filename: C:\\Users\\ana.silva\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Ombra.lnk\n"
+        "2026-12-27 06:12:09.749   Added to the user PATH: C:\\Users\\ana.silva\\AppData\\Local\\Programs\\Ombra\n"
+        "2026-12-27 06:12:09.805   Deinitializing Setup.\n";
+    const std::string out = ScrubText(log, Names());
+    INFO(out);
+    for (const char* gone : {"ana.silva", "Users", "AppData", "My Apps", "Start Menu"}) CHECK(out.find(gone) == std::string::npos);
+    for (const char* kept : {"/VERYSILENT", "/ENGINEPID=4242", "setup.log", "Ombra.lnk", "Deinitializing Setup."})
+        CHECK(out.find(kept) != std::string::npos);
+}
+
 TEST_CASE("dump masking: names in UTF-16 anywhere, 8-bit only after \\Users\\ or when long, sizes kept") {
     const auto utf16 = [](const std::wstring& s) {
         return std::string(reinterpret_cast<const char*>(s.data()), s.size() * 2);

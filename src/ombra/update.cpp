@@ -12,6 +12,7 @@
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <winhttp.h>
+#include <wtsapi32.h>
 
 #include <algorithm>
 #include <chrono>
@@ -578,7 +579,48 @@ void WriteState(const PersistedState& st) {
 
 HANDLE g_updater_stop_event = nullptr;  // owned by the one Updater, ends a running check child
 
+int64_t UnixFromFileTime(uint64_t ticks) { return static_cast<int64_t>(ticks / 10'000'000) - 11'644'473'600; }
+
+// When this Windows session was signed in to; 0 when unknown. Not the uptime: Fast Startup keeps that
+// running across a shutdown, which does end the session (and a setup still working in it).
+int64_t SignedInUnix() {
+    WTSINFOW* info  = nullptr;
+    DWORD     bytes = 0;
+    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfo,
+                                     reinterpret_cast<LPWSTR*>(&info), &bytes))
+        return 0;
+    const int64_t ticks = bytes >= sizeof(WTSINFOW) ? info->LogonTime.QuadPart : 0;
+    WTSFreeMemory(info);
+    return ticks > 0 ? UnixFromFileTime(static_cast<uint64_t>(ticks)) : 0;
+}
+
+void ReportSetupLeftOldVersion(const std::wstring& setup_log, int64_t attempted_unix) {
+    const std::string state     = SetupLogState(setup_log, attempted_unix);
+    const int64_t     signed_in = SignedInUnix();
+    std::optional<std::string> log;  // unset sends Ombra's own log, as every report does
+    if (state == "present") log = crash_upload::TodaysLogWith(setup_log, "setup.log");
+    crash_upload::ReportError(crash_upload::ErrorKind::Update, "setup_left_old_version", "",
+                              "update setup ran, the old version is still installed", log,
+                              {{"setup_log", state},
+                               {"seconds_since_attempt", std::to_string(static_cast<int64_t>(std::time(nullptr)) - attempted_unix)},
+                               {"signed_in_since_attempt", signed_in == 0 ? "unknown" : signed_in > attempted_unix ? "yes" : "no"}});
+}
+
 }  // namespace
+
+const char* SetupLogState(const std::wstring& path, int64_t attempted_unix) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return "missing";
+    const int64_t written = UnixFromFileTime(ULARGE_INTEGER{{data.ftLastWriteTime.dwLowDateTime, data.ftLastWriteTime.dwHighDateTime}}.QuadPart);
+    // Apply deletes the old log and notes the attempt just after starting setup, which may already have
+    // written by then: a minute of slack.
+    if (written < attempted_unix - 60) return "stale";
+    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return "unreadable";
+    CloseHandle(f);
+    return "present";
+}
 
 void CleanupStaleInstallers(const std::wstring& dir, const std::string& current_version) {
     const auto current = ParseSemVer(current_version);
@@ -630,8 +672,7 @@ void Updater::Start() {
     if (PersistedState st = ReadState(); !st.attempted_version.empty() && !st.attempt_checked) {
         if (st.attempted_version != AppVersion()) {
             Log::Warn("update            setup for %s left %s installed", st.attempted_version.c_str(), AppVersion());
-            crash_upload::ReportError(crash_upload::ErrorKind::Update, "setup_left_old_version", "",
-                                      "update setup ran, the old version is still installed");
+            ReportSetupLeftOldVersion(updates_dir_ + L"\\setup.log", st.attempted_unix);
         }
         st.attempt_checked = true;
         WriteState(st);
@@ -754,7 +795,11 @@ bool Updater::Apply(std::string* error) {
     // so its log goes beside the download.
     std::wstring cmd = L"\"" + path + L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE /ENGINEPID=" +
                        std::to_wstring(GetCurrentProcessId());
-    if (!updates_dir_.empty()) cmd += L" /LOG=\"" + updates_dir_ + L"\\setup.log\"";
+    if (!updates_dir_.empty()) {
+        const std::wstring log = updates_dir_ + L"\\setup.log";
+        DeleteFileW(log.c_str());  // so one found later is this attempt's (SetupLogState)
+        cmd += L" /LOG=\"" + log + L"\"";
+    }
     STARTUPINFOW        si{sizeof(si)};
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(path.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,

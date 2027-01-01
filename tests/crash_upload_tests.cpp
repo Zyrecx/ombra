@@ -19,6 +19,7 @@
 
 #include <atomic>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -389,6 +390,25 @@ TEST_CASE("an error event is grouped by kind, code and vendor and carries no ide
     CHECK(env.find("{\"type\":\"event\",\"length\":" + std::to_string(e.size()) + "}\n" + e + "\n") != std::string::npos);
     CHECK(env.find("\"length\":4,\"content_type\":\"text/plain\",\"filename\":\"log.txt\"}\nlog\n\n") != std::string::npos);
     CHECK(env.find("minidump") == std::string::npos);
+}
+
+TEST_CASE("another program's log is added after Ombra's own, whole lines, without its BOM") {
+    const std::wstring path = (std::filesystem::temp_directory_path() /
+                               (L"ombra-other-log-" + std::to_wstring(GetCurrentProcessId()) + L".log")).wstring();
+    {
+        std::ofstream f(path, std::ios::binary);
+        f << "\xEF\xBB\xBF" << "Log opened.\r\nLog closed.\r\n";
+    }
+    CHECK(TodaysLogWith(path, "setup.log").ends_with("--- setup.log ---\nLog opened.\r\nLog closed.\r\n"));
+    {
+        std::ofstream f(path, std::ios::binary);
+        for (int i = 0; i < 5000; ++i) f << "line " << i << " of a long setup log\n";
+    }
+    const std::string log = TodaysLogWith(path, "setup.log");
+    CHECK(log.ends_with("line 4999 of a long setup log\n"));
+    CHECK(log.find("--- setup.log ---\nline ") != std::string::npos);
+    CHECK(log.size() < 70 * 1024);  // both caps and the heading
+    DeleteFileW(path.c_str());
 }
 
 TEST_CASE("an error's context survives the queue file and goes to extra, not the fingerprint") {

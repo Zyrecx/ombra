@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include <ctime>
 #include <fstream>
 #include <filesystem>
 #include <string>
@@ -229,6 +230,25 @@ TEST_CASE("update: file hash") {
     CHECK(Sha256File(path) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     DeleteFileW(path.c_str());
     CHECK(Sha256File(path).empty());
+}
+
+TEST_CASE("update: setup's log is told apart from an earlier attempt's") {
+    const std::filesystem::path log = std::filesystem::temp_directory_path() /
+                                      (L"ombra-setup-log-" + std::to_wstring(GetCurrentProcessId()) + L".log");
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    std::filesystem::remove(log);
+    CHECK(std::string(SetupLogState(log.wstring(), now)) == "missing");
+    std::ofstream(log) << "Log opened.\n";
+    CHECK(std::string(SetupLogState(log.wstring(), now)) == "present");
+    CHECK(std::string(SetupLogState(log.wstring(), now + 3600)) == "stale");
+    // Setup still writing it, and a program that lets nobody in.
+    HANDLE f = CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(std::string(SetupLogState(log.wstring(), now)) == "present");
+    CloseHandle(f);
+    f = CreateFileW(log.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(std::string(SetupLogState(log.wstring(), now)) == "unreadable");
+    CloseHandle(f);
+    std::filesystem::remove(log);
 }
 
 TEST_CASE("update: startup removes applied installers but preserves newer and busy downloads") {

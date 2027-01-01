@@ -100,6 +100,10 @@ using ErrorContext = std::vector<std::pair<std::string, std::string>>;
 void ReportError(ErrorKind kind, const std::string& code, const std::string& vendor, const std::string& detail = {},
                  const std::optional<std::string>& log = std::nullopt, const ErrorContext& context = {});
 
+// For ReportError's `log`: the tail it sends by default, then the tail of another program's log under
+// a heading. Each has its own cap, so a long one can't push the other out.
+std::string TodaysLogWith(const std::wstring& path, const std::string& heading);
+
 inline constexpr int kMaxErrorsPerFingerprint = 3;
 inline constexpr int kMaxErrorsPerDay         = 25;
 

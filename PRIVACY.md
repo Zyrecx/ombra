@@ -45,8 +45,9 @@ understand what went wrong.
   involved, your Windows build and GPUs, and the log lines before it. An encoder failure also
   sends the recording's sizes, codec, frame rate and kind of target (screen, window, game, and
   whether it was minimized), and the sizes the encoder accepts. A folder that can't take a clip
-  sends why (missing, full or read-only) and the drive's free and needed space in MB. At most 3 of the same error
-  and 25 in all per day.
+  sends why (missing, full or read-only) and the drive's free and needed space in MB. An
+  update that didn't install also sends the log its setup wrote, how long ago it ran and whether you
+  signed in to Windows since. At most 3 of the same error and 25 in all per day.
 - **A daily count**: one line per day and version saying whether Ombra crashed, ended uncleanly,
   hit an error or ran fine, so the developer can see how many installs run crash-free.
 

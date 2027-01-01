@@ -241,7 +241,7 @@ target_link_libraries(ombra_core PUBLIC
     puff
     vpl
     d3d11 dxgi windowsapp user32 ole32 mfplat mfuuid mfreadwrite shell32 pdh winmm version windowscodecs
-    advapi32 gdi32 dwmapi mmdevapi shcore winhttp bcrypt userenv ws2_32 ntdll)
+    advapi32 gdi32 dwmapi mmdevapi shcore winhttp bcrypt userenv ws2_32 ntdll wtsapi32)
 
 # The executables' icon, rendered at build time from the brand mark (src/ombra/brand_mark.h) so it
 # can't drift from the tray and overlay. Both .rc files embed it through OBJECT_DEPENDS, which also

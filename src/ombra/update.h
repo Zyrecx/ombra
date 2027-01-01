@@ -146,6 +146,10 @@ std::string Sha256OfFile(HANDLE file);
 // The same of bytes in memory.
 std::string Sha256Hex(std::string_view data);
 
+// Setup's log after an attempt at `attempted_unix`: "missing" (setup never got as far as opening it),
+// "stale" (an earlier attempt's), "unreadable" or "present".
+const char* SetupLogState(const std::wstring& path, int64_t attempted_unix);
+
 // Startup only, before any download or handoff: remove recognized installers no newer than
 // this build. Busy files (including a setup still running) and reparse points are left alone.
 void CleanupStaleInstallers(const std::wstring& dir, const std::string& current_version);
