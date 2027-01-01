@@ -555,7 +555,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdline, int) {
             if (event["event"].String() != "panels") continue;
             if (mode == L"panels-quit" && seen && !event["shown"].Bool()) return 0;
             seen = event["shown"].Bool();
-            if (!g_ombra.ShowPanel("stats", text(seen ? "seen" : "unseen"))) return 13;
+            // Refused once the run was asked to end: "stopping" is the next event then.
+            if (!g_ombra.ShowPanel("stats", text(seen ? "seen" : "unseen")) && g_ombra.ErrorCode() != "not_allowed") return 13;
         }
         return 6;
     }
