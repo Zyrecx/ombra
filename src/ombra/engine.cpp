@@ -28,7 +28,7 @@
 #include "ombra/encoder.h"
 #include "ombra/encoder_health.h"
 #include "ombra/gputopo.h"
-#include "ombra/hotkeys.h"
+#include "ombra/hotkeys_win.h"
 #include "ombra/i18n.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
@@ -236,7 +236,7 @@ std::atomic<bool> g_display_off{false};
 std::atomic<BufferController*> g_controller_for_display{nullptr};
 HPOWERNOTIFY      g_display_notify = nullptr;
 
-// The focused game, from the controller's worker to the hotkeys (HotkeyManager::SetForegroundGame).
+// The focused game, from the controller's worker to the hotkeys (HotkeyRegistry::SetForegroundGame).
 // The controller starts before the hotkeys exist and stops after they are gone, so the last name
 // waits here for them.
 struct ForegroundGameRelay {
@@ -256,6 +256,9 @@ struct ForegroundGameRelay {
     }
 };
 ForegroundGameRelay g_foreground_game;
+
+// g_hotkeys_for_engine's, for the window. Pump thread only.
+WindowHotkeys* g_hotkeys_for_wndproc = nullptr;
 
 // The same for the add-ons a game starts (AddonHost::SetGame), which need its process, and those a
 // saved clip starts.
@@ -315,8 +318,7 @@ LRESULT CALLBACK EngineWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
         if (g_outage_step) g_outage_step();
         return 0;
     }
-    if (HotkeyRegistry* hk = g_hotkeys_for_engine.load();
-        hk && hk->HandleWindowMessage(hwnd, msg, wparam, lparam)) {
+    if (g_hotkeys_for_wndproc && g_hotkeys_for_wndproc->HandleWindowMessage(hwnd, msg, wparam, lparam)) {
         return 0;
     }
     if (g_tray_for_wndproc && g_tray_for_wndproc->HandleWindowMessage(hwnd, msg, wparam, lparam)) {
@@ -2281,7 +2283,7 @@ int RunEngine(int argc, wchar_t** argv) {
     hotkey_actions.push_back({4, "hotkeys.overlay", "Alt+Z", [&] {
         if (tray) tray->ToggleOverlay();
     }});
-    HotkeyRegistry hotkeys(std::move(hotkey_actions), backend_policy);
+    WindowHotkeys hotkeys(std::move(hotkey_actions), backend_policy);
     // Before registering: WM_HOTKEY goes to this window, so a press during the tray menu isn't lost.
     if (hwnd && !Instance().isolated) hotkeys.SetNotifyWindow(hwnd);
     // An isolated instance (OMBRA_HOME) binds no global hotkeys: it would answer
@@ -2294,7 +2296,10 @@ int RunEngine(int argc, wchar_t** argv) {
         if (b.ok) std::printf("  hotkey         %-22s %s via %s\n", b.key.c_str(), b.spec.c_str(), b.backend.c_str());
         else      std::printf("  hotkey         %-22s %s FAILED to register\n", b.key.c_str(), b.spec.c_str());
     }
-    if (hwnd && !Instance().isolated) g_hotkeys_for_engine = &hotkeys;
+    if (hwnd && !Instance().isolated) {
+        g_hotkeys_for_wndproc = &hotkeys;
+        g_hotkeys_for_engine  = &hotkeys;
+    }
     g_foreground_game.Attach(&hotkeys);
 
     // timedtest only: a timer thread ends the run after total_seconds, keeping [total_seconds]
@@ -2403,7 +2408,8 @@ int RunEngine(int argc, wchar_t** argv) {
     g_updater_for_engine = nullptr;
     if (updater) updater->Stop();
     exit_watch->Step("hotkeys and tray");
-    g_hotkeys_for_engine = nullptr;
+    g_hotkeys_for_engine  = nullptr;
+    g_hotkeys_for_wndproc = nullptr;
     g_foreground_game.Attach(nullptr);
     hotkeys.Shutdown();
     if (resident) SetConsoleCtrlHandler(EngineConsoleCtrlHandler, FALSE);

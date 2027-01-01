@@ -176,6 +176,7 @@ add_library(ombra_core STATIC
     src/ombra/controller.cpp
     src/ombra/controller_win.cpp
     src/ombra/hotkeys.cpp
+    src/ombra/hotkeys_win.cpp
     src/ombra/hotkey_spec.cpp
     src/ombra/screenshot.cpp
     src/ombra/ring.cpp
@@ -446,6 +447,7 @@ add_executable(ombra-tests
     tests/telemetry_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp
+    tests/hotkey_win_tests.cpp
     tests/aac_bench_tests.cpp
     tests/audio_tracks_tests.cpp
     tests/audio_tests.cpp

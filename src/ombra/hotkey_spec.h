@@ -10,7 +10,7 @@
 
 namespace ombra {
 
-// Modifiers and keys carry Windows' numbers on every system (hotkeys.cpp checks them against windows.h).
+// Modifiers and keys carry Windows' numbers on every system (hotkeys_win.cpp checks them against windows.h).
 // Letters and digits are their capital ASCII codes; F1-F24 and Num0-Num9 run on from their first.
 inline constexpr unsigned kHotkeyAlt = 0x1, kHotkeyCtrl = 0x2, kHotkeyShift = 0x4, kHotkeyWin = 0x8;
 

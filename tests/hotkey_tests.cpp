@@ -1,8 +1,6 @@
 // set_config's hotkey validation (config.cpp) and the engine's live rebind/suspend path
-// (HotkeyRegistry, hotkeys.h). Headless, no GPU. The specs themselves: hotkey_spec_tests.cpp.
-//
-// Registry tests run under the polling policy with Ctrl+Alt+Shift+F2x combos: polling claims nothing
-// system-wide (no RegisterHotKey, no hook), and nobody presses those while the suite runs.
+// (HotkeyRegistry, hotkeys.h). Headless, no GPU. The specs themselves: hotkey_spec_tests.cpp; what sees
+// the presses on Windows: hotkey_win_tests.cpp.
 
 #include <doctest/doctest.h>
 
@@ -11,9 +9,9 @@
 #include "ombra/hotkeys.h"
 #include "ombra/json.h"
 
-#include <windows.h>
-
-#include <atomic>
+#include <chrono>
+#include <map>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -34,6 +32,39 @@ bool Rejected(const ConfigPatchResult& r, const std::string& key) {
     }
     return false;
 }
+
+// Takes every binding, as polling does, and remembers what it was asked.
+struct FakeBackend : HotkeyBackend {
+    std::map<int, HotkeyBinding> bound;
+    HotkeyPolicy policy = HotkeyPolicy::kAuto;
+    int  refuse = 0;  // the id that can't be registered
+    int  apply_requests = 0;
+    bool lease_timer = false;
+
+    void SetPolicy(HotkeyPolicy p) override {
+        CHECK(bound.empty());
+        policy = p;
+    }
+    HotkeyRegistration Register(int id, HotkeyBinding binding) override {
+        if (id == refuse) return {};
+        CHECK(bound.emplace(id, std::move(binding)).second);
+        return {true, HotkeyPolicyName(policy)};
+    }
+    void UnregisterAll() override { bound.clear(); }
+    void SetForegroundGame(const std::wstring&) override {}
+    void RequestApply() override { ++apply_requests; }
+    void SetLeaseTimer(bool on) override { lease_timer = on; }
+};
+
+struct FakeHotkeys {
+    FakeBackend*   backend;  // the registry owns it
+    HotkeyRegistry reg;
+    explicit FakeHotkeys(std::vector<HotkeyActionSpec> actions) : FakeHotkeys(std::move(actions), new FakeBackend) {}
+
+private:
+    FakeHotkeys(std::vector<HotkeyActionSpec> actions, FakeBackend* b)
+        : backend(b), reg(std::move(actions), std::unique_ptr<HotkeyBackend>(b), HotkeyPolicy::kPolling) {}
+};
 
 }  // namespace
 
@@ -184,9 +215,9 @@ TEST_CASE("migration: the old p4 default becomes auto once; a later choice of p4
 }
 
 TEST_CASE("hotkey registry: an action with no shortcut is neither bound nor reported") {
-    HotkeyRegistry reg({{1, "hotkeys.save_replay", "Ctrl+Alt+Shift+F20", [] {}},
-                        {5, "hotkeys.toggle_record", "", [] {}}},
-                       HotkeyPolicy::kPolling);
+    FakeHotkeys hotkeys({{1, "hotkeys.save_replay", "Ctrl+Alt+Shift+F20", [] {}},
+                         {5, "hotkeys.toggle_record", "", [] {}}});
+    HotkeyRegistry& reg = hotkeys.reg;
     reg.ApplyPending();
     REQUIRE(reg.Status().bindings.size() == 1);
     CHECK(reg.Status().bindings[0].key == "hotkeys.save_replay");
@@ -237,8 +268,9 @@ const HotkeyBindingStatus* Find(const HotkeyStatus& s, const std::string& key) {
 
 }  // namespace
 
-TEST_CASE("hotkey registry: live rebind, suspend and resume under polling") {
-    HotkeyRegistry reg(NoopActions(), HotkeyPolicy::kPolling);
+TEST_CASE("hotkey registry: live rebind, suspend and resume") {
+    FakeHotkeys     hotkeys(NoopActions());
+    HotkeyRegistry& reg = hotkeys.reg;
     reg.ApplyPending();
     HotkeyStatus s = reg.Status();
     CHECK(s.policy == "poll");
@@ -254,6 +286,9 @@ TEST_CASE("hotkey registry: live rebind, suspend and resume under polling") {
     s = reg.Status();
     REQUIRE(Find(s, "hotkeys.save_replay"));
     CHECK(Find(s, "hotkeys.save_replay")->spec == "Ctrl+Alt+Shift+F19");
+    CHECK(hotkeys.backend->bound.at(1).vk == key_code::kF1 + 18);
+    CHECK(hotkeys.backend->bound.at(1).mods == (kHotkeyCtrl | kHotkeyAlt | kHotkeyShift));
+    CHECK(hotkeys.backend->apply_requests == 1);
     CHECK(Find(s, "hotkeys.overlay")->spec == "Ctrl+Alt+Shift+F23");
 
     // Unparseable falls back to that action's default instead of leaving it unbound.
@@ -267,6 +302,8 @@ TEST_CASE("hotkey registry: live rebind, suspend and resume under polling") {
     s = reg.Status();
     CHECK(s.suspended);
     CHECK(s.bindings.empty());
+    CHECK(hotkeys.backend->bound.empty());
+    CHECK(hotkeys.backend->lease_timer);
 
     // A rebind while suspended waits for the resume.
     reg.RequestBindings(HotkeyPolicy::kPolling, {{"hotkeys.screenshot", "Ctrl+Alt+Shift+F18"}});
@@ -277,292 +314,10 @@ TEST_CASE("hotkey registry: live rebind, suspend and resume under polling") {
     reg.ApplyPending();
     s = reg.Status();
     CHECK_FALSE(s.suspended);
+    CHECK_FALSE(hotkeys.backend->lease_timer);
     REQUIRE(s.bindings.size() == 4);
     CHECK(Find(s, "hotkeys.screenshot")->spec == "Ctrl+Alt+Shift+F18");
     CHECK(Find(s, "hotkeys.save_replay")->spec == "Ctrl+Alt+Shift+F19");
-}
-
-namespace {
-
-// A real TrackPopupMenu on a separate desktop, so nothing shows or takes focus.
-// WM_HOTKEY is posted rather than pressed: posting to the window is what RegisterHotKey(hwnd) does.
-struct MenuRun {
-    HotkeyRegistry* reg = nullptr;
-    bool in_menu = false, entered = false;
-    int  window_hotkeys_in_menu = 0, thread_hotkeys = 0;
-    DWORD tid = 0;
-};
-MenuRun* g_menu_run = nullptr;
-
-LRESULT CALLBACK MenuTestWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-    MenuRun* run = g_menu_run;
-    if (msg == WM_ENTERMENULOOP) {
-        run->in_menu = run->entered = true;
-        PostMessageW(hwnd, WM_HOTKEY, 1, 0);          // what the engine does now
-        PostThreadMessageW(run->tid, WM_HOTKEY, 2, 0);  // what it did: the menu's loop drops this
-        SetTimer(hwnd, 7, 100, nullptr);
-        return 0;
-    }
-    if (msg == WM_TIMER && wparam == 7) {
-        KillTimer(hwnd, 7);
-        EndMenu();
-        return 0;
-    }
-    if (msg == WM_EXITMENULOOP) run->in_menu = false;
-    if (run && run->reg && run->reg->HandleWindowMessage(hwnd, msg, wparam, lparam)) return 0;
-    return DefWindowProcW(hwnd, msg, wparam, lparam);
-}
-
-void RunMenuOnOwnDesktop(MenuRun* run, bool* registered) {
-    run->tid = GetCurrentThreadId();
-    HDESK original = GetThreadDesktop(run->tid);
-    HDESK desk =CreateDesktopW(L"ombra-tests-menu", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-    if (!desk || !SetThreadDesktop(desk)) return;
-    {
-        WNDCLASSW wc{};
-        wc.lpfnWndProc   = MenuTestWndProc;
-        wc.hInstance     = GetModuleHandleW(nullptr);
-        wc.lpszClassName = L"OmbraTestsMenuOwner";
-        RegisterClassW(&wc);
-        HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr,
-                                    wc.hInstance, nullptr);
-
-        std::vector<HotkeyActionSpec> actions = NoopActions();
-        actions[0].action = [run] { if (run->in_menu) run->window_hotkeys_in_menu++; };
-        actions[1].action = [run] { run->thread_hotkeys++; };
-        HotkeyRegistry reg(std::move(actions), HotkeyPolicy::kRegisterHotKey);
-        reg.SetNotifyWindow(hwnd);
-        reg.ApplyPending();
-        *registered = reg.Status().bindings.size() == 4 && reg.Status().bindings[0].ok;
-        run->reg = &reg;
-
-        HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, 1, L"Item");
-        TrackPopupMenu(menu, TPM_RIGHTBUTTON, 0, 0, 0, hwnd, nullptr);
-        DestroyMenu(menu);
-
-        // The engine's own pump after the menu: a dropped thread message must not still be queued.
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_HOTKEY) reg.DispatchWmHotkey(msg.wParam, msg.lParam, msg.time);
-            else DispatchMessageW(&msg);
-        }
-        run->reg = nullptr;
-        reg.Shutdown();
-        DestroyWindow(hwnd);
-    }
-    SetThreadDesktop(original);
-    CloseDesktop(desk);
-}
-
-}  // namespace
-
-TEST_CASE("hotkey registry: a press during the tray menu's modal loop still fires") {
-    MenuRun run;
-    bool    registered = false;
-    g_menu_run = &run;
-    std::thread(RunMenuOnOwnDesktop, &run, &registered).join();
-    g_menu_run = nullptr;
-    REQUIRE(run.entered);  // the menu's loop really ran
-    CHECK(registered);
-    CHECK(run.window_hotkeys_in_menu == 1);
-    CHECK(run.thread_hotkeys == 0);
-}
-
-namespace {
-std::atomic<bool> g_fake_combo_down{false};
-std::atomic<int>  g_fake_combo_polls{0};  // one per pass of the poll loop: it reads the key once
-
-SHORT FakeKeyState(int vk) {
-    if (vk == VK_F20) ++g_fake_combo_polls;
-    return g_fake_combo_down.load() && (vk == VK_MENU || vk == VK_F20) ? static_cast<SHORT>(0x8000) : 0;
-}
-
-// The pump loop's job, until `done` or a timeout far beyond any scheduling delay.
-template <typename Done>
-void PumpUntil(HotkeyManager& manager, Done done) {
-    const ULONGLONG end = GetTickCount64() + 10000;
-    while (GetTickCount64() < end) {
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_HOTKEY) manager.DispatchWmHotkey(msg.wParam, msg.lParam, msg.time);
-        }
-        if (done()) return;
-        Sleep(5);
-    }
-}
-
-// Waits out `polls` more passes of the poll loop. The first may have read the key before the
-// caller changed it, so a pass that is sure to see a change needs polls >= 2.
-void PumpPolls(HotkeyManager& manager, int polls) {
-    const int target = g_fake_combo_polls.load() + polls;
-    PumpUntil(manager, [&] { return g_fake_combo_polls.load() >= target; });
-}
-}  // namespace
-
-// The action touches state only the pump thread owns (Tray's UI process handle), so a polled press
-// must not run it on the poll thread.
-TEST_CASE("hotkey manager: a polled press runs on the pump thread, once per press") {
-    MSG unused;
-    PeekMessageW(&unused, nullptr, 0, 0, PM_NOREMOVE);  // this thread gets its message queue
-    HotkeyManager::SetKeyStateForTest(&FakeKeyState);
-    g_fake_combo_down = false;
-    {
-        int   fired = 0;
-        DWORD fired_on = 0;
-        HotkeyManager manager(HotkeyPolicy::kPolling);
-        REQUIRE(manager.Register(9, HotkeyBinding{"test", MOD_ALT, VK_F20, [&] {
-            ++fired;
-            fired_on = GetCurrentThreadId();
-        }}).via_polling);
-
-        g_fake_combo_down = true;
-        PumpUntil(manager, [&] { return fired == 1; });
-        PumpPolls(manager, 10);  // held throughout: no repeat
-        CHECK(fired == 1);
-        CHECK(fired_on == GetCurrentThreadId());
-
-        g_fake_combo_down = false;
-        PumpPolls(manager, 2);
-        g_fake_combo_down = true;
-        PumpUntil(manager, [&] { return fired == 2; });
-        CHECK(fired == 2);
-        manager.UnregisterAll();
-    }
-    g_fake_combo_down = false;
-    HotkeyManager::SetKeyStateForTest(nullptr);
-}
-
-// ShadowPlay holding Alt+F10 is the common case: under auto the binding must still work, by polling.
-TEST_CASE("hotkey manager: under auto a combo another registration holds falls back to polling") {
-    MSG unused;
-    PeekMessageW(&unused, nullptr, 0, 0, PM_NOREMOVE);
-    const UINT mods = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
-    REQUIRE(RegisterHotKey(nullptr, 0x7001, mods | MOD_NOREPEAT, VK_F21));  // the "other app"
-    {
-        HotkeyManager manager(HotkeyPolicy::kAuto);
-        const auto result = manager.Register(7, HotkeyBinding{"test", mods, VK_F21, [] {}});
-        CHECK(result.ok);
-        CHECK(result.via_polling);
-        CHECK_FALSE(result.via_ll_hook);
-        manager.UnregisterAll();
-
-        HotkeyManager strict(HotkeyPolicy::kRegisterHotKey);
-        CHECK_FALSE(strict.Register(8, HotkeyBinding{"test", mods, VK_F21, [] {}}).ok);
-    }
-    UnregisterHotKey(nullptr, 0x7001);
-}
-
-TEST_CASE("press pairing: one press fires once whichever report comes first or alone") {
-    {
-        PressPairing p;  // delivered, then polled 20 ms later
-        CHECK(p.Delivered(1000));
-        CHECK_FALSE(p.Polled(1020));
-    }
-    {
-        PressPairing p;  // the poll read the key before WM_HOTKEY was posted
-        CHECK(p.Polled(1000));
-        CHECK_FALSE(p.Delivered(1001));
-    }
-    {
-        PressPairing p;  // a game keeps WM_HOTKEY away: every polled press fires
-        CHECK(p.Polled(1000));
-        CHECK(p.Polled(1150));
-        CHECK(p.Polled(1300));
-    }
-    {
-        PressPairing p;  // a tap too short for the poll: every delivered press fires
-        CHECK(p.Delivered(1000));
-        CHECK(p.Delivered(1100));
-    }
-    {
-        PressPairing p;  // two quick presses, both reported twice
-        CHECK(p.Delivered(1000));
-        CHECK_FALSE(p.Polled(1015));
-        CHECK(p.Delivered(1120));
-        CHECK_FALSE(p.Polled(1130));
-    }
-    {
-        PressPairing p;  // a report far from the last one is a new press
-        CHECK(p.Delivered(1000));
-        CHECK(p.Polled(1000 + PressPairing::kPollLagMs + 1));
-    }
-    {
-        PressPairing p;  // a polled press, then a separate one the game let through
-        CHECK(p.Polled(1000));
-        CHECK(p.Delivered(1000 + PressPairing::kPollLeadMs + 1));
-        CHECK_FALSE(p.Polled(1000 + PressPairing::kPollLeadMs + 20));  // ...whose poll it absorbs
-    }
-    {
-        PressPairing p;  // GetTickCount wraps
-        CHECK(p.Delivered(0xFFFFFFF0u));
-        CHECK_FALSE(p.Polled(0x10u));
-    }
-}
-
-// League of Legends lets RegisterHotKey succeed and keeps WM_HOTKEY away while it has the focus.
-TEST_CASE("hotkey manager: under auto a registered binding is polled only while a game is focused") {
-    MSG unused;
-    PeekMessageW(&unused, nullptr, 0, 0, PM_NOREMOVE);
-    HotkeyManager::SetKeyStateForTest(&FakeKeyState);
-    g_fake_combo_down = false;
-    {
-        int fired = 0;
-        HotkeyManager manager(HotkeyPolicy::kAuto);
-        const auto result = manager.Register(11, HotkeyBinding{"test", MOD_ALT, VK_F20, [&] { ++fired; }});
-        REQUIRE(result.ok);
-        REQUIRE_FALSE(result.via_polling);  // registered: nobody else holds Alt+F20
-        const auto pump = [&](DWORD ms) {
-            PumpUntil(manager, [end = GetTickCount64() + ms] { return GetTickCount64() >= end; });
-        };
-        const auto deliver = [&] {  // what Windows posts for a delivered press
-            REQUIRE(PostThreadMessageW(GetCurrentThreadId(), WM_HOTKEY, 11, MAKELPARAM(MOD_ALT, VK_F20)));
-        };
-
-        // No game: the poll thread sleeps, so a press it would see goes unseen.
-        const int polls_before = g_fake_combo_polls.load();
-        g_fake_combo_down = true;
-        pump(100);
-        CHECK(fired == 0);
-        CHECK(g_fake_combo_polls.load() == polls_before);
-
-        // The game takes the focus with the combo held: not a press.
-        manager.SetForegroundGame(L"Test Game");
-        PumpPolls(manager, 3);
-        CHECK(fired == 0);
-
-        // A press the game kept from WM_HOTKEY fires by polling, once.
-        g_fake_combo_down = false;
-        PumpPolls(manager, 2);
-        g_fake_combo_down = true;
-        PumpUntil(manager, [&] { return fired == 1; });
-        CHECK(fired == 1);
-        deliver();  // ...and its WM_HOTKEY, had it come late, adds nothing
-        pump(50);
-        CHECK(fired == 1);
-
-        // A delivered press fires at once; the poll seeing it adds nothing.
-        g_fake_combo_down = false;
-        PumpPolls(manager, 2);
-        deliver();
-        g_fake_combo_down = true;
-        PumpPolls(manager, 3);
-        CHECK(fired == 2);
-
-        // The focus leaves the game: polling stops again.
-        g_fake_combo_down = false;
-        PumpPolls(manager, 2);
-        manager.SetForegroundGame(L"");
-        pump(50);
-        const int polls_after = g_fake_combo_polls.load();
-        g_fake_combo_down = true;
-        pump(100);
-        CHECK(fired == 2);
-        CHECK(g_fake_combo_polls.load() == polls_after);
-        manager.UnregisterAll();
-    }
-    g_fake_combo_down = false;
-    HotkeyManager::SetKeyStateForTest(nullptr);
 }
 
 TEST_CASE("hotkey registry: an unknown method falls back to the default, auto") {
@@ -575,13 +330,25 @@ TEST_CASE("hotkey registry: an unknown method falls back to the default, auto") 
     CHECK(known);
 }
 
+TEST_CASE("hotkey registry: a combo that can't be registered is reported, the others stay") {
+    FakeHotkeys hotkeys(NoopActions());
+    hotkeys.backend->refuse = 2;
+    hotkeys.reg.ApplyPending();
+    const HotkeyStatus s = hotkeys.reg.Status();
+    REQUIRE(s.bindings.size() == 4);
+    CHECK_FALSE(Find(s, "hotkeys.screenshot")->ok);
+    CHECK(Find(s, "hotkeys.screenshot")->backend.empty());
+    CHECK(Find(s, "hotkeys.overlay")->ok);
+}
+
 TEST_CASE("hotkey registry: a suspend lapses on its own") {
-    HotkeyRegistry reg(NoopActions(), HotkeyPolicy::kPolling);
-    reg.SetSuspendLeaseMsForTest(50);
+    FakeHotkeys     hotkeys(NoopActions());
+    HotkeyRegistry& reg = hotkeys.reg;
+    reg.SetSuspendLeaseForTest(std::chrono::milliseconds(50));
     reg.RequestSuspend(true);
     reg.ApplyPending();
     CHECK(reg.Status().suspended);
-    Sleep(120);
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
     reg.ApplyPending();  // the engine's 1 s lease timer does this
     CHECK_FALSE(reg.Status().suspended);
     CHECK(reg.Status().bindings.size() == 4);

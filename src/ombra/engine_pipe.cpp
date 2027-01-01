@@ -572,7 +572,7 @@ JsonValue PipeRequest::OnShutdown() {
 
 JsonValue PipeRequest::OnHotkeysSuspend() {
     // Settings' key-capture control, while it listens for a new combo. A lease: the UI renews
-    // it every few seconds and it lapses on its own (HotkeyRegistry::kSuspendLeaseMs).
+    // it every few seconds and it lapses on its own (HotkeyRegistry::kSuspendLease).
     JsonValue resp = JsonValue::MakeObject();
     const JsonValue* on = req.Find("suspend");
     HotkeyRegistry* hk = g_hotkeys_for_engine.load();

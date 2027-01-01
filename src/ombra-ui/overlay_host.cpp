@@ -1437,7 +1437,7 @@ void OverlayHost::SetHotkeysSuspended(bool suspended) {
 
 void OverlayHost::HotkeySuspendLoop() {
     ombra::Log::SetThreadName("hotkey-suspend");
-    // Renewal well inside the engine's 10 s lease (HotkeyRegistry::kSuspendLeaseMs).
+    // Renewal well inside the engine's 10 s lease (HotkeyRegistry::kSuspendLease).
     constexpr auto kRenewEvery = std::chrono::seconds(4);
     auto send = [](bool suspend) {
         PipeClient client;

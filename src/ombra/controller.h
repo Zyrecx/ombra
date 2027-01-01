@@ -146,7 +146,7 @@ public:
     void SetGameSessionSink(GameSessionSink sink) { game_sink_ = std::move(sink); }
     // Called on the worker thread, in every mode, when the focused window's program starts or stops
     // being a game (GameLibrary::GameFilter): its name, or empty. The hotkeys poll while one is
-    // focused (hotkeys.h). Set before Start.
+    // focused (hotkeys_win.h). Set before Start.
     using ForegroundGameSink = std::function<void(const std::wstring& name)>;
     void SetForegroundGameSink(ForegroundGameSink sink) { foreground_game_sink_ = std::move(sink); }
     // Called on the worker thread, in every mode, armed or not, when the focus moves: the focused
