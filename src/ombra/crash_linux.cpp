@@ -25,6 +25,7 @@ std::wstring CrashesDir() {
 // Without dumps there is nothing to ask about.
 std::wstring UnansweredCrash() { return {}; }
 void         AnswerCrash(const std::wstring&, bool) {}
+void         SetContext(Context, const std::string&) {}
 
 std::string NewReportId() {
     unsigned char bytes[16] = {};

@@ -97,6 +97,8 @@ add_library(ombra_core STATIC
     src/ombra/save_context.cpp
     src/ombra/sent_records.cpp
     src/ombra/setup_plan.cpp
+    src/ombra/supervisor.cpp
+    src/ombra/supervisor_linux.cpp
     src/ombra/telemetry.cpp
     src/ombra/telemetry_linux.cpp
     src/ombra/util.cpp
@@ -104,6 +106,7 @@ add_library(ombra_core STATIC
     src/ombra/version.cpp
     src/ombra/wake_event_linux.cpp
     src/ombra/window_target.cpp
+    src/ombra/window_target_linux.cpp
     src/ombra/zip_writer.cpp)
 target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG)
 add_dependencies(ombra_core ombra_build_info)
@@ -259,6 +262,7 @@ add_executable(ombra-tests
     tests/save_context_tests.cpp
     tests/save_tests.cpp
     tests/setup_tests.cpp
+    tests/supervisor_tests.cpp
     tests/telemetry_tests.cpp
     tests/ui_linux_tests.cpp
     tests/wake_event_tests.cpp
