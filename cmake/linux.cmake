@@ -77,6 +77,7 @@ add_library(ombra_core STATIC
     src/ombra/gpuwatch_linux.cpp
     src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
+    src/ombra/hotkeys.cpp
     src/ombra/hud_layout.cpp
     src/ombra/i18n.cpp
     src/ombra/i18n_linux.cpp
@@ -249,6 +250,7 @@ add_executable(ombra-tests
     tests/game_library_linux_tests.cpp
     tests/games_tests.cpp
     tests/hotkey_spec_tests.cpp
+    tests/hotkey_tests.cpp
     tests/hud_layout_tests.cpp
     tests/i18n_linux_tests.cpp
     tests/i18n_tests.cpp
