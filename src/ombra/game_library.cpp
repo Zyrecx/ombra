@@ -1,24 +1,56 @@
 #include "ombra/game_library.h"
 
+#include "ombra/files.h"
+#include "ombra/game_library_system.h"
 #include "ombra/log.h"
+#include "ombra/paths.h"
 #include "ombra/util.h"
-
-#include <windows.h>
-#include <shlobj.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <ctime>
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <system_error>
+#include <utility>
 
 namespace ombra {
 
-namespace {
-
 namespace fs = std::filesystem;
+
+namespace game_library_system {
+
+std::wstring TidyPath(std::wstring p) {
+    for (wchar_t& c : p)
+        if (c == L'/') c = kPathSeparator;
+    constexpr size_t kRoot = kPathSeparator == L'/' ? 1 : 3;  // "/" or "C:\"
+    while (p.size() > kRoot && p.back() == kPathSeparator) p.pop_back();
+    return p;
+}
+
+bool IsDir(const std::wstring& p) {
+    std::error_code ec;
+    return !p.empty() && fs::is_directory(fs::path(p), ec);
+}
+
+bool IsFile(const fs::path& p) {
+    std::error_code ec;
+    return fs::is_regular_file(p, ec);
+}
+
+std::wstring LastComponent(const std::wstring& p) {
+    const size_t slash = p.find_last_of(kPathSeparator);
+    return slash == std::wstring::npos ? p : p.substr(slash + 1);
+}
+
+}  // namespace game_library_system
+
+using namespace game_library_system;
+
+namespace {
 
 std::string ReadFileText(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -33,26 +65,8 @@ std::string ReadFileText(const fs::path& p) {
     return text;
 }
 
-// Backslashes, no trailing separator: how a path is shown and stored.
-std::wstring TidyPath(std::wstring p) {
-    for (wchar_t& c : p)
-        if (c == L'/') c = L'\\';
-    while (p.size() > 3 && p.back() == L'\\') p.pop_back();
-    return p;
-}
-
-bool IsDir(const std::wstring& p) {
-    std::error_code ec;
-    return !p.empty() && fs::is_directory(fs::path(p), ec);
-}
-
-std::wstring LastComponent(const std::wstring& p) {
-    const size_t slash = p.find_last_of(L'\\');
-    return slash == std::wstring::npos ? p : p.substr(slash + 1);
-}
-
 std::wstring ParentOf(const std::wstring& p) {
-    const size_t slash = p.find_last_of(L'\\');
+    const size_t slash = p.find_last_of(kPathSeparator);
     return slash == std::wstring::npos ? std::wstring{} : p.substr(0, slash);
 }
 
@@ -60,11 +74,6 @@ std::wstring LowerAscii(std::wstring s) {
     for (wchar_t& c : s)
         if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
     return s;
-}
-
-bool IsFile(const fs::path& p) {
-    std::error_code ec;
-    return fs::is_regular_file(p, ec);
 }
 
 // Steam's own 32x32 icon for `appid`, from the cache its library list draws from. Since the 2024
@@ -80,17 +89,17 @@ std::wstring SteamIcon(const std::wstring& steam_root, const std::string& appid)
     int          hashed = 0;
     for (const auto& f : fs::directory_iterator(cache / id, ec)) {
         if (!f.is_regular_file(ec)) continue;
-        const std::wstring stem = f.path().stem().wstring();
-        if (LowerAscii(f.path().extension().wstring()) != L".jpg" || stem.size() != 40 ||
+        const std::wstring stem = PathText(f.path().stem());
+        if (LowerAscii(PathText(f.path().extension())) != L".jpg" || stem.size() != 40 ||
             !std::all_of(stem.begin(), stem.end(), [](wchar_t c) { return std::iswxdigit(c) != 0; })) {
             continue;
         }
         ++hashed;
-        found = f.path().wstring();
+        found = PathText(f.path());
     }
     if (hashed == 1) return found;
     const fs::path old = cache / (id + L"_icon.jpg");
-    return IsFile(old) ? old.wstring() : std::wstring{};
+    return IsFile(old) ? PathText(old) : std::wstring{};
 }
 
 // Valve KeyValues text (.vdf/.acf): "key" "value" pairs and "key" { ... } blocks.
@@ -100,7 +109,7 @@ struct VdfNode {
 
     const VdfNode* Find(const std::string& key) const {
         for (const auto& [k, v] : kids)
-            if (_stricmp(k.c_str(), key.c_str()) == 0) return &v;
+            if (SameIgnoringCase(k, key)) return &v;
         return nullptr;
     }
     std::string Str(const std::string& key) const {
@@ -185,49 +194,6 @@ private:
     int                depth_ = 0;
 };
 
-std::wstring ReadRegString(HKEY root, const wchar_t* subkey, const wchar_t* value) {
-    wchar_t buf[MAX_PATH * 2]{};
-    for (DWORD view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY}) {
-        DWORD bytes = sizeof(buf);  // a failed call may have rewritten it
-        if (RegGetValueW(root, subkey, value, RRF_RT_REG_SZ | view, nullptr, buf, &bytes) == ERROR_SUCCESS) return buf;
-    }
-    return {};
-}
-
-// Every subkey of `key` in the 64-bit and the 32-bit registry view, each opened for reading.
-template <typename Fn>
-void ForEachSubkey(HKEY hive, const wchar_t* key, Fn&& fn) {
-    for (REGSAM view : {KEY_WOW64_64KEY, KEY_WOW64_32KEY}) {
-        HKEY parent = nullptr;
-        if (RegOpenKeyExW(hive, key, 0, KEY_READ | view, &parent) != ERROR_SUCCESS) continue;
-        wchar_t name[256];
-        for (DWORD i = 0;; ++i) {
-            DWORD len = 256;
-            if (RegEnumKeyExW(parent, i, name, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
-            HKEY sub = nullptr;
-            if (RegOpenKeyExW(parent, name, 0, KEY_READ | view, &sub) != ERROR_SUCCESS) continue;
-            fn(std::wstring(name, len), sub);
-            RegCloseKey(sub);
-        }
-        RegCloseKey(parent);
-    }
-}
-
-// A key that isn't redirected between the two registry views shows up in both walks.
-void AddUnique(std::vector<GameEntry>& out, GameEntry g) {
-    for (const auto& o : out)
-        if (GameKey(o.path) == GameKey(g.path)) return;
-    out.push_back(std::move(g));
-}
-
-std::wstring ReadKeyString(HKEY key, const wchar_t* value) {
-    wchar_t buf[MAX_PATH * 2]{};
-    DWORD   bytes = sizeof(buf) - sizeof(wchar_t);
-    if (RegGetValueW(key, nullptr, value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, buf, &bytes) != ERROR_SUCCESS)
-        return {};
-    return buf;
-}
-
 // Riot product ids look like "game.live"; a folder like ...\Game\live is named by its parent.
 std::wstring RiotName(const std::wstring& folder, const std::string& shortcut, const std::wstring& product_id) {
     if (!shortcut.empty()) {
@@ -263,18 +229,6 @@ std::string YamlValue(const std::string& text, const char* key) {
 
 }  // namespace
 
-LauncherRoots DefaultLauncherRoots() {
-    LauncherRoots r;
-    PWSTR pd = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramData, 0, nullptr, &pd)) && pd) r.program_data = pd;
-    CoTaskMemFree(pd);
-    std::wstring steam = ReadRegString(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
-    if (steam.empty()) steam = ReadRegString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", L"InstallPath");
-    if (!steam.empty()) r.steam_roots.push_back(TidyPath(steam));
-    r.scan_registry = true;
-    return r;
-}
-
 std::vector<GameEntry> ScanRiot(const std::wstring& program_data) {
     std::vector<GameEntry> out;
     if (program_data.empty()) return out;
@@ -282,7 +236,7 @@ std::vector<GameEntry> ScanRiot(const std::wstring& program_data) {
     std::error_code ec;
     for (const auto& dir : fs::directory_iterator(meta, ec)) {
         if (!dir.is_directory(ec)) continue;
-        const std::wstring id = dir.path().filename().wstring();
+        const std::wstring id = PathText(dir.path().filename());
         const fs::path settings = dir.path() / (id + L".product_settings.yaml");
         const std::string text = ReadFileText(settings);
         if (text.empty()) continue;
@@ -293,7 +247,7 @@ std::vector<GameEntry> ScanRiot(const std::wstring& program_data) {
         g.name   = RiotName(folder, YamlValue(text, "shortcut_name"), id);
         g.source = GameSource::Riot;
         // The icon the Riot Client made for the product's desktop shortcut.
-        if (const fs::path ico = dir.path() / (id + L".ico"); IsFile(ico)) g.icon = ico.wstring();
+        if (const fs::path ico = dir.path() / (id + L".ico"); IsFile(ico)) g.icon = PathText(ico);
         out.push_back(std::move(g));
     }
     return out;
@@ -303,16 +257,16 @@ namespace {
 
 // The Steam install's own folder and every library its libraryfolders.vdf adds.
 std::vector<std::wstring> SteamLibraries(const std::wstring& steam_root) {
-    std::vector<std::wstring> libraries{TidyPath(steam_root)};
+    std::vector<std::wstring> libraries{ResolveFolder(TidyPath(steam_root))};
     const VdfNode lf = VdfParser(ReadFileText(fs::path(steam_root) / L"steamapps" / L"libraryfolders.vdf")).ParseRoot();
     if (const VdfNode* folders = lf.Find("libraryfolders")) {
         for (const auto& [key, node] : folders->kids) {
             // Current format: "0" { "path" "..." }. The pre-2021 one: "1" "D:\\SteamLibrary".
             const std::string p = node.kids.empty() ? node.value : node.Str("path");
             if (p.empty() || !std::isdigit(static_cast<unsigned char>(key.empty() ? 'x' : key[0]))) continue;
-            const std::wstring lib = TidyPath(WideFromUtf8(p));
+            const std::wstring lib = ResolveFolder(TidyPath(WideFromUtf8(p)));
             bool dup = false;
-            for (const auto& l : libraries) dup = dup || GameKey(l) == GameKey(lib);
+            for (const auto& l : libraries) dup = dup || SamePath(l, lib);
             if (!dup) libraries.push_back(lib);
         }
     }
@@ -329,7 +283,7 @@ std::wstring SteamAppFolder(const std::wstring& steam_root, const std::string& a
         const VdfNode* state = acf.Find("AppState");
         const std::string dir = state ? state->Str("installdir") : std::string();
         if (dir.empty()) continue;
-        const std::wstring folder = TidyPath((apps / L"common" / WideFromUtf8(dir)).wstring());
+        const std::wstring folder = TidyPath(PathText(apps / L"common" / WideFromUtf8(dir)));
         if (IsDir(folder)) return folder;
     }
     return {};
@@ -343,7 +297,7 @@ std::vector<GameEntry> ScanSteam(const std::wstring& steam_root) {
     for (const std::wstring& lib : SteamLibraries(steam_root)) {
         const fs::path apps = fs::path(lib) / L"steamapps";
         for (const auto& f : fs::directory_iterator(apps, ec)) {
-            const std::wstring name = LowerAscii(f.path().filename().wstring());
+            const std::wstring name = LowerAscii(PathText(f.path().filename()));
             // Exact suffix check: a directory pattern like *.acf also matches a .tmp manifest's
             // 8.3 short name on some volumes.
             if (name.rfind(L"appmanifest_", 0) != 0 || name.size() < 4 ||
@@ -359,7 +313,7 @@ std::vector<GameEntry> ScanSteam(const std::wstring& steam_root) {
             const long long   flags = std::atoll(state->Str("StateFlags").c_str());
             if (!(flags & 4) || appid == "228980" || dir.empty()) continue;
             if (title.rfind("Steam Linux Runtime", 0) == 0 || title.rfind("Proton ", 0) == 0) continue;
-            const std::wstring folder = TidyPath((apps / L"common" / WideFromUtf8(dir)).wstring());
+            const std::wstring folder = TidyPath(PathText(apps / L"common" / WideFromUtf8(dir)));
             if (!IsDir(folder)) continue;
             GameEntry g;
             g.path   = folder;
@@ -378,7 +332,7 @@ std::vector<GameEntry> ScanEpic(const std::wstring& program_data) {
     const fs::path manifests = fs::path(program_data) / L"Epic" / L"EpicGamesLauncher" / L"Data" / L"Manifests";
     std::error_code ec;
     for (const auto& f : fs::directory_iterator(manifests, ec)) {
-        if (!f.is_regular_file(ec) || LowerAscii(f.path().extension().wstring()) != L".item") continue;
+        if (!f.is_regular_file(ec) || LowerAscii(PathText(f.path().extension())) != L".item") continue;
         JsonValue m;
         try {
             m = ParseJson(ReadFileText(f.path()));
@@ -412,48 +366,10 @@ std::vector<GameEntry> ScanEpic(const std::wstring& program_data) {
         // The exe the launcher starts (relative, forward slashes); its own icon resource.
         if (const std::string exe = str("LaunchExecutable"); !exe.empty()) {
             const fs::path p = fs::path(folder) / fs::path(WideFromUtf8(exe)).make_preferred();
-            if (IsFile(p)) g.icon = p.wstring();
+            if (IsFile(p)) g.icon = PathText(p);
         }
         out.push_back(std::move(g));
     }
-    return out;
-}
-
-std::vector<GameEntry> ScanGog(HKEY hive, const wchar_t* uninstall_key) {
-    std::vector<GameEntry> out;
-    ForEachSubkey(hive, uninstall_key, [&](const std::wstring& name, HKEY k) {
-        // "<digits>_is1" only: "GOGPACK..." entries are GOG's own redistributables.
-        if (name.size() < 5 || name.compare(name.size() - 4, 4, L"_is1") != 0) return;
-        if (!std::all_of(name.begin(), name.end() - 4, [](wchar_t c) { return c >= L'0' && c <= L'9'; })) return;
-        if (ReadKeyString(k, L"Publisher") != L"GOG.com") return;
-        const std::wstring folder = TidyPath(ReadKeyString(k, L"InstallLocation"));
-        if (!IsDir(folder)) return;
-        GameEntry g;
-        g.path   = folder;
-        g.name   = ReadKeyString(k, L"DisplayName");
-        if (g.name.empty()) g.name = LastComponent(folder);
-        g.source = GameSource::Gog;
-        // DisplayIcon is "C:\path\Game.exe" or "...exe",0; the exe's own icon resource.
-        std::wstring icon = ReadKeyString(k, L"DisplayIcon");
-        if (const size_t comma = icon.find_last_of(L','); comma != std::wstring::npos) icon.resize(comma);
-        if (icon.size() >= 2 && icon.front() == L'"' && icon.back() == L'"') icon = icon.substr(1, icon.size() - 2);
-        if (IsFile(icon)) g.icon = icon;
-        AddUnique(out, std::move(g));
-    });
-    return out;
-}
-
-std::vector<GameEntry> ScanUbisoft(HKEY hive, const wchar_t* installs_key) {
-    std::vector<GameEntry> out;
-    ForEachSubkey(hive, installs_key, [&](const std::wstring&, HKEY k) {
-        const std::wstring folder = TidyPath(ReadKeyString(k, L"InstallDir"));  // forward slashes
-        if (!IsDir(folder)) return;
-        GameEntry g;
-        g.path   = folder;
-        g.name   = LastComponent(folder);  // the launcher's record has no title
-        g.source = GameSource::Ubisoft;
-        AddUnique(out, std::move(g));
-    });
     return out;
 }
 
@@ -466,15 +382,14 @@ std::vector<GameEntry> ScanLaunchers(const LauncherRoots& roots) {
     auto epic = ScanEpic(roots.program_data);
     all.insert(all.end(), epic.begin(), epic.end());
     if (roots.scan_registry) {
-        for (auto&& list : {ScanGog(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
-                            ScanUbisoft(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ubisoft\\Launcher\\Installs")})
-            all.insert(all.end(), list.begin(), list.end());
+        const auto registry = ScanRegistry();
+        all.insert(all.end(), registry.begin(), registry.end());
     }
 
     std::vector<GameEntry> out;
     for (auto& g : all) {
         bool dup = false;
-        for (const auto& o : out) dup = dup || GameKey(o.path) == GameKey(g.path);
+        for (const auto& o : out) dup = dup || SamePath(o.path, g.path);
         if (!dup) out.push_back(std::move(g));
     }
     return out;
@@ -578,7 +493,7 @@ void GameLibrary::SaveSeenLocked() const {
         f << WriteJsonCompact(arr) << "\n";
         if (!f) return;
     }
-    if (!MoveFileExW(tmp.c_str(), seen_file_.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
+    if (!RenameOver(tmp, seen_file_)) RemoveFile(tmp);
 }
 
 void GameLibrary::LoadSeen() {

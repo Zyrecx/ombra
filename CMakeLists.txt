@@ -141,6 +141,7 @@ add_library(ombra_core STATIC
     src/ombra/display_id_win.cpp
     src/ombra/hud_layout.cpp
     src/ombra/game_library.cpp
+    src/ombra/game_library_win.cpp
     src/ombra/encoder.cpp
     src/ombra/encoder_win.cpp
     src/ombra/gpu_scheduling.cpp
@@ -465,6 +466,8 @@ add_executable(ombra-tests
     tests/window_target_tests.cpp
     tests/fullscreen_tests.cpp
     tests/games_tests.cpp
+    tests/game_library_win_tests.cpp
+    tests/controller_tests.cpp
     tests/ui_tests.cpp
     tests/color_tests.cpp
     tests/controls_tests.cpp

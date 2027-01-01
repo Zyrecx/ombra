@@ -17,8 +17,6 @@
 
 #include "ombra/games.h"
 
-#include <windows.h>
-
 #include <chrono>
 #include <functional>
 #include <cstdint>
@@ -34,7 +32,8 @@ struct LauncherRoots {
     std::vector<std::wstring> steam_roots;   // Steam installs; each one's libraryfolders.vdf adds libraries
     bool                      scan_registry = false;  // GOG and Ubisoft Connect keep their installs in HKLM
 };
-// %ProgramData%, the Steam install from the registry (HKCU SteamPath, then HKLM InstallPath).
+// On Windows %ProgramData% and the Steam install from the registry (HKCU SteamPath, then HKLM InstallPath).
+// On Linux the Steam installs under the home folder.
 LauncherRoots DefaultLauncherRoots();
 
 std::vector<GameEntry> ScanRiot(const std::wstring& program_data);
@@ -43,11 +42,7 @@ std::vector<GameEntry> ScanSteam(const std::wstring& steam_root);
 // left behind by an uninstall has no manifest). Reads a file per library, never lists a folder.
 std::wstring SteamAppFolder(const std::wstring& steam_root, const std::string& appid);
 std::vector<GameEntry> ScanEpic(const std::wstring& program_data);
-// GOG Galaxy installs are Inno Setup uninstall entries ("<id>_is1", Publisher "GOG.com"); Ubisoft Connect
-// writes Launcher\Installs\<id>\InstallDir. Both take the hive and key path so a test can use a scratch key.
-std::vector<GameEntry> ScanGog(HKEY hive, const wchar_t* uninstall_key);
-std::vector<GameEntry> ScanUbisoft(HKEY hive, const wchar_t* installs_key);
-// Every launcher above, one entry per folder.
+// Every launcher above and, on Windows, GOG and Ubisoft Connect (game_library_win.h); one entry per folder.
 std::vector<GameEntry> ScanLaunchers(const LauncherRoots& roots);
 
 // An app Game mode armed for on its GPU heuristic that the list doesn't know yet.
