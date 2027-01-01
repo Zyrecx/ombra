@@ -39,6 +39,11 @@ if(NOT OMBRA_ASAN)
     add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
+# Test code is compiled without optimising: the largest test files build in a third of the time, and what
+# they test is still the optimised code. Moved out of the shared flags because cl warns on /O2 with /Od.
+string(REPLACE "/O2 /Ob2" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+add_compile_options("$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>>:$<IF:$<STREQUAL:$<TARGET_PROPERTY:NAME>,ombra-tests>,/Od;/Ob1,/O2;/Ob2>>")
+
 # Settings both targets share. NOMINMAX and WIN32_LEAN_AND_MEAN are not optional — <windows.h>
 # min/max macros collide with std::min/std::max throughout.
 add_library(ombra_common INTERFACE)
