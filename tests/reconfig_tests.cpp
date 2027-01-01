@@ -26,6 +26,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -513,6 +514,13 @@ bool WaitFor(Pred pred, std::chrono::milliseconds limit) {
     }
     return pred();
 }
+
+// A build resolves its GPU before it opens the capture, and a system without one never gets there.
+// The captures above open nothing on it.
+void UseMadeUpGpu(PipelineSupervisor& sup) {
+    sup.SetAdapterResolver([](const AdapterId*, const AdapterId*) { return std::optional<EncodeAdapter>(EncodeAdapter{}); },
+                           std::chrono::hours(1));
+}
 }  // namespace
 
 TEST_CASE("supervisor: a disarm ends the wait for a closed One window program, so the ring is released") {
@@ -526,6 +534,7 @@ TEST_CASE("supervisor: a disarm ends the wait for a closed One window program, s
     target.mode         = CaptureTarget::Mode::Window;
     target.window.match = L"ombra-test-no-such-program.exe";
     PipelineSupervisor sup(60, 10000, 2, &video, EncoderOptions{}, false, target);
+    UseMadeUpGpu(sup);
     sup.SetCaptureFactory([] { return std::make_unique<ClosedWindowCapture>(); });
     std::atomic<bool> released{false};
     sup.SetRingReleaseCallbacks([&] { released = true; }, [] {});
@@ -547,6 +556,7 @@ TEST_CASE("supervisor: a monitor no display shows yet is waited for, at startup 
     video.Init(1024 * 1024, 64 * 1024);
     PipelineSupervisor sup(60, 10000, 2, &video, EncoderOptions{}, false, CaptureTarget{});
     DarkDisplayCapture::Counts counts;
+    UseMadeUpGpu(sup);
     sup.SetCaptureFactory([&] { return std::make_unique<DarkDisplayCapture>(counts); });
     std::atomic<int> probes{0};
     sup.SetDisplayProbe([&] {
@@ -584,6 +594,7 @@ TEST_CASE("supervisor: a display going dark pauses an outage and keeps its cause
     DarkDisplayCapture::Counts counts;
     std::atomic<int> changes{0};
     PipelineSupervisor sup(60, 10000, 2, &video, EncoderOptions{}, false, CaptureTarget{});
+    UseMadeUpGpu(sup);
     sup.SetCaptureFactory([&] { return std::make_unique<DarkDisplayCapture>(counts); });
     sup.SetDisplayProbe([&] { return counts.lit.load(); });
     sup.SetEncoderFactory([](EncoderBackend) -> std::unique_ptr<IVideoEncoder> { return nullptr; });
@@ -626,6 +637,7 @@ TEST_CASE("supervisor: a disarmed start with no display lit waits for the displa
     video.Init(1024 * 1024, 64 * 1024);
     PipelineSupervisor sup(60, 10000, 2, &video, EncoderOptions{}, false, CaptureTarget{});
     DarkDisplayCapture::Counts counts;
+    UseMadeUpGpu(sup);
     sup.SetCaptureFactory([&] { return std::make_unique<DarkDisplayCapture>(counts); });
     std::atomic<int> probes{0};
     sup.SetDisplayProbe([&] {
@@ -662,6 +674,7 @@ TEST_CASE("supervisor: a minimized One window target is waited for, not encoded 
     target.mode         = CaptureTarget::Mode::Window;
     target.window.match = L"ombra-test-no-such-program.exe";
     PipelineSupervisor sup(60, 10000, 2, &video, EncoderOptions{}, false, target);
+    UseMadeUpGpu(sup);
     sup.SetCaptureFactory([] { return std::make_unique<ClosedWindowCapture>(/*minimized=*/true); });
     std::atomic<int> encoders{0};
     sup.SetEncoderFactory([&](EncoderBackend) -> std::unique_ptr<IVideoEncoder> {
