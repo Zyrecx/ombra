@@ -59,6 +59,8 @@ add_library(ombra_core STATIC
     src/ombra/controller_linux.cpp
     src/ombra/crash_linux.cpp
     src/ombra/crash_upload_linux.cpp
+    src/ombra/derived_clip.cpp
+    src/ombra/derived_clip_linux.cpp
     src/ombra/diagnostics.cpp
     src/ombra/diagnostics_linux.cpp
     src/ombra/display_id.cpp
@@ -251,6 +253,7 @@ add_executable(ombra-tests
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
     tests/controller_tests.cpp
+    tests/derived_clip_tests.cpp
     tests/desktop_linux_tests.cpp
     tests/desktop_tests.cpp
     tests/diagnostics_linux_tests.cpp

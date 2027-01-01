@@ -235,6 +235,7 @@ add_library(ombra_core STATIC
     src/ombra/process_watch_win.cpp
     src/ombra/addon_dev.cpp
     src/ombra/derived_clip.cpp
+    src/ombra/derived_clip_win.cpp
     src/ombra/frame_pass.cpp
     src/ombra/frame_pass_export_win.cpp
     src/ombra/addon_launch.cpp
@@ -444,6 +445,7 @@ add_executable(ombra-tests
     tests/marker_tests.cpp
     tests/clip_file_tests.cpp
     tests/clip_ops_tests.cpp
+    tests/derived_clip_tests.cpp
     tests/clip_export_tests.cpp
     tests/clip_pictures_tests.cpp
     tests/desktop_tests.cpp

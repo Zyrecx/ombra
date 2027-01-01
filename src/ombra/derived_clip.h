@@ -4,11 +4,11 @@
 // (ReadClipInfo) and renamed to "<source> (<label>).mp4" beside it; until then the Clips screen
 // never lists it (not an .mp4), and anything that ends early deletes it.
 //
-// Ombra holds the temporary file open with delete access from start to end, so it is deleted
-// even if the writer still holds it when the run ends (the delete happens on its last close).
-// The writer gets its own handle (or opens the path, unconfined) and must close it before Finish:
-// Finish refuses a file someone still writes, so nothing changes it between the check and the
-// rename.
+// Ombra holds the temporary file open from start to end, so it is deleted even if the writer still
+// holds it when the run ends (on Windows at its last close). The writer gets its own handle (or opens
+// the path, unconfined) and must close it before Finish: Finish refuses a file someone still writes,
+// so nothing changes it between the check and the rename. On Linux, where the file system has no leases
+// (network ones) or gives the file another owner (some NTFS and exFAT mounts), it only sees a writer that uses the handle it was given.
 #pragma once
 
 #include "ombra/wake_event.h"
@@ -25,7 +25,8 @@ inline constexpr wchar_t kDerivedClipPartExt[] = L".ombra-part";
 // folder `root` (resolved the same way), else empty. What a clip action may be started on.
 std::wstring ClipInsideRoot(const std::wstring& clip, const std::wstring& root);
 
-// "<dir>\<stem> (<label>).mp4", "<stem> (<label> 2).mp4"...: the first name not taken, or empty.
+// "<dir>\<stem> (<label>).mp4", "<stem> (<label> 2).mp4"...: the first name not taken, or empty. A stem too long
+// for a file name with that is cut.
 std::wstring DerivedClipPath(const std::wstring& src, const std::wstring& label);
 
 class DerivedClip {
@@ -36,9 +37,9 @@ public:
     DerivedClip& operator=(const DerivedClip&) = delete;
 
     // Creates the temporary file beside `src` for a clip labelled `label` (already a file-name
-    // component: ClipTitleForName). `writer` receives a handle that reads and writes data and
-    // nothing more (no delete, rename, attributes or permissions); the caller owns it (it may be
-    // duplicated into another process, then closed). False with `error` set (one sentence), and no `writer`.
+    // component: ClipTitleForName). `writer` receives a handle that reads and writes data, and on
+    // Windows nothing more (no delete, rename, attributes or permissions); the caller owns it (it may
+    // be duplicated into another process, then closed). False with `error` set (one sentence), and no `writer`.
     bool Begin(const std::wstring& src, const std::wstring& label, WakeEvent::NativeHandle& writer, std::string& error);
     bool Started() const { return keeper_ != WakeEvent::kNoHandle; }
     const std::wstring& TempPath() const { return temp_; }
@@ -56,7 +57,7 @@ private:
     std::wstring            src_;
     std::wstring            label_;
     std::wstring            temp_;
-    WakeEvent::NativeHandle keeper_ = WakeEvent::kNoHandle;  // read attributes, write attributes, delete
+    WakeEvent::NativeHandle keeper_ = WakeEvent::kNoHandle;  // Ombra's own: never writes the data
 };
 
 }  // namespace ombra
