@@ -53,6 +53,8 @@ add_library(ombra_core STATIC
     src/ombra/clip_save_plan.cpp
     src/ombra/config.cpp
     src/ombra/config_linux.cpp
+    src/ombra/controller.cpp
+    src/ombra/controller_linux.cpp
     src/ombra/crash_linux.cpp
     src/ombra/crash_upload_linux.cpp
     src/ombra/diagnostics.cpp
@@ -67,9 +69,12 @@ add_library(ombra_core STATIC
     src/ombra/files_linux.cpp
     src/ombra/flight_recorder.cpp
     src/ombra/frame_scaler_linux.cpp
+    src/ombra/fullscreen.cpp
+    src/ombra/fullscreen_linux.cpp
     src/ombra/game_library.cpp
     src/ombra/game_library_linux.cpp
     src/ombra/games.cpp
+    src/ombra/gpuwatch_linux.cpp
     src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
     src/ombra/hud_layout.cpp
@@ -227,6 +232,7 @@ add_executable(ombra-tests
     tests/clip_tests.cpp
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
+    tests/controller_tests.cpp
     tests/desktop_linux_tests.cpp
     tests/desktop_tests.cpp
     tests/diagnostics_linux_tests.cpp
@@ -239,6 +245,7 @@ add_executable(ombra-tests
     tests/exit_watchdog_tests.cpp
     tests/files_tests.cpp
     tests/flight_recorder_tests.cpp
+    tests/fullscreen_tests.cpp
     tests/game_library_linux_tests.cpp
     tests/games_tests.cpp
     tests/hotkey_spec_tests.cpp
