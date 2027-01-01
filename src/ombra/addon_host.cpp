@@ -5,6 +5,7 @@
 #include "ombra/clip_file.h"
 #include "ombra/clip_ops.h"
 #include "ombra/derived_clip.h"
+#include "ombra/frame_pass_export.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
 #include "ombra/panel_layout.h"
@@ -355,9 +356,7 @@ struct AddonHost::RunState {
     ULONGLONG                   wanted_again_at = 0;  // when they wanted one again after that; 0: not since (same mutex)
     DerivedClip                 derived;
     std::wstring                written;  // the clip it finished
-    // A frame pass's `ombra.exe export` (FramePass): its process, and the job that ends it with the run.
-    HANDLE                      exporter = nullptr;
-    HANDLE                      exporter_job = nullptr;
+    std::shared_ptr<FramePassExport> exporter;  // a frame pass's (FramePass)
     // Its own lock, so the overlay's poll (Runs) never waits behind a clip request's disk work.
     std::mutex                  progress_mutex;
     double                      fraction = -1;
@@ -495,18 +494,6 @@ bool ClipActionOf(const AddonManifest& m, const std::string& action) {
     return HasTrigger(m.triggers, AddonTrigger::kClipAction) &&
            std::any_of(m.clip_actions.begin(), m.clip_actions.end(),
                        [&](const AddonClipAction& a) { return a.id == action; });
-}
-
-// `local` (closed either way) as a handle in `process`, with `access` (0: the same), as the number
-// the add-on uses; 0 when it couldn't be.
-uint64_t HandOver(HANDLE local, HANDLE process, DWORD access) {
-    HANDLE remote = nullptr;
-    if (!DuplicateHandle(GetCurrentProcess(), local, process, &remote, access, FALSE,
-                         DUPLICATE_CLOSE_SOURCE | (access ? 0 : DUPLICATE_SAME_ACCESS))) {
-        Log::Warn("addons: couldn't hand a file over (%lu)", GetLastError());
-        return 0;
-    }
-    return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(remote));
 }
 
 }  // namespace
@@ -1409,13 +1396,9 @@ std::wstring AddonHost::EndState(RunState& state) {
     std::lock_guard<std::mutex> lock(state.mutex);
     state.ended = true;
     // The export first: it may still write the file Abandon deletes.
-    if (state.exporter_job) {
-        TerminateJobObject(state.exporter_job, ERROR_PROCESS_ABORTED);
-        CloseHandle(std::exchange(state.exporter_job, nullptr));
-    }
     if (state.exporter) {
-        WaitForSingleObject(state.exporter, 5000);  // its handle to the file closes with it
-        CloseHandle(std::exchange(state.exporter, nullptr));
+        state.exporter->Kill();
+        state.exporter.reset();
     }
     state.derived.Abandon();
     state.busy.reset();
@@ -1435,7 +1418,7 @@ JsonValue AddonHost::ClipRead(uint64_t run_id, const JsonValue&) {
         Log::Warn("addons: %s couldn't open its clip (%lu)", state->id.c_str(), GetLastError());
         return Refused("failed", "the clip can't be opened");
     }
-    const uint64_t handle = HandOver(file, state->process, FILE_GENERIC_READ);
+    const uint64_t handle = GiveToAddon(file, state->process, /*read_only=*/true);
     if (!handle) return Refused("failed", "the clip couldn't be handed over");
     const ClipInfo& info = state->info;
     JsonValue       resp = JsonValue::MakeObject();
@@ -1469,7 +1452,7 @@ JsonValue AddonHost::ClipWrite(uint64_t run_id, const JsonValue& req) {
     HANDLE      writer = INVALID_HANDLE_VALUE;
     std::string error;
     if (!state->derived.Begin(state->clip, label, writer, error)) return Refused("failed", error);
-    const uint64_t handle = HandOver(writer, state->process, 0);
+    const uint64_t handle = GiveToAddon(writer, state->process, /*read_only=*/false);
     if (!handle) {
         state->derived.Abandon();
         return Refused("failed", "the new file couldn't be handed over");
@@ -1484,28 +1467,21 @@ JsonValue AddonHost::ClipWriteFinish(uint64_t run_id, const JsonValue&) {
     if (!state) return Refused("not_allowed", "this connection has no clip");
     // A frame pass: wait for its export to exit (it says "done" just before, so this rarely waits),
     // without the run's lock, which Cancel needs.
-    HANDLE exporter = nullptr;
+    std::shared_ptr<FramePassExport> exporter;
     {
         std::lock_guard<std::mutex> lock(state->mutex);
         if (state->ended) return Refused("not_allowed", "this run has ended");
-        if (state->exporter &&
-            !DuplicateHandle(GetCurrentProcess(), state->exporter, GetCurrentProcess(), &exporter, SYNCHRONIZE, FALSE, 0))
-            return Refused("failed", "the frame pass can't be waited on");
+        exporter = state->exporter;
     }
-    if (exporter) {
-        const DWORD waited = WaitForSingleObject(exporter, kFramePassFinishWaitMs);
-        CloseHandle(exporter);
-        if (waited != WAIT_OBJECT_0) return Refused("still_open", "the frame pass is still writing the clip");
-    }
+    if (exporter && !exporter->Wait(kFramePassFinishWaitMs))
+        return Refused("still_open", "the frame pass is still writing the clip");
     std::lock_guard<std::mutex> lock(state->mutex);
     if (state->ended) return Refused("not_allowed", "this run has ended");
     if (state->exporter) {
-        DWORD code = 1;
-        GetExitCodeProcess(state->exporter, &code);
-        CloseHandle(std::exchange(state->exporter, nullptr));
-        CloseHandle(std::exchange(state->exporter_job, nullptr));
+        const uint32_t code = state->exporter->ExitCode();
+        state->exporter.reset();
         if (code != 0) {
-            Log::Warn("addons: %s's frame pass ended with %lu", state->id.c_str(), code);
+            Log::Warn("addons: %s's frame pass ended with %u", state->id.c_str(), code);
             state->derived.Abandon();
             return Refused("failed", "the frame pass failed");
         }
@@ -2089,78 +2065,23 @@ JsonValue AddonHost::FramePass(uint64_t run_id, const JsonValue& req) {
     const std::wstring label = ClipTitleForName(WideFromUtf8(label_v ? label_v->str : state->name));
     if (label.empty()) return Refused("bad_request", "\"label\" has nothing a file name can hold");
 
-    // Handles the export inherits, and the ones that stay here; all closed on the way out.
-    struct Owned {
-        HANDLE h = nullptr;
-        ~Owned() { if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h); }
-    } writer, writer_inherit, pipe_addon, pipe_export, pipe_export_inherit, addon_inherit, job;
+    HANDLE      writer = INVALID_HANDLE_VALUE;
     std::string error;
-    if (!state->derived.Begin(state->clip, label, writer.h, error)) return Refused("failed", error);
-    const auto fail = [&](const char* message) {
+    if (!state->derived.Begin(state->clip, label, writer, error)) return Refused("failed", error);
+    FramePassExport::Ask ask;
+    ask.id      = state->id;
+    ask.exe     = exporter_;
+    ask.clip    = state->clip;
+    ask.out     = state->derived.TempPath();
+    ask.end_s   = state->info.video_offset_s + state->info.duration_s + 1.0;  // the whole clip: ReencodeClip clamps it
+    ask.fps     = fps;
+    ask.patient = state->dev != nullptr;
+    uint64_t handle = 0;
+    state->exporter = FramePassExport::Start(ask, writer, state->process, handle, error);
+    if (!state->exporter) {
         state->derived.Abandon();
-        return Refused("failed", message);
-    };
-    if (!DuplicateHandle(GetCurrentProcess(), writer.h, GetCurrentProcess(), &writer_inherit.h, 0, TRUE,
-                         DUPLICATE_SAME_ACCESS) ||
-        !DuplicateHandle(GetCurrentProcess(), state->process, GetCurrentProcess(), &addon_inherit.h, 0, TRUE,
-                         DUPLICATE_SAME_ACCESS) ||
-        // The export's end is the overlapped one: it waits for the add-on's answers with a deadline.
-        !MakeAddonConnection(pipe_export.h, pipe_addon.h, error) ||
-        !DuplicateHandle(GetCurrentProcess(), pipe_export.h, GetCurrentProcess(), &pipe_export_inherit.h, 0, TRUE,
-                         DUPLICATE_SAME_ACCESS)) {
-        Log::Warn("addons: %s: frame pass handles failed (%lu)", state->id.c_str(), GetLastError());
-        return fail("the frame pass couldn't be set up");
+        return Refused("failed", error);
     }
-
-    job.h = CreateJobObjectW(nullptr, nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!job.h || !SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
-        return fail("the frame pass couldn't be set up");
-    HANDLE inherited[] = {writer_inherit.h, addon_inherit.h, pipe_export_inherit.h};
-    SIZE_T attr_size   = 0;
-    InitializeProcThreadAttributeList(nullptr, 2, 0, &attr_size);
-    std::vector<uint8_t> attr_buf(attr_size);
-    auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());
-    if (!InitializeProcThreadAttributeList(attrs, 2, 0, &attr_size)) return fail("the frame pass couldn't be set up");
-    const bool attrs_set =
-        UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited), nullptr,
-                                  nullptr) &&
-        UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job.h, sizeof(job.h), nullptr, nullptr);
-    const auto number = [](HANDLE h) { return std::to_wstring(reinterpret_cast<uintptr_t>(h)); };
-    // The whole clip (ReencodeClip clamps the end to it).
-    const std::wstring end_s = std::to_wstring(state->info.video_offset_s + state->info.duration_s + 1.0);
-    std::wstring cmd = L"\"" + exporter_ + L"\" export \"" + state->clip + L"\" \"" + state->derived.TempPath() +
-                       L"\" 0 " + end_s + L" --frame-pass " + number(pipe_export_inherit.h) + L" --frame-addon " +
-                       number(addon_inherit.h) + L" --frame-fps " + std::to_wstring(fps) + L" --output " +
-                       number(writer_inherit.h);
-    if (state->dev) cmd += L" --frame-patient";  // a developer's add-on may sit at a breakpoint
-    STARTUPINFOEXW si{};
-    si.StartupInfo.cb = sizeof(si);
-    si.lpAttributeList = attrs;
-    PROCESS_INFORMATION pi{};
-    const BOOL created = attrs_set && CreateProcessW(exporter_.c_str(), cmd.data(), nullptr, nullptr, TRUE,
-                                                     CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
-                                                         BELOW_NORMAL_PRIORITY_CLASS,
-                                                     nullptr, nullptr, &si.StartupInfo, &pi);
-    const DWORD spawn_error = GetLastError();
-    DeleteProcThreadAttributeList(attrs);
-    if (!created) {
-        Log::Warn("addons: %s: starting the frame pass (%ls) failed (%lu)", state->id.c_str(), exporter_.c_str(),
-                  spawn_error);
-        return fail("the frame pass couldn't start");
-    }
-    CloseHandle(pi.hThread);
-    const uint64_t handle = HandOver(std::exchange(pipe_addon.h, nullptr), state->process, 0);
-    if (!handle) {
-        TerminateJobObject(job.h, ERROR_PROCESS_ABORTED);
-        WaitForSingleObject(pi.hProcess, 5000);
-        CloseHandle(pi.hProcess);
-        return fail("the frame pass couldn't be handed over");
-    }
-    state->exporter     = pi.hProcess;
-    state->exporter_job = std::exchange(job.h, nullptr);
-    Log::Info("addons: %s started a frame pass at %u fps (export pid %lu)", state->id.c_str(), fps, pi.dwProcessId);
     JsonValue resp = JsonValue::MakeObject();
     resp.Set("handle", JsonValue::MakeNum(static_cast<double>(handle)));
     return resp;

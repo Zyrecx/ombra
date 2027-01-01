@@ -373,6 +373,16 @@ bool MakeAddonConnection(HANDLE& server, HANDLE& client, std::string& error) {
     return true;
 }
 
+uint64_t GiveToAddon(HANDLE local, HANDLE process, bool read_only) {
+    HANDLE remote = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), local, process, &remote, read_only ? FILE_GENERIC_READ : 0, FALSE,
+                         DUPLICATE_CLOSE_SOURCE | (read_only ? 0 : DUPLICATE_SAME_ACCESS))) {
+        Log::Warn("addons: couldn't hand a file over (%lu)", GetLastError());
+        return 0;
+    }
+    return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(remote));
+}
+
 AddonProcess& AddonProcess::operator=(AddonProcess&& o) noexcept {
     if (this != &o) {
         Close();

@@ -94,6 +94,10 @@ std::optional<AddonProcess> LaunchAddon(const InstalledAddon& addon, const std::
 // overlapped, not inheritable; `client` synchronous and inheritable. Both the caller's.
 bool MakeAddonConnection(WakeEvent::NativeHandle& server, WakeEvent::NativeHandle& client, std::string& error);
 
+// `local` (closed either way) as a handle in the add-on's `process`, as the number the add-on uses; 0
+// when it couldn't be. `read_only`: to read a file with and nothing more, else with `local`'s own access.
+uint64_t GiveToAddon(WakeEvent::NativeHandle local, WakeEvent::NativeHandle process, bool read_only);
+
 // Removes add-on `id`'s AppContainer profile (uninstall, test cleanup). True if it is gone.
 bool DeleteAddonContainer(const std::string& id);
 
