@@ -42,6 +42,7 @@ pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavc
 add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
     src/ombra/addon_path.cpp
+    src/ombra/audio_targets.cpp
     src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
     src/ombra/clip.cpp
@@ -223,6 +224,8 @@ add_executable(ombra-tests
     tests/support/test_env_linux.cpp
     tests/aac_bench_tests.cpp
     tests/audio_levels_linux_tests.cpp
+    tests/audio_targets_tests.cpp
+    tests/audio_tests.cpp
     tests/audio_tracks_tests.cpp
     tests/canvas_gsk_tests.cpp
     tests/clip_export_tests.cpp

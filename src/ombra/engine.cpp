@@ -696,9 +696,9 @@ StartSaveFeedback ReplayFeedback(const Config& cfg, std::wstring app = {}) {
     };
 }
 
-// Every running process's PID, parent PID and image name, for FindTargetRootPid (audio.h).
-std::vector<ProcessEntry> SnapshotProcesses() {
-    std::vector<ProcessEntry> out;
+// Every running process's PID, parent PID and image name, for FindTargetRootPid (audio_targets.h).
+std::vector<RunningProcess> SnapshotProcesses() {
+    std::vector<RunningProcess> out;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return out;
     PROCESSENTRY32W pe{};
@@ -1729,7 +1729,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // new audio.sources list (set_config posts it to audio_control): DiffAudioSources says which
     // captures close, reopen or open; the rest keep running and the hub keeps their tracks. It polls
     // rather than subscribing to BufferController or process events. Each poll a source's wanted
-    // capture is WantedSourceCapture (audio.h): nothing while switched off, its own endpoint for
+    // capture is WantedSourceCapture (audio_targets.h): nothing while switched off, its own endpoint for
     // plain Desktop and the mic, and for a target source whatever its target allows. The detected
     // game is checked every second; a process snapshot for exe targets is taken every 3 s (OBS's
     // application-audio capture retries on the same RECONNECT_INTERVAL). A target that isn't
@@ -1827,7 +1827,7 @@ int RunEngine(int argc, wchar_t** argv) {
                 const bool any_exe_target = std::any_of(audio_sources.begin(), audio_sources.end(),
                                                         [&](const auto& rt) { return exe_targeted(rt->spec); });
                 if (any_exe_target && snapshot_now) {
-                    const std::vector<ProcessEntry> processes = SnapshotProcesses();
+                    const std::vector<RunningProcess> processes = SnapshotProcesses();
                     for (auto& rt : audio_sources) {
                         if (exe_targeted(rt->spec)) rt->exe_pid = FindTargetRootPid(processes, WideFromUtf8(rt->spec.target));
                     }

@@ -194,6 +194,7 @@ add_library(ombra_core STATIC
     src/ombra/mux.cpp
     src/ombra/marker.cpp
     src/ombra/audio.cpp
+    src/ombra/audio_targets.cpp
     src/ombra/loopback_stamps.cpp
     src/ombra/audio_tracks.cpp
     src/ombra/aac_encoder_win.cpp
@@ -451,6 +452,7 @@ add_executable(ombra-tests
     tests/aac_bench_tests.cpp
     tests/audio_tracks_tests.cpp
     tests/audio_tests.cpp
+    tests/audio_targets_tests.cpp
     tests/audio_format_tests.cpp
     tests/gputopo_tests.cpp
     tests/amf_encoder_tests.cpp

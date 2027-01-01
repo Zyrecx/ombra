@@ -2,7 +2,7 @@
 // In ombra_core, apart from the engine wiring, so tests can drive it without a real engine.
 #pragma once
 
-#include "ombra/audio.h"
+#include "ombra/audio_targets.h"
 #include "ombra/audio_tracks.h"
 #include "ombra/config.h"
 #include "ombra/controller.h"

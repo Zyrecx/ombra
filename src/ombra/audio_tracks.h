@@ -176,7 +176,7 @@ public:
     size_t TrackCount() const;
     size_t SourceCount() const;  // live sources (removed slots don't count)
     // QPC of the last packet from `source` with a sample above its audible_threshold; 0 = never. Raw fact for
-    // ClassifyAudioSource (audio.h); the hub itself doesn't use it.
+    // ClassifyAudioSource (audio_targets.h); the hub itself doesn't use it.
     int64_t LastAudibleQpc(size_t source) const;
     size_t LiveBytes() const;  // encoded audio held, all tracks
     size_t CommittedBytes() const;  // ring memory committed now, all tracks (grows as audio arrives)

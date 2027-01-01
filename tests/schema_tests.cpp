@@ -5,7 +5,6 @@
 
 #include <doctest/doctest.h>
 
-#include "ombra/audio.h"
 #include "ombra/audio_tracks.h"
 #include "ombra/config.h"
 #include "ombra/json.h"
@@ -444,27 +443,6 @@ TEST_CASE("schema: SelectActiveAudioSources — Simple vs Per-app selection, a r
     }
     const auto named_specs = ResolveAudioSources(named);
     CHECK(AudioTrackName(named_specs[0]) == "Riot Client");
-}
-
-// Audio target watcher (RunEngine). Telemetry 2026-09-13: three mode="only" sources whose
-// app wasn't running each recorded the whole desktop mix.
-TEST_CASE("schema: WantedTargetCapture and FindTargetRootPid — per-app target resolution") {
-    using C = AudioTargetCapture;
-    CHECK(WantedTargetCapture("only", 0) == C::kNothing);
-    CHECK(WantedTargetCapture("only", 1234) == C::kTargetOnly);
-    CHECK(WantedTargetCapture("game_only", 0) == C::kNothing);
-    CHECK(WantedTargetCapture("all_except", 0) == C::kAllDesktop);
-    CHECK(WantedTargetCapture("all_except", 1234) == C::kAllExceptTarget);
-
-    const std::vector<ProcessEntry> processes = {
-        {4, 0, L"System"},
-        {100, 50, L"explorer.exe"},
-        {210, 200, L"Discord.exe"},  // a child listed before its root
-        {200, 100, L"Discord.exe"},  // root: parent is explorer
-        {220, 200, L"Discord.exe"},
-    };
-    CHECK(FindTargetRootPid(processes, L"discord.exe") == 200);
-    CHECK(FindTargetRootPid(processes, L"brave.exe") == 0);
 }
 
 TEST_CASE("schema: implemented flags read as deliberate, not leftover") {
