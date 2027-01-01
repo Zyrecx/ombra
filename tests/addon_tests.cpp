@@ -2792,6 +2792,21 @@ TEST_CASE("addons host: installed add-ons cost no thread and no handle until one
     fs::remove(AddonApprovalsPath());
 }
 
+TEST_CASE("addons: a file open to hand over can be read, not written, renamed or deleted") {
+    const std::wstring path = TestOutputPath(L"open_to_give.mp4"), moved = TestOutputPath(L"open_to_give moved.mp4");
+    DeleteFileW(moved.c_str());
+    std::ofstream(fs::path(path), std::ios::binary) << "clip";
+    const HANDLE file = OpenToGive(path);
+    REQUIRE(file != nullptr);
+    CHECK(std::ifstream(fs::path(path), std::ios::binary).get() == 'c');
+    CHECK_FALSE(std::ofstream(fs::path(path), std::ios::binary | std::ios::app).is_open());
+    CHECK_FALSE(MoveFileExW(path.c_str(), moved.c_str(), 0));
+    CHECK_FALSE(DeleteFileW(path.c_str()));
+    CloseHandle(file);
+    CHECK(DeleteFileW(path.c_str()));
+    CHECK(OpenToGive(path) == nullptr);
+}
+
 namespace {
 
 // Unfinished derived clips (DerivedClip's hidden temp files) left in the clips folder.

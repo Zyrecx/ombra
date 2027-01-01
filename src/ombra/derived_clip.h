@@ -11,7 +11,7 @@
 // rename.
 #pragma once
 
-#include <windows.h>
+#include "ombra/wake_event.h"
 
 #include <string>
 
@@ -38,9 +38,9 @@ public:
     // Creates the temporary file beside `src` for a clip labelled `label` (already a file-name
     // component: ClipTitleForName). `writer` receives a handle that reads and writes data and
     // nothing more (no delete, rename, attributes or permissions); the caller owns it (it may be
-    // duplicated into another process, then closed). False with `error` set (one sentence).
-    bool Begin(const std::wstring& src, const std::wstring& label, HANDLE& writer, std::string& error);
-    bool Started() const { return keeper_ != INVALID_HANDLE_VALUE; }
+    // duplicated into another process, then closed). False with `error` set (one sentence), and no `writer`.
+    bool Begin(const std::wstring& src, const std::wstring& label, WakeEvent::NativeHandle& writer, std::string& error);
+    bool Started() const { return keeper_ != WakeEvent::kNoHandle; }
     const std::wstring& TempPath() const { return temp_; }
 
     // Makes the written file a clip beside its source: refused (and kept, so the writer may close
@@ -53,10 +53,10 @@ public:
     void Abandon();
 
 private:
-    std::wstring src_;
-    std::wstring label_;
-    std::wstring temp_;
-    HANDLE       keeper_ = INVALID_HANDLE_VALUE;  // read attributes, write attributes, delete
+    std::wstring            src_;
+    std::wstring            label_;
+    std::wstring            temp_;
+    WakeEvent::NativeHandle keeper_ = WakeEvent::kNoHandle;  // read attributes, write attributes, delete
 };
 
 }  // namespace ombra

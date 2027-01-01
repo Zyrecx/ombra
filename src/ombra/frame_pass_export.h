@@ -2,6 +2,7 @@
 // goes through the add-on on the way (frame_pass.h is that process's side).
 #pragma once
 
+#include "ombra/addon_launch.h"
 #include "ombra/wake_event.h"
 
 #include <cstdint>
@@ -21,11 +22,10 @@ public:
         uint32_t     fps   = 0;    // the rate the add-on hands pictures back at
         bool         patient = false;  // a developer's add-on may sit at a breakpoint
     };
-    // `writer` is closed either way; `addon`, the add-on's process with PROCESS_DUP_HANDLE, stays the
-    // caller's. `connection`: the add-on's end, as the number it uses. Null with `error` set (one
+    // `writer` is closed either way. `connection`: the add-on's end, as the number it uses. Null with `error` set (one
     // sentence) when it couldn't start, and nothing is left running.
     static std::shared_ptr<FramePassExport> Start(const Ask& ask, WakeEvent::NativeHandle writer,
-                                                  WakeEvent::NativeHandle addon, uint64_t& connection,
+                                                  const AddonInbox& addon, uint64_t& connection,
                                                   std::string& error);
     // Ends the export if it still runs.
     ~FramePassExport();

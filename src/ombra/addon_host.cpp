@@ -346,8 +346,8 @@ struct AddonHost::RunState {
     std::wstring                asked;  // the path the run was started with (Runs reports it)
     ClipInfo                    info;
     std::optional<ClipBusyLock> busy;              // the overlay leaves the clip alone meanwhile
-    HANDLE                      process = nullptr;  // PROCESS_DUP_HANDLE: handles go into it
-    DWORD                       pid = 0;            // that process; `process` keeps the id its own
+    AddonInbox                  inbox;              // its process, for the files it is handed
+    uint32_t                    pid = 0;            // that process; `inbox` keeps the id its own
     bool                        cs2_open = false;   // it has CS2's listening socket (Cs2Socket)
     std::optional<Game>         game;               // a game run's; set before the run is served
     bool                        desktop = false;    // a run for a panel that is always up; likewise
@@ -1366,7 +1366,7 @@ std::wstring AddonHost::EndState(RunState& state) {
     }
     state.derived.Abandon();
     state.busy.reset();
-    if (state.process) CloseHandle(std::exchange(state.process, nullptr));
+    state.inbox.Close();
     return state.written;
 }
 
@@ -1376,13 +1376,12 @@ JsonValue AddonHost::ClipRead(uint64_t run_id, const JsonValue&) {
     std::lock_guard<std::mutex> lock(state->mutex);
     if (state->ended) return Refused("not_allowed", "this run has ended");
     if (state->clip.empty()) return Refused("not_allowed", kNoClipError);
-    // Read sharing only: nothing writes, renames or deletes the clip while the add-on reads it.
-    const HANDLE file = CreateFileW(state->clip.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        Log::Warn("addons: %s couldn't open its clip (%lu)", state->id.c_str(), GetLastError());
+    const WakeEvent::NativeHandle file = OpenToGive(state->clip);
+    if (file == WakeEvent::kNoHandle) {
+        Log::Warn("addons: %s didn't get its clip", state->id.c_str());
         return Refused("failed", "the clip can't be opened");
     }
-    const uint64_t handle = GiveToAddon(file, state->process, /*read_only=*/true);
+    const uint64_t handle = state->inbox.Give(file, /*read_only=*/true);
     if (!handle) return Refused("failed", "the clip couldn't be handed over");
     const ClipInfo& info = state->info;
     JsonValue       resp = JsonValue::MakeObject();
@@ -1413,10 +1412,10 @@ JsonValue AddonHost::ClipWrite(uint64_t run_id, const JsonValue& req) {
         return Refused("busy", "this run already writes its clip");
     const std::wstring label = ClipTitleForName(WideFromUtf8(label_v ? label_v->str : state->name));
     if (label.empty()) return Refused("bad_request", "\"label\" has nothing a file name can hold");
-    HANDLE      writer = INVALID_HANDLE_VALUE;
-    std::string error;
+    WakeEvent::NativeHandle writer = WakeEvent::kNoHandle;
+    std::string             error;
     if (!state->derived.Begin(state->clip, label, writer, error)) return Refused("failed", error);
-    const uint64_t handle = GiveToAddon(writer, state->process, /*read_only=*/false);
+    const uint64_t handle = state->inbox.Give(writer, /*read_only=*/false);
     if (!handle) {
         state->derived.Abandon();
         return Refused("failed", "the new file couldn't be handed over");
@@ -2022,8 +2021,8 @@ JsonValue AddonHost::FramePass(uint64_t run_id, const JsonValue& req) {
     const std::wstring label = ClipTitleForName(WideFromUtf8(label_v ? label_v->str : state->name));
     if (label.empty()) return Refused("bad_request", "\"label\" has nothing a file name can hold");
 
-    HANDLE      writer = INVALID_HANDLE_VALUE;
-    std::string error;
+    WakeEvent::NativeHandle writer = WakeEvent::kNoHandle;
+    std::string             error;
     if (!state->derived.Begin(state->clip, label, writer, error)) return Refused("failed", error);
     FramePassExport::Ask ask;
     ask.id      = state->id;
@@ -2034,7 +2033,7 @@ JsonValue AddonHost::FramePass(uint64_t run_id, const JsonValue& req) {
     ask.fps     = fps;
     ask.patient = state->dev != nullptr;
     uint64_t handle = 0;
-    state->exporter = FramePassExport::Start(ask, writer, state->process, handle, error);
+    state->exporter = FramePassExport::Start(ask, writer, state->inbox, handle, error);
     if (!state->exporter) {
         state->derived.Abandon();
         return Refused("failed", error);
@@ -2298,9 +2297,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
     run->game_session = for_game ? what.game->session : desktop ? kDesktopSession : 0;
     run->process = std::move(*process);
     run->watch   = ProcessWatch::Create([this, started = run.get()] { Exited(started); });
-    if (!run->watch ||
-        !DuplicateHandle(GetCurrentProcess(), run->process.process(), GetCurrentProcess(), &state->process,
-                         PROCESS_DUP_HANDLE, FALSE, 0)) {
+    if (!run->watch || !state->inbox.Open(run->process)) {
         error = "couldn't start the add-on";
         EndState(*state);
         return failed();  // `run` closes the job, which ends the process

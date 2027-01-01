@@ -373,9 +373,28 @@ bool MakeAddonConnection(HANDLE& server, HANDLE& client, std::string& error) {
     return true;
 }
 
-uint64_t GiveToAddon(HANDLE local, HANDLE process, bool read_only) {
+bool AddonInbox::Open(const AddonProcess& process) {
+    if (DuplicateHandle(GetCurrentProcess(), process.process(), GetCurrentProcess(), &process_, PROCESS_DUP_HANDLE, FALSE, 0))
+        return true;
+    Log::Warn("addons: couldn't open process %u to hand it files (%lu)", process.pid(), GetLastError());
+    process_ = nullptr;
+    return false;
+}
+
+void AddonInbox::Close() {
+    if (process_) CloseHandle(std::exchange(process_, nullptr));
+}
+
+HANDLE OpenToGive(const std::wstring& path) {
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file != INVALID_HANDLE_VALUE) return file;
+    Log::Warn("addons: couldn't open %ls to hand it over (%lu)", path.c_str(), GetLastError());
+    return nullptr;
+}
+
+uint64_t AddonInbox::Give(HANDLE local, bool read_only) const {
     HANDLE remote = nullptr;
-    if (!DuplicateHandle(GetCurrentProcess(), local, process, &remote, read_only ? FILE_GENERIC_READ : 0, FALSE,
+    if (!DuplicateHandle(GetCurrentProcess(), local, process_, &remote, read_only ? FILE_GENERIC_READ : 0, FALSE,
                          DUPLICATE_CLOSE_SOURCE | (read_only ? 0 : DUPLICATE_SAME_ACCESS))) {
         Log::Warn("addons: couldn't hand a file over (%lu)", GetLastError());
         return 0;

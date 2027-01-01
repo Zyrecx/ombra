@@ -94,9 +94,31 @@ std::optional<AddonProcess> LaunchAddon(const InstalledAddon& addon, const std::
 // overlapped, not inheritable; `client` synchronous and inheritable. Both the caller's.
 bool MakeAddonConnection(WakeEvent::NativeHandle& server, WakeEvent::NativeHandle& client, std::string& error);
 
-// `local` (closed either way) as a handle in the add-on's `process`, as the number the add-on uses; 0
-// when it couldn't be. `read_only`: to read a file with and nothing more, else with `local`'s own access.
-uint64_t GiveToAddon(WakeEvent::NativeHandle local, WakeEvent::NativeHandle process, bool read_only);
+// An add-on's process, held open for handing it files and connections and nothing more. Its own
+// handle, so the process's id stays its own while this is open.
+class AddonInbox {
+public:
+    AddonInbox() = default;
+    ~AddonInbox() { Close(); }
+    AddonInbox(const AddonInbox&)            = delete;
+    AddonInbox& operator=(const AddonInbox&) = delete;
+
+    // Once. False (logged) when the system refuses.
+    bool Open(const AddonProcess& process);
+    void Close();
+    // `local` (closed either way) as a handle in the add-on, as the number the add-on uses; 0 (logged)
+    // when it couldn't be. `read_only`: to read a file with and nothing more, else with `local`'s own access.
+    uint64_t Give(WakeEvent::NativeHandle local, bool read_only) const;
+    // For a child of Ombra's that hands the add-on things itself.
+    WakeEvent::NativeHandle Native() const { return process_; }
+
+private:
+    WakeEvent::NativeHandle process_ = WakeEvent::kNoHandle;
+};
+
+// The file at `path`, open to read, for AddonInbox::Give: nobody writes, renames or deletes it while it is
+// open. kNoHandle (logged) when it can't be, as while someone writes it.
+WakeEvent::NativeHandle OpenToGive(const std::wstring& path);
 
 // Removes add-on `id`'s AppContainer profile (uninstall, test cleanup). True if it is gone.
 bool DeleteAddonContainer(const std::string& id);

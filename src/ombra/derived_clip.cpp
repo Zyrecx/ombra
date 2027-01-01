@@ -4,6 +4,8 @@
 #include "ombra/log.h"
 #include "ombra/save.h"
 
+#include <windows.h>
+
 #include <atomic>
 #include <cstring>
 #include <filesystem>
@@ -98,7 +100,7 @@ std::wstring DerivedClipPath(const std::wstring& src, const std::wstring& label)
 }
 
 bool DerivedClip::Begin(const std::wstring& src, const std::wstring& label, HANDLE& writer, std::string& error) {
-    writer = INVALID_HANDLE_VALUE;
+    writer = nullptr;
     if (Started()) {
         error = "a clip is already being written";
         return false;
@@ -136,25 +138,26 @@ bool DerivedClip::Begin(const std::wstring& src, const std::wstring& label, HAND
     }
     // Its own open (not `created`'s), without write access: Finish's check that nobody writes the
     // file any more must not trip over Ombra's own handle.
-    keeper_ = ReOpenFile(created, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, kShareAll, 0);
+    const HANDLE keeper = ReOpenFile(created, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, kShareAll, 0);
     // Data only: no attributes (it stays hidden), extended attributes, delete or permissions.
     constexpr DWORD kWriterAccess = FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_READ_ATTRIBUTES |
                                     FILE_READ_EA | READ_CONTROL | SYNCHRONIZE;
-    const bool dup = keeper_ != INVALID_HANDLE_VALUE &&
+    const bool dup = keeper != INVALID_HANDLE_VALUE &&
                      DuplicateHandle(GetCurrentProcess(), created, GetCurrentProcess(), &writer, kWriterAccess, FALSE, 0);
     if (!dup) {
         Log::Warn("derived clip: couldn't hold %ls (%lu)", temp_.c_str(), GetLastError());
         MarkForDelete(created);
         CloseHandle(created);
-        if (keeper_ != INVALID_HANDLE_VALUE) CloseHandle(std::exchange(keeper_, INVALID_HANDLE_VALUE));
-        writer = INVALID_HANDLE_VALUE;
+        if (keeper != INVALID_HANDLE_VALUE) CloseHandle(keeper);
+        writer = nullptr;
         temp_.clear();
         error = "couldn't create a file beside the clip";
         return false;
     }
     CloseHandle(created);
-    src_   = src;
-    label_ = label;
+    keeper_ = keeper;
+    src_    = src;
+    label_  = label;
     Log::Info("derived clip: writing %ls", temp_.c_str());
     return true;
 }
@@ -211,7 +214,7 @@ DerivedClip::Result DerivedClip::Finish(std::wstring& path, std::string& error) 
         rename->FileNameLength   = static_cast<DWORD>(dst.size() * sizeof(wchar_t));
         std::memcpy(rename->FileName, dst.c_str(), rename->FileNameLength);
         if (SetFileInformationByHandle(keeper_, FileRenameInfo, rename, static_cast<DWORD>(buf.size()))) {
-            CloseHandle(std::exchange(keeper_, INVALID_HANDLE_VALUE));
+            CloseHandle(std::exchange(keeper_, nullptr));
             Log::Info("derived clip: %ls", dst.c_str());
             temp_.clear();
             path = dst;
@@ -231,7 +234,7 @@ DerivedClip::Result DerivedClip::Finish(std::wstring& path, std::string& error) 
 void DerivedClip::Abandon() {
     if (!Started()) return;
     if (!MarkForDelete(keeper_)) Log::Warn("derived clip: couldn't delete %ls (%lu)", temp_.c_str(), GetLastError());
-    CloseHandle(std::exchange(keeper_, INVALID_HANDLE_VALUE));
+    CloseHandle(std::exchange(keeper_, nullptr));
     temp_.clear();
 }
 

@@ -1,6 +1,5 @@
 #include "ombra/frame_pass_export.h"
 
-#include "ombra/addon_launch.h"
 #include "ombra/log.h"
 
 #include <windows.h>
@@ -10,7 +9,7 @@
 
 namespace ombra {
 
-std::shared_ptr<FramePassExport> FramePassExport::Start(const Ask& ask, HANDLE writer, HANDLE addon,
+std::shared_ptr<FramePassExport> FramePassExport::Start(const Ask& ask, HANDLE writer, const AddonInbox& addon,
                                                         uint64_t& connection, std::string& error) {
     // Handles the export inherits, and the ones that stay here; all closed on the way out.
     struct Owned {
@@ -24,7 +23,7 @@ std::shared_ptr<FramePassExport> FramePassExport::Start(const Ask& ask, HANDLE w
     constexpr char kSetup[] = "the frame pass couldn't be set up";
     if (!DuplicateHandle(GetCurrentProcess(), writer, GetCurrentProcess(), &writer_inherit.h, 0, TRUE,
                          DUPLICATE_SAME_ACCESS) ||
-        !DuplicateHandle(GetCurrentProcess(), addon, GetCurrentProcess(), &addon_inherit.h, 0, TRUE,
+        !DuplicateHandle(GetCurrentProcess(), addon.Native(), GetCurrentProcess(), &addon_inherit.h, 0, TRUE,
                          DUPLICATE_SAME_ACCESS) ||
         // The export's end is the overlapped one: it waits for the add-on's answers with a deadline.
         !MakeAddonConnection(pipe_export.h, pipe_addon.h, error) ||
@@ -71,7 +70,7 @@ std::shared_ptr<FramePassExport> FramePassExport::Start(const Ask& ask, HANDLE w
     }
     CloseHandle(pi.hThread);
     std::shared_ptr<FramePassExport> started(new FramePassExport(pi.hProcess, std::exchange(job.h, nullptr)));
-    connection = GiveToAddon(std::exchange(pipe_addon.h, nullptr), addon, /*read_only=*/false);
+    connection = addon.Give(std::exchange(pipe_addon.h, nullptr), /*read_only=*/false);
     if (!connection) {
         started->Kill();
         return fail("the frame pass couldn't be handed over");
