@@ -120,7 +120,11 @@ bool SaveAddonDevLinks(const std::vector<AddonDevLink>& links) {
         std::ofstream out(fs::path(tmp), std::ios::binary | std::ios::trunc);
         WriteJson(out, root);
         out << '\n';
-        if (!out) return false;
+        out.close();  // a full disk may only show now
+        if (!out) {
+            Log::Warn("addons: couldn't write %ls", tmp.c_str());
+            return false;
+        }
     }
     if (!RenameOver(tmp, path, true)) {
         Log::Warn("addons: couldn't save %ls (%d)", path.c_str(), LastFileError());
