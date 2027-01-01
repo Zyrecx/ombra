@@ -873,8 +873,14 @@ private:
         if (c == "rail") return Rail(arg(1));
         if (c == "tab") {
             if (!arg(1).empty() && arg(1)[0] == '"') return Click(arg(1));
+            if (arg(1).empty() || arg(1).find_first_not_of("0123456789") != std::string::npos)
+                return Fail("tab N or tab \"label\"");
             host_.SwitchScreen(ActiveScreen::Settings);
-            if (auto* s = host_.GetSettingsScreen()) s->SetActiveSubTab(std::atoi(arg(1).c_str()));
+            if (auto* s = host_.GetSettingsScreen()) {
+                const int tab = std::atoi(arg(1).c_str());
+                s->SetActiveSubTab(tab);
+                if (s->ActiveSubTabForTest() != tab) return Fail(("no tab " + arg(1)).c_str());
+            }
             return Settle();
         }
         if (c == "click") return Click(arg(1));
