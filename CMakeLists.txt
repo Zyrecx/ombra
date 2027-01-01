@@ -455,6 +455,7 @@ add_executable(ombra-tests
     tests/encoder_health_child_tests.cpp
     tests/pacer_tests.cpp
     tests/pipeline_tests.cpp
+    tests/supervisor_tests.cpp
     tests/encode_static_bench.cpp
     tests/reconfig_tests.cpp
     tests/engine_pipe_tests.cpp

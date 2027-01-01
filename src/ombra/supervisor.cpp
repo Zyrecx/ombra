@@ -451,10 +451,12 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
         if (!other_gpu) return false;
         // Once per build: the other GPU's own failure goes to x264, not back here.
         next_build_adapter_ = std::move(other_gpu);
-        trying_other_gpu_   = true;
-        const bool built    = BuildGeneration(fatal_open);
-        trying_other_gpu_   = false;
-        return built;
+        struct Trying {
+            bool& flag;
+            explicit Trying(bool& f) : flag(f) { flag = true; }
+            ~Trying() { flag = false; }  // also when the build throws
+        } trying(trying_other_gpu_);
+        return BuildGeneration(fatal_open);
     }
 
     capture->SetOutputFramerate(fps_);
