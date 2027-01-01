@@ -32,6 +32,8 @@ inline bool  SameIgnoringCase(const std::string& a, const std::string& b) { retu
 // A steady clock's ticks, and how many make a second.
 int64_t QpcNow();
 int64_t QpcFrequency();
+// Milliseconds on a steady clock, from any start: for waits and deadlines inside one process.
+uint64_t NowMs();
 // The wall clock where the user is, down to the second (no tm_wday, tm_yday or tm_isdst on Windows).
 std::tm LocalTimeOf(std::chrono::system_clock::time_point at);
 

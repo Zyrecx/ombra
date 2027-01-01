@@ -695,7 +695,7 @@ private:
     struct GameTry {
         bool      done     = false;  // its run ended by itself, or it can't start: not again for game_
         int       attempts = 0;      // failed starts
-        uint64_t  retry_at = 0;      // GetTickCount64 of the next one; 0: none waits
+        uint64_t  retry_at = 0;      // NowMs of the next one; 0: none waits
     };
     std::map<std::string, GameTry> game_tries_;
     std::map<std::string, GameTry> desktop_tries_;   // the same for the runs that no game ends
@@ -706,7 +706,7 @@ private:
     uint64_t                 game_process_session_ = 0;
     std::atomic<bool>        game_unwatched_ = false;  // it couldn't be opened to wait on
     std::unique_ptr<Cs2Data> cs2_;
-    // When to look for CS2 again (GetTickCount64), as a focus change comes; 0: nothing waits for it.
+    // When to look for CS2 again (NowMs), as a focus change comes; 0: nothing waits for it.
     std::atomic<uint64_t>    cs2_retry_at_ = 0;
     uint64_t                 cs2_retry_ms_ = kCs2RetryMs;
     // A run to start for a clip that was saved.
@@ -717,7 +717,7 @@ private:
         int          attempts  = 0;      // starts that failed
         int          waits     = 0;      // times the clip was busy
         bool         clip_busy = false;  // that is what retry_at waits for
-        uint64_t     retry_at  = 0;      // GetTickCount64 of the next try; 0: as soon as it can
+        uint64_t     retry_at  = 0;      // NowMs of the next try; 0: as soon as it can
     };
     std::mutex                saved_mutex_;    // held across SyncSaved, never taken under mutex_
     std::vector<std::wstring> saved_new_;      // under mutex_: not yet given to the add-ons

@@ -3,6 +3,11 @@
 
 namespace ombra {
 
+uint64_t NowMs() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
 bool FolderTakesFile(const std::wstring& path, uint64_t bytes) { return CheckFolder(path, bytes).refusal.empty(); }
 
 std::wstring PickWritablePath(const std::wstring& path, const std::wstring& fallback, uint64_t bytes) {

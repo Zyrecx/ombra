@@ -355,7 +355,7 @@ struct AddonHost::RunState {
     bool                        stopping = false;   // asked to end (under the host's mutex)
     std::optional<bool>         panels_told;        // the last "panels" event's word; none with no panel up (same mutex)
     std::vector<std::string>    unwanted;           // the panels it had up when it last heard the user wants none of them (same mutex)
-    ULONGLONG                   wanted_again_at = 0;  // when they wanted one again after that; 0: not since (same mutex)
+    uint64_t                    wanted_again_at = 0;  // when they wanted one again after that; 0: not since (same mutex)
     DerivedClip                 derived;
     std::wstring                written;  // the clip it finished
     std::shared_ptr<FramePassExport> exporter;  // a frame pass's (FramePass)
@@ -390,7 +390,7 @@ struct AddonHost::Run {
     bool                      cancelled = false;  // under the host's mutex
     AddonTrigger              trigger = AddonTrigger::kClipAction;
     uint64_t                  game_session = 0;   // a game run: Game::session
-    ULONGLONG                 stop_at = 0;        // asked to end: when it is made to (under the host's mutex)
+    uint64_t                  stop_at = 0;        // asked to end: when it is made to (under the host's mutex)
     AddonProcess              process;
     std::unique_ptr<ProcessWatch> watch;  // after `process`, so gone before it
 };
@@ -400,7 +400,7 @@ static_assert(kAddonCancelledExit == ERROR_CANCELLED);
 namespace {
 
 // One that quits this soon after the user wants its panels again does so for what it heard before.
-constexpr ULONGLONG kPanelsBackMs = 5000;
+constexpr uint64_t kPanelsBackMs = 5000;
 
 constexpr uint64_t kNoGameSession = UINT64_MAX;  // RunForGame's: no game's end ends it
 
@@ -1839,7 +1839,7 @@ void AddonHost::HudChangedLocked() {
     for (const auto& [run_id, state] : states_) {
         if (state->unwanted.empty()) continue;
         if (!WantedLocked(state->id, state->unwanted)) state->wanted_again_at = 0;
-        else if (!state->wanted_again_at) state->wanted_again_at = GetTickCount64();
+        else if (!state->wanted_again_at) state->wanted_again_at = NowMs();
     }
     PanelsMovedLocked();
     QueueSyncLocked();
@@ -1969,7 +1969,7 @@ void AddonHost::TellPanelsLocked(const std::vector<PlacedPanel>& placed) {
                 if (p.run_id == run_id) state->unwanted.push_back(p.id);
             state->wanted_again_at = 0;
         } else if (!state->unwanted.empty() && !state->wanted_again_at) {
-            state->wanted_again_at = GetTickCount64();
+            state->wanted_again_at = NowMs();
         }
         if (wanted && (state->desktop || OverGameLocked(*state))) {
             const std::optional<PanelScreen> now = panel_watch_ ? panel_watch_->Now() : std::nullopt;
@@ -2372,7 +2372,7 @@ void AddonHost::Exited(Run* run) {
         const uint32_t  code        = ProcessExitCode(owned->process.process());
         const RunState& state       = *owned->state;
         const bool      over_panels = !state.unwanted.empty() && code == 0 &&
-                                 (!state.wanted_again_at || GetTickCount64() - state.wanted_again_at < kPanelsBackMs);
+                                 (!state.wanted_again_at || NowMs() - state.wanted_again_at < kPanelsBackMs);
         const bool      panels_back = over_panels && WantedLocked(owned->id, state.unwanted);
         if (owned->game_session && !owned->stop_at && !panels_back && game_ && game_->session == owned->game_session) {
             game_tries_[owned->id].done = true;
@@ -2454,7 +2454,7 @@ void AddonHost::Exited(Run* run) {
 void AddonHost::SetGame(const std::wstring& exe, const std::string& name, uint32_t pid) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_) return;
-    if (const ULONGLONG at = cs2_retry_at_; at && GetTickCount64() >= at) QueueSyncLocked();
+    if (const uint64_t at = cs2_retry_at_; at && NowMs() >= at) QueueSyncLocked();
     if (exe.empty()) {
         // Its process is waited on; one that couldn't be opened is looked at when the focus moves.
         if (game_ && game_unwatched_) QueueSyncLocked();
@@ -2548,7 +2548,7 @@ std::optional<std::vector<AddonApproval>> AddonHost::SyncCs2() {
             !AddonApprovalProblem(m, approval ? &*approval : nullptr, kind == AddonKind::kDev))
             ids.push_back(m.id);
     }
-    if (!cs2_->Sync(ids)) cs2_retry_at_ = GetTickCount64() + cs2_retry_ms_;
+    if (!cs2_->Sync(ids)) cs2_retry_at_ = NowMs() + cs2_retry_ms_;
     return approvals;
 }
 
@@ -2661,9 +2661,9 @@ void AddonHost::SyncGames() {
             tried.done = true;
             return;
         }
-        ULONGLONG wait = game_start_retry_ms_;
+        uint64_t wait = game_start_retry_ms_;
         for (int i = 1; i < tried.attempts; ++i) wait *= kGameStartBackoff;
-        tried.retry_at = GetTickCount64() + wait;
+        tried.retry_at = NowMs() + wait;
         ArmTimerLocked();
     };
     for (const std::string& id : start_desktop) {
@@ -2796,13 +2796,13 @@ void AddonHost::SyncSaved() {
         } else if (problem == StartProblem::kNoPlace) {
             no_place.push_back(next.id);
         } else if (problem == StartProblem::kClipBusy) {
-            const ULONGLONG wait = (std::min)(saved_retry_ms_ << (std::min)(it->waits, 8), kSavedClipRetryMaxMs);
+            const uint64_t wait = (std::min)(saved_retry_ms_ << (std::min)(it->waits, 8), kSavedClipRetryMaxMs);
             ++it->waits;
             it->clip_busy = true;
-            it->retry_at  = GetTickCount64() + wait;
+            it->retry_at  = NowMs() + wait;
         } else if (problem == StartProblem::kMayPass && ++it->attempts < kGameStartAttempts) {
             it->clip_busy = false;
-            it->retry_at  = GetTickCount64() + saved_retry_ms_ * it->attempts;
+            it->retry_at  = NowMs() + saved_retry_ms_ * it->attempts;
         } else {
             Log::Warn("addons: %s not started for the saved clip %ls: %s", next.id.c_str(), next.clip.c_str(),
                       error.c_str());
@@ -2815,7 +2815,7 @@ void AddonHost::SyncSaved() {
 
 void AddonHost::EndGameRunLocked(Run& run) {
     if (run.stop_at) return;
-    run.stop_at = GetTickCount64() + kAddonStopGraceMs;
+    run.stop_at = NowMs() + kAddonStopGraceMs;
     run.state->stopping = true;
     DropAsksLocked(run.run_id);
     if (events_) events_->PublishToAddon(run.id, "stopping", JsonValue::MakeObject());
@@ -2824,7 +2824,7 @@ void AddonHost::EndGameRunLocked(Run& run) {
 
 void AddonHost::ArmTimerLocked() {
     if (!due_timer_) return;  // Stop took it
-    ULONGLONG first = kStopDone;
+    uint64_t first = kStopDone;
     for (const std::unique_ptr<Run>& run : runs_)
         if (run->stop_at) first = (std::min)(first, run->stop_at);
     for (const auto* tries : {&game_tries_, &desktop_tries_})
@@ -2833,17 +2833,17 @@ void AddonHost::ArmTimerLocked() {
     for (const SavedClip& s : saved_waiting_)
         if (s.retry_at) first = (std::min)(first, s.retry_at);
     if (first == kStopDone) return;
-    const ULONGLONG now = GetTickCount64();
-    const ULONGLONG ms  = first > now ? first - now : 0;
-    due_timer_->Arm(static_cast<uint32_t>((std::min)(ms, ULONGLONG{UINT32_MAX})));
+    const uint64_t now = NowMs();
+    const uint64_t ms  = first > now ? first - now : 0;
+    due_timer_->Arm(static_cast<uint32_t>((std::min)(ms, uint64_t{UINT32_MAX})));
 }
 
 void AddonHost::OnDue() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_) return;
-    const ULONGLONG now = GetTickCount64();
+    const uint64_t now = NowMs();
     for (const std::unique_ptr<Run>& run : runs_) {
-        if (!run->stop_at || run->stop_at == kStopDone || now + 16 < run->stop_at) continue;  // 16: the tick's own step
+        if (!run->stop_at || run->stop_at == kStopDone || now + 16 < run->stop_at) continue;  // 16: a timer may fire a tick early
         run->process.Terminate(kAddonCancelledExit);
         run->stop_at = kStopDone;
     }
@@ -2871,8 +2871,8 @@ bool AddonHost::Strike(const std::string& id) {
     std::string version;
     {
         std::lock_guard<std::mutex>   lock(mutex_);
-        std::deque<ULONGLONG>&        times = strikes_[id];
-        const ULONGLONG               now   = GetTickCount64();
+        std::deque<uint64_t>&         times = strikes_[id];
+        const uint64_t                now   = NowMs();
         while (!times.empty() && now - times.front() > kAddonStrikeWindowMs) times.pop_front();
         times.push_back(now);
         if (times.size() < static_cast<size_t>(kAddonStrikes)) return false;
