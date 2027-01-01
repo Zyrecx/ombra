@@ -20,7 +20,7 @@
 #include "ombra/amf_probe.h"
 #include "ombra/encode_target.h"
 #include "ombra/encoder.h"
-#include "ombra/gputopo.h"
+#include "ombra/gpu_summary.h"
 #include "ombra/hotkeys.h"
 #include "ombra/json.h"
 #include "ombra/last_resort.h"
@@ -1540,7 +1540,7 @@ JsonValue PipeRequest::OnGetStatus() {
     resp.Set("buffer_live_bytes", JsonValue::MakeNum(live_bytes));
     // The engine's own LogGpuTopologyStartup() classification, cached at
     // startup and reported here rather than ombra-ui probing topology a second time — see
-    // gputopo.h's StartupGpuSummary comment for why (two independent probes have already been
+    // gpu_summary.h's StartupGpuSummary comment for why (two independent probes have already been
     // observed disagreeing across sessions on a test machine).
     // Classified against the adapter the pipeline is actually on, not the startup guess:
     // encode.adapter can change without a restart.

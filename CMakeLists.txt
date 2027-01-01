@@ -161,6 +161,7 @@ add_library(ombra_core STATIC
     src/ombra/encoder_health_win.cpp
     src/ombra/exit_watchdog.cpp
     src/ombra/probe_cache.cpp
+    src/ombra/gpu_summary.cpp
     src/ombra/gputopo.cpp
     src/ombra/gpuwatch.cpp
     src/ombra/capturebench.cpp
@@ -454,6 +455,7 @@ add_executable(ombra-tests
     tests/audio_tests.cpp
     tests/audio_targets_tests.cpp
     tests/audio_format_tests.cpp
+    tests/gpu_summary_tests.cpp
     tests/gputopo_tests.cpp
     tests/amf_encoder_tests.cpp
     tests/encoder_tests.cpp

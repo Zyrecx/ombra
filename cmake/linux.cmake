@@ -75,6 +75,7 @@ add_library(ombra_core STATIC
     src/ombra/game_library.cpp
     src/ombra/game_library_linux.cpp
     src/ombra/games.cpp
+    src/ombra/gpu_summary.cpp
     src/ombra/gpuwatch_linux.cpp
     src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
@@ -252,6 +253,7 @@ add_executable(ombra-tests
     tests/fullscreen_tests.cpp
     tests/game_library_linux_tests.cpp
     tests/games_tests.cpp
+    tests/gpu_summary_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp
     tests/hud_layout_tests.cpp

@@ -7,7 +7,7 @@
 #include "ombra/config.h"
 #include "ombra/controller.h"
 #include "ombra/game_library.h"
-#include "ombra/gputopo.h"
+#include "ombra/gpu_summary.h"
 #include "ombra/hotkeys.h"
 #include "ombra/json.h"
 #include "ombra/protocol.h"
