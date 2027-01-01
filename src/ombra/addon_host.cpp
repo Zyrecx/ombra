@@ -10,6 +10,7 @@
 #include "ombra/log.h"
 #include "ombra/panel_layout.h"
 #include "ombra/paths.h"
+#include "ombra/process_watch.h"
 #include "ombra/save.h"
 #include "ombra/update.h"
 #include "ombra/util.h"
@@ -382,7 +383,6 @@ struct AddonHost::DevLog {
 };
 
 struct AddonHost::Run {
-    AddonHost*                host = nullptr;
     std::string               id;
     uint64_t                  run_id = 0;
     std::shared_ptr<RunState> state;
@@ -391,26 +391,10 @@ struct AddonHost::Run {
     uint64_t                  game_session = 0;   // a game run: Game::session
     ULONGLONG                 stop_at = 0;        // asked to end: when it is made to (under the host's mutex)
     AddonProcess              process;
-    PTP_WAIT                  wait = nullptr;
+    std::unique_ptr<ProcessWatch> watch;  // after `process`, so gone before it
 };
 
 static_assert(kAddonCancelledExit == ERROR_CANCELLED);
-
-struct AddonHost::System {
-    HANDLE    game_process = nullptr;  // held only while an add-on covers the game (under sync_mutex_)
-    PTP_WAIT  game_wait    = nullptr;
-
-    System() = default;
-    // After Stop: no callback runs or can come.
-    ~System() {
-        if (game_wait) CloseThreadpoolWait(game_wait);
-    }
-    System(const System&)            = delete;
-    System& operator=(const System&) = delete;
-
-    static void CALLBACK OnGameExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
-    static void CALLBACK OnProcessExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT);
-};
 
 namespace {
 
@@ -448,16 +432,6 @@ bool WantsDesktop(const AddonManifest& m, const HudLayout& hud) {
            std::any_of(m.panels.begin(), m.panels.end(), [&](const AddonPanel& p) { return HudAlways(hud, m.id, p.id); });
 }
 
-// Whether process `pid` still runs `exe`. Asks for no more than a look, which a protected game allows too.
-bool StillRuns(DWORD pid, const std::wstring& exe) {
-    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!h) return false;
-    DWORD      code = 0;
-    const bool runs = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE && SameText(ProcessImagePath(h), exe);
-    CloseHandle(h);
-    return runs;
-}
-
 // Whether `m` starts with a game that `before` (null: nothing) doesn't start with.
 bool RunsWithMoreGames(const AddonManifest& m, const AddonManifest* before) {
     if (!HasTrigger(m.triggers, AddonTrigger::kGame)) return false;
@@ -491,8 +465,7 @@ bool ClipActionOf(const AddonManifest& m, const std::string& action) {
 
 AddonHost::AddonHost(Serve serve, ClipsRoot clips_root, OnEnd on_end)
     : serve_(std::move(serve)), clips_root_(std::move(clips_root)), on_end_(std::move(on_end)),
-      cs2_(std::make_unique<Cs2Data>(Cs2RecordFile(), &Cs2SteamRoots, Instance().isolated)),
-      system_(std::make_unique<System>()) {
+      cs2_(std::make_unique<Cs2Data>(Cs2RecordFile(), &Cs2SteamRoots, Instance().isolated)) {
     wchar_t self[MAX_PATH * 2];
     const DWORD n = GetModuleFileNameW(nullptr, self, static_cast<DWORD>(std::size(self)));
     if (n > 0 && n < std::size(self)) exporter_.assign(self, n);
@@ -1550,14 +1523,7 @@ uint64_t AddonHost::Cs2Started() const {
         game = cs2_game_;
     }
     if (!game) return 0;
-    const HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, game->pid);
-    if (!h) return 0;
-    FILETIME   created{}, exited{}, kernel{}, user{};
-    // An ended process can be opened while anything holds a handle to it.
-    const bool known = SameText(ProcessImagePath(h), game->exe) && WaitForSingleObject(h, 0) == WAIT_TIMEOUT &&
-                       GetProcessTimes(h, &created, &exited, &kernel, &user);
-    CloseHandle(h);
-    return known ? (static_cast<uint64_t>(created.dwHighDateTime) << 32) | created.dwLowDateTime : 0;
+    return ProcessStartTime(game->pid, game->exe);
 }
 
 JsonValue AddonHost::Cs2Socket(uint64_t run_id) {
@@ -1939,7 +1905,7 @@ AddonPanelList AddonHost::ListPanels() const {
     }
     std::lock_guard<std::mutex> lock(mutex_);
     // game_ outlives a game that no add-on starts with.
-    const bool in_game = game_ && StillRuns(game_->pid, game_->exe);
+    const bool in_game = game_ && ProcessRuns(game_->pid, game_->exe);
     if (in_game) {
         out.game      = HudGameLocked();
         out.game_name = game_->name;
@@ -2326,18 +2292,16 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
     }
 
     auto run     = std::make_unique<Run>();
-    run->host    = this;
     run->id      = id;
     run->state   = state;
     run->trigger = trigger;
     run->game_session = for_game ? what.game->session : desktop ? kDesktopSession : 0;
     run->process = std::move(*process);
-    run->wait    = CreateThreadpoolWait(&System::OnProcessExit, run.get(), nullptr);
-    if (!run->wait ||
+    run->watch   = ProcessWatch::Create([this, started = run.get()] { Exited(started); });
+    if (!run->watch ||
         !DuplicateHandle(GetCurrentProcess(), run->process.process(), GetCurrentProcess(), &state->process,
                          PROCESS_DUP_HANDLE, FALSE, 0)) {
         error = "couldn't start the add-on";
-        if (run->wait) CloseThreadpoolWait(run->wait);
         EndState(*state);
         return failed();  // `run` closes the job, which ends the process
     }
@@ -2379,7 +2343,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
     }
     if (!serve_(run->process.TakePipe(), std::move(caller))) {
         error = "Ombra couldn't talk to the add-on";
-        CloseThreadpoolWait(run->wait);
+        run->watch.reset();
         {
             std::lock_guard<std::mutex> lock(mutex_);
             states_.erase(run->run_id);
@@ -2393,15 +2357,10 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
         std::lock_guard<std::mutex> lock(dev->mutex);
         dev->record.running = true;
     }
-    std::lock_guard<std::mutex> lock(mutex_);  // before the wait: its callback looks the run up
-    SetThreadpoolWait(run->wait, run->process.process(), nullptr);
+    std::lock_guard<std::mutex> lock(mutex_);  // before the watch: its callback looks the run up
+    run->watch->Start(run->process.process());
     runs_.push_back(std::move(run));
     return true;
-}
-
-void CALLBACK AddonHost::System::OnProcessExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
-    Run* run = static_cast<Run*>(context);
-    run->host->Exited(run);
 }
 
 void AddonHost::Exited(Run* run) {
@@ -2418,8 +2377,7 @@ void AddonHost::Exited(Run* run) {
         ++ending_;
         // Not started again for this game, until a crash below says it may be, or the panels it quit
         // over are wanted again. They may have been while it was ending.
-        DWORD code = 1;
-        GetExitCodeProcess(owned->process.process(), &code);
+        const uint32_t  code        = ProcessExitCode(owned->process.process());
         const RunState& state       = *owned->state;
         const bool      over_panels = !state.unwanted.empty() && code == 0 &&
                                  (!state.wanted_again_at || GetTickCount64() - state.wanted_again_at < kPanelsBackMs);
@@ -2439,9 +2397,7 @@ void AddonHost::Exited(Run* run) {
         }
     } done{this};
     AddonRunEnd end;
-    DWORD       exit_code = 0;
-    GetExitCodeProcess(owned->process.process(), &exit_code);
-    end.exit_code = exit_code;
+    end.exit_code = ProcessExitCode(owned->process.process());
     // Cancelled only if the cancel ended it: a run that crashed just before still counts its strike.
     end.cancelled = owned->cancelled && end.exit_code == kAddonCancelledExit;
     end.crashed   = !end.cancelled && AddonExitIsCrash(end.exit_code);
@@ -2461,9 +2417,8 @@ void AddonHost::Exited(Run* run) {
     } else {
         Log::Info("addons: %s finished", owned->id.c_str());
     }
-    // From its own callback, the wait is freed once this returns. Closing the job ends anything
-    // the add-on left running, which may hold its end of the connection open.
-    CloseThreadpoolWait(owned->wait);
+    // Closing the job ends anything the add-on left running, which may hold its end of the connection open.
+    owned->watch.reset();
     owned->process.Close();
     end.written = EndState(*owned->state);
     end.name    = owned->state->name;
@@ -2540,19 +2495,12 @@ void AddonHost::QueueSyncLocked() {
                      std::any_of(runs_.begin(), runs_.end(), [](const std::unique_ptr<Run>& r) { return r->game_session != 0; });
     if (!any) return;
     if (!sync_timer_) sync_timer_ = PoolTimer::Create([this] { SyncGames(); });
-    if (!system_->game_wait) system_->game_wait = CreateThreadpoolWait(&System::OnGameExit, this, nullptr);
     if (!due_timer_) due_timer_ = PoolTimer::Create([this] { OnDue(); });
-    if (!sync_timer_ || !system_->game_wait || !due_timer_) {
+    if (!sync_timer_ || !due_timer_) {
         Log::Warn("addons: no thread pool: game add-ons won't start");
         return;
     }
     sync_timer_->Arm(0);
-}
-
-void CALLBACK AddonHost::System::OnGameExit(PTP_CALLBACK_INSTANCE, void* context, PTP_WAIT, TP_WAIT_RESULT) {
-    AddonHost*                  host = static_cast<AddonHost*>(context);
-    std::lock_guard<std::mutex> lock(host->mutex_);
-    host->QueueSyncLocked();
 }
 
 bool AddonHost::GameAlive(const Game& game) {
@@ -2560,30 +2508,19 @@ bool AddonHost::GameAlive(const Game& game) {
         CloseGame();
         game_process_session_ = game.session;
         // The process may be gone, and its id another's, by now.
-        HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, game.pid);
-        if (h && !SameText(ProcessImagePath(h), game.exe)) {
-            CloseHandle(h);
-            return false;
-        }
-        system_->game_process = h;
-        game_unwatched_       = !h;
-        if (h) SetThreadpoolWait(system_->game_wait, h, nullptr);
-        else Log::Info("addons: the game's process can't be waited on (%lu)", GetLastError());
+        const auto opened = WatchedProcess::Open(game.pid, game.exe, [this] {
+            std::lock_guard<std::mutex> lock(mutex_);
+            QueueSyncLocked();
+        }, game_process_);
+        game_unwatched_ = opened == WatchedProcess::Opened::kRefused;
+        if (game_unwatched_) Log::Info("addons: the game's process can't be waited on");
     }
-    if (system_->game_process) return WaitForSingleObject(system_->game_process, 0) == WAIT_TIMEOUT;
-    if (!game_unwatched_) return false;
-    const HANDLE h     = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, game.pid);
-    const bool   alive = h && SameText(ProcessImagePath(h), game.exe);
-    if (h) CloseHandle(h);
-    return alive;
+    if (game_process_) return game_process_->Running();
+    return game_unwatched_ && ProcessRuns(game.pid, game.exe);
 }
 
 void AddonHost::CloseGame() {
-    if (system_->game_process) {
-        SetThreadpoolWait(system_->game_wait, nullptr, nullptr);
-        WaitForThreadpoolWaitCallbacks(system_->game_wait, TRUE);
-        CloseHandle(std::exchange(system_->game_process, nullptr));
-    }
+    game_process_.reset();
     game_unwatched_       = false;
     game_process_session_ = 0;
 }
@@ -3004,9 +2941,7 @@ void AddonHost::Stop() {
     }
     // Not under mutex_: a callback already running waits on it, then finds its run gone.
     for (std::unique_ptr<Run>& run : runs) {
-        SetThreadpoolWait(run->wait, nullptr, nullptr);
-        WaitForThreadpoolWaitCallbacks(run->wait, TRUE);
-        CloseThreadpoolWait(run->wait);
+        run->watch.reset();
         run->process.Close();
         EndState(*run->state);
         Log::Info("addons: ended %s", run->id.c_str());

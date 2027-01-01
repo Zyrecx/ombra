@@ -232,6 +232,7 @@ add_library(ombra_core STATIC
     src/ombra/perf_feed.cpp
     src/ombra/perf_feed_win.cpp
     src/ombra/pool_timer_win.cpp
+    src/ombra/process_watch_win.cpp
     src/ombra/addon_dev.cpp
     src/ombra/derived_clip.cpp
     src/ombra/frame_pass.cpp
@@ -413,6 +414,7 @@ add_executable(ombra-tests
     tests/perf_feed_tests.cpp
     tests/perf_feed_win_tests.cpp
     tests/pool_timer_tests.cpp
+    tests/process_watch_win_tests.cpp
     tests/events_tests.cpp
     tests/wake_event_tests.cpp
     tests/log_tests.cpp

@@ -43,6 +43,7 @@
 #include "ombra/events.h"
 #include "ombra/pipe_caller.h"
 #include "ombra/pool_timer.h"
+#include "ombra/process_watch.h"
 #include "ombra/wake_event.h"
 
 #include <atomic>
@@ -569,7 +570,7 @@ private:
     // Keeps a config file in CS2's folder for each add-on with scope cs2_data that may run and
     // whose settings don't switch CS2 off, and for no other (cs2_data.h). Under sync_mutex_, never mutex_.
     void SyncCs2();
-    // Under sync_mutex_, never mutex_ (CloseGame waits for System::OnGameExit, which takes it). GameAlive:
+    // Under sync_mutex_, never mutex_ (CloseGame waits for the callback of its end, which takes it). GameAlive:
     // whether the game's process is still running; it opens it, and its wait, the first time.
     bool GameAlive(const Game& game);
     void CloseGame();
@@ -699,7 +700,8 @@ private:
     std::map<std::string, GameTry> desktop_tries_;   // the same for the runs that no game ends
     std::multiset<std::string>     desktop_paused_;  // PauseDesktop
     uint64_t                 game_start_retry_ms_ = kGameStartRetryMs;
-    std::mutex               sync_mutex_;      // held across SyncGames; guards the two below and System::game_process
+    std::mutex               sync_mutex_;      // held across SyncGames; guards the three below
+    std::unique_ptr<WatchedProcess> game_process_;  // held only while an add-on covers the game
     uint64_t                 game_process_session_ = 0;
     std::atomic<bool>        game_unwatched_ = false;  // it couldn't be opened to wait on
     std::unique_ptr<Cs2Data> cs2_;
@@ -725,9 +727,6 @@ private:
     std::unique_ptr<PoolTimer> sync_timer_;   // SyncGames, at once
     std::unique_ptr<PoolTimer> saved_timer_;  // SyncSaved, at once
     std::unique_ptr<PoolTimer> due_timer_;    // OnDue
-    // The system's objects behind the above: no thread and no handle of their own until used.
-    struct System;
-    const std::unique_ptr<System> system_;
 };
 
 }  // namespace ombra
