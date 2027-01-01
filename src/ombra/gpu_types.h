@@ -5,9 +5,11 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <d3d11.h>
-#else
-#include <cstdint>
 #endif
+
+#include <cstdint>
+#include <string>
+#include <vector>
 
 namespace ombra {
 
@@ -27,5 +29,17 @@ struct AdapterId {
 // Which encoder a pipeline uses. X264 is the CPU encoder (x264_encoder.h): its "adapter" is only where
 // capture runs.
 enum class EncoderBackend { Nvenc, Amf, X264, Qsv };
+
+// A GPU in the system.
+struct AdapterFacts {
+    AdapterId                 luid{};
+    std::wstring              description;
+    uint32_t                  vendor_id    = 0;
+    double                    dedicated_mb = 0;
+    bool                      software     = false;
+    std::wstring              driver_version;  // user-mode driver, "32.0.15.6614"; empty if unknown
+    std::vector<std::wstring> output_devices;  // e.g. L"\\\\.\\DISPLAY1", this adapter's outputs
+    bool                      owns_target_monitor = false;
+};
 
 }  // namespace ombra

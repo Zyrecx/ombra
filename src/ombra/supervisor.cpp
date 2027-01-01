@@ -194,7 +194,7 @@ void PipelineSupervisor::SetWait(TargetWait wait) {
 // retries, at startup too. fatal_open only decides the encoder: at startup the hardware encoder is
 // still tried (TryOpen) and falls back to x264, whose Open() dies if even it can't start.
 
-void PipelineSupervisor::SetGameGpu(std::optional<LUID> luid) {
+void PipelineSupervisor::SetGameGpu(std::optional<AdapterId> luid) {
     std::lock_guard<std::mutex> lock(game_gpu_mutex_);
     const bool same = luid.has_value() == game_gpu_.has_value() && (!luid || SameLuid(*luid, *game_gpu_));
     if (same) return;
@@ -205,7 +205,7 @@ void PipelineSupervisor::SetGameGpu(std::optional<LUID> luid) {
     game_gpu_ = luid;
 }
 
-std::optional<LUID> PipelineSupervisor::EffectiveGameGpu() const {
+std::optional<AdapterId> PipelineSupervisor::EffectiveGameGpu() const {
     std::lock_guard<std::mutex> lock(game_gpu_mutex_);
     if (game_gpu_) return game_gpu_;
     // Held for as long as a save can reach back: switching sooner cuts a barrier through the
@@ -220,9 +220,9 @@ std::vector<AdapterFacts> PipelineSupervisor::ListAdapters() const {
     return adapter_lister_ ? adapter_lister_() : EnumerateAdapters(nullptr);
 }
 
-std::optional<EncodeAdapter> PipelineSupervisor::ResolveAdapter(const CaptureTarget& target, const LUID* exclude) {
-    const std::optional<LUID> game_gpu = EffectiveGameGpu();
-    const LUID* game = game_gpu ? &*game_gpu : nullptr;
+std::optional<EncodeAdapter> PipelineSupervisor::ResolveAdapter(const CaptureTarget& target, const AdapterId* exclude) {
+    const std::optional<AdapterId> game_gpu = EffectiveGameGpu();
+    const AdapterId* game = game_gpu ? &*game_gpu : nullptr;
     if (!exclude && unusable_gpu_ && encoder_opts_.adapter == "auto") exclude = &*unusable_gpu_;
     if (adapter_resolver_) return adapter_resolver_(exclude, game);
     // A window's monitor is wherever the window Capture will pick is now; a move to a monitor on
@@ -247,7 +247,7 @@ bool PipelineSupervisor::ShouldReturnToPickedAdapter() {
     // A game starting or (after the hold) leaving changes auto's pick: check now and switch on the
     // first answer, or a save a minute into the game would reach back only to a late switch. The
     // twice-in-a-row rule below is for a driver still installing, which this isn't.
-    const std::optional<LUID> game_gpu = encoder_opts_.adapter == "auto" ? EffectiveGameGpu() : std::nullopt;
+    const std::optional<AdapterId> game_gpu = encoder_opts_.adapter == "auto" ? EffectiveGameGpu() : std::nullopt;
     const bool game_changed = game_gpu.has_value() != game_gpu_applied_.has_value() ||
                               (game_gpu && !SameLuid(*game_gpu, *game_gpu_applied_));
     game_gpu_applied_ = game_gpu;
@@ -334,7 +334,7 @@ bool PipelineSupervisor::ReturnToPickedAdapter(int& backoff_index) {
             return false;
         }
     };
-    const std::optional<LUID> refused = std::exchange(refused_gpu_, std::nullopt);  // this try is for it
+    const std::optional<AdapterId> refused = std::exchange(refused_gpu_, std::nullopt);  // this try is for it
     bool built = try_build();
     if (built) {
         adapter_return_failures_ = 0;
@@ -365,7 +365,7 @@ bool PipelineSupervisor::BuildGeneration(bool fatal_open) {
     // reset) falls back to auto here rather than failing forever.
     // Auto and the CPU target follow the monitor being recorded (ResolveAdapter).
     const CaptureTarget target = EffectiveTarget();
-    const LUID* skip = refused_gpu_ && encoder_opts_.adapter == "auto" ? &*refused_gpu_ : nullptr;
+    const AdapterId* skip = refused_gpu_ && encoder_opts_.adapter == "auto" ? &*refused_gpu_ : nullptr;
     std::optional<EncodeAdapter> adapter =
         next_build_adapter_ ? next_build_adapter_ : ResolveAdapter(target, skip);
     // The pick is a hung GPU not tested yet, and something else records: the CPU, which took over while
@@ -910,8 +910,8 @@ bool PipelineSupervisor::IsHungGpu(const EncodeAdapter& adapter) {
     if (adapter.backend != hang_gate_.Request().backend) return false;
     // Another GPU of the same make may open; the hung one back under a new LUID may not yet. It is
     // the hung one when that is gone and this one wasn't here when the encoder opened.
-    const LUID hung = hang_gate_.Request().luid;
-    for (const LUID& l : adapters_at_hang_)
+    const AdapterId hung = hang_gate_.Request().luid;
+    for (const AdapterId& l : adapters_at_hang_)
         if (SameLuid(l, adapter.luid)) return false;
     for (const AdapterFacts& a : ListAdapters())
         if (SameLuid(a.luid, hung)) return false;
@@ -923,15 +923,15 @@ bool PipelineSupervisor::IsHungGpu(const EncodeAdapter& adapter) {
 
 bool PipelineSupervisor::HungGpuIsBack() const {
     const EncoderHealthRequest& hung = hang_gate_.Request();
-    const UINT vendor = hung.backend == EncoderBackend::Nvenc ? kVendorNvidia
-                        : hung.backend == EncoderBackend::Amf ? kVendorAmd
-                                                              : kVendorIntel;
+    const uint32_t vendor = hung.backend == EncoderBackend::Nvenc ? kVendorNvidia
+                            : hung.backend == EncoderBackend::Amf ? kVendorAmd
+                                                                  : kVendorIntel;
     bool back = false;
     for (const AdapterFacts& a : ListAdapters()) {
         if (SameLuid(a.luid, hung.luid)) return false;
         if (a.vendor_id == vendor && !a.software &&
             std::none_of(adapters_at_hang_.begin(), adapters_at_hang_.end(),
-                         [&](const LUID& l) { return SameLuid(l, a.luid); }))
+                         [&](const AdapterId& l) { return SameLuid(l, a.luid); }))
             back = true;
     }
     return back;

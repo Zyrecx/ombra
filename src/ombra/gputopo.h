@@ -12,6 +12,7 @@
 
 #include "ombra/amf_probe.h"
 #include "ombra/config.h"
+#include "ombra/gpu_types.h"
 #include "ombra/qsv_probe.h"
 
 #include <windows.h>
@@ -24,17 +25,6 @@
 #include <vector>
 
 namespace ombra {
-
-struct AdapterFacts {
-    LUID                     luid{};
-    std::wstring             description;
-    UINT                     vendor_id     = 0;
-    double                   dedicated_mb  = 0;
-    bool                     software      = false;
-    std::wstring             driver_version;    // user-mode driver, "32.0.15.6614"; empty if unknown
-    std::vector<std::wstring> output_devices;   // e.g. L"\\\\.\\DISPLAY1", this adapter's outputs
-    bool                     owns_target_monitor = false;
-};
 
 // Enumerates every DXGI adapter (including software/WARP, reported but not useful) and, for each,
 // every output it owns. `target_monitor` (typically the monitor Capture would attach to) is

@@ -102,13 +102,13 @@ public:
     // Which adapter encode.adapter means right now, leaving out `exclude` when set (the next choice
     // after its encoder wouldn't open): unset is ResolveEncodeAdapter. Tests use it to make a GPU
     // leave and come back, and shorten how often a healthy pipeline checks. Call before Start().
-    using AdapterResolver = std::function<std::optional<EncodeAdapter>(const LUID* exclude, const LUID* game_gpu)>;
+    using AdapterResolver = std::function<std::optional<EncodeAdapter>(const AdapterId* exclude, const AdapterId* game_gpu)>;
 
     // The adapter the recorded game renders on (nullopt: no game, or not known yet). Auto records
     // on an NVIDIA one (PickEncodeAdapter), switching as soon as it's set; once cleared it keeps it
     // for the ring's max age, so the game's footage isn't cut off from a save right after it closes.
     // Any thread; the watchdog acts on it.
-    void SetGameGpu(std::optional<LUID> luid);
+    void SetGameGpu(std::optional<AdapterId> luid);
     void SetAdapterResolver(AdapterResolver resolver, std::chrono::milliseconds recheck) {
         adapter_resolver_ = std::move(resolver);
         adapter_recheck_  = recheck;
@@ -345,7 +345,7 @@ private:
     // Retries BuildGeneration() on the capped backoff. False means shutdown was requested
     // mid-backoff, not that the rebuild is impossible.
     bool RebuildWithBackoff(int attempt, int& backoff_index);
-    std::optional<EncodeAdapter> ResolveAdapter(const CaptureTarget& target, const LUID* exclude = nullptr);
+    std::optional<EncodeAdapter> ResolveAdapter(const CaptureTarget& target, const AdapterId* exclude = nullptr);
     std::vector<AdapterFacts>    ListAdapters() const;
     // Listed as a new adapter. DXGI's facts can't tell two GPUs of one vendor apart: when both got new
     // LUIDs, the other one counts too, and the CPU records sooner than it had to.
@@ -483,18 +483,18 @@ private:
     bool                     trying_other_gpu_ = false;  // BuildGeneration's one retry on another GPU
     // Auto's pick whose encoder wouldn't open, so it went to the other GPU: later builds skip it, and
     // only the return check (ReturnToPickedAdapter, with its backoff) tries it again.
-    std::optional<LUID>      refused_gpu_;
+    std::optional<AdapterId> refused_gpu_;
     // A GPU whose driver is below every NVENC API this build carries: auto skips it for good (an
     // update needs an engine restart anyway). Watchdog thread only.
-    std::optional<LUID>      unusable_gpu_;
+    std::optional<AdapterId> unusable_gpu_;
     // SetGameGpu: the latest value, and when it was cleared (QPC; 0 while set).
     mutable std::mutex       game_gpu_mutex_;
-    std::optional<LUID>      game_gpu_;
-    std::optional<LUID>      game_gpu_held_;  // the cleared value, kept for the hold
+    std::optional<AdapterId> game_gpu_;
+    std::optional<AdapterId> game_gpu_held_;  // the cleared value, kept for the hold
     int64_t                  game_gpu_cleared_qpc_ = 0;
-    std::optional<LUID>      game_gpu_applied_;  // watchdog only: EffectiveGameGpu at the last check
+    std::optional<AdapterId> game_gpu_applied_;  // watchdog only: EffectiveGameGpu at the last check
     bool                     return_for_game_ = false;  // watchdog only: the next return is the game's
-    std::optional<LUID>      EffectiveGameGpu() const;
+    std::optional<AdapterId> EffectiveGameGpu() const;
     EncoderFallbackCallback  encoder_fallback_cb_;
     RingStorageLostCallback  ring_storage_lost_cb_;
     EncoderStateCallback     encoder_state_cb_;
@@ -510,8 +510,8 @@ private:
     bool                     reported_lingering_ = false;
     // What the last encoder opened with: the probe's request when it leaks. Watchdog thread only.
     EncoderHealthRequest     last_open_;
-    std::vector<LUID>        adapters_at_open_;  // the GPUs in the system then
-    std::vector<LUID>        adapters_at_hang_;  // the same for the encoder that closed the gate
+    std::vector<AdapterId> adapters_at_open_;  // the GPUs in the system then
+    std::vector<AdapterId> adapters_at_hang_;  // the same for the encoder that closed the gate
     bool                     hung_gpu_back_ = false;  // HungGpuIsBack at the last build held at the gate
     bool                     leaked_while_gated_ = false;  // another GPU's encoder hung too: don't stay on it
     // Manual-reset; set by Stop, SetArmed(false) and RequestReconfigure so a running probe ends.
