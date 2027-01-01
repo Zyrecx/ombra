@@ -98,8 +98,12 @@ add_library(ombra_core STATIC
     src/ombra/pacer_timer_linux.cpp
     src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
+    src/ombra/panel_visibility.cpp
+    src/ombra/panel_watch.cpp
+    src/ombra/panel_watch_linux.cpp
     src/ombra/paths.cpp
     src/ombra/paths_linux.cpp
+    src/ombra/pool_timer_linux.cpp
     src/ombra/recording.cpp
     src/ombra/ring.cpp
     src/ombra/ring_storage_linux.cpp
@@ -269,11 +273,14 @@ add_executable(ombra-tests
     tests/pacer_tests.cpp
     tests/panel_layout_tests.cpp
     tests/panel_stack_tests.cpp
+    tests/panel_visibility_tests.cpp
+    tests/panel_watch_tests.cpp
     tests/panel_window_tests.cpp
     tests/overlay_host_tests.cpp
     tests/paths_linux_tests.cpp
     tests/pipe_client_linux_tests.cpp
     tests/pipeline_tests.cpp
+    tests/pool_timer_tests.cpp
     tests/recording_tests.cpp
     tests/ring_storage_linux_tests.cpp
     tests/ring_tests.cpp

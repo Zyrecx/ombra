@@ -3,12 +3,17 @@
 #include <doctest/doctest.h>
 
 #include <atomic>
+#include <chrono>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace ombra;
 
 namespace {
+
+void SleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
 struct Rig {
     std::mutex               mutex;
@@ -16,7 +21,7 @@ struct Rig {
     size_t                   at = 0;
     std::vector<std::string> told;
     std::atomic<int>         looked{0};
-    const DWORD              period;
+    const uint32_t           period;
     PanelWatch               watch{[this](uint32_t) {
                              std::lock_guard<std::mutex> lock(mutex);
                              ++looked;
@@ -28,13 +33,13 @@ struct Rig {
                              told.push_back(now ? PanelsShownName(now->game) : "");
                          },
                          period};
-    explicit Rig(std::vector<PanelScreen> l, DWORD period_ms = 5) : looks(std::move(l)), period(period_ms) {}
+    explicit Rig(std::vector<PanelScreen> l, uint32_t period_ms = 5) : looks(std::move(l)), period(period_ms) {}
     size_t Told() {
         std::lock_guard<std::mutex> lock(mutex);
         return told.size();
     }
     void WaitLooks(int n) {
-        for (int i = 0; i < 1000 && looked < n; ++i) Sleep(5);
+        for (int i = 0; i < 1000 && looked < n; ++i) SleepMs(5);
         REQUIRE(looked >= n);
     }
 };
@@ -64,16 +69,16 @@ TEST_CASE("panel watch: a change of the window in front is looked at now, and on
     using enum PanelsShown;
     Rig rig({kShown, kShown, kBehind, kShown}, 60'000);  // no timed look within the test
     rig.watch.Nudge();  // rests: nothing to look at
-    Sleep(20);
+    SleepMs(20);
     CHECK(rig.looked == 0);
     rig.watch.Watch(7);
     rig.WaitLooks(1);
     rig.watch.Nudge();
     rig.WaitLooks(3);  // the second one finds the window gone
-    for (int i = 0; i < 400 && rig.Told() < 2; ++i) Sleep(5);
+    for (int i = 0; i < 400 && rig.Told() < 2; ++i) SleepMs(5);
     rig.watch.Nudge();
     rig.WaitLooks(5);
-    Sleep(300);
+    SleepMs(300);
     CHECK(rig.looked == 5);
     rig.watch.Stop();
     rig.watch.Nudge();
@@ -85,15 +90,15 @@ TEST_CASE("panel watch: a change during a look is looked at after it") {
     std::atomic<bool> go{false};
     PanelWatch        watch([&](uint32_t) {
                          if (++looked == 1)
-                             while (!go) Sleep(1);
+                             while (!go) SleepMs(1);
                          return PanelScreen(PanelsShown::kShown);
                      },
                      [] {}, 60'000);
     watch.Watch(7);
-    for (int i = 0; i < 1000 && !looked; ++i) Sleep(5);
+    for (int i = 0; i < 1000 && !looked; ++i) SleepMs(5);
     watch.Nudge();
     go = true;
-    for (int i = 0; i < 400 && looked < 3; ++i) Sleep(5);
+    for (int i = 0; i < 400 && looked < 3; ++i) SleepMs(5);
     watch.Stop();
     CHECK(looked == 3);
 }
@@ -110,7 +115,7 @@ TEST_CASE("panel watch: looks close together don't take a display off, uncover o
         rig.watch.Nudge();
         rig.WaitLooks(n);
     }
-    Sleep(20);
+    SleepMs(20);
     const std::optional<PanelScreen> now = rig.watch.Now();
     rig.watch.Stop();
     CHECK(now == both);
@@ -125,7 +130,7 @@ TEST_CASE("panel watch: what has to last still comes while the window in front k
     rig.WaitLooks(1);
     for (int i = 0; i < 60 && rig.Told() < 2; ++i) {  // closer together than a period
         rig.watch.Nudge();
-        Sleep(50);
+        SleepMs(50);
     }
     const std::optional<PanelScreen> now = rig.watch.Now();
     rig.watch.Stop();
@@ -145,16 +150,16 @@ TEST_CASE("panel watch: a game not yet seen without its display to itself comes 
 
 TEST_CASE("panel watch: rests without a game, and tells anew about another") {
     Rig rig({PanelsShown::kShown});
-    Sleep(20);
+    SleepMs(20);
     CHECK(rig.looked == 0);
     rig.watch.Watch(7);
     rig.WaitLooks(2);
     CHECK(rig.watch.Now() == PanelsShown::kShown);
     rig.watch.Watch(std::nullopt);
     CHECK_FALSE(rig.watch.Now());
-    Sleep(20);  // a look under way ends
+    SleepMs(20);  // a look under way ends
     const int after = rig.looked;
-    Sleep(40);
+    SleepMs(40);
     CHECK(rig.looked == after);
     rig.watch.Watch(8);
     rig.WaitLooks(after + 2);

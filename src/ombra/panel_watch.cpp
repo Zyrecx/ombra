@@ -1,6 +1,5 @@
 #include "ombra/panel_watch.h"
 
-#include "ombra/fullscreen.h"
 #include "ombra/log.h"
 #include "ombra/util.h"
 
@@ -12,7 +11,7 @@ namespace ombra {
 namespace {
 
 // From the first look after a Nudge to the second: the event may come before the window is minimized or restored.
-constexpr DWORD kSwitchedMs = 200;
+constexpr uint32_t kSwitchedMs = 200;
 
 // Whether a look still has to wait: `seen` is when the first one saw it (0: this one does), `enough` how long it has to last.
 bool TooSoon(int64_t& seen, int64_t now, int64_t enough) {
@@ -22,46 +21,31 @@ bool TooSoon(int64_t& seen, int64_t now, int64_t enough) {
 
 }  // namespace
 
-PanelScreen LookForPanels(uint32_t pid) {
-    const std::vector<WindowCandidate> windows = SnapshotTargetWindows();
-    const int                          game    = GameWindowOf(windows, pid);
-    PanelScreen                        out = DecidePanels(windows, game, game >= 0 && GameOwnsDisplay(windows[static_cast<size_t>(game)].id));
-    out.displays = ActiveDisplays();
-    out.covered  = CoveredDisplays(windows, out.displays, pid);
-    if (game >= 0) {
-        MONITORINFOEXW info{};
-        info.cbSize = sizeof(info);
-        const HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(windows[static_cast<size_t>(game)].id));
-        if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)) out.game_device = NarrowUtf8(info.szDevice);
-    }
-    return out;
-}
-
 void PanelWatch::Watch(std::optional<uint32_t> pid) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (stopped_ || pid == pid_) return;
+    if (stopped_ || (pid == pid_ && (timer_ || !pid))) return;  // without a timer: tries again
     pid_  = pid;
     told_ = std::nullopt;
     owned_ = true;
     back_ = lost_ = bare_ = 0;
     soon_  = 0;
     if (!pid) {
-        if (timer_) SetThreadpoolTimer(timer_, nullptr, 0, 0);
+        if (timer_) timer_->Disarm();
         return;
     }
-    if (!timer_) timer_ = CreateThreadpoolTimer(&PanelWatch::OnTimer, this, nullptr);
+    if (!timer_) timer_ = PoolTimer::Create([this] { Tick(); });
     if (!timer_) {
-        Log::Warn("panels: no thread pool: none are shown");
+        Log::Warn("panels: no timer: none are shown");
         return;
     }
-    if (!looking_) ArmLocked(0);
+    if (!looking_) timer_->Arm(0);
 }
 
 void PanelWatch::Nudge() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopped_ || !pid_ || !timer_) return;
     soon_ = 2;
-    if (!looking_) ArmLocked(0);
+    if (!looking_) timer_->Arm(0);
 }
 
 std::optional<PanelScreen> PanelWatch::Now() const {
@@ -70,29 +54,14 @@ std::optional<PanelScreen> PanelWatch::Now() const {
 }
 
 void PanelWatch::Stop() {
-    PTP_TIMER timer = nullptr;
+    std::unique_ptr<PoolTimer> timer;  // its end waits for a look: not under the lock
     {
         std::lock_guard<std::mutex> lock(mutex_);
         stopped_ = true;
         pid_     = std::nullopt;
         told_    = std::nullopt;
-        timer    = std::exchange(timer_, nullptr);
+        timer    = std::move(timer_);
     }
-    if (!timer) return;
-    SetThreadpoolTimer(timer, nullptr, 0, 0);
-    WaitForThreadpoolTimerCallbacks(timer, TRUE);
-    CloseThreadpoolTimer(timer);
-}
-
-void PanelWatch::ArmLocked(DWORD ms) {
-    ULARGE_INTEGER due{};
-    due.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(ms) * 10000);
-    FILETIME at{due.LowPart, due.HighPart};
-    SetThreadpoolTimer(timer_, &at, 0, 0);
-}
-
-void CALLBACK PanelWatch::OnTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER) {
-    static_cast<PanelWatch*>(context)->Tick();
 }
 
 void PanelWatch::Tick() {
@@ -111,7 +80,7 @@ void PanelWatch::Tick() {
         looking_ = false;
         if (stopped_ || !pid_) return;
         if (pid_ != pid) {  // another game meanwhile
-            ArmLocked(0);
+            timer_->Arm(0);
             return;
         }
         // The looks a Nudge brings are close together, so what has to last is timed, not counted in looks. Less than
@@ -148,7 +117,7 @@ void PanelWatch::Tick() {
         if (now.game == PanelsShown::kShown) owned_ = false;
         tell  = told_ != now;
         if (tell) told_ = std::move(now);
-        ArmLocked(soon_ == 2 ? 0 : soon_ ? (std::min)(kSwitchedMs, period_ms_) : period_ms_);
+        timer_->Arm(soon_ == 2 ? 0 : soon_ ? std::min(kSwitchedMs, period_ms_) : period_ms_);
     }
     if (tell) changed_();
 }

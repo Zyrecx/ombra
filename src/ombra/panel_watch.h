@@ -4,13 +4,14 @@
 #pragma once
 
 #include "ombra/panel_visibility.h"
-
-#include <windows.h>
+#include "ombra/pool_timer.h"
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 namespace ombra {
 
@@ -20,11 +21,11 @@ PanelScreen LookForPanels(uint32_t pid);
 class PanelWatch {
 public:
     using Look = std::function<PanelScreen(uint32_t pid)>;
-    // Now() differs. On a thread-pool thread, under none of the watch's locks: by the time it runs
+    // Now() differs. On the timer's thread, under none of the watch's locks: by the time it runs
     // Now() may have moved on, so ask it.
     using Changed = std::function<void()>;
 
-    PanelWatch(Look look, Changed changed, DWORD period_ms = 1000)
+    PanelWatch(Look look, Changed changed, uint32_t period_ms = 1000)
         : look_(std::move(look)), changed_(std::move(changed)), period_ms_(period_ms) {}
     ~PanelWatch() { Stop(); }
     PanelWatch(const PanelWatch&) = delete;
@@ -42,13 +43,11 @@ public:
     void Stop();
 
 private:
-    static void CALLBACK OnTimer(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER);
     void Tick();
-    void ArmLocked(DWORD ms);
 
-    const Look    look_;
-    const Changed changed_;
-    const DWORD   period_ms_;
+    const Look     look_;
+    const Changed  changed_;
+    const uint32_t period_ms_;
 
     mutable std::mutex         mutex_;  // never held across a look
     std::optional<uint32_t>    pid_;
@@ -58,7 +57,7 @@ private:
     int64_t                    back_ = 0;  // such a game shown without
     int64_t                    lost_ = 0;  // a display missing
     int64_t                    bare_ = 0;  // a program in fullscreen gone
-    PTP_TIMER                  timer_   = nullptr;  // made by the first Watch
+    std::unique_ptr<PoolTimer> timer_;              // made by the first Watch
     bool                       looking_ = false;    // a look is under way, and arms the next
     int                        soon_    = 0;        // looks a Nudge still wants
     bool                       stopped_ = false;
