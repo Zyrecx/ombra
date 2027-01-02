@@ -18,8 +18,6 @@
 #include "ombra/audio_targets.h"
 #include "ombra/loopback_stamps.h"
 
-#include <windows.h>
-
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -49,8 +47,8 @@ struct AudioEndpoint {
 // with no render streams yields silence, not an error) -- callers resolve a real PID before calling
 // StartProcessLoopback, typically from BufferController::CurrentGamePid() for "game_only".
 struct ProcessLoopbackTarget {
-    DWORD target_pid = 0;
-    bool  exclude    = false;
+    uint32_t target_pid = 0;
+    bool     exclude    = false;
 };
 
 // Whether anything else is using audio: a render endpoint's peak above about -60 dBFS, or another
@@ -134,7 +132,7 @@ private:
     // Set once by Run()/RunProcessLoopback() during setup and read by Start()/StartProcessLoopback()
     // to fail loudly (or return false) on the caller's thread instead of only inside the capture
     // thread, where a die() would be invisible until the process exit code was checked.
-    HANDLE ready_or_failed_ = nullptr;
+    void* ready_or_failed_ = nullptr;  // an event handle
 };
 
 }  // namespace ombra

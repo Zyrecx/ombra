@@ -52,6 +52,7 @@ add_library(ombra_core STATIC
     src/ombra/addon_path.cpp
     src/ombra/addon_pictures.cpp
     src/ombra/audio_devices_linux.cpp
+    src/ombra/audio_linux.cpp
     src/ombra/audio_targets.cpp
     src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
