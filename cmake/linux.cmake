@@ -83,6 +83,7 @@ add_library(ombra_core STATIC
     src/ombra/encoder.cpp
     src/ombra/encoder_health.cpp
     src/ombra/engine_loop_linux.cpp
+    src/ombra/engine_pipe.cpp
     src/ombra/engine_pipe_linux.cpp
     src/ombra/events.cpp
     src/ombra/exit_watchdog.cpp
@@ -299,6 +300,7 @@ add_executable(ombra-tests
     tests/encoder_health_tests.cpp
     tests/encoder_tests.cpp
     tests/engine_pipe_linux_tests.cpp
+    tests/engine_pipe_tests.cpp
     tests/events_tests.cpp
     tests/exit_watchdog_tests.cpp
     tests/files_tests.cpp

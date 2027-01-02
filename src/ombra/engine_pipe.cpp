@@ -1863,7 +1863,7 @@ JsonValue AddonGameJson(const AddonGameSettings& g, const std::vector<GameEntry>
     for (const GameEntry& e : games) {
         // The user's own entry is the exe itself; a launcher's is a folder, under the game's name.
         const std::string path = NarrowUtf8(e.path);
-        const bool        exe  = SameIgnoringCase(path.substr(path.find_last_of('\\') + 1), g.game);
+        const bool        exe  = SameIgnoringCase(NarrowUtf8(e.path.substr(e.path.find_last_of(kPathSeparators) + 1)), g.game);
         if (!exe && !SameIgnoringCase(NarrowUtf8(e.name), g.name)) continue;
         const std::string icon = !e.icon.empty() ? NarrowUtf8(e.icon) : exe ? path : std::string();
         if (icon.empty()) continue;

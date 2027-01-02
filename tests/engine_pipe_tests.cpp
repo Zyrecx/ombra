@@ -19,17 +19,25 @@
 #include "ombra/engine_loop.h"
 #include "ombra/engine_pipe.h"
 #include "ombra/engine_pipe_system.h"
+#include "ombra/files.h"
 #include "ombra/games.h"
 #include "ombra/json.h"
 #include "ombra/paths.h"
-#include "ombra/pipe.h"
+#include "ombra/pipe_caller.h"
 #include "ombra/ring.h"
 #include "ombra/save.h"
 #include "ombra/supervisor.h"
 #include "ombra/util.h"
 #include "support/test_env.h"
 
+#ifdef _WIN32
+#include "ombra/pipe.h"
+#else
+#include <unistd.h>
+#endif
+
 #include <algorithm>
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -88,31 +96,44 @@ bool IsBool(const JsonValue* v, bool want) {
     return v && v->type == JsonValue::Type::Bool && v->b == want;
 }
 
+bool IsThere(const std::wstring& path) { return LookAtFile(path).has_value(); }
+
+// For a host whose add-ons never start.
+bool ServeNothing(WakeEvent::NativeHandle pipe, PipeCaller) {
+#ifdef _WIN32
+    CloseHandle(pipe);
+#else
+    close(pipe);
+#endif
+    return false;
+}
+
 }  // namespace
 
 TEST_CASE("ScreenshotPathsFor: the fallback keeps the name and the game folder") {
-    const auto folder_of = [](const std::wstring& p) { return p.substr(0, p.find_last_of(L'\\')); };
-    const auto name_of = [](const std::wstring& p) { return p.substr(p.find_last_of(L'\\') + 1); };
+    const auto folder_of = [](const std::wstring& p) { return p.substr(0, p.find_last_of(kPathSeparator)); };
+    const auto name_of = [](const std::wstring& p) { return p.substr(p.find_last_of(kPathSeparator) + 1); };
 
-    const auto with_game = ScreenshotPathsFor(L"Z:\\clips", L"C:\\fallback", L"League", true, 0);
-    CHECK(folder_of(with_game.path) == L"Z:\\clips\\League");
-    CHECK(folder_of(with_game.fallback) == L"C:\\fallback\\League");
+    const std::wstring clips = L"Z:clips", fallback = L"C:fallback";
+    const auto with_game = ScreenshotPathsFor(clips, fallback, L"League", true, 0);
+    CHECK(folder_of(with_game.path) == JoinPath(clips, L"League"));
+    CHECK(folder_of(with_game.fallback) == JoinPath(fallback, L"League"));
     CHECK(name_of(with_game.path) == name_of(with_game.fallback));
     CHECK(name_of(with_game.path).ends_with(L".png"));
 
-    const auto no_folders = ScreenshotPathsFor(L"Z:\\clips", L"C:\\fallback", L"League", false, 0);
-    CHECK(folder_of(no_folders.path) == L"Z:\\clips");
-    CHECK(folder_of(no_folders.fallback) == L"C:\\fallback");
+    const auto no_folders = ScreenshotPathsFor(clips, fallback, L"League", false, 0);
+    CHECK(folder_of(no_folders.path) == clips);
+    CHECK(folder_of(no_folders.fallback) == fallback);
 
-    CHECK(ScreenshotPathsFor(L"Z:\\clips", L"", L"League", true, 0).fallback.empty());
+    CHECK(ScreenshotPathsFor(clips, L"", L"League", true, 0).fallback.empty());
 }
 
 TEST_CASE("ScreenshotPathIn: a taken name gets the shot's number before its extension") {
     const std::wstring dir = TestOutputPath(L"shot-names.d");
     std::filesystem::create_directories(dir);
-    CHECK(ScreenshotPathIn(dir, L"free.png", 7) == dir + L"\\free.png");
-    std::ofstream(std::filesystem::path(dir + L"\\a.b.png")) << "x";
-    CHECK(ScreenshotPathIn(dir, L"a.b.png", 7) == dir + L"\\a.b_007.png");
+    CHECK(ScreenshotPathIn(dir, L"free.png", 7) == JoinPath(dir, L"free.png"));
+    std::ofstream(std::filesystem::path(JoinPath(dir, L"a.b.png"))) << "x";
+    CHECK(ScreenshotPathIn(dir, L"a.b.png", 7) == JoinPath(dir, L"a.b_007.png"));
     std::filesystem::remove_all(dir);
 }
 
@@ -145,35 +166,35 @@ std::vector<std::wstring> ScreenshotToasts(const std::wstring& path, const std::
 TEST_CASE("screenshot worker: a success, a failure and a fallback each tell the user (the callee gates them)") {
     const std::vector<uint8_t> pixels(16, 0x80);
     const std::wstring blocker = TestOutputPath(L"shot_blocker");
-    std::ofstream(blocker) << "a file, not a folder";
-    const std::wstring dead = blocker + L"\\clips\\a.png";
+    std::ofstream(std::filesystem::path(blocker)) << "a file, not a folder";
+    const std::wstring dead = JoinPath(JoinPath(blocker, L"clips"), L"a.png");
     const std::wstring good = TestOutputPath(L"shot_good.png");
     const std::wstring other = TestOutputPath(L"shot_fallback.png");
-    DeleteFileW(good.c_str());
-    DeleteFileW(other.c_str());
+    RemoveFile(good);
+    RemoveFile(other);
 
     CHECK(ScreenshotToasts(good, other, pixels) == std::vector<std::wstring>{L"shot_saved"});
-    CHECK(GetFileAttributesW(good.c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(IsThere(good));
 
     CHECK(ScreenshotToasts(dead, other, pixels) == std::vector<std::wstring>{L"shot_elsewhere"});
-    CHECK(GetFileAttributesW(other.c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(IsThere(other));
 
     // Both refuse it: the first drive that takes it, in the same game folder.
     const std::wstring last = TestOutputPath(L"shot_last_resort");
     LastResort went_to;
-    CHECK(ScreenshotToasts(dead, dead, pixels, L"League\\a.png", {blocker, last}, &went_to) ==
+    CHECK(ScreenshotToasts(dead, dead, pixels, JoinPath(L"League", L"a.png"), {blocker, last}, &went_to) ==
           std::vector<std::wstring>{L"shot_elsewhere"});
     CHECK(went_to.folder == last);
-    CHECK(GetFileAttributesW((last + L"\\League\\a.png").c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(IsThere(JoinPath(JoinPath(last, L"League"), L"a.png")));
     // An explicit path (no name) goes nowhere else.
     CHECK(ScreenshotToasts(dead, L"", pixels, L"", {last}) == std::vector<std::wstring>{L"shot_failed"});
 
     CHECK(ScreenshotToasts(dead, L"", pixels) == std::vector<std::wstring>{L"shot_failed"});
     // The GPU refused the readback (the pacer passes it on empty): no file, and the user hears.
     const std::wstring unwritten = TestOutputPath(L"shot_unwritten.png");
-    DeleteFileW(unwritten.c_str());
+    RemoveFile(unwritten);
     CHECK(ScreenshotToasts(unwritten, other, {}) == std::vector<std::wstring>{L"shot_failed"});
-    CHECK(GetFileAttributesW(unwritten.c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK_FALSE(IsThere(unwritten));
 }
 
 TEST_CASE("engine pipe: an invalid nested raw key is rejected without dropping the buffer") {
@@ -532,9 +553,11 @@ TEST_CASE("engine pipe api: clip answers only Ombra's command line until consent
     PipeCaller app;
     app.app = "Command line";  // the name alone grants nothing
     CHECK(ErrorOf(rig.ApiRequest("clip", JsonValue::MakeObject(), &app)) == "not_allowed");
+#ifdef _WIN32
     // The verdict comes from the image: this process (the tests) passes, another program doesn't.
     CHECK(IsCommandLineClient(GetCurrentProcessId(), L""));
     CHECK_FALSE(IsCommandLineClient(0, L"C:\\Windows\\System32\\notepad.exe"));
+#endif
 }
 
 // A real start waits up to kRecordStartSeconds for footage the rig never makes, so the pipe is
@@ -753,7 +776,7 @@ TEST_CASE("engine pipe: addon_run goes to the add-on host, internal only") {
     run.Set("path", JsonValue::MakeStr("C:\\clips\\a.mp4"));
     CHECK(rig.Request("addon_run", run).Find("error")->str == "this engine runs no add-ons");
 
-    AddonHost host([](HANDLE pipe, PipeCaller) { CloseHandle(pipe); return false; }, [] { return std::wstring(); });
+    AddonHost host(ServeNothing, [] { return std::wstring(); });
     rig.api.addons = &host;
     const JsonValue refused = rig.Request("addon_run", run);
     CHECK(IsBool(refused.Find("ok"), false));
@@ -856,7 +879,7 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
     const auto stored = [&] { return WriteJsonCompact(rig.raw_store["addons"]); };
 
     CHECK(IsBool(set(R"({"pipe-settings":{"amount":0.5}})").Find("ok"), false));  // no host
-    AddonHost host([](HANDLE pipe, PipeCaller) { CloseHandle(pipe); return false; }, [] { return std::wstring(); });
+    AddonHost host(ServeNothing, [] { return std::wstring(); });
     const std::filesystem::path shipped = TestOutputPath(L"pipe-bundled-addons");
     std::filesystem::create_directories(shipped / "pipe-bundled");
     std::ofstream(shipped / "pipe-bundled" / "addon.json", std::ios::binary)
@@ -879,7 +902,7 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
     by_name.path = L"C:\\Games\\A";
     by_name.icon = L"C:\\Icons\\a.jpg";
     by_exe.name  = L"Something else";
-    by_exe.path  = L"C:\\Games\\B\\B.exe";
+    by_exe.path  = JoinPath(JoinPath(L"C:", L"Games"), L"B.exe");
     library.SetDecisions({by_name, by_exe});
     struct LibraryScope {
         GameLibrary* before;
@@ -912,10 +935,12 @@ TEST_CASE("engine pipe: set_config stores each add-on's settings on their own") 
             CHECK(WriteJsonCompact(*a.Find("games")) == R"(["Game A","Game B","Game C"])");
             CHECK(WriteJsonCompact(a.Find("settings")->arr.at(1)) ==
                   R"({"id":"kill","type":"event","title":"Kill","default":"marker","kind":"kill","important":false})");
-            CHECK(WriteJsonCompact(*a.Find("game_settings")) ==
-                  R"([{"game":"a.exe","title":"Game A","description":"Help","switch":"a","settings":["kill"],"icon":"C:\\Icons\\a.jpg"},)"
-                  R"({"game":"b.exe","title":"Game B","switch":"b","settings":[],"icon":"C:\\Games\\B\\B.exe"},)"
-                  R"({"game":"c.exe","title":"Game C","switch":"c","settings":[]}])");
+            const std::string exe = WriteJsonCompact(JsonValue::MakeStr(NarrowUtf8(by_exe.path)));
+            const std::string expected =
+                R"([{"game":"a.exe","title":"Game A","description":"Help","switch":"a","settings":["kill"],"icon":"C:\\Icons\\a.jpg"},)"
+                R"({"game":"b.exe","title":"Game B","switch":"b","settings":[],"icon":)" + exe +
+                R"(},{"game":"c.exe","title":"Game C","switch":"c","settings":[]}])";
+            CHECK(WriteJsonCompact(*a.Find("game_settings")) == expected);
         }
         if (a.Find("addon")->str != "pipe-settings") continue;
         listed = true;
@@ -952,7 +977,7 @@ TEST_CASE("engine pipe: addon_list says which Ombra an installed add-on needs") 
     HandlerRig rig;
     const std::filesystem::path dir = std::filesystem::path(AddonsRoot()) / "pipe-ahead" / "1.0.0";
     std::filesystem::create_directories(dir);
-    AddonHost host([](HANDLE pipe, PipeCaller) { CloseHandle(pipe); return false; }, [] { return std::wstring(); });
+    AddonHost host(ServeNothing, [] { return std::wstring(); });
     AddonCatalogService catalogs(host);
     rig.api.addons        = &host;
     rig.api.addon_catalog = &catalogs;
@@ -962,7 +987,7 @@ TEST_CASE("engine pipe: addon_list says which Ombra an installed add-on needs") 
     approval.entry_sha256 = std::string(64, 'a');
     approval.source       = NarrowUtf8(AddonCatalogSource());
     REQUIRE(SaveAddonApprovals({approval}));
-    std::ofstream(AddonCatalogCachePath(), std::ios::binary)
+    std::ofstream(std::filesystem::path(AddonCatalogCachePath()), std::ios::binary)
         << R"({"catalog":1,"addons":[{"id":"pipe-ahead","version":"2.0.0","api":1,"type":"addon","min_ombra":"98.0.0",)"
            R"("url":"https://example.com/a.zip","size":10,"sha256":")" << std::string(64, 'a') << R"("}]})";
 
@@ -1037,6 +1062,7 @@ TEST_CASE("engine pipe api: replay switches Instant Replay for the command line 
     CHECK(toasts == expected);
 }
 
+#ifdef _WIN32  // Linux's: engine_pipe_linux_tests.cpp
 TEST_CASE("engine loop: once it has ended nothing restarts the engine, and a quit still succeeds") {
     CHECK_FALSE(EngineLoopRunning());
     CHECK_FALSE(QuitEngineLoop());
@@ -1057,6 +1083,7 @@ TEST_CASE("engine loop: once it has ended nothing restarts the engine, and a qui
     CHECK_FALSE(after);
     CHECK(quit_after);
 }
+#endif
 
 // The command line's own path (a real WM_QUIT) runs end to end, not here: this process has no
 // engine message loop to quit.
@@ -1306,9 +1333,10 @@ TEST_CASE("engine pipe: a failed Auto-Tune run cannot reuse an earlier recommend
     SUBCASE("failed child ignores stale advice") {}
     SUBCASE("successful child reads its result") { success = true; }
     {
-        std::ofstream file(AutotuneResultFilePath());
+        std::ofstream file{std::filesystem::path(AutotuneResultFilePath())};
         file << R"({"recommended_preset":"p3","reason":"previous result"})";
     }
+#ifdef _WIN32
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION child{};
     wchar_t failed[] = L"cmd.exe /c exit 7";
@@ -1316,12 +1344,16 @@ TEST_CASE("engine pipe: a failed Auto-Tune run cannot reuse an earlier recommend
     REQUIRE(CreateProcessW(nullptr, success ? passed : failed, nullptr, nullptr, FALSE,
                           CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child));
     CloseHandle(child.hThread);
+    const auto wait = [&] { return WaitForSuccess(child.hProcess); };
+#else  // no Auto-Tune child there yet
+    const auto wait = [&] { return success; };
+#endif
     AutotuneContext ctx;
     ctx.state = AutotuneContext::State::Running;
-    WaitForAutotuneCompletion(&ctx, [&] { return WaitForSuccess(child.hProcess); });
+    WaitForAutotuneCompletion(&ctx, wait);
     CHECK(ctx.state.load() == (success ? AutotuneContext::State::Done : AutotuneContext::State::Failed));
     CHECK((ctx.last_result.Find("recommended_preset") != nullptr) == success);
-    DeleteFileW(AutotuneResultFilePath().c_str());
+    RemoveFile(AutotuneResultFilePath());
 }
 
 // The setup's folder test: answered for the folder as output.root holds it, leaving nothing behind.
@@ -1332,42 +1364,48 @@ TEST_CASE("engine pipe: check_folder tests a folder and removes the folders it m
         fields.Set("root", JsonValue::MakeStr(NarrowUtf8(root)));
         return rig.Request("check_folder", std::move(fields));
     };
-    const auto there = [](const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; };
     CHECK(ErrorOf(rig.Request("check_folder")) == "expected {\"root\":string}");
 
     const std::wstring base = TestOutputPath(L"check-folder");
     std::filesystem::remove_all(base);
-    const std::wstring existing = base + L"\\existing";
+    const std::wstring existing = JoinPath(base, L"existing");
     std::filesystem::create_directories(existing);
-    const JsonValue kept = check(existing + L"\\");
+    const JsonValue kept = check(existing + kPathSeparator);
     CHECK(ErrorOf(kept).empty());
     CHECK(IsBool(kept.Find("writable"), true));
     CHECK_FALSE(kept.Find("reason"));
-    CHECK(there(existing));
+    CHECK(IsThere(existing));
     CHECK(std::filesystem::is_empty(existing));
 
     // Two levels that weren't there: made for the test, then gone again.
-    const JsonValue made = check(base + L"\\new\\clips");
+    const JsonValue made = check(JoinPath(JoinPath(base, L"new"), L"clips"));
     CHECK(IsBool(made.Find("writable"), true));
-    CHECK_FALSE(there(base + L"\\new"));
-    CHECK(there(base));
+    CHECK_FALSE(IsThere(JoinPath(base, L"new")));
+    CHECK(IsThere(base));
 
     // A file where a folder should be: refused, with the reason and the error.
-    const std::wstring file = base + L"\\file";
-    std::ofstream(file) << "a file, not a folder";
-    const JsonValue refused = check(file + L"\\clips");
+    const std::wstring file = JoinPath(base, L"file");
+    std::ofstream(std::filesystem::path(file)) << "a file, not a folder";
+#ifdef _WIN32
+    const std::string why = "missing";  // Windows' error is the one for a folder that isn't there
+    const int         error = ERROR_PATH_NOT_FOUND;
+#else
+    const std::string why = "blocked";
+    const int         error = ENOTDIR;
+#endif
+    const JsonValue refused = check(JoinPath(file, L"clips"));
     CHECK(ErrorOf(refused).empty());
     CHECK(IsBool(refused.Find("writable"), false));
     const JsonValue* reason = refused.Find("reason");
-    CHECK((reason && reason->type == JsonValue::Type::String && reason->str == "missing"));
+    CHECK((reason && reason->type == JsonValue::Type::String && reason->str == why));
     const JsonValue* code = refused.Find("error_code");
-    CHECK((code && code->type == JsonValue::Type::Number && code->num == ERROR_PATH_NOT_FOUND));
+    CHECK((code && code->type == JsonValue::Type::Number && code->num == error));
     CHECK(refused.Find("controlled_folder_access"));
-    CHECK(there(file));
+    CHECK(IsThere(file));
     // Where a save would go instead: the default folder takes it here.
     const JsonValue* instead = refused.Find("instead");
     CHECK((instead && instead->type == JsonValue::Type::String &&
-           _wcsicmp(WideFromUtf8(instead->str).c_str(), FallbackClipsDir().c_str()) == 0));
+           SamePath(WideFromUtf8(instead->str), FallbackClipsDir())));
     CHECK_FALSE(made.Find("instead"));
     std::filesystem::remove_all(base);
 }
@@ -1399,7 +1437,7 @@ TEST_CASE("engine pipe: preview_config prices a quality change without applying 
 
 TEST_CASE("engine pipe: a HUD layout set through set_config is stored and applied at once, a bad one neither") {
     HandlerRig rig;
-    AddonHost  host([](HANDLE pipe, PipeCaller) { CloseHandle(pipe); return false; }, [] { return std::wstring(); });
+    AddonHost  host(ServeNothing, [] { return std::wstring(); });
     rig.api.addons = &host;
     const auto set = [&](const char* layout) {
         JsonValue patch = JsonValue::MakeObject();
@@ -1460,6 +1498,7 @@ TEST_CASE("engine pipe: raw keys set through set_config come back from get_confi
     CHECK(parsed_games[0].path == L"C:\\Games\\pipetest");
 }
 
+#ifdef _WIN32  // Linux's: engine_pipe_linux_tests.cpp
 TEST_CASE("self-restart: what the successor is handed is in its environment once, and the rest stays") {
     SetEnvironmentVariableW(L"OMBRA_TEST_RESTARTED", L"1");
     SetEnvironmentVariableW(L"OMBRA_TEST_RESTARTED_TOO", L"kept");
@@ -1475,5 +1514,6 @@ TEST_CASE("self-restart: what the successor is handed is in its environment once
     CHECK(count(L"OMBRA_TEST_NEW=7") == 1);
     CHECK(block.ends_with(std::wstring(2, L'\0')));
 }
+#endif
 
 }  // namespace ombra::test
