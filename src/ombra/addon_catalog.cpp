@@ -223,8 +223,8 @@ bool SaveWhole(const std::wstring& path, const std::string& body) {
     {
         std::ofstream out(fs::path(tmp), std::ios::binary | std::ios::trunc);
         out.write(body.data(), static_cast<std::streamsize>(body.size()));
+        out.close();  // writes what is still buffered: a full disk may only show here
         if (!out) {
-            out.close();
             RemoveFile(tmp);
             return false;
         }
