@@ -150,22 +150,68 @@ TEST_CASE("addon folders: an install takes no link of any kind") {
 
 TEST_CASE("addon folders: a link that takes a file's place after the listing fails an install") {
     Folders f(L"copy_swapped");
-    Put(f.src / "a.txt", "its own");
-    Put(f.out / "secret.txt", "outside");
+    Put(f.src / "sub" / "a.txt", "its own");
+    Put(f.out / "a.txt", "outside");
     fs::create_directories(f.slot);
     std::vector<addon_dev_detail::CopyItem> items;
     uint64_t                                bytes = 0;
     REQUIRE(addon_dev_detail::ListFolder(f.src.wstring(), Source::kInstall, items, bytes, f.error));
-    CHECK(items.size() == 1);
+    CHECK(items.size() == 2);
     CHECK(bytes == 7);
-    fs::remove(f.src / "a.txt");
-    if (!LinkFile(f.out / "secret.txt", f.src / "a.txt")) return;
-    CHECK_FALSE(addon_dev_detail::CopyItems(f.src.wstring(), f.slot.wstring(), Source::kInstall, items, f.error));
-    // Windows may also refuse to make the link in the slot, without the privilege for it.
-    const bool refused = f.error == std::string("a.txt") + kRefused || f.error == "couldn't copy a.txt";
-    CHECK_MESSAGE(refused, f.error);
-    CHECK(TextOf(f.slot / "a.txt") != "outside");
+    const auto copy = [&] {
+        return addon_dev_detail::CopyItems(f.src.wstring(), f.slot.wstring(), Source::kInstall, items, f.error);
+    };
+    REQUIRE_MESSAGE(copy(), f.error);
+    CHECK(TextOf(f.slot / "sub" / "a.txt") == "its own");
+    const auto refused = [&](const char* what) {
+        CAPTURE(what);
+        fs::remove_all(f.slot / "sub");
+        CHECK_FALSE(copy());
+        CHECK_FALSE(fs::exists(f.slot / "sub" / "a.txt"));
+    };
+    const std::string file = (fs::path("sub") / "a.txt").string();
+
+#ifdef _WIN32  // Linux counts while it copies: this would write 512 MB first
+    fs::resize_file(f.src / "sub" / "a.txt", kAddonDevCopyMaxBytes + 1);
+    fs::remove_all(f.slot / "sub");
+    CHECK_FALSE(copy());
+    CHECK(f.error == "the add-on's folder holds more than 4096 files or 512 MB");
+#endif
+
+    fs::remove(f.src / "sub" / "a.txt");
+    fs::create_hard_link(f.out / "a.txt", f.src / "sub" / "a.txt");
+    refused("a hard link");
+    CHECK(f.error == file + kRefused);
+
+    fs::remove(f.src / "sub" / "a.txt");
+    if (LinkFile(f.out / "a.txt", f.src / "sub" / "a.txt")) {
+        refused("a linked file");
+        CHECK(f.error == file + kRefused);
+    }
+
+    fs::remove_all(f.src / "sub");
+    LinkFolder(f.out, f.src / "sub");
+    refused("a linked folder");
+    fs::remove(f.src / "sub");  // the link, not what it points to
 }
+
+#ifdef _WIN32
+TEST_CASE("addon folders: an install from a drive's own root takes its files for its own") {
+    Folders f(L"copy_root");
+    Put(f.src / "a.txt", "its own");
+    // The real path: the folder for temporary files may have a short name on the way.
+    const fs::path                          file = fs::canonical(f.src / "a.txt");
+    std::vector<addon_dev_detail::CopyItem> items;
+    fs::path                                below;
+    for (const fs::path& part : file.relative_path().parent_path()) items.push_back({(below /= part).wstring(), true});
+    items.push_back({file.relative_path().wstring(), false});
+    fs::create_directories(f.slot);
+    const bool copied =
+        addon_dev_detail::CopyItems(file.root_path().wstring(), f.slot.wstring(), Source::kInstall, items, f.error);
+    CHECK_MESSAGE(copied, f.error);
+    CHECK(TextOf(f.slot / file.relative_path()) == "its own");
+}
+#endif
 
 TEST_CASE("addon folders: too big a folder is refused before the last copy goes") {
     Folders f(L"copy_big");
