@@ -3,6 +3,9 @@
 `nvEncodeAPI.h` is taken verbatim from [FFmpeg/nv-codec-headers](https://github.com/FFmpeg/nv-codec-headers),
 tag **n13.0.19.1** (NVENCAPI 13.0, i.e. Video Codec SDK 13.0).
 
+`dynlink_cuda.h` is from the same tag, verbatim: the CUDA declarations for `src/ombra/nvenc_feed_linux.cpp`,
+MIT (its own notice at the top). Linux only; the library is loaded at runtime.
+
 **Why vendored rather than requiring the NVIDIA Video Codec SDK:** the SDK download is
 login-gated, and the header is all we need. We load `nvEncodeAPI64.dll` at runtime with
 `LoadLibrary` + `NvEncodeAPICreateInstance` — no import library, no static link, no SDK install.

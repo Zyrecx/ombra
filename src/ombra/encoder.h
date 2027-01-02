@@ -137,16 +137,26 @@ public:
     // FaultCode() when nvEncodeAPI64.dll won't load: no NVIDIA driver, or a GPU without NVENC (Fermi
     // and older, whose last driver doesn't ship it). Nothing to fix in Ombra: the CPU fallback it
     // leads to isn't sent as an error report.
+#ifdef _WIN32
     static constexpr const char* kFaultNoNvencLibrary =
         "nvEncodeAPI64.dll not found (no NVIDIA driver, or a GPU without NVENC)";
+#else
+    static constexpr const char* kFaultNoNvencLibrary =
+        "libnvidia-encode.so.1 not found (no NVIDIA driver, or a GPU without NVENC)";
+#endif
     // FaultCode() when the driver loads but refuses the session for this GPU (NV_ENC_ERR_NO_ENCODE_DEVICE
     // or NV_ENC_ERR_UNSUPPORTED_DEVICE: a GT 1030, some MX chips), which OBS also reports as an
     // unsupported device. Won't change in this run, and nothing to report either.
     static constexpr const char* kFaultNoEncoderOnGpu = "the GPU has no NVENC";
+    // Linux, where NVENC is used through CUDA (nvenc_feed_linux.cpp): a driver installed without it, or a GPU
+    // it doesn't know.
+    static constexpr const char* kFaultNoCudaLibrary = "libcuda.so.1 is missing or too old";
+    static constexpr const char* kFaultNoCudaDevice  = "the GPU has no CUDA device";
     // A fallback with this code means the GPU itself can't encode: the UI says so instead of
     // suggesting a driver update.
     static bool NoHardwareEncoder(const std::string& code) {
-        return code == kFaultNoNvencLibrary || code == kFaultNoEncoderOnGpu;
+        return code == kFaultNoNvencLibrary || code == kFaultNoEncoderOnGpu || code == kFaultNoCudaLibrary ||
+               code == kFaultNoCudaDevice;
     }
     // FaultCode() when the size is outside what the encoder takes for the codec it opened (a
     // minimized window's 160x28, H.264 past 4096 wide); SizeLimits() then says what it takes.

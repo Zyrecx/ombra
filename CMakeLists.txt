@@ -151,6 +151,7 @@ add_library(ombra_core STATIC
     src/ombra/encoder_win.cpp
     src/ombra/gpu_scheduling.cpp
     src/ombra/nvenc.cpp
+    src/ombra/nvenc_feed_win.cpp
     src/ombra/nvenc13.cpp
     src/ombra/nvenc11.cpp
     src/ombra/encode_target.cpp

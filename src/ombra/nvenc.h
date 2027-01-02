@@ -1,4 +1,4 @@
-// NVENC, loaded at runtime with LoadLibrary: no import library, no SDK install. The encoder is
+// NVENC, loaded from the driver at runtime: no import library, no SDK install. The encoder is
 // compiled twice, against the vendored API 13.0 header (nvenc13.cpp) and the API 11.1 one
 // (nvenc11.cpp), from one body (nvenc_impl.inl). A driver older than 570 stops at an older API and
 // refuses 13.0 sessions; NVIDIA keeps older APIs working on newer drivers, so such a driver records
@@ -9,8 +9,6 @@
 #pragma once
 
 #include "ombra/encoder.h"
-
-#include <d3d11.h>
 
 #include <cstdint>
 #include <memory>
@@ -44,7 +42,8 @@ struct NvencApiCapForTest {
     NvencApiCapForTest& operator=(const NvencApiCapForTest&) = delete;
 };
 
-// What NVENC reads: the slots' own BGRA textures, or an NV12 copy of each. Auto: NV12 with hardware-accelerated
+#ifdef _WIN32
+// What NVENC reads on Windows: the slots' own BGRA textures, or an NV12 copy of each. Auto: NV12 with hardware-accelerated
 // GPU scheduling on, where BGRA makes Windows show the 3D engine as 20-80% busy on an idle desktop; BGRA
 // otherwise, where the copy waits behind a game that keeps the GPU full and frames are missed.
 enum class NvencInput { Auto, Bgra, Nv12 };
@@ -68,19 +67,24 @@ struct NvencSessionProbe {
     std::string fail_reason;
 };
 NvencSessionProbe ProbeNvencSession(ID3D11Device* device);
+#endif
 
 // The encoder for the copy NvencApiFor picks. Below 11.1 it is the 11.1 copy, whose Open fails
 // with IVideoEncoder::kFaultDriverTooOld.
 std::unique_ptr<IVideoEncoder> CreateNvencEncoder();
 
-// The two copies (nvenc13.cpp, nvenc11.cpp). CreateEncoder takes over `dll`, nvEncodeAPI64.dll or null.
+// The two copies (nvenc13.cpp, nvenc11.cpp). CreateEncoder takes over `library`, LoadNvencLibrary's.
 namespace nvenc13 {
-std::unique_ptr<IVideoEncoder> CreateEncoder(HMODULE dll);
+std::unique_ptr<IVideoEncoder> CreateEncoder(void* library);
+#ifdef _WIN32
 void ProbeSession(void* create_instance, ID3D11Device* device, NvencSessionProbe& out);
+#endif
 }  // namespace nvenc13
 namespace nvenc11 {
-std::unique_ptr<IVideoEncoder> CreateEncoder(HMODULE dll);
+std::unique_ptr<IVideoEncoder> CreateEncoder(void* library);
+#ifdef _WIN32
 void ProbeSession(void* create_instance, ID3D11Device* device, NvencSessionProbe& out);
+#endif
 }  // namespace nvenc11
 
 }  // namespace ombra

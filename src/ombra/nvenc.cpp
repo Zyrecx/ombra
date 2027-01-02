@@ -1,46 +1,45 @@
 #include "ombra/nvenc.h"
 
-#include "ombra/gpu_scheduling.h"
+#include "ombra/nvenc_feed.h"
 
-#include <windows.h>
-
+#include <algorithm>
 #include <atomic>
-#include <cstdio>
+#include <charconv>
 
 namespace ombra {
 
 namespace {
 
 std::atomic<uint32_t> g_max_api_for_test{0};
-std::atomic<NvencInput> g_input_for_test{NvencInput::Auto};
 
 // OMBRA_NVENC_MAX_API="major.minor", read once; 0 when unset or malformed.
 uint32_t MaxApiFromEnvironment() {
-    char        buf[16]{};
-    const DWORD n = GetEnvironmentVariableA("OMBRA_NVENC_MAX_API", buf, sizeof(buf));
-    if (n == 0 || n >= sizeof(buf)) return 0;
-    unsigned major = 0, minor = 0;
-    if (sscanf_s(buf, "%u.%u", &major, &minor) != 2 || major > 0xFFFFFFF || minor > 0xF) return 0;
+    const std::string text  = NvencMaxApiVariable();
+    const size_t      start = std::min(text.find_first_not_of(' '), text.size());
+    const char* const end   = text.data() + text.size();
+    uint32_t          major = 0, minor = 0;
+    const auto        a     = std::from_chars(text.data() + start, end, major);
+    if (a.ec != std::errc{} || a.ptr == end || *a.ptr != '.') return 0;
+    const auto b = std::from_chars(a.ptr + 1, end, minor);
+    if (b.ec != std::errc{} || major > 0xFFFFFFF || minor > 0xF) return 0;
     return (major << 4) | minor;
 }
 
-// The two exports read before a copy is picked, so without either header: NVENCSTATUS is an int-sized
-// enum whose NV_ENC_SUCCESS is 0, and NVENCAPI is __stdcall.
-using GetMaxVer_t  = int(__stdcall*)(uint32_t*);
+// The export read before a copy is picked, so without either header: NVENCSTATUS is an int-sized enum
+// whose NV_ENC_SUCCESS is 0, and NVENCAPI means nothing in 64-bit code.
+using GetMaxVer_t           = int (*)(uint32_t*);
 constexpr int kNvEncSuccess = 0;
 
-// Loads nvEncodeAPI64.dll and reads its maximum API: 0 when there's no driver or the call fails.
-// The caller owns `dll` when it's set.
-uint32_t ReportedMaxApi(HMODULE& dll) {
-    dll = LoadLibraryW(L"nvEncodeAPI64.dll");
-    if (!dll) return 0;
-    auto     get_max = reinterpret_cast<GetMaxVer_t>(GetProcAddress(dll, "NvEncodeAPIGetMaxSupportedVersion"));
+}  // namespace
+
+uint32_t NvencReportedMaxApi(void*& library) {
+    library = LoadNvencLibrary();
+    if (!library) return 0;
+    auto     get_max = reinterpret_cast<GetMaxVer_t>(NvencSymbol(library, "NvEncodeAPIGetMaxSupportedVersion"));
     uint32_t max     = 0;
     if (!get_max || get_max(&max) != kNvEncSuccess) return 0;
     return max;
 }
-
-}  // namespace
 
 NvencApi NvencApiFor(uint32_t driver_max) {
     if (driver_max >= kNvencApi13_0) return NvencApi::V13_0;
@@ -57,49 +56,13 @@ uint32_t NvencEffectiveMaxApi(uint32_t reported) {
     return cap && cap < reported ? cap : reported;
 }
 
-NvencInputForTest::NvencInputForTest(NvencInput input) { g_input_for_test.store(input); }
-NvencInputForTest::~NvencInputForTest() { g_input_for_test.store(NvencInput::Auto); }
-
-NvencInput NvencInputFor(ID3D11Device* device) {
-    if (const NvencInput test = g_input_for_test.load(); test != NvencInput::Auto) return test;
-    return HardwareSchedulingOn(device) ? NvencInput::Nv12 : NvencInput::Bgra;
-}
-
-NvencSessionProbe ProbeNvencSession(ID3D11Device* device) {
-    NvencSessionProbe out;
-    HMODULE           dll = nullptr;
-    const uint32_t    reported = ReportedMaxApi(dll);
-    if (!dll) {
-        out.fail_reason = IVideoEncoder::kFaultNoNvencLibrary;
-        return out;
-    }
-    void* create_inst = reinterpret_cast<void*>(GetProcAddress(dll, "NvEncodeAPICreateInstance"));
-    if (reported == 0 || !create_inst) {
-        out.fail_reason = "NvEncodeAPIGetMaxSupportedVersion or NvEncodeAPICreateInstance failed";
-        FreeLibrary(dll);
-        return out;
-    }
-    out.driver_max_api = NvencEffectiveMaxApi(reported);
-    switch (NvencApiFor(out.driver_max_api)) {
-        case NvencApi::V13_0: nvenc13::ProbeSession(create_inst, device, out); break;
-        case NvencApi::V11_1: nvenc11::ProbeSession(create_inst, device, out); break;
-        case NvencApi::TooOld:
-            // The driver refuses every struct version this build has: say so rather than fail a session.
-            out.driver_too_old = true;
-            out.fail_reason    = IVideoEncoder::kFaultDriverTooOld;
-            break;
-    }
-    FreeLibrary(dll);
-    return out;
-}
-
 std::unique_ptr<IVideoEncoder> CreateNvencEncoder() {
-    HMODULE        dll = nullptr;  // the encoder's from here on
-    const uint32_t max = NvencEffectiveMaxApi(ReportedMaxApi(dll));
+    void*          library = nullptr;  // the encoder's from here on
+    const uint32_t max = NvencEffectiveMaxApi(NvencReportedMaxApi(library));
     // No driver: the 13.0 copy's Open names what's missing. Below 11.1: the 11.1 copy's Open says
     // the driver is too old.
-    if (max == 0 || NvencApiFor(max) == NvencApi::V13_0) return nvenc13::CreateEncoder(dll);
-    return nvenc11::CreateEncoder(dll);  // Open logs the driver's API and the one it uses
+    if (max == 0 || NvencApiFor(max) == NvencApi::V13_0) return nvenc13::CreateEncoder(library);
+    return nvenc11::CreateEncoder(library);  // Open logs the driver's API and the one it uses
 }
 
 }  // namespace ombra

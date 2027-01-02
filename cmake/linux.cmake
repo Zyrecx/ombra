@@ -178,6 +178,10 @@ add_library(ombra_core STATIC
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
+    src/ombra/nvenc.cpp
+    src/ombra/nvenc11.cpp
+    src/ombra/nvenc13.cpp
+    src/ombra/nvenc_feed_linux.cpp
     src/ombra/vaapi_encoder_linux.cpp
     src/ombra/wake_event_linux.cpp
     src/ombra/window_target.cpp
@@ -343,7 +347,7 @@ add_executable(ombra-tests
     tests/games_tests.cpp
     tests/gpu_linux_tests.cpp
     tests/gpus_linux_tests.cpp
-    tests/vaapi_linux_tests.cpp
+    tests/gpu_encoders_linux_tests.cpp
     tests/gpu_summary_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp

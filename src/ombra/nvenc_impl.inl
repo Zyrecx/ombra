@@ -4,7 +4,7 @@
 // between the APIs are under NVENCAPI_MAJOR_VERSION.
 //
 // Synchronous mode, one bitstream buffer. The input is each capture slot's BGRA texture, registered once,
-// or one NV12 texture every slot is converted into: NvencInputFor picks at Open.
+// or one NV12 picture every slot is converted into: the feed (nvenc_feed.h) says which at Open.
 
 #ifndef OMBRA_NVENC_NS
 #error "include nvenc_impl.inl from nvenc13.cpp or nvenc11.cpp"
@@ -12,13 +12,13 @@
 
 #include "ombra/die.h"
 #include "ombra/log.h"
-#include "ombra/nv12_converter.h"
-
-#include <d3d11_4.h>
+#include "ombra/nvenc_feed.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -35,6 +35,17 @@ constexpr uint32_t kHeaderApi = (NVENCAPI_MAJOR_VERSION << 4) | NVENCAPI_MINOR_V
 // NV_ENC_CODEC_AV1_GUID, which 11.1 doesn't define: a driver lists it for a GPU that has AV1 whatever
 // API the session asked for.
 constexpr GUID kAv1CodecGuid = {0x0a352289, 0x0aa7, 0x4759, {0x86, 0x2d, 0x5d, 0x15, 0xcd, 0x16, 0xd2, 0x54}};
+
+// What the feed gives: a Direct3D 11 device and its textures, or a CUDA context and its arrays.
+#ifdef _WIN32
+constexpr NV_ENC_DEVICE_TYPE         kSessionDevice = NV_ENC_DEVICE_TYPE_DIRECTX;
+constexpr NV_ENC_INPUT_RESOURCE_TYPE kInputResource = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;
+constexpr const char*                kNoEntryPoint  = "GetProcAddress on nvEncodeAPI64.dll";
+#else
+constexpr NV_ENC_DEVICE_TYPE         kSessionDevice = NV_ENC_DEVICE_TYPE_CUDA;
+constexpr NV_ENC_INPUT_RESOURCE_TYPE kInputResource = NV_ENC_INPUT_RESOURCE_TYPE_CUDAARRAY;
+constexpr const char*                kNoEntryPoint  = "dlsym on libnvidia-encode.so.1";
+#endif
 
 // BT.709 in the VUI's colour fields: an enum from 12.0, the plain ITU-T code (1) before.
 template <typename Field>
@@ -69,16 +80,16 @@ std::vector<GUID> EncodeGuids(const NV_ENCODE_API_FUNCTION_LIST& fn, void* enc) 
 }
 
 bool Lists(const std::vector<GUID>& guids, const GUID& codec) {
-    return std::any_of(guids.begin(), guids.end(), [&](const GUID& g) { return IsEqualGUID(g, codec) != 0; });
+    return std::any_of(guids.begin(), guids.end(), [&](const GUID& g) { return std::memcmp(&g, &codec, sizeof(GUID)) == 0; });
 }
 
 // NVENC implementation of IVideoEncoder (H.264, HEVC, and AV1 from API 12.0).
 class NvencEncoder final : public IVideoEncoder {
 public:
-    explicit NvencEncoder(HMODULE dll) : dll_(dll) {}
-    bool Open(ID3D11Device* device, uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_kbps,
+    explicit NvencEncoder(void* library) : library_(library) {}
+    bool Open(GpuDevice* device, uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_kbps,
               uint32_t keyframe_sec, const EncoderOptions& options = {}) override;
-    bool TryOpen(ID3D11Device* device, uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_kbps,
+    bool TryOpen(GpuDevice* device, uint32_t width, uint32_t height, uint32_t fps, uint32_t bitrate_kbps,
                  uint32_t keyframe_sec, const EncoderOptions& options = {}) override;
     VideoCodec                  Codec() const override { return codec_; }
 #if !OMBRA_NVENC_HAS_AV1
@@ -87,7 +98,7 @@ public:
     }
 #endif
     const std::vector<uint8_t>& SequenceParams() const override { return sequence_params_; }
-    bool       RegisterSlot(ID3D11Texture2D* tex, uint32_t width, uint32_t height) override;
+    bool       RegisterSlot(GpuTexture* tex, uint32_t width, uint32_t height) override;
     AccessUnit EncodeSlot(uint32_t slot, uint32_t width, uint32_t height, uint64_t timestamp) override;
     void       UnlockLast() override;
     bool               Faulted() const override { return faulted_.load(std::memory_order_acquire); }
@@ -103,21 +114,21 @@ private:
     NVENCSTATUS BuildInit(const std::string& preset);
     NVENCSTATUS ReadSequenceParams(std::vector<uint8_t>& out);
     bool        EndSession();  // false when the driver refused to destroy it
-    HRESULT     CreateNv12Input(ID3D11Device* device);
-    bool        RegisterInput(ID3D11Texture2D* tex, NV_ENC_BUFFER_FORMAT format);  // appends to reg_
-    bool        OpenFailedD3D(const char* what, HRESULT hr);  // OMBRA_OPEN_FAIL with the HRESULT; always false
+    bool        RegisterInput(void* resource, uint32_t pitch, NV_ENC_BUFFER_FORMAT format);  // appends to reg_
+    bool        OpenFailedFeed(const NvencFeedError& error);  // OMBRA_OPEN_FAIL with the system's code; always false
 
     [[noreturn]] void DieNv(const char* what, NVENCSTATUS s);
     // Non-fatal counterpart to DieNv, for the runtime-reachable calls in EncodeSlot/UnlockLast.
     void ReportFault(const char* what, NVENCSTATUS s);
 
     bool                               nonfatal_open_ = false;  // set by TryOpen
-    HMODULE                            dll_;  // owned; Close() frees it, and fn_ points into it
+    void*                              library_;  // owned; Close() frees it, and fn_ points into it
     NV_ENCODE_API_FUNCTION_LIST        fn_{};
     void*                              enc_ = nullptr;
-    std::vector<NV_ENC_REGISTERED_PTR> reg_;  // BGRA: one per slot; NV12: input_ alone
-    // reg_'s textures. NVENC doesn't hold them, and a failed pipeline build can free the slots' owner first.
-    std::vector<winrt::com_ptr<ID3D11Texture2D>> reg_textures_;
+    std::vector<NV_ENC_REGISTERED_PTR> reg_;  // BGRA: one per slot; NV12: the feed's picture alone
+    std::unique_ptr<NvencFeed>         feed_;
+    bool                               nv12_  = false;
+    uint32_t                           slots_ = 0;  // registered
     NV_ENC_OUTPUT_PTR                  bs_     = nullptr;
     bool                               locked_ = false;
     VideoCodec                         codec_  = VideoCodec::H264;
@@ -130,19 +141,18 @@ private:
     NV_ENC_CONFIG                      cfg_{};
     NV_ENC_INITIALIZE_PARAMS           init_{};
 
-    // NV12 input only. EncodeSlot returns with its frame encoded, so one texture serves every slot.
-    bool                                                  nv12_ = false;
-    winrt::com_ptr<ID3D11Device>                          device_;
-    winrt::com_ptr<ID3D11DeviceContext>                   context_;
-    winrt::com_ptr<ID3D11Multithread>                     multithread_;
-    Nv12Converter                                         converter_;
-    winrt::com_ptr<ID3D11Texture2D>                       input_;
-    Nv12Target                                            input_planes_;
-    std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> srvs_;  // one per registered slot
-
     std::atomic<bool> faulted_{false};
     std::string       fault_reason_;
     std::string       fault_code_;
+};
+
+// The feed's context is this thread's while one of these lives.
+struct Entered {
+    explicit Entered(NvencFeed* f) : feed(f) { if (feed) feed->Enter(); }
+    ~Entered() { if (feed) feed->Leave(); }
+    Entered(const Entered&) = delete;
+    Entered& operator=(const Entered&) = delete;
+    NvencFeed* feed;
 };
 
 void NvencEncoder::DieNv(const char* what, NVENCSTATUS s) {
@@ -185,22 +195,22 @@ void NvencEncoder::ReportFault(const char* what, NVENCSTATUS s) {
         return false;                              \
     } while (0)
 
-bool NvencEncoder::TryOpen(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t fps, uint32_t bitrate_kbps,
+bool NvencEncoder::TryOpen(GpuDevice* device, uint32_t w, uint32_t h, uint32_t fps, uint32_t bitrate_kbps,
                            uint32_t keyframe_sec, const EncoderOptions& options) {
     nonfatal_open_ = true;
     return Open(device, w, h, fps, bitrate_kbps, keyframe_sec, options);
 }
 
-bool NvencEncoder::Open(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t fps, uint32_t bitrate_kbps,
+bool NvencEncoder::Open(GpuDevice* device, uint32_t w, uint32_t h, uint32_t fps, uint32_t bitrate_kbps,
                         uint32_t keyframe_sec, const EncoderOptions& options) {
-    if (!dll_) dll_ = LoadLibraryW(L"nvEncodeAPI64.dll");  // no driver at creation, or opened again after Close()
-    if (!dll_) OMBRA_OPEN_FAIL(kFaultNoNvencLibrary);
+    if (!library_) library_ = LoadNvencLibrary();  // no driver at creation, or opened again after Close()
+    if (!library_) OMBRA_OPEN_FAIL(kFaultNoNvencLibrary);
 
     using GetMaxVer_t  = NVENCSTATUS(NVENCAPI*)(uint32_t*);
     using CreateInst_t = NVENCSTATUS(NVENCAPI*)(NV_ENCODE_API_FUNCTION_LIST*);
-    auto get_max     = reinterpret_cast<GetMaxVer_t>(GetProcAddress(dll_, "NvEncodeAPIGetMaxSupportedVersion"));
-    auto create_inst = reinterpret_cast<CreateInst_t>(GetProcAddress(dll_, "NvEncodeAPICreateInstance"));
-    if (!get_max || !create_inst) OMBRA_OPEN_FAIL("GetProcAddress on nvEncodeAPI64.dll");
+    auto get_max     = reinterpret_cast<GetMaxVer_t>(NvencSymbol(library_, "NvEncodeAPIGetMaxSupportedVersion"));
+    auto create_inst = reinterpret_cast<CreateInst_t>(NvencSymbol(library_, "NvEncodeAPICreateInstance"));
+    if (!get_max || !create_inst) OMBRA_OPEN_FAIL(kNoEntryPoint);
 
     uint32_t reported = 0;
     OMBRA_NVC_OPEN(get_max(&reported));
@@ -213,10 +223,17 @@ bool NvencEncoder::Open(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t f
     fn_.version = NV_ENCODE_API_FUNCTION_LIST_VER;
     OMBRA_NVC_OPEN(create_inst(&fn_));
 
+    feed_ = MakeNvencFeed();
+    NvencFeedError feed_error;
+    width_  = w;
+    height_ = h;
+    if (!feed_->Start(device, feed_error)) return OpenFailedFeed(feed_error);
+    const Entered entered(feed_.get());
+
     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS open{};
     open.version    = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
-    open.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
-    open.device     = device;
+    open.deviceType = kSessionDevice;
+    open.device     = feed_->SessionDevice();
     open.apiVersion = NVENCAPI_VERSION;
     if (const NVENCSTATUS s = fn_.nvEncOpenEncodeSessionEx(&open, &enc_); s != NV_ENC_SUCCESS) {
         if (s == NV_ENC_ERR_NO_ENCODE_DEVICE || s == NV_ENC_ERR_UNSUPPORTED_DEVICE) OMBRA_OPEN_FAIL(kFaultNoEncoderOnGpu);
@@ -282,8 +299,6 @@ bool NvencEncoder::Open(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t f
     }
 
     codec_guid_   = codec_guid;
-    width_        = w;
-    height_       = h;
     fps_          = fps;
     keyframe_sec_ = keyframe_sec;
     bitrate_kbps_ = bitrate_kbps;
@@ -306,60 +321,38 @@ bool NvencEncoder::Open(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t f
 
     OMBRA_NVC_OPEN(ReadSequenceParams(sequence_params_));
 
-    nv12_ = NvencInputFor(device) == NvencInput::Nv12;
+    NvencFeed::Picture picture;
+    if (!feed_->MakePicture(w, h, picture, feed_error)) return OpenFailedFeed(feed_error);
+    nv12_ = picture.resource != nullptr;
     Log::Info("nvenc input       %s", nv12_ ? "NV12" : "BGRA");
     if (!nv12_) return true;  // RegisterSlot registers the slots themselves
-    if (const HRESULT hr = CreateNv12Input(device); FAILED(hr)) return OpenFailedD3D("NVENC: creating the NV12 input failed", hr);
-    return RegisterInput(input_.get(), NV_ENC_BUFFER_FORMAT_NV12);
+    return RegisterInput(picture.resource, picture.pitch, NV_ENC_BUFFER_FORMAT_NV12);
 }
 
-bool NvencEncoder::RegisterInput(ID3D11Texture2D* tex, NV_ENC_BUFFER_FORMAT format) {
+bool NvencEncoder::RegisterInput(void* resource, uint32_t pitch, NV_ENC_BUFFER_FORMAT format) {
     NV_ENC_REGISTER_RESOURCE rr{};
     rr.version            = NV_ENC_REGISTER_RESOURCE_VER;
-    rr.resourceType       = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;
+    rr.resourceType       = kInputResource;
     rr.width              = width_;
     rr.height             = height_;
-    rr.pitch              = 0;
-    rr.resourceToRegister = tex;
+    rr.pitch              = pitch;
+    rr.resourceToRegister = resource;
     rr.bufferFormat       = format;
     rr.bufferUsage        = NV_ENC_INPUT_IMAGE;
     OMBRA_NVC_OPEN(fn_.nvEncRegisterResource(enc_, &rr));
     reg_.push_back(rr.registeredResource);
-    reg_textures_.emplace_back().copy_from(tex);
     return true;
 }
 
-bool NvencEncoder::OpenFailedD3D(const char* what, HRESULT hr) {
-    char reason[160];
-    std::snprintf(reason, sizeof(reason), "%s (0x%08lX, %ux%u)", what, static_cast<unsigned long>(hr), width_, height_);
+bool NvencEncoder::OpenFailedFeed(const NvencFeedError& error) {
+    char reason[256];
+    std::snprintf(reason, sizeof(reason), "%s (%s, %ux%u)", error.what, error.status.c_str(), width_, height_);
     if (!nonfatal_open_) die(reason);
     faulted_      = true;
     fault_reason_ = reason;
-    fault_code_   = what;  // an error report's: no numbers
+    fault_code_   = error.what;  // an error report's: no numbers
     Log::Warn("encoder open failed  %s", reason);
     return false;
-}
-
-// The texture NVENC reads and what draws a slot into it. NV12 needs an even size: ResolveOutputSize
-// keeps a recording's even, and a trimmed clip keeps its recording's.
-HRESULT NvencEncoder::CreateNv12Input(ID3D11Device* device) {
-    device_.copy_from(device);
-    device->GetImmediateContext(context_.put());
-    multithread_ = context_.try_as<ID3D11Multithread>();
-
-    D3D11_TEXTURE2D_DESC td{};
-    td.Width            = width_;
-    td.Height           = height_;
-    td.MipLevels        = 1;
-    td.ArraySize        = 1;
-    td.Format           = DXGI_FORMAT_NV12;
-    td.SampleDesc.Count = 1;
-    td.Usage            = D3D11_USAGE_DEFAULT;
-    td.BindFlags        = D3D11_BIND_RENDER_TARGET;
-    HRESULT hr = device->CreateTexture2D(&td, nullptr, input_.put());
-    if (SUCCEEDED(hr)) hr = CreateNv12Target(device, input_.get(), input_planes_);
-    if (SUCCEEDED(hr)) hr = converter_.Init(device, width_, height_);
-    return hr;
 }
 
 NVENCSTATUS NvencEncoder::ReadSequenceParams(std::vector<uint8_t>& out) {
@@ -509,6 +502,7 @@ NVENCSTATUS NvencEncoder::BuildInit(const std::string& preset_name) {
 IVideoEncoder::PresetChange NvencEncoder::SetPreset(const std::string& preset) {
     if (!enc_ || faulted_.load(std::memory_order_acquire)) return PresetChange::kFailed;
     if (preset == options_.preset) return PresetChange::kApplied;
+    const Entered entered(feed_.get());
     // The running session's config, restored by value: rebuilding it could itself fail.
     const NV_ENC_CONFIG            old_cfg  = cfg_;
     const NV_ENC_INITIALIZE_PARAMS old_init = init_;
@@ -547,13 +541,13 @@ IVideoEncoder::PresetChange NvencEncoder::SetPreset(const std::string& preset) {
     return PresetChange::kUnsupported;
 }
 
-bool NvencEncoder::RegisterSlot(ID3D11Texture2D* tex, uint32_t, uint32_t) {
+bool NvencEncoder::RegisterSlot(GpuTexture* tex, uint32_t, uint32_t) {
+    const Entered  entered(feed_.get());
+    NvencFeedError error;
+    if (!feed_->AddSlot(tex, error)) return OpenFailedFeed(error);
     // NVENC's names are word-ordered, DXGI's byte-ordered: ARGB is DXGI_FORMAT_B8G8R8A8_UNORM.
-    if (!nv12_) return RegisterInput(tex, NV_ENC_BUFFER_FORMAT_ARGB);
-    winrt::com_ptr<ID3D11ShaderResourceView> srv;
-    if (const HRESULT hr = device_->CreateShaderResourceView(tex, nullptr, srv.put()); FAILED(hr))
-        return OpenFailedD3D("NVENC: CreateShaderResourceView(slot) failed", hr);
-    srvs_.push_back(std::move(srv));
+    if (!nv12_ && !RegisterInput(tex, 0, NV_ENC_BUFFER_FORMAT_ARGB)) return false;
+    ++slots_;
     return true;
 }
 
@@ -561,15 +555,17 @@ bool NvencEncoder::RegisterSlot(ID3D11Texture2D* tex, uint32_t, uint32_t) {
 #undef OMBRA_OPEN_FAIL
 
 NvencEncoder::AccessUnit NvencEncoder::EncodeSlot(uint32_t slot, uint32_t w, uint32_t h, uint64_t timestamp) {
-    if (slot >= (nv12_ ? srvs_.size() : reg_.size())) {
+    if (slot >= slots_) {
         ReportFault("EncodeSlot on an unregistered slot", NV_ENC_ERR_INVALID_PARAM);
         return AccessUnit{.ok = false};
     }
-    if (nv12_) {
-        // Held for the draw only: the capture thread shares the immediate context.
-        if (multithread_) multithread_->Enter();
-        converter_.Draw(context_.get(), srvs_[slot].get(), input_planes_);
-        if (multithread_) multithread_->Leave();
+    const Entered entered(feed_.get());
+    if (NvencFeedError error; nv12_ && !feed_->Fill(slot, error)) {
+        faulted_      = true;
+        fault_code_   = error.what;
+        fault_reason_ = std::string(error.what) + " (" + error.status + ")";
+        Log::Warn("encoder fault  %s", fault_reason_.c_str());
+        return AccessUnit{.ok = false};
     }
 
     NV_ENC_MAP_INPUT_RESOURCE map{};
@@ -634,6 +630,7 @@ NvencEncoder::AccessUnit NvencEncoder::EncodeSlot(uint32_t slot, uint32_t w, uin
 
 void NvencEncoder::UnlockLast() {
     if (!locked_) return;
+    const Entered entered(feed_.get());
     NVENCSTATUS s = fn_.nvEncUnlockBitstream(enc_, bs_);
     locked_ = false;
     if (s != NV_ENC_SUCCESS) ReportFault("nvEncUnlockBitstream", s);
@@ -642,22 +639,18 @@ void NvencEncoder::UnlockLast() {
 void NvencEncoder::Close() {
     const bool ended = EndSession();
     fn_              = {};
-    // The capture's textures and views of them: kept, they would hold its device alive.
-    reg_textures_.clear();
-    srvs_.clear();
-    input_planes_ = {};
-    input_        = nullptr;
-    converter_    = {};
-    multithread_  = nullptr;
-    context_      = nullptr;
-    device_       = nullptr;
+    if (feed_ && !ended) feed_->SessionLeftOpen();
+    feed_            = nullptr;  // the capture's textures: kept, they would hold its device alive
+    slots_           = 0;
+    nv12_            = false;
     // A session that wouldn't end may still have driver threads running in the library: leave it loaded.
-    if (dll_ && ended) FreeLibrary(dll_);
-    dll_ = nullptr;
+    if (library_ && ended) UnloadNvencLibrary(library_);
+    library_ = nullptr;
 }
 
 bool NvencEncoder::EndSession() {
     if (!enc_) return true;
+    const Entered entered(feed_.get());
     // A caller whose next call failed (an unmap, or the pacer stopping on au.ok == false) can leave
     // the bitstream locked with nothing left to call UnlockLast(). NVENC doesn't document destroying a
     // locked buffer as safe: unlock it first, best-effort.
@@ -681,8 +674,9 @@ bool NvencEncoder::EndSession() {
 
 }  // namespace
 
-std::unique_ptr<IVideoEncoder> CreateEncoder(HMODULE dll) { return std::make_unique<NvencEncoder>(dll); }
+std::unique_ptr<IVideoEncoder> CreateEncoder(void* library) { return std::make_unique<NvencEncoder>(library); }
 
+#ifdef _WIN32
 // `create_instance` is NvEncodeAPICreateInstance from a loaded nvEncodeAPI64.dll whose effective
 // maximum API is at least this header's (ProbeNvencSession checks).
 void ProbeSession(void* create_instance, ID3D11Device* device, NvencSessionProbe& out) {
@@ -697,7 +691,7 @@ void ProbeSession(void* create_instance, ID3D11Device* device, NvencSessionProbe
     }
     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS open{};
     open.version    = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
-    open.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
+    open.deviceType = kSessionDevice;
     open.device     = device;
     open.apiVersion = NVENCAPI_VERSION;
     void*       enc = nullptr;
@@ -721,6 +715,7 @@ void ProbeSession(void* create_instance, ID3D11Device* device, NvencSessionProbe
     // The engine's real session opens after this one: sessions are limited per process and adapter.
     if (fn.nvEncDestroyEncoder) fn.nvEncDestroyEncoder(enc);
 }
+#endif
 
 }  // namespace ombra::OMBRA_NVENC_NS
 

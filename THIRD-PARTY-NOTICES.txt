@@ -34,7 +34,8 @@ The MP4 writer (src/ombra/mux.cpp) is adapted from it. https://github.com/obspro
   the License, or (at your option) any later version.
 
 Sharing an encoder surface with the GPU's drawing (src/ombra/vaapi_encoder_linux.cpp) follows
-plugins/obs-ffmpeg/obs-ffmpeg-vaapi.c, also GPL-2.0-or-later.
+plugins/obs-ffmpeg/obs-ffmpeg-vaapi.c, and copying pictures to NVENC through CUDA
+(src/ombra/nvenc_feed_linux.cpp) follows plugins/obs-ffmpeg/obs-nvenc.c, both also GPL-2.0-or-later.
 
 The byte-writer helpers in src/ombra/mux.cpp mirror OBS's libobs/util/serializer.h and
 array-serializer.c:
@@ -70,7 +71,8 @@ memory (Linux only, src/ombra-ui/clip_player_linux.cpp) is ported from it.
 -------------------------------------------------------------------------------------------------
 NVIDIA Video Codec SDK header nvEncodeAPI.h (FFmpeg/nv-codec-headers n13.0.19.1)            MIT
 -------------------------------------------------------------------------------------------------
-Used by the NVENC encoder. third_party/ffnvcodec.
+Used by the NVENC encoder. third_party/ffnvcodec. Its CUDA declarations, dynlink_cuda.h (Linux only), carry
+the same licence with "Copyright (c) 2016" and no name.
 
   Copyright (c) 2010-2024 NVIDIA Corporation
 
