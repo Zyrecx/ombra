@@ -1,6 +1,7 @@
 #include "ombra/addon_catalog.h"
 
 #include "ombra/app_name.h"
+#include "ombra/files.h"
 #include "ombra/http.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
@@ -9,8 +10,6 @@
 #include "ombra/update.h"
 #include "ombra/util.h"
 #include "ombra/zip_reader.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <chrono>
@@ -206,15 +205,9 @@ int Report(const std::string& why, bool missing = false) {
     return 1;
 }
 
-std::wstring EnvValue(const wchar_t* name) {
-    wchar_t     buf[1024];
-    const DWORD n = GetEnvironmentVariableW(name, buf, ARRAYSIZE(buf));
-    return n > 0 && n < ARRAYSIZE(buf) ? std::wstring(buf, n) : std::wstring();
-}
-
 // OMBRA_ADDON_GITHUB: a local folder standing in for GitHub (tests).
 std::wstring GithubStandIn() {
-    return EnvValue(L"OMBRA_ADDON_GITHUB");
+    return EnvVar("OMBRA_ADDON_GITHUB");
 }
 
 // Whether a local path may stand where a URL would: only while a local catalog or the GitHub
@@ -225,19 +218,19 @@ bool LocalSourcesAllowed() {
 
 // Writes `body` to `path` through a temporary file, so a reader sees the old copy or the new one.
 bool SaveWhole(const std::wstring& path, const std::string& body) {
-    const std::wstring tmp = path + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+    const std::wstring tmp = path + L"." + std::to_wstring(OwnProcessId()) + L".tmp";
     if (!EnsureParentDir(tmp)) return false;
     {
         std::ofstream out(fs::path(tmp), std::ios::binary | std::ios::trunc);
         out.write(body.data(), static_cast<std::streamsize>(body.size()));
         if (!out) {
             out.close();
-            DeleteFileW(tmp.c_str());
+            RemoveFile(tmp);
             return false;
         }
     }
-    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        DeleteFileW(tmp.c_str());
+    if (!RenameOver(tmp, path)) {
+        RemoveFile(tmp);
         return false;
     }
     return true;
@@ -283,7 +276,7 @@ int FetchListChild(const std::wstring& url, const std::wstring& file) {
 
 // The zip in `zip` unpacked into `folder` (created; must not exist).
 bool UnpackInto(const std::string& zip, const std::wstring& folder, std::string& error) {
-    if (!EnsureParentDir(folder) || !CreateDirectoryW(folder.c_str(), nullptr)) {
+    if (!EnsureParentDir(folder) || MakeNewFolder(folder) != FolderMade::kDone) {
         error = "couldn't make room for the add-on";
         return false;
     }
@@ -303,8 +296,8 @@ bool Download(const std::string& url, uint64_t max_bytes, std::string& out, std:
     // The GitHub stand-in serves a release asset from <owner>\<repo>\<file name>.
     if (const std::wstring stand_in = GithubStandIn(); !stand_in.empty())
         if (const std::optional<AddonRepo> repo = AddonRepoOfAssetUrl(url))
-            wide = stand_in + L"\\" + WideFromUtf8(repo->owner) + L"\\" + WideFromUtf8(repo->name) + L"\\" +
-                   WideFromUtf8(url.substr(url.rfind('/') + 1));
+            wide = JoinPath(JoinPath(JoinPath(stand_in, WideFromUtf8(repo->owner)), WideFromUtf8(repo->name)),
+                            WideFromUtf8(url.substr(url.rfind('/') + 1)));
     if (IsLocalSource(wide)) {
         if (LocalSourcesAllowed() && ReadLocalFile(wide, max_bytes, out, nullptr)) return true;
         error = std::string("couldn't read ") + what;
@@ -323,13 +316,13 @@ bool GithubGet(const AddonRepo& repo, const char* what, std::string& body, uint3
     status                     = 0;
     const std::wstring stand_in = GithubStandIn();
     if (!stand_in.empty()) {
-        const std::wstring dir = stand_in + L"\\" + WideFromUtf8(repo.owner);
+        const std::wstring dir = JoinPath(stand_in, WideFromUtf8(repo.owner));
         bool               missing = false;
         if (*what == 0) {
             status = fs::is_directory(dir) ? 200 : 404;
             return status == 200;
         }
-        const bool ok = ReadLocalFile(dir + L"\\" + WideFromUtf8(repo.name) + L".json", 1u << 20, body, &missing);
+        const bool ok = ReadLocalFile(JoinPath(dir, WideFromUtf8(repo.name) + L".json"), 1u << 20, body, &missing);
         status        = ok ? 200 : missing ? 404 : 500;
         if (!ok) error = "HTTP " + std::to_string(status);
         return ok;
@@ -441,7 +434,7 @@ int FetchPackageChild(const std::wstring& url, const std::string& want_sha256, c
 }
 
 std::wstring AddonCatalogIconDir() {
-    return Instance().data_dir + L"\\addon-icons";
+    return JoinPath(Instance().data_dir, L"addon-icons");
 }
 
 int FetchIconsChild() {
@@ -467,8 +460,8 @@ int FetchIconsChild() {
     std::error_code       ec;
     std::vector<fs::path> old;
     for (const fs::directory_entry& f : fs::directory_iterator(AddonCatalogIconDir(), ec))
-        if (f.path().extension() == L".png" && !named.contains(f.path().filename().wstring())) old.push_back(f.path());
-    for (const fs::path& path : old) DeleteFileW(path.c_str());
+        if (f.path().extension() == L".png" && !named.contains(PathText(f.path().filename()))) old.push_back(f.path());
+    for (const fs::path& path : old) RemoveFile(PathText(path));
     std::printf("ok=1\n");
     std::fflush(stdout);
     return 0;
@@ -611,7 +604,7 @@ AddonCatalogText LocalizedCatalogText(const AddonCatalogEntry& entry, const std:
 
 std::wstring AddonPackageFolder(const std::wstring& dir, std::string& error) {
     std::error_code ec;
-    if (fs::is_regular_file(dir + L"\\addon.json", ec)) return dir;
+    if (fs::is_regular_file(JoinPath(dir, L"addon.json"), ec)) return dir;
     std::vector<fs::directory_entry> items;
     for (const fs::directory_entry& item : fs::directory_iterator(dir, ec))
         if (item.path().filename() != L"__MACOSX") items.push_back(item);  // macOS's Archive Utility adds it
@@ -636,17 +629,21 @@ int RunAddonFetchChild(int argc, wchar_t** argv) {
 
 std::optional<AddonRepo> ParseAddonRepoLink(const std::string& link) {
     std::string s = link;
-    for (const char* prefix : {"https://", "http://"})
-        if (s.size() >= strlen(prefix) && _strnicmp(s.c_str(), prefix, strlen(prefix)) == 0) s.erase(0, strlen(prefix));
-    if (s.size() >= 4 && _strnicmp(s.c_str(), "www.", 4) == 0) s.erase(0, 4);
-    if (s.size() < 11 || _strnicmp(s.c_str(), "github.com/", 11) != 0) return std::nullopt;
-    s.erase(0, 11);
+    const auto  take = [&](const std::string& prefix) {  // off the front, in any case
+        if (!SameIgnoringCase(s.substr(0, prefix.size()), prefix)) return false;
+        s.erase(0, prefix.size());
+        return true;
+    };
+    take("https://");
+    take("http://");
+    take("www.");
+    if (!take("github.com/")) return std::nullopt;
     s = s.substr(0, s.find_first_of("?#"));
     const size_t slash = s.find('/');
     if (slash == std::string::npos) return std::nullopt;
     AddonRepo repo{s.substr(0, slash), s.substr(slash + 1)};
     repo.name = repo.name.substr(0, repo.name.find('/'));
-    if (repo.name.size() > 4 && _stricmp(repo.name.c_str() + repo.name.size() - 4, ".git") == 0)
+    if (repo.name.size() > 4 && SameIgnoringCase(repo.name.substr(repo.name.size() - 4), ".git"))
         repo.name.resize(repo.name.size() - 4);
     // GitHub's own limits: owners 39 characters, repos 100.
     const auto valid = [](const std::string& part, size_t max) {
@@ -697,27 +694,27 @@ const ReleaseAsset* PickAddonReleaseZip(const ReleaseInfo& release, const AddonR
 
 bool IsAddonListLink(const std::string& link) {
     const std::string path = link.substr(0, link.find_first_of("?#"));
-    return path.size() > 5 && _stricmp(path.c_str() + path.size() - 5, ".json") == 0;
+    return path.size() > 5 && SameIgnoringCase(path.substr(path.size() - 5), ".json");
 }
 
 std::wstring AddonCatalogSource() {
-    const std::wstring env = EnvValue(L"OMBRA_ADDON_CATALOG");
+    const std::wstring env = EnvVar("OMBRA_ADDON_CATALOG");
     return env.empty() ? std::wstring(kDefaultAddonCatalog) : env;
 }
 
 bool AddonCatalogAllowed() {
-    if (!EnvValue(L"OMBRA_ADDON_CATALOG").empty() || !GithubStandIn().empty()) return true;
+    if (!EnvVar("OMBRA_ADDON_CATALOG").empty() || !GithubStandIn().empty()) return true;
     return !Instance().isolated && FirstRunDone();
 }
 
 std::wstring AddonCatalogCachePath() {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addon-catalog.json";
+    return data.empty() ? std::wstring() : JoinPath(data, L"addon-catalog.json");
 }
 
 std::wstring AddonCatalogIconPath(const AddonCatalogEntry& entry) {
     if (Instance().data_dir.empty() || entry.icon_sha256.empty()) return {};
-    return AddonCatalogIconDir() + L"\\" + WideFromUtf8(entry.icon_sha256) + L".png";
+    return JoinPath(AddonCatalogIconDir(), WideFromUtf8(entry.icon_sha256) + L".png");
 }
 
 std::optional<AddonCatalog> LoadCachedAddonCatalog(int64_t* fetched_unix) {
@@ -733,9 +730,9 @@ std::optional<AddonCatalog> LoadCachedAddonCatalog(int64_t* fetched_unix) {
         std::error_code ec;
         const auto      written = fs::last_write_time(path, ec);
         *fetched_unix           = ec ? 0
-                                     : std::chrono::duration_cast<std::chrono::seconds>(
-                                 std::chrono::clock_cast<std::chrono::system_clock>(written).time_since_epoch())
-                                 .count();
+                                     : std::time(nullptr) - std::chrono::duration_cast<std::chrono::seconds>(
+                                                                fs::file_time_type::clock::now() - written)
+                                                                .count();
     }
     return catalog;
 }
@@ -761,7 +758,7 @@ StopEvent* AddonCatalogService::Begin() {
     if (stopped_) return nullptr;
     auto stop = std::make_unique<StopEvent>();
     if (!stop->Valid()) {
-        Log::Warn("addons: catalog: can't create an event (%lu)", GetLastError());
+        Log::Warn("addons: catalog: can't create an event (%d)", LastFileError());
         return nullptr;
     }
     stops_.push_back(std::move(stop));
@@ -885,7 +882,7 @@ std::optional<AddonInstallOffer> AddonCatalogService::Offer(const std::string& i
         error = "couldn't make room for the add-on";
         return std::nullopt;
     }
-    const std::wstring download = staging + L"\\download-" + WideFromUtf8(token);
+    const std::wstring download = JoinPath(staging, L"download-" + WideFromUtf8(token));
     const StopEvent*   stop     = Begin();
     if (!stop) {
         error = "stopped";
@@ -1036,17 +1033,17 @@ namespace {
 
 std::wstring SharedListsIndexPath() {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addon-lists.json";
+    return data.empty() ? std::wstring() : JoinPath(data, L"addon-lists.json");
 }
 
 std::wstring SharedListCopyPath(const std::string& id) {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addon-lists\\" + WideFromUtf8(id) + L".json";
+    return data.empty() ? std::wstring() : JoinPath(JoinPath(data, L"addon-lists"), WideFromUtf8(id) + L".json");
 }
 
 std::wstring LinkReleasesPath() {
     const std::wstring& data = Instance().data_dir;
-    return data.empty() ? std::wstring() : data + L"\\addon-link-releases.json";
+    return data.empty() ? std::wstring() : JoinPath(data, L"addon-link-releases.json");
 }
 
 std::optional<JsonValue> ReadJsonFile(const std::wstring& path) {
@@ -1145,7 +1142,7 @@ void AddonCatalogService::RefreshLists(const StopEvent& stop) {
         std::lock_guard<std::mutex> lock(lists_mutex_);
         const auto now = LoadListIndex();
         if (std::none_of(now.begin(), now.end(), [&](const auto& l) { return l.first == id; }))
-            DeleteFileW(SharedListCopyPath(id).c_str());
+            RemoveFile(SharedListCopyPath(id));
     }
 }
 
@@ -1230,7 +1227,7 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
         error = "couldn't make room for the add-on";
         return std::nullopt;
     }
-    const std::wstring download = staging + L"\\download-" + WideFromUtf8(token);
+    const std::wstring download = JoinPath(staging, L"download-" + WideFromUtf8(token));
     const StopEvent*   stop     = Begin();
     if (!stop) {
         error = "stopped";
@@ -1295,7 +1292,7 @@ bool AddonCatalogService::RemoveList(const std::string& id, std::string& error) 
         error = "couldn't forget the list";
         return false;
     }
-    DeleteFileW(SharedListCopyPath(id).c_str());
+    RemoveFile(SharedListCopyPath(id));
     Log::Info("addons: list %s removed", id.c_str());
     return true;
 }

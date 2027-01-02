@@ -1,9 +1,9 @@
 #include "ombra/zip_reader.h"
 
+#include "ombra/files.h"
+#include "ombra/paths.h"
 #include "ombra/util.h"
 #include "ombra/zip_writer.h"  // Crc32
-
-#include <windows.h>
 
 #include <algorithm>
 #include <set>
@@ -24,6 +24,7 @@ constexpr size_t   kEndSize = 22, kCentralSize = 46, kLocalSize = 30;
 constexpr uint16_t kFlagEncrypted = 0x0001, kFlagStrongEncryption = 0x0040, kFlagUtf8 = 0x0800;
 constexpr uint16_t kStored = 0, kDeflated = 8;
 constexpr size_t   kMaxNameBytes = 200;
+constexpr uint32_t kReparsePoint = 0x400;  // FILE_ATTRIBUTE_REPARSE_POINT
 
 uint16_t U16(std::string_view b, size_t at) {
     return static_cast<uint16_t>(static_cast<uint8_t>(b[at]) | static_cast<uint8_t>(b[at + 1]) << 8);
@@ -36,9 +37,8 @@ struct Central {
     uint32_t crc = 0, packed = 0, local = 0;
 };
 
-bool ValidUtf8(std::string_view s) {
-    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), nullptr, 0) > 0;
-}
+// What isn't UTF-8 reads as U+FFFD, so it doesn't come back the same.
+bool ValidUtf8(const std::string& s) { return NarrowUtf8(WideFromUtf8(s)) == s; }
 
 bool IsDeviceName(std::string_view part) {
     // Windows reads a device name with any extension ("nul.txt") as the device.
@@ -51,19 +51,10 @@ bool IsDeviceName(std::string_view part) {
            base[3] <= '9';
 }
 
-// The key two names collide under: Windows compares file names case-insensitively.
-std::wstring FoldCase(const std::string& name) {
-    std::wstring w = WideFromUtf8(name);
-    if (!w.empty())
-        LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, w.data(), static_cast<int>(w.size()), w.data(),
-                      static_cast<int>(w.size()), nullptr, nullptr, 0);
-    return w;
-}
-
 }  // namespace
 
 bool ZipNameIsSafe(std::string_view name) {
-    if (name.empty() || name.size() > kMaxNameBytes || !ValidUtf8(name)) return false;
+    if (name.empty() || name.size() > kMaxNameBytes || !ValidUtf8(std::string(name))) return false;
     size_t start = 0;
     for (;;) {
         const size_t           slash = name.find('/', start);
@@ -132,7 +123,7 @@ bool ReadZip(std::string_view zip, const ZipLimits& limits,
         if (c.packed == 0xFFFFFFFF || size == 0xFFFFFFFF) return fail("ZIP64 archives aren't supported");
         // A link: Unix mode S_IFLNK in the high half (host 3), or a reparse point from Windows.
         const bool link = (host == 3 && ((attributes >> 16) & 0170000) == 0120000) ||
-                          (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+                          (attributes & kReparsePoint);
         if (link) return fail("the zip holds a link, " + name);
         // Without the UTF-8 flag a name is in the archiver's code page: ASCII is the same in all.
         if (!(c.flags & kFlagUtf8))
@@ -147,7 +138,7 @@ bool ReadZip(std::string_view zip, const ZipLimits& limits,
         if (total > limits.max_total) return fail("the zip unpacks to more than " + std::to_string(limits.max_total >> 20) + " MB");
 
         // Two entries with one name, or a file where another entry needs a folder.
-        const std::wstring key = FoldCase(name);
+        const std::wstring key = LowerCase(WideFromUtf8(name));
         for (size_t slash = key.find(L'/'); slash != std::wstring::npos; slash = key.find(L'/', slash + 1))
             dirs.insert(key.substr(0, slash));
         if (files.contains(key) || (c.entry.dir ? false : dirs.contains(key)))
@@ -201,10 +192,9 @@ bool UnpackZip(std::string_view zip, const std::wstring& dest, const ZipLimits& 
     // list the folder at all. Names were checked, so each part is a plain name under `dest`.
     std::set<std::wstring> made;
     const auto make_dirs = [&](const std::wstring& relative) {
-        for (size_t slash = relative.find(L'\\'); ; slash = relative.find(L'\\', slash + 1)) {
+        for (size_t slash = relative.find(kPathSeparator); ; slash = relative.find(kPathSeparator, slash + 1)) {
             const std::wstring part = relative.substr(0, slash);
-            if (made.insert(part).second && !CreateDirectoryW((dest + L"\\" + part).c_str(), nullptr) &&
-                GetLastError() != ERROR_ALREADY_EXISTS)
+            if (made.insert(part).second && MakeNewFolder(JoinPath(dest, part)) == FolderMade::kOther)
                 return false;
             if (slash == std::wstring::npos) return true;
         }
@@ -212,29 +202,19 @@ bool UnpackZip(std::string_view zip, const std::wstring& dest, const ZipLimits& 
     return ReadZip(zip, limits, [&](const ZipEntry& e, std::string_view data) {
         std::wstring relative = WideFromUtf8(e.name);
         for (wchar_t& c : relative)
-            if (c == L'/') c = L'\\';
-        const size_t parent = relative.find_last_of(L'\\');
+            if (c == L'/') c = kPathSeparator;
+        const size_t parent = relative.find_last_of(kPathSeparator);
         if (e.dir ? !make_dirs(relative) : parent != std::wstring::npos && !make_dirs(relative.substr(0, parent))) {
             *error = "couldn't make the folder for " + e.name;
             return false;
         }
         if (e.dir) return true;
-        HANDLE f = CreateFileW((dest + L"\\" + relative).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                               FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (f == INVALID_HANDLE_VALUE) {
+        DiskFile file(JoinPath(dest, relative), DiskFile::Mode::kNew);
+        if (!file.IsOpen() || !file.Write(data.data(), data.size())) {
             *error = "couldn't write " + e.name;
             return false;
         }
-        bool ok = true;
-        for (size_t done = 0; ok && done < data.size();) {
-            const DWORD chunk = static_cast<DWORD>(std::min<size_t>(data.size() - done, 1u << 24));
-            DWORD       wrote = 0;
-            ok = WriteFile(f, data.data() + done, chunk, &wrote, nullptr) && wrote == chunk;
-            done += chunk;
-        }
-        CloseHandle(f);
-        if (!ok) *error = "couldn't write " + e.name;
-        return ok;
+        return true;
     }, error);
 }
 

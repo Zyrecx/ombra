@@ -40,8 +40,10 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
 pkg_check_modules(OMBRA_CURL REQUIRED libcurl>=7.85)  # its headers: http_linux.cpp opens the library itself
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
+add_subdirectory(third_party/puff)  # unpacks add-on packages (zip_reader.cpp)
 add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
+    src/ombra/addon_catalog.cpp
     src/ombra/addon_dev.cpp
     src/ombra/addon_dev_linux.cpp
     src/ombra/addon_host.cpp
@@ -156,9 +158,10 @@ add_library(ombra_core STATIC
     src/ombra/wake_event_linux.cpp
     src/ombra/window_target.cpp
     src/ombra/window_target_linux.cpp
+    src/ombra/zip_reader.cpp
     src/ombra/zip_writer.cpp)
 target_include_directories(ombra_core PRIVATE ${OMBRA_CURL_INCLUDE_DIRS})
-target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG)
+target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE puff PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG)
 add_dependencies(ombra_core ombra_build_info)
 
 # The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
@@ -266,6 +269,7 @@ add_executable(ombra-tests
     tests/support/process_linux.cpp
     tests/support/test_env_linux.cpp
     tests/aac_bench_tests.cpp
+    tests/addon_catalog_tests.cpp
     tests/addon_dev_tests.cpp
     tests/addon_host_linux_tests.cpp
     tests/addon_pictures_tests.cpp
@@ -343,7 +347,8 @@ add_executable(ombra-tests
     tests/update_tests.cpp
     tests/ui_linux_tests.cpp
     tests/wake_event_tests.cpp
-    tests/window_target_tests.cpp)
+    tests/window_target_tests.cpp
+    tests/zip_reader_tests.cpp)
 target_include_directories(ombra-tests PRIVATE tests)
 target_compile_definitions(ombra-tests PRIVATE
     OMBRA_TEST_FIXTURE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
