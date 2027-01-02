@@ -1,4 +1,4 @@
-// What the pipe's requests (engine_pipe.cpp) ask of the system itself: engine_pipe_win.cpp answers.
+// What the pipe's requests (engine_pipe.cpp) ask of the system itself: engine_pipe_win.cpp and engine_pipe_linux.cpp answer.
 #pragma once
 
 #include <functional>
@@ -28,7 +28,7 @@ std::wstring EnvironmentWith(const EnvironmentValues& values);  // as CreateProc
 
 // Starts the benchmark (`ombra.exe capturebench`) in its own console, allowed to take the foreground.
 // What it returns blocks until the benchmark ends and says whether it succeeded, and must be called
-// once; empty when it couldn't start.
+// once; empty when it couldn't start, as always on Linux so far.
 std::function<bool()> StartCapturebench();
 
 struct SystemMemory {

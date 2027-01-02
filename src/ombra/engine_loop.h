@@ -15,4 +15,9 @@ bool EngineLoopRunning();
 // as whoever asks gets what they asked for.
 bool QuitEngineLoop();
 
+#ifdef __linux__
+// The loop itself, on its own thread: returns once someone has asked it to end.
+void WaitForEngineQuit();
+#endif
+
 }  // namespace ombra

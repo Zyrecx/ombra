@@ -48,9 +48,11 @@ add_library(ombra_core STATIC
     src/ombra/addon_manifest.cpp
     src/ombra/addon_path.cpp
     src/ombra/addon_pictures.cpp
+    src/ombra/audio_devices_linux.cpp
     src/ombra/audio_targets.cpp
     src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
+    src/ombra/capture_picker_linux.cpp
     src/ombra/clip.cpp
     src/ombra/clip_edits.cpp
     src/ombra/clip_file.cpp
@@ -75,6 +77,8 @@ add_library(ombra_core STATIC
     src/ombra/encode_target.cpp
     src/ombra/encoder.cpp
     src/ombra/encoder_health.cpp
+    src/ombra/engine_loop_linux.cpp
+    src/ombra/engine_pipe_linux.cpp
     src/ombra/events.cpp
     src/ombra/exit_watchdog.cpp
     src/ombra/files_linux.cpp
@@ -281,6 +285,7 @@ add_executable(ombra-tests
     tests/drives_tests.cpp
     tests/encoder_health_tests.cpp
     tests/encoder_tests.cpp
+    tests/engine_pipe_linux_tests.cpp
     tests/events_tests.cpp
     tests/exit_watchdog_tests.cpp
     tests/files_tests.cpp
