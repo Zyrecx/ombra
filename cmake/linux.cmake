@@ -129,6 +129,7 @@ add_library(ombra_core STATIC
     src/ombra/ring_storage_linux.cpp
     src/ombra/save.cpp
     src/ombra/save_context.cpp
+    src/ombra/screenshot_linux.cpp
     src/ombra/sent_records.cpp
     src/ombra/setup_plan.cpp
     src/ombra/sha256.cpp

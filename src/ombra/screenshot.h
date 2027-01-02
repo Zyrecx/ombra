@@ -1,9 +1,4 @@
-// Screenshot PNG encoding.
-//
-// WIC (Windows Imaging Component), not a vendored PNG library — same posture as WASAPI/Media
-// Foundation elsewhere in this codebase: an OS API, not a third-party dependency, for a part that
-// isn't the project's hard part (the hard parts — NVENC setup, MP4 box math — are hand-rolled;
-// PNG encoding is neither novel nor worth reinventing).
+// Screenshots as PNG files: the system's own encoder (WIC) on Windows, FFmpeg's on Linux.
 #pragma once
 
 #include <cstdint>
@@ -12,22 +7,17 @@
 
 namespace ombra {
 
-// Encodes a BGRA8 buffer (DXGI_FORMAT_B8G8R8A8_UNORM byte order — same as WIC's
-// GUID_WICPixelFormat32bppBGRA, confirmed against Capture::ReadSlotRegionBGRA's own comment, no
-// swizzle needed) as a PNG at `path`. `row_pitch` is the buffer's actual stride in bytes — a
-// mapped D3D11 staging texture is not guaranteed tightly packed, and `bgra` must be at least
-// `row_pitch * height` bytes.
+// Writes BGRA pixels, 8 bits each, as an opaque PNG at `path`. `row_pitch` is the distance between rows in
+// bytes, which a mapped texture may make wider than the picture; `bgra` holds at least `row_pitch * height`.
 //
-// Alpha is forced to 0xFF in a local copy before encoding: WGC surfaces are not guaranteed
-// opaque, and a straight 32bpp encode of non-opaque alpha produces a PNG that looks correct in
-// some viewers and transparent-over-black in others.
+// Opaque whatever the alpha says: captured frames are not guaranteed to be, and such a picture looks right in
+// some viewers and see-through in others.
 //
-// Must be called with COM already initialized on the caller's thread (CoInitializeEx) — WIC is a
-// COM API, same requirement mux.cpp's AacEncoder already has for Media Foundation.
+// On Windows the calling thread needs COM.
 bool WriteBgraPng(const std::wstring& path, uint32_t width, uint32_t height, uint32_t row_pitch,
                    const std::vector<uint8_t>& bgra);
 
-// Test-only (capture_gpu_tests.cpp): decodes `path` back to tightly-packed BGRA8, converting to
+// Windows, test-only (capture_gpu_tests.cpp): decodes `path` back to tightly-packed BGRA8, converting to
 // GUID_WICPixelFormat32bppBGRA regardless of the file's stored format, so a test can fill a known
 // colour, screenshot it, decode the PNG and compare.
 bool ReadPngAsBgra(const std::wstring& path, uint32_t& out_width, uint32_t& out_height,

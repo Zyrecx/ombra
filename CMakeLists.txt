@@ -180,7 +180,7 @@ add_library(ombra_core STATIC
     src/ombra/hotkeys.cpp
     src/ombra/hotkeys_win.cpp
     src/ombra/hotkey_spec.cpp
-    src/ombra/screenshot.cpp
+    src/ombra/screenshot_win.cpp
     src/ombra/ring.cpp
     src/ombra/ring_storage_win.cpp
     src/ombra/av1.cpp
@@ -537,7 +537,7 @@ add_dependencies(ombra-tests ombra-addon-stub)
 # waitable timer flag is not supported (pre-Windows 10 1803) -- pacer_timer_win.cpp.
 # version supplies GetFileVersionInfoSizeW/GetFileVersionInfoW/VerQueryValueW — controller_win.cpp's
 # per-game-folder name resolution.
-# windowscodecs supplies WIC (screenshot.cpp's PNG encode/decode) -- an OS API,
+# windowscodecs supplies WIC (screenshot_win.cpp's PNG encode/decode) -- an OS API,
 # not a vendored PNG library, same posture as WASAPI/Media Foundation elsewhere in this list.
 # advapi32 supplies ConvertStringSecurityDescriptorToSecurityDescriptorW (pipe.cpp's owner-only
 # DACL).

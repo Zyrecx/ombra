@@ -13,6 +13,7 @@
 #include "ombra-ui/ui/png.h"
 #include "ombra-ui/ui/system.h"
 #include "ombra-ui/ui/theme.h"
+#include "ombra/screenshot.h"
 #include "ombra/util.h"
 
 #include <ctime>
@@ -112,6 +113,23 @@ TEST_CASE("png: what is written reads back the same, half-transparent pixels too
     CHECK_FALSE(ReadPng(TestOutputPath(L"none.png"), w, h, back, &error));
     CHECK_FALSE(error.empty());
     CHECK_FALSE(WritePng(TestOutputPath(L"no-folder/small.png"), 2, 2, rows.data(), 12));
+}
+
+TEST_CASE("screenshot: the picture is opaque and keeps its colours, whatever the alpha and the gap between rows") {
+    const std::wstring         path = TestOutputPath(L"shot.png");
+    const std::vector<uint8_t> rows = {10, 20, 30, 0, 200, 100, 50, 128, 9, 9, 9, 9,  // the last four are the gap
+                                       1,  2,  3,  0, 255, 0,   0,  255, 9, 9, 9, 9};
+    REQUIRE(ombra::WriteBgraPng(path, 2, 2, 12, rows));
+    uint32_t             w = 0, h = 0;
+    std::vector<uint8_t> back;
+    REQUIRE(ReadPng(path, w, h, back));
+    CHECK(w == 2);
+    CHECK(h == 2);
+    CHECK(back == std::vector<uint8_t>{10, 20, 30, 255, 200, 100, 50, 255, 1, 2, 3, 255, 255, 0, 0, 255});
+
+    CHECK_FALSE(ombra::WriteBgraPng(path, 2, 2, 4, rows));   // rows closer together than they are wide
+    CHECK_FALSE(ombra::WriteBgraPng(path, 2, 3, 12, rows));  // fewer pixels than it says
+    CHECK_FALSE(ombra::WriteBgraPng(TestOutputPath(L"no-folder/shot.png"), 2, 2, 12, rows));
 }
 
 TEST_CASE("file icon: a picture is scaled down to fit, never up") {
