@@ -35,6 +35,8 @@ int64_t QpcNow();
 int64_t QpcFrequency();
 // Milliseconds on a steady clock, from any start: for waits and deadlines inside one process.
 uint64_t NowMs();
+// From 1601, where a FILETIME starts, to 1970, in its steps of 100 ns.
+inline constexpr int64_t kTicksTo1970 = 116'444'736'000'000'000;
 // The wall clock where the user is, down to the second (no tm_wday, tm_yday or tm_isdst on Windows).
 std::tm LocalTimeOf(std::chrono::system_clock::time_point at);
 

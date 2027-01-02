@@ -223,6 +223,7 @@ add_library(ombra_core STATIC
     src/ombra/addon_catalog.cpp
     src/ombra/addon_host.cpp
     src/ombra/cs2_data.cpp
+    src/ombra/cs2_data_win.cpp
     src/ombra/panel_child_win.cpp
     src/ombra/panel_feed.cpp
     src/ombra/panel_layout.cpp
@@ -285,7 +286,7 @@ add_executable(ombra WIN32
 target_link_libraries(ombra PRIVATE ombra_core delayimp)
 # Only the `update-check` child calls WinHTTP (update.h); delay-loaded so the resident engine never maps it.
 # userenv: only starting an add-on calls it (addon_launch.cpp), so an engine without add-ons never maps it.
-# ws2_32: only an add-on that reads Counter-Strike 2's match data makes the engine call it (cs2_data.cpp).
+# ws2_32: only an add-on that reads Counter-Strike 2's match data makes the engine call it (cs2_data_win.cpp).
 target_link_options(ombra PRIVATE /DELAYLOAD:winhttp.dll /DELAYLOAD:userenv.dll /DELAYLOAD:ws2_32.dll)
 
 # The command line's console twin (cli.h): `ombra` in a shell resolves to ombra.com before ombra.exe.
@@ -392,6 +393,7 @@ add_executable(ombra-tests
     tests/support/process_win.cpp
     tests/support/file_blocks_win.cpp
     tests/support/cs2_fixture.cpp
+    tests/support/cs2_fixture_win.cpp
     tests/support/amf_caps.cpp
     tests/support/nvenc_caps.cpp
     tests/support/av1_fixture.cpp

@@ -62,6 +62,8 @@ add_library(ombra_core STATIC
     src/ombra/controller_linux.cpp
     src/ombra/crash_linux.cpp
     src/ombra/crash_upload_linux.cpp
+    src/ombra/cs2_data.cpp
+    src/ombra/cs2_data_linux.cpp
     src/ombra/derived_clip.cpp
     src/ombra/derived_clip_linux.cpp
     src/ombra/diagnostics.cpp
@@ -238,6 +240,8 @@ add_executable(ombra-tests
     tests/main_linux.cpp
     tests/support/audio_analysis.cpp
     tests/support/av1_fixture.cpp
+    tests/support/cs2_fixture.cpp
+    tests/support/cs2_fixture_linux.cpp
     tests/support/file_blocks_linux.cpp
     tests/support/h264_fixture.cpp
     tests/support/hevc_fixture.cpp
@@ -261,6 +265,7 @@ add_executable(ombra-tests
     tests/config_linux_tests.cpp
     tests/config_tests.cpp
     tests/controller_tests.cpp
+    tests/cs2_data_tests.cpp
     tests/derived_clip_tests.cpp
     tests/desktop_linux_tests.cpp
     tests/desktop_tests.cpp

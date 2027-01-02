@@ -9,10 +9,6 @@
 
 namespace ombra {
 
-namespace {
-constexpr int64_t kTicksTo1970 = 116444736000000000;  // of 100 ns, from 1601
-}
-
 std::wstring PathText(const std::filesystem::path& path) { return path.wstring(); }
 
 std::optional<FileFacts> LookAtFile(const std::wstring& path) {

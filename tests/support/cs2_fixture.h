@@ -34,6 +34,7 @@ std::string Cs2State(int round_kills, const std::string& token);
 // The request that carries `body`.
 std::string Cs2Post(const std::string& body);
 
+// On Windows only, until an add-on can listen on Linux.
 class Cs2Client {
 public:
     Cs2Client();

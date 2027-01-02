@@ -1,9 +1,8 @@
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include "ombra/cs2_data.h"
+#include "ombra/cs2_data_platform.h"
 
 #include "ombra/addon_manifest.h"
+#include "ombra/files.h"
 #include "ombra/game_library.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
@@ -11,9 +10,12 @@
 #include "ombra/util.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <ratio>
 #include <sstream>
 
 namespace ombra {
@@ -21,9 +23,9 @@ namespace ombra {
 namespace {
 
 namespace fs = std::filesystem;
+using cs2_data_detail::kFirstPort;
+using cs2_data_detail::LoopbackPort;
 
-// Below the ports Windows hands out by itself (49152 and up), so one is rarely taken.
-constexpr uint16_t  kFirstPort      = 39730;
 constexpr uint16_t  kPortsTried     = 100;
 constexpr uintmax_t kRecordMaxBytes = 256 * 1024;
 // A file written this soon after CS2's process began was there when CS2 read its folder (100 ms;
@@ -35,81 +37,50 @@ bool IsHex(const std::string& s) {
 }
 
 std::string ReadAll(const std::wstring& path) {
-    std::ifstream in(fs::path(path), std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::ifstream      in(fs::path(path), std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();  // not an istreambuf_iterator: on Linux that throws when `path` is a folder
+    return text.str();
 }
 
-uint64_t Ticks(const FILETIME& t) { return (static_cast<uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
-
 uint64_t Now() {
-    FILETIME now{};
-    GetSystemTimeAsFileTime(&now);
-    return Ticks(now);
+    using Ticks = std::chrono::duration<int64_t, std::ratio<1, 10'000'000>>;
+    return static_cast<uint64_t>(
+        kTicksTo1970 + std::chrono::duration_cast<Ticks>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
 // When `path` was last written; 0 when it isn't there.
 uint64_t WrittenAt(const std::wstring& path) {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) ? Ticks(data.ftLastWriteTime) : 0;
+    const std::optional<FileFacts> facts = LookAtFile(path);
+    return facts ? static_cast<uint64_t>(kTicksTo1970 + facts->written_ns / 100) : 0;
 }
 
-// Through a temporary file, so CS2 never reads half of one.
-bool WriteWhole(const std::wstring& path, const std::string& text) {
+// Through a temporary file, so CS2 never reads half of one. False with `why`, the system's error.
+bool WriteWhole(const std::wstring& path, const std::string& text, int& why) {
     const std::wstring tmp = path + L".tmp";
     {
         std::ofstream out(fs::path(tmp), std::ios::binary | std::ios::trunc);
         out << text;
         out.close();
         if (!out) {
-            DeleteFileW(tmp.c_str());
+            why = LastFileError();
+            RemoveFile(tmp);
             return false;
         }
     }
-    if (MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
-    const DWORD why = GetLastError();
-    DeleteFileW(tmp.c_str());
-    SetLastError(why);
+    if (RenameOver(tmp, path)) return true;
+    why = LastFileError();
+    RemoveFile(tmp);
     return false;
 }
 
 // True once `path` isn't there.
 bool RemoveConfig(const std::wstring& path) {
-    if (path.empty() || DeleteFileW(path.c_str())) return true;
-    const DWORD why = GetLastError();
-    if (why == ERROR_FILE_NOT_FOUND || why == ERROR_PATH_NOT_FOUND) return true;
-    Log::Warn("cs2: couldn't remove %ls (%lu)", path.c_str(), why);
+    if (path.empty() || RemoveFile(path)) return true;
+    const int why = LastFileError();
+    if (DiskFile(path, DiskFile::Mode::kRead).problem() == DiskFile::Problem::kMissing) return true;
+    Log::Warn("cs2: couldn't remove %ls (%d)", path.c_str(), why);
     return false;
-}
-
-// Winsock for as long as it lives: nothing else in the engine uses it.
-struct Winsock {
-    WSADATA data{};
-    bool    ok = WSAStartup(MAKEWORD(2, 2), &data) == 0;
-    ~Winsock() {
-        if (ok) WSACleanup();
-    }
-};
-
-struct Socket {
-    SOCKET s = INVALID_SOCKET;
-    ~Socket() {
-        if (s != INVALID_SOCKET) closesocket(s);
-    }
-};
-
-// Binds a new socket to 127.0.0.1:`port` (0: one the system picks), for this program alone. 0 or
-// the Winsock error.
-int Bind(Socket& out, uint16_t port) {
-    out.s = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
-    if (out.s == INVALID_SOCKET) return WSAGetLastError();
-    const BOOL on = TRUE;
-    if (setsockopt(out.s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&on), sizeof(on)) != 0)
-        return WSAGetLastError();
-    sockaddr_in at{};
-    at.sin_family      = AF_INET;
-    at.sin_port        = htons(port);
-    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    return bind(out.s, reinterpret_cast<const sockaddr*>(&at), sizeof(at)) == 0 ? 0 : WSAGetLastError();
 }
 
 // CS2's config folder under any of `steam_roots`; empty when it isn't installed.
@@ -117,7 +88,7 @@ std::wstring ConfigDir(const std::vector<std::wstring>& steam_roots) {
     for (const std::wstring& root : steam_roots) {
         const std::wstring folder = SteamAppFolder(root, kCs2SteamAppId);
         if (folder.empty()) continue;
-        const std::wstring dir = folder + L"\\game\\csgo\\cfg";
+        const std::wstring dir = JoinPath(JoinPath(JoinPath(folder, L"game"), L"csgo"), L"cfg");
         std::error_code    ec;
         if (fs::is_directory(dir, ec)) return dir;
     }
@@ -189,7 +160,7 @@ void Cs2Data::Load() {
         if (port && port->type == JsonValue::Type::Number && port->num >= 1 && port->num <= 65535)
             r.port = static_cast<uint16_t>(port->num);
         // The file is deleted by this path one day: only ever one of ours.
-        const bool ours = fs::path(r.file).filename().wstring() == Cs2ConfigName(r.id);
+        const bool ours = PathText(fs::path(r.file).filename()) == Cs2ConfigName(r.id);
         if (!ValidAddonId(r.id) || !r.port || !IsHex(r.token) || !ours) continue;
         r.since = WrittenAt(r.file);
         records_.push_back(std::move(r));
@@ -200,7 +171,7 @@ void Cs2Data::Load() {
 bool Cs2Data::SaveLocked() const {
     if (record_file_.empty()) return false;
     if (std::all_of(records_.begin(), records_.end(), [](const Record& r) { return r.file.empty(); })) {
-        DeleteFileW(record_file_.c_str());
+        RemoveFile(record_file_);
         return true;
     }
     JsonValue list = JsonValue::MakeArray();
@@ -218,35 +189,29 @@ bool Cs2Data::SaveLocked() const {
     std::ostringstream text;
     WriteJson(text, root);
     text << '\n';
-    if (EnsureParentDir(record_file_) && WriteWhole(record_file_, text.str())) return true;
-    Log::Warn("cs2: couldn't save %ls (%lu)", record_file_.c_str(), GetLastError());
+    OsError no_folder = 0;
+    int     why       = 0;
+    if (EnsureParentDir(record_file_, &no_folder) && WriteWhole(record_file_, text.str(), why)) return true;
+    Log::Warn("cs2: couldn't save %ls (%d)", record_file_.c_str(), no_folder ? static_cast<int>(no_folder) : why);
     return false;
 }
 
 uint16_t Cs2Data::PickPortLocked() const {
-    const Winsock ws;
-    if (!ws.ok) return 0;
-    if (any_port_) {
-        Socket      probe;
-        sockaddr_in at{};
-        int         size = sizeof(at);
-        if (Bind(probe, 0) != 0 || getsockname(probe.s, reinterpret_cast<sockaddr*>(&at), &size) != 0) return 0;
-        return ntohs(at.sin_port);
-    }
+    LoopbackPort probe;
+    if (any_port_) return probe.Open(0) == LoopbackPort::Opened::kYes ? probe.Number() : uint16_t{0};
     for (uint16_t port = kFirstPort; port < kFirstPort + kPortsTried; ++port) {
         const auto used = [&](const Record& r) {
             return r.port == port || std::any_of(r.past.begin(), r.past.end(), [&](const Past& p) { return p.port == port; });
         };
         if (std::any_of(records_.begin(), records_.end(), used)) continue;
-        Socket probe;
-        if (Bind(probe, port) == 0) return port;
+        if (probe.Open(port) == LoopbackPort::Opened::kYes) return port;
     }
     return 0;
 }
 
 // Recorded before it is written, so a file never outlives what is known of it.
 bool Cs2Data::WriteLocked(Record& r, const std::wstring& dir) {
-    const std::wstring file = dir + L"\\" + Cs2ConfigName(r.id);
+    const std::wstring file = JoinPath(dir, Cs2ConfigName(r.id));
     const std::string  text = Cs2ConfigText(r.id, r.port, r.token);
     if (r.file == file && ReadAll(file) == text) {
         r.since = WrittenAt(file);
@@ -256,8 +221,8 @@ bool Cs2Data::WriteLocked(Record& r, const std::wstring& dir) {
     EndSpan(r, false);
     r.file = file;
     if (!SaveLocked()) return false;
-    if (!WriteWhole(file, text)) {
-        Log::Warn("cs2: couldn't write %ls (%lu)", file.c_str(), GetLastError());
+    if (int why = 0; !WriteWhole(file, text, why)) {
+        Log::Warn("cs2: couldn't write %ls (%d)", file.c_str(), why);
         return false;
     }
     r.since = WrittenAt(file);
@@ -348,56 +313,50 @@ bool Cs2Data::Listen(const std::string& id, uint32_t pid, uint64_t cs2_started, 
     const auto it = std::find_if(records_.begin(), records_.end(), [&](const Record& r) { return r.id == id; });
     // A record alone proves nothing: its write may have failed, or CS2 may be gone since.
     const std::wstring dir = ConfigDir(steam_roots_ ? steam_roots_() : std::vector<std::wstring>());
-    if (it == records_.end() || dir.empty() || it->file != dir + L"\\" + Cs2ConfigName(id) ||
+    if (it == records_.end() || dir.empty() || it->file != JoinPath(dir, Cs2ConfigName(id)) ||
         ReadAll(it->file) != Cs2ConfigText(id, it->port, it->token)) {
         error = "Counter-Strike 2 isn't installed, or its folder can't be written to";
         return false;
     }
-    const Winsock ws;
-    Socket        listener;
-    const auto    taken = [](int e) { return e == WSAEADDRINUSE || e == WSAEACCES; };
     // The port this CS2 read when it started, if that was an earlier file.
-    Past* const    past = cs2_started && !HasFileFor(*it, cs2_started) ? PastFor(*it, cs2_started) : nullptr;
-    const uint16_t port = past ? past->port : it->port;
-    int            why  = ws.ok ? Bind(listener, port) : WSASYSNOTREADY;
-    if (past) past->taken = taken(why);
-    if (taken(why)) {
-        Log::Warn("cs2: port %u is another program's (%d)", port, why);
+    Past* const                past = cs2_started && !HasFileFor(*it, cs2_started) ? PastFor(*it, cs2_started) : nullptr;
+    const uint16_t             port = past ? past->port : it->port;
+    LoopbackPort               listener;
+    const LoopbackPort::Opened opened = listener.Open(port);
+    if (past) past->taken = opened == LoopbackPort::Opened::kTaken;
+    if (opened == LoopbackPort::Opened::kTaken) {
+        Log::Warn("cs2: port %u is another program's (%d)", port, listener.error());
         bool moved = port != it->port;  // at an earlier Listen
         if (!moved) {
             if (const uint16_t next = PickPortLocked()) {
                 EndSpan(*it, true);  // `past` is no longer valid
                 it->port = next;
-                moved    = WriteLocked(*it, fs::path(it->file).parent_path().wstring());
+                moved    = WriteLocked(*it, dir);
             }
         }
         error = moved ? "another program uses the port Counter-Strike 2 was given; restart Counter-Strike 2 to use a new one"
                       : "another program uses the port Counter-Strike 2 was given";
         return false;
     }
-    WSAPROTOCOL_INFOW info{};
-    if (why == 0 && (listen(listener.s, 8) != 0 || WSADuplicateSocketW(listener.s, pid, &info) != 0))
-        why = WSAGetLastError();
-    if (why != 0) {
-        error = "couldn't listen for Counter-Strike 2 (error " + std::to_string(why) + ")";
+    if (opened != LoopbackPort::Opened::kYes) {
+        error = "couldn't listen for Counter-Strike 2 (error " + std::to_string(listener.error()) + ")";
         return false;
     }
-    out.socket = HexOf(&info, sizeof(info));
-    out.token  = it->token;
-    return true;  // the add-on's process has its own handle to the socket now; this one closes
+    if (!listener.HandOver(pid, out.socket, error)) return false;
+    out.token = it->token;
+    return true;
 }
 
 std::vector<std::wstring> Cs2SteamRoots() {
     if (!Instance().isolated) return DefaultLauncherRoots().steam_roots;
-    wchar_t     buf[1024];
-    const DWORD n = GetEnvironmentVariableW(L"OMBRA_TEST_STEAM_ROOT", buf, ARRAYSIZE(buf));
-    if (n == 0 || n >= ARRAYSIZE(buf)) return {};
-    return {std::wstring(buf, n)};
+    const std::wstring root = EnvVar("OMBRA_TEST_STEAM_ROOT");
+    if (root.empty()) return {};
+    return {root};
 }
 
 std::wstring Cs2RecordFile() {
     const std::wstring root = AddonsRoot();
-    return root.empty() ? std::wstring() : root + L"\\cs2-data.json";
+    return root.empty() ? std::wstring() : JoinPath(root, L"cs2-data.json");
 }
 
 }  // namespace ombra

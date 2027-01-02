@@ -1,6 +1,6 @@
 // Counter-Strike 2's live data (Valve's Game State Integration) for add-ons with scope "cs2_data".
 //
-// CS2 reads every game\csgo\cfg\gamestate_integration_*.cfg when it starts and posts its state as
+// CS2 reads every game/csgo/cfg/gamestate_integration_*.cfg when it starts and posts its state as
 // JSON to the address each one names. So each such add-on has one small file there while it is
 // installed, on and not switched off for CS2 in its own settings, naming a port on this PC and a
 // token CS2 repeats in every post. Ombra writes it: what goes in is fixed here, and an add-on never
@@ -9,8 +9,8 @@
 // its add-on or CS2 is gone.
 //
 // A confined add-on can't use the network. Listen opens the port on 127.0.0.1 and gives the add-on
-// the listening socket itself (WSADuplicateSocket), so CS2 talks to the add-on directly and nothing
-// passes through the engine. The add-on checks the token: any local program can reach the port.
+// the listening socket itself (WSADuplicateSocket; not on Linux yet, where Listen always fails), so CS2
+// talks to the add-on directly and nothing passes through the engine. The add-on checks the token: any local program can reach the port.
 //
 // Whether a running CS2 posts to an add-on follows from when it started and which file was there
 // then: a port replaced since, or an add-on switched on since, needs CS2 to restart.
@@ -101,7 +101,7 @@ private:
     std::atomic<bool>   has_records_ = false;
 };
 
-// This instance's: the Steam install the registry names. An isolated instance (OMBRA_HOME) never
+// This instance's: the Steam installs this PC has. An isolated instance (OMBRA_HOME) never
 // touches the user's: it looks only in OMBRA_TEST_STEAM_ROOT, for tests.
 std::vector<std::wstring> Cs2SteamRoots();
 std::wstring              Cs2RecordFile();

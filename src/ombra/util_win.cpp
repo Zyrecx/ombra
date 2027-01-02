@@ -70,8 +70,7 @@ std::tm LocalTimeOf(std::chrono::system_clock::time_point at) {
     // Not localtime_s: a TZ variable changes that one's answer.
     using Ticks = std::chrono::duration<int64_t, std::ratio<1, 10'000'000>>;
     ULARGE_INTEGER t{};
-    t.QuadPart = static_cast<uint64_t>(std::chrono::duration_cast<Ticks>(at.time_since_epoch()).count() +
-                                       116'444'736'000'000'000);  // from 1601 to 1970
+    t.QuadPart = static_cast<uint64_t>(std::chrono::duration_cast<Ticks>(at.time_since_epoch()).count() + kTicksTo1970);
     const FILETIME utc{t.LowPart, t.HighPart};
     SYSTEMTIME     st_utc{}, st{};
     FileTimeToSystemTime(&utc, &st_utc);

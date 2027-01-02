@@ -4,6 +4,7 @@
 #include "ombra/files.h"
 #include "ombra/log.h"
 #include "ombra/proc_linux.h"
+#include "ombra/util.h"
 
 #include <atomic>
 #include <cerrno>
@@ -142,8 +143,7 @@ uint64_t ProcessStartTime(uint32_t pid, const std::wstring& exe) {
     close(process);
     if (!age || !runs) return 0;
     using Ticks = std::chrono::duration<int64_t, std::ratio<1, 10'000'000>>;
-    constexpr int64_t kTicksTo1970 = 116444736000000000;  // from 1601
-    const auto        now = std::chrono::duration_cast<Ticks>(std::chrono::system_clock::now().time_since_epoch());
+    const auto now = std::chrono::duration_cast<Ticks>(std::chrono::system_clock::now().time_since_epoch());
     return static_cast<uint64_t>(kTicksTo1970 + now.count() - static_cast<int64_t>(*age * 1e7));
 }
 
