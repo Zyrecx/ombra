@@ -150,7 +150,7 @@ jobs:
         run: |
           ccache -z
           cmake -S . -B build/linux -G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build/linux
+          cmake --build build/linux -- -k 0  # every error, not only the first
           ccache -s -v
 
       - name: Save the compiler cache
