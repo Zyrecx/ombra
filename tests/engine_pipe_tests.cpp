@@ -781,7 +781,11 @@ TEST_CASE("engine pipe: addon_run goes to the add-on host, internal only") {
     rig.api.addons = &host;
     const JsonValue refused = rig.Request("addon_run", run);
     CHECK(IsBool(refused.Find("ok"), false));
+#ifdef _WIN32
     CHECK(refused.Find("error")->str == "that add-on isn't installed");
+#else
+    CHECK(refused.Find("error")->str == "add-ons can't run on Linux yet");
+#endif
     CHECK(rig.Request("addon_run").Find("error")->str == "expected {\"addon\", \"action\", \"path\"} strings");
     CHECK(IsBool(rig.ApiRequest("addon_run", run).Find("ok"), false));
 
