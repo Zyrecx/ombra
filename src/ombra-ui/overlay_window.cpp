@@ -872,34 +872,32 @@ bool OverlayWindow::Compose(HWND hwnd, int width, int height, Surface& out) {
     scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
     scd.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
 
+    const auto failed = [](HRESULT result, const char* what) {
+        if (FAILED(result)) ombra::Log::Error("OverlayHost: %s failed (0x%08X)", what, result);
+        return FAILED(result);
+    };
     HRESULT hr = dxgi_factory_->CreateSwapChainForComposition(
         d3d_device_.Get(), &scd, nullptr, &out.swapchain);
-    if (FAILED(hr)) {
-        ombra::Log::Error("OverlayHost: CreateSwapChainForComposition failed (0x%08X)", hr);
-        return false;
-    }
+    if (failed(hr, "CreateSwapChainForComposition")) return false;
 
     hr = dcomp_device_->CreateTargetForHwnd(hwnd, TRUE, &out.target);
-    if (FAILED(hr)) {
-        ombra::Log::Error("OverlayHost: CreateTargetForHwnd failed (0x%08X)", hr);
-        return false;
-    }
+    if (failed(hr, "CreateTargetForHwnd")) return false;
 
     hr = dcomp_device_->CreateVisual(&out.visual);
-    if (FAILED(hr)) return false;
+    if (failed(hr, "CreateVisual")) return false;
 
     hr = out.visual->SetContent(out.swapchain.Get());
-    if (FAILED(hr)) return false;
+    if (failed(hr, "SetContent")) return false;
 
     hr = out.target->SetRoot(out.visual.Get());
-    if (FAILED(hr)) return false;
+    if (failed(hr, "SetRoot")) return false;
 
     hr = dcomp_device_->Commit();
-    if (FAILED(hr)) return false;
+    if (failed(hr, "Commit")) return false;
 
     ComPtr<IDXGISurface> surface;
     hr = out.swapchain->GetBuffer(0, IID_PPV_ARGS(&surface));
-    if (FAILED(hr)) return false;
+    if (failed(hr, "GetBuffer")) return false;
 
     // DPI is fixed at 96 here on purpose -- the owner's scale (monitor DPI / 96) is the *only* scaling
     // mechanism, applied manually at every widget draw call. Setting this to the real monitor
@@ -911,10 +909,7 @@ bool OverlayWindow::Compose(HWND hwnd, int width, int height, Surface& out) {
         96.0f, 96.0f);
 
     hr = d2d_context_->CreateBitmapFromDxgiSurface(surface.Get(), &bp, &out.bitmap);
-    if (FAILED(hr)) {
-        ombra::Log::Error("OverlayHost: CreateBitmapFromDxgiSurface failed (0x%08X)", hr);
-        return false;
-    }
+    if (failed(hr, "CreateBitmapFromDxgiSurface")) return false;
     return true;
 }
 
@@ -1033,6 +1028,7 @@ bool OverlayWindow::SyncSides(bool wanted) {
     bool                                    changed = false;
     if (!wanted || !hwnd_) {
         side_windows_.clear();
+        side_failures_.clear();
         displays_.clear();
         return false;
     }
@@ -1055,6 +1051,7 @@ bool OverlayWindow::SyncSides(bool wanted) {
         return true;
     }
     displays_ = ombra::ActiveDisplays();
+    if (displays_ != before) side_failures_.clear();
     MONITORINFOEXW own{};
     own.cbSize = sizeof(own);
     if (!GetMonitorInfoW(MonitorFromRect(&bounds_, MONITOR_DEFAULTTONEAREST), &own)) return false;
@@ -1085,6 +1082,8 @@ bool OverlayWindow::SyncSides(bool wanted) {
         if (d.device == own_device || std::any_of(side_windows_.begin(), side_windows_.end(),
                                                   [&](const std::unique_ptr<SideWindow>& w) { return w->device == d.device; }))
             continue;
+        constexpr int kTries = 5;  // one a second: a display just switched on may need a moment
+        if (side_failures_[d.device] >= kTries) continue;
         const int w = d.bounds.right - d.bounds.left, h = d.bounds.bottom - d.bounds.top;
         auto side = std::make_unique<SideWindow>();
         side->window = this;
@@ -1094,8 +1093,11 @@ bool OverlayWindow::SyncSides(bool wanted) {
         side->hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kSideWindowClass,
                                      L"" OMBRA_PRODUCT_NAME " Overlay", WS_POPUP, d.bounds.left, d.bounds.top, w, h, nullptr, nullptr,
                                      wc.hInstance, side.get());
-        if (!side->hwnd || !Compose(side->hwnd, w, h, side->surface)) {
-            ombra::Log::Warn("overlay: no window on %s to arrange panels on (%lu)", d.device.c_str(), GetLastError());
+        const DWORD window_error = side->hwnd ? 0 : GetLastError();
+        if (!side->hwnd || !Compose(side->hwnd, w, h, side->surface)) {  // Compose logs its own reason
+            const int tries = ++side_failures_[d.device];
+            ombra::Log::Warn("overlay: no window on %s to arrange panels on (window error %lu, try %d of %d)", d.device.c_str(),
+                             window_error, tries, kTries);
             continue;
         }
         side->scale = static_cast<float>(GetDpiForWindow(side->hwnd)) / 96.0f;

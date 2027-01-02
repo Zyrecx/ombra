@@ -15,6 +15,7 @@
 #include <wrl/client.h>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -221,6 +222,7 @@ private:
     HRESULT                     forced_frame_hr_ = S_OK;  // ForceFrameResultForTest
     std::vector<std::unique_ptr<SideWindow>> side_windows_;
     std::vector<ombra::ActiveDisplay>        displays_;
+    std::map<std::string, int>               side_failures_;  // device -> tries, until the displays change
     struct DriverSecond {
         int   width = 0, height = 0;  // 0: none
         float scale = 1;
