@@ -415,7 +415,7 @@ int RunUpdateCheckChild(int argc, wchar_t** argv) {
                                  return file.Write(p, n);
                              },
                                  &error, &status);
-    if (!got) error = DescribeFeedError(status, error);
+    if (!got && status != 404) error = DescribeFeedError(status, error);  // its 404 says there is no release
     file.Close();
     const std::string digest = got ? hash.Finish() : std::string();
     if (!got || digest != asset->sha256) {
