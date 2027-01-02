@@ -35,7 +35,9 @@ The MP4 writer (src/ombra/mux.cpp) is adapted from it. https://github.com/obspro
 
 Sharing an encoder surface with the GPU's drawing (src/ombra/vaapi_encoder_linux.cpp) follows
 plugins/obs-ffmpeg/obs-ffmpeg-vaapi.c, and copying pictures to NVENC through CUDA
-(src/ombra/nvenc_feed_linux.cpp) follows plugins/obs-ffmpeg/obs-nvenc.c, both also GPL-2.0-or-later.
+(src/ombra/nvenc_feed_linux.cpp) follows plugins/obs-ffmpeg/obs-nvenc.c, and asking the
+desktop's portal for the screen (src/ombra/screencast_linux.cpp) follows
+plugins/linux-pipewire/screencast-portal.c, all also GPL-2.0-or-later.
 
 The byte-writer helpers in src/ombra/mux.cpp mirror OBS's libobs/util/serializer.h and
 array-serializer.c:

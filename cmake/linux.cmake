@@ -34,7 +34,7 @@ add_custom_target(ombra_build_info
     COMMENT "Reading the git commit"
     VERBATIM)
 
-# GIO: the trash (clip_ops_linux.cpp), and GLib's SHA-256. FFmpeg: the sound encoder here, and in the UI playing clips and
+# GIO: the trash (clip_ops_linux.cpp), the desktop's portal (portal_linux.cpp), and GLib's SHA-256. FFmpeg: the sound encoder here, and in the UI playing clips and
 # taking pictures from them; 7.1 is the first that reads an MP4's clean aperture.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
@@ -152,6 +152,7 @@ add_library(ombra_core STATIC
     src/ombra/cli.cpp
     src/ombra/cli_system_linux.cpp
     src/ombra/pool_timer_linux.cpp
+    src/ombra/portal_linux.cpp
     src/ombra/proc_linux.cpp
     src/ombra/process_watch_linux.cpp
     src/ombra/reconfig.cpp
@@ -161,6 +162,7 @@ add_library(ombra_core STATIC
     src/ombra/ring_storage_linux.cpp
     src/ombra/save.cpp
     src/ombra/save_context.cpp
+    src/ombra/screencast_linux.cpp
     src/ombra/screenshot_linux.cpp
     src/ombra/sent_records.cpp
     src/ombra/setup_plan.cpp
@@ -380,6 +382,8 @@ add_executable(ombra-tests
     tests/reconfig_tests.cpp
     tests/recording_tests.cpp
     tests/ring_storage_linux_tests.cpp
+    tests/screencast_linux_tests.cpp
+    tests/support/fake_portal_linux.cpp
     tests/ring_tests.cpp
     tests/save_context_tests.cpp
     tests/save_tests.cpp
