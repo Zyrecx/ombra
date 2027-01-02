@@ -198,13 +198,16 @@ bool Cs2Data::SaveLocked() const {
 
 uint16_t Cs2Data::PickPortLocked() const {
     LoopbackPort probe;
-    if (any_port_) return probe.Open(0) == LoopbackPort::Opened::kYes ? probe.Number() : uint16_t{0};
-    for (uint16_t port = kFirstPort; port < kFirstPort + kPortsTried; ++port) {
-        const auto used = [&](const Record& r) {
+    const auto   used = [&](uint16_t port) {
+        return std::any_of(records_.begin(), records_.end(), [&](const Record& r) {
             return r.port == port || std::any_of(r.past.begin(), r.past.end(), [&](const Past& p) { return p.port == port; });
-        };
-        if (std::any_of(records_.begin(), records_.end(), used)) continue;
-        if (probe.Open(port) == LoopbackPort::Opened::kYes) return port;
+        });
+    };
+    for (uint16_t i = 0; i < kPortsTried; ++i) {
+        const uint16_t ask = any_port_ ? uint16_t{0} : static_cast<uint16_t>(kFirstPort + i);
+        if (used(ask) || probe.Open(ask) != LoopbackPort::Opened::kYes) continue;
+        const uint16_t port = any_port_ ? probe.Number() : ask;
+        if (port && !used(port)) return port;
     }
     return 0;
 }
