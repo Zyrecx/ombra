@@ -2,15 +2,15 @@
 #include <doctest/doctest.h>
 
 #include "support/process.h"
-#include "support/raw_pipe.h"
+#include "support/test_env.h"
 
 #include "ombra/brand.h"
 #include "ombra/json.h"
 #include "ombra/pipe_io.h"
 #include "ombra/proc_linux.h"
-#include "ombra/protocol.h"
 
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <thread>
 
@@ -20,15 +20,20 @@ namespace ombra::test {
 
 namespace {
 
-ProcessResult Ombra(const std::wstring& args) {
-    std::wstring program = ProcessImagePath(getpid());
-    program.replace(program.rfind(L'/') + 1, std::wstring::npos, L"" OMBRA_ENGINE_EXE);
-    return RunProcess(Quote(program) + L" " + args, 60000);
+std::wstring OwnFolder() {
+    const std::wstring self = ProcessImagePath(getpid());
+    return self.substr(0, self.rfind(L'/') + 1);
+}
+
+// The engine program in `folder`, which ends in a slash.
+ProcessResult Ombra(const std::wstring& args, const std::wstring& folder = OwnFolder()) {
+    return RunProcess(Quote(folder + L"" OMBRA_ENGINE_EXE) + L" " + args, 60000);
 }
 
 // Ends the engine however the test leaves.
 struct StopAtEnd {
-    ~StopAtEnd() { Ombra(L"stop"); }
+    std::wstring folder = OwnFolder();
+    ~StopAtEnd() { Ombra(L"stop", folder); }
 };
 
 // The engine that answers now, 0 when none does.
@@ -68,34 +73,22 @@ TEST_CASE("engine: starts, answers and stops by its command line") {
 }
 
 TEST_CASE("engine: a new monitor list starts it again") {
-    const StopAtEnd stop;
-    REQUIRE(Ombra(L"start").exit_code == 0);
+    // Only the overlay beside the engine may change settings, so this test program plays it: a copy by its name,
+    // next to a copy of the engine.
+    namespace fs = std::filesystem;
+    const fs::path dir = TestOutputPath(L"engine_and_overlay");
+    fs::create_directories(dir);
+    const std::wstring folder = dir.wstring() + L"/";
+    fs::copy_file(OwnFolder() + L"" OMBRA_ENGINE_EXE, folder + L"" OMBRA_ENGINE_EXE);
+    fs::copy_file(ProcessImagePath(getpid()), folder + L"" OMBRA_UI_EXE);
+
+    const StopAtEnd stop{folder};
+    REQUIRE(Ombra(L"start", folder).exit_code == 0);
     const uint32_t first = EnginePid();
     REQUIRE(first != 0);
-    {
-        RawPipeClient client;
-        REQUIRE(client.Connected());
-        JsonValue hello = JsonValue::MakeObject();
-        hello.Set("type", JsonValue::MakeStr("hello"));
-        hello.Set("id", JsonValue::MakeNum(1));
-        hello.Set("v", JsonValue::MakeNum(kProtocolVersion));
-        REQUIRE(client.Send(hello));
-        REQUIRE(client.Receive().Find("ok"));
-
-        JsonValue monitors = JsonValue::MakeArray();
-        monitors.arr.push_back(JsonValue::MakeStr("primary"));
-        JsonValue patch = JsonValue::MakeObject();
-        patch.Set("capture.monitors", std::move(monitors));
-        JsonValue set = JsonValue::MakeObject();
-        set.Set("type", JsonValue::MakeStr("set_config"));
-        set.Set("id", JsonValue::MakeNum(2));
-        set.Set("config", std::move(patch));
-        REQUIRE(client.Send(set));
-        const JsonValue  answer = client.Receive(10000);
-        const JsonValue* ok     = answer.Find("ok");
-        REQUIRE(ok);
-        CHECK(ok->b);
-    }
+    const ProcessResult sent = RunProcess(Quote(folder + L"" OMBRA_UI_EXE) + L" child-test monitors", 30000);
+    INFO(sent.out);
+    REQUIRE(sent.exit_code == 0);
 
     uint32_t   second = first;
     const auto until  = std::chrono::steady_clock::now() + std::chrono::seconds(30);
@@ -105,7 +98,7 @@ TEST_CASE("engine: a new monitor list starts it again") {
     }
     CHECK(second != 0);
     CHECK(second != first);
-    CHECK(Ombra(L"status").exit_code == 0);
+    CHECK(Ombra(L"status", folder).exit_code == 0);
 }
 
 TEST_CASE("engine: an argument it doesn't know is an error, not a start") {

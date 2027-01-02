@@ -3,9 +3,12 @@
 #include <doctest/doctest.h>
 
 #include "ombra/child_process.h"
+#include "ombra/json.h"
+#include "ombra/protocol.h"
 #include "ombra/util.h"
 #include "ombra/wake_event.h"
 #include "support/child_verbs.h"
+#include "support/raw_pipe.h"
 
 #include <chrono>
 #include <string>
@@ -14,12 +17,46 @@
 
 namespace ombra::test {
 
+namespace {
+
+// A new monitor list, sent over the overlay's own protocol: only a program the engine takes for the overlay
+// gets an answer (engine_linux_tests.cpp).
+int SendMonitors() {
+    const auto ask = [](RawPipeClient& client, const JsonValue& request) {
+        if (!client.Send(request)) return false;
+        const JsonValue  answer = client.Receive(10000);
+        const JsonValue* ok     = answer.Find("ok");
+        WriteChildLine(WriteJsonCompact(answer));
+        return ok && ok->b;
+    };
+    RawPipeClient client;
+    if (!client.Connected()) return 2;
+    JsonValue hello = JsonValue::MakeObject();
+    hello.Set("type", JsonValue::MakeStr("hello"));
+    hello.Set("id", JsonValue::MakeNum(1));
+    hello.Set("v", JsonValue::MakeNum(kProtocolVersion));
+    if (!ask(client, hello)) return 3;
+
+    JsonValue monitors = JsonValue::MakeArray();
+    monitors.arr.push_back(JsonValue::MakeStr("primary"));
+    JsonValue patch = JsonValue::MakeObject();
+    patch.Set("capture.monitors", std::move(monitors));
+    JsonValue set = JsonValue::MakeObject();
+    set.Set("type", JsonValue::MakeStr("set_config"));
+    set.Set("id", JsonValue::MakeNum(2));
+    set.Set("config", std::move(patch));
+    return ask(client, set) ? 0 : 4;
+}
+
+}  // namespace
+
 int RunTestChild(const std::vector<std::string>& args) {
     const std::string what = args.size() > 1 ? args[1] : "";
     if (what == "echo") {
         for (size_t i = 2; i < args.size(); ++i) WriteChildLine("[" + args[i] + "]");
         return 7;
     }
+    if (what == "monitors") return SendMonitors();
     if (what == "flood") {
         const std::string line(1023, 'x');
         for (int i = 0; i < 1024; ++i) WriteChildLine(line);
