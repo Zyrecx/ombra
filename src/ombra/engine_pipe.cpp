@@ -158,9 +158,8 @@ bool EngineSelfRestart(const char* reason, EnvironmentValues handed_over) {
     return true;
 }
 
-// The live hotkeys, for EngineWndProc (notify/lease messages) and the pipe handler (set_config,
-// hotkeys_suspend, get_status). Null outside the resident engine. Same single-instance reasoning as
-// g_tray_for_wndproc below.
+// The live hotkeys, for the pipe handler (set_config, hotkeys_suspend, get_status). Null outside
+// the resident engine.
 std::atomic<HotkeyRegistry*> g_hotkeys_for_engine{nullptr};
 
 // The Games list (game_library.h), for the pipe handler (set_config games.list, list_games,

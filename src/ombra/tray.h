@@ -2,15 +2,14 @@
 //
 // Lives entirely in ombra.exe: the tray is the engine's own affordance for
 // launching/focusing the settings UI and exiting, not something ombra-ui owns. Hosted on
-// The hidden EngineWndProc window — Shell_NotifyIconW's callback and TrackPopupMenu's
+// The hidden engine window (engine_window_win.cpp) — Shell_NotifyIconW's callback and TrackPopupMenu's
 // WM_COMMAND both need an HWND to route through, and the window already exists.
 //
-// THREADING: HandleWindowMessage is called from EngineWndProc, i.e. on the pump thread, same as
+// THREADING: HandleWindowMessage is called from the engine window's procedure, i.e. on the pump thread, same as
 // every other message this codebase routes there (WM_HOTKEY, WM_TIMER). Keep it cheap — the
 // "Open Settings" path does a CreateProcessW, not a blocking wait, for exactly this reason.
 #pragma once
 
-#include "ombra/conditions.h"
 #include "ombra/tray_icon.h"
 #include "ombra/ui_palette.h"
 
@@ -33,33 +32,11 @@ namespace ombra {
 // string on failure (GetModuleFileNameW truncation/error), same as the original inline check.
 std::wstring ResolveOmbraUiExePath();
 
-// What the context menu shows, read on the pump thread each time it opens.
-struct TrayMenuState {
-    bool         replay_on = false;   // the Instant Replay switch (BufferController::UserEnabled)
-    bool         recording = false;   // the pipelines are armed (footage is going into the ring)
-    DisplaysDown down;                // armed, but these displays don't record (save.h RecordingDownNow)
-    bool         down_gpu = false;    // ...because the GPU stopped responding
-    std::wstring game;                // the game being recorded, empty when none
-    double       buffer_seconds = 0;
-    std::string  theme = "dark";      // ui.theme (ombra/ui_palette.h)
-    std::wstring save_hotkey, toggle_hotkey, overlay_hotkey;
-    std::wstring update_ready;        // a downloaded, verified update's version, empty when none
-};
-
-// The engine's side of the menu's items. Every callback runs on the pump thread.
-struct TrayMenuActions {
-    std::function<TrayMenuState()> state;
-    std::function<void()>          save_clip;
-    std::function<void()>          toggle_replay;
-    std::function<std::wstring()>  clips_folder;  // resolved output root
-    std::function<void()>          install_update;
-};
-
-class Tray : public TrayIcon {
+class Tray : public EngineTray {
 public:
     // hwnd must be the window whose WndProc forwards every message to HandleWindowMessage —
     // Shell_NotifyIconW's callback_msg and the context menu's WM_COMMAND both target it.
-    // on_exit is invoked when the user picks "Exit"; main.cpp wires it to PostQuitMessage(0),
+    // on_exit is invoked when the user picks "Exit"; engine_window_win.cpp wires it to PostQuitMessage(0),
     // matching the "Exit (PostQuitMessage)" — called on the pump thread, so this is the
     // same thread GetMessage's loop is already spinning on.
     // initial_accent seeds the tray icon's ring color at startup (a ui.accent value; "theme" reads
@@ -95,7 +72,7 @@ public:
     // balloon once.
     void ShowBalloon(const std::wstring& title, const std::wstring& text) override;
 
-    // Call from EngineWndProc for every message. Returns true if this call was the tray's
+    // Call from the engine window's procedure for every message. Returns true if this call was the tray's
     // (callback_msg, a WM_COMMAND for one of the tray's own menu ids, or a re-broadcast
     // "TaskbarCreated" — see taskbar_created_msg_ below) — the caller should return 0 without
     // falling through to DefWindowProc in that case.
@@ -107,12 +84,12 @@ public:
     // overlay window by class name (ombra::kOverlayWindowClassW) so a manually-launched or
     // already-open ombra-ui.exe is found too. Getting this wrong under repeated Alt+Z presses
     // means stacked WS_EX_TOPMOST overlay windows, all talking to the same pipe.
-    void ToggleOverlay();
+    void ToggleOverlay() override;
     // Opens it if it isn't on screen; never closes it.
-    void OpenOverlay();
+    void OpenOverlay() override;
 
     // Without these the menu shows only Settings, Get logs and Exit.
-    void SetMenuActions(TrayMenuActions actions) { menu_actions_ = std::move(actions); }
+    void SetMenuActions(TrayMenuActions actions) override { menu_actions_ = std::move(actions); }
 
 private:
     void AddIcon();

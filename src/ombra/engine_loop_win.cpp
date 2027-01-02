@@ -49,9 +49,9 @@ void EngineLoopEnded() {
     DropStep();
 }
 
-void SetLoopStep(LoopStep step) {
+bool SetLoopStep(LoopStep step) {
     DropStep();
-    if (!step) return;
+    if (!step) return true;
     g_step = std::move(step);
     WNDCLASSW wc{};
     wc.lpfnWndProc   = StepWndProc;
@@ -61,6 +61,7 @@ void SetLoopStep(LoopStep step) {
     const HWND window = CreateWindowExW(0, kStepWindowClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
     if (!window) Log::Error("engine loop       no window for its step (err=%lu): it never runs", GetLastError());
     g_step_window = window;
+    return window != nullptr;
 }
 
 void WakeLoopStep() {

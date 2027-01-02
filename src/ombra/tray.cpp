@@ -35,7 +35,7 @@ constexpr UINT kMenuIdHeader       = 7;
 constexpr UINT kMenuIdInstallUpdate = 8;
 // Posted only by StartBundleExport's worker, lParam a BundleDone it allocated. A private WM_APP id,
 // not a registered message: those can arrive by broadcast, and this handler frees lParam.
-// engine.cpp uses WM_APP + 1 (tray callback), hotkeys_win.h WM_APP + 20.
+// engine_window_win.cpp uses WM_APP + 1 (tray callback), hotkeys_win.h WM_APP + 20.
 constexpr UINT kBundleDoneMessage  = WM_APP + 40;
 
 struct BundleDone {

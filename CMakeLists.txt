@@ -128,6 +128,7 @@ add_library(ombra_core STATIC
     src/ombra/json.cpp
     src/ombra/pipe.cpp
     src/ombra/engine_system_win.cpp
+    src/ombra/engine_window_win.cpp
     src/ombra/events.cpp
     src/ombra/wake_event_win.cpp
     src/ombra/tray.cpp

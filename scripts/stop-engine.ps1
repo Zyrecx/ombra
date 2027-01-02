@@ -26,7 +26,7 @@ if ($Path) {
     $running = (Get-Process -Id $enginePid).Path
     if ($running -ne (Resolve-Path $Path).Path) { "engine pid $enginePid runs from $running, left running"; exit 2 }
 }
-# The engine's window is a hidden top-level window (engine.cpp), so a null parent finds it.
+# The engine's window is a hidden top-level window (engine_window_win.cpp), so a null parent finds it.
 $hwnd = [IntPtr]::Zero
 $closed = $false
 while (($hwnd = [OmbraStop.Win]::FindWindowExW([IntPtr]::Zero, $hwnd, 'OmbraEngineWindow', [NullString]::Value)) -ne [IntPtr]::Zero) {

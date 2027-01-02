@@ -31,6 +31,7 @@ void RunStep() {
 }  // namespace
 
 void SetEngineLoopThread() {
+    LoopWake();  // made here: a signal handler may be the first to set it
     g_quit       = false;
     g_loop_ended = false;
     g_loop_begun = true;
@@ -41,10 +42,11 @@ void EngineLoopEnded() {
     SetLoopStep(nullptr);
 }
 
-void SetLoopStep(LoopStep step) {
+bool SetLoopStep(LoopStep step) {
     g_step       = std::move(step);
     g_step_at    = std::nullopt;
     g_step_woken = false;
+    return true;
 }
 
 void WakeLoopStep() {

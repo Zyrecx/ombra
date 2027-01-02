@@ -1,4 +1,4 @@
-// RunEngine: startup, mode dispatch, the resident engine's wiring and its message loop.
+// RunEngine: startup, mode dispatch, the resident engine's wiring.
 
 #include "ombra/engine.h"
 #include "ombra/brand.h"
@@ -24,13 +24,14 @@
 #include "ombra/child_process_platform.h"
 #include "ombra/engine_loop.h"
 #include "ombra/engine_system.h"
+#include "ombra/engine_window.h"
 #include "ombra/files.h"
 #include "ombra/exit_watchdog.h"
 #include "ombra/export_command.h"
 #include "ombra/encoder.h"
 #include "ombra/encoder_health.h"
 #include "ombra/gputopo.h"
-#include "ombra/hotkeys_win.h"
+#include "ombra/hotkeys.h"
 #include "ombra/i18n.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
@@ -40,8 +41,7 @@
 #include "ombra/paths.h"
 #include "ombra/audio_tracks.h"
 #include "ombra/pipe.h"
-#include "ombra/resource.h"
-#include "ombra/tray.h"
+#include "ombra/tray_icon.h"
 #include "ombra/protocol.h"
 #include "ombra/screenshot.h"
 #include "ombra/ring.h"
@@ -168,31 +168,6 @@ void TakeInheritedEncoderState() {
               g_inherited_hang_strikes);
 }
 
-// A real (not message-only) hidden top-level window on the pump thread. Needed
-// now, because Shell_NotifyIconW's callback and a tray context menu's WM_COMMAND
-// both route to an HWND, so the tray shares this window rather than creating a second one. Never shown (no WS_VISIBLE) — this process has
-// no UI surface of its own until ombra-ui connects over the pipe.
-constexpr wchar_t kEngineWindowClassName[] = L"OmbraEngineWindow";
-
-// The tray is constructed after the window (it needs the HWND to attach
-// Shell_NotifyIconW to), so EngineWndProc reaches it through a global rather than GWLP_USERDATA —
-// there is exactly one engine window per process, same single-instance precedent as
-// g_hotkeys_for_engine (engine_pipe.h).
-Tray* g_tray_for_wndproc = nullptr;
-// WM_APP-based, not a raw application-defined constant, per the standard Shell_NotifyIconW
-// callback-message guidance — avoids colliding with any other message this window might someday
-// need to handle.
-constexpr UINT kTrayCallbackMessage = WM_APP + 1;
-
-// True while Windows reports every display off (GUID_CONSOLE_DISPLAY_STATE: 0 off, 1 on, 2 dimmed;
-// dimmed counts as on). Written by EngineWndProc on the pump thread, read by the audio target
-// watcher, which closes every capture while it holds (AudioStandbyGate), and handed to the
-// BufferController, which stops recording. Display-off is what the engine can observe ahead of
-// Modern Standby; it is a proxy, not "the system is asleep".
-std::atomic<bool> g_display_off{false};
-std::atomic<BufferController*> g_controller_for_display{nullptr};
-HPOWERNOTIFY      g_display_notify = nullptr;
-
 // The focused game, from the controller's worker to the hotkeys (HotkeyRegistry::SetForegroundGame).
 // The controller starts before the hotkeys exist and stops after they are gone, so the last name
 // waits here for them.
@@ -222,9 +197,6 @@ struct ForegroundGameRelay {
 };
 ForegroundGameRelay g_foreground_game;
 
-// g_hotkeys_for_engine's, for the window. Pump thread only.
-WindowHotkeys* g_hotkeys_for_wndproc = nullptr;
-
 // The same for the add-ons a game starts (AddonHost::SetGame), which need its process, and those a
 // saved clip starts.
 struct AddonTriggerRelay {
@@ -252,42 +224,6 @@ struct AddonTriggerRelay {
     }
 };
 AddonTriggerRelay g_addon_triggers;
-// {6FE69556-704A-47A0-8F24-C28D936FDA47}; spelled out so this file doesn't need INITGUID.
-constexpr GUID kConsoleDisplayStateGuid = {0x6fe69556, 0x704a, 0x47a0,
-                                           {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
-
-LRESULT CALLBACK EngineWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-    // Windows is shutting down, restarting or signing out and may end the process once this returns.
-    // First, so no other handler can swallow it.
-    if (msg == WM_ENDSESSION && wparam) {
-        crash_upload::EndRun();
-        return 0;
-    }
-    if (msg == WM_POWERBROADCAST && wparam == PBT_POWERSETTINGCHANGE && lparam) {
-        const auto* s = reinterpret_cast<const POWERBROADCAST_SETTING*>(lparam);
-        if (s->PowerSetting == kConsoleDisplayStateGuid && s->DataLength == sizeof(DWORD)) {
-            const bool off = *reinterpret_cast<const DWORD*>(s->Data) == 0;
-            g_display_off.store(off, std::memory_order_relaxed);
-            if (BufferController* controller = g_controller_for_display.load(std::memory_order_acquire))
-                controller->SetDisplayOff(off);
-        }
-        return TRUE;
-    }
-    if (g_hotkeys_for_wndproc && g_hotkeys_for_wndproc->HandleWindowMessage(hwnd, msg, wparam, lparam)) {
-        return 0;
-    }
-    if (g_tray_for_wndproc && g_tray_for_wndproc->HandleWindowMessage(hwnd, msg, wparam, lparam)) {
-        return 0;
-    }
-    if (msg == WM_DESTROY) {
-        if (g_display_notify) UnregisterPowerSettingNotification(g_display_notify);
-        g_display_notify = nullptr;
-        PostQuitMessage(0);
-        return 0;
-    }
-    return DefWindowProcW(hwnd, msg, wparam, lparam);
-}
-
 // Another Ombra process besides this engine: the overlay or a toast (ombra-ui), or an ombra.exe
 // child such as a trim export. An update waits for them, since setup would close them.
 bool OtherOmbraProcessRunning() {
@@ -296,51 +232,6 @@ bool OtherOmbraProcessRunning() {
     return std::any_of(processes->begin(), processes->end(), [self = OwnProcessId()](const RunningProcess& p) {
         return p.pid != self && (SameIgnoringCase(p.exe, L"" OMBRA_UI_EXE) || SameIgnoringCase(p.exe, L"" OMBRA_ENGINE_EXE));
     });
-}
-
-HWND CreateEngineWindow(HINSTANCE hinst) {
-    WNDCLASSW wc{};
-    wc.lpfnWndProc   = EngineWndProc;
-    wc.hInstance     = hinst;
-    wc.hIcon         = LoadIconW(hinst, MAKEINTRESOURCEW(IDI_APP_ICON));
-    wc.lpszClassName = kEngineWindowClassName;
-    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        Log::Error("RegisterClassW failed for the resident engine window (err=%lu)", GetLastError());
-        return nullptr;
-    }
-    HWND hwnd = CreateWindowW(kEngineWindowClassName, L"" OMBRA_PRODUCT_NAME, WS_OVERLAPPED, 0, 0, 0, 0, nullptr,
-                              nullptr, hinst, nullptr);
-    if (!hwnd) {
-        Log::Error("CreateWindowW failed for the resident engine window (err=%lu)", GetLastError());
-        return hwnd;
-    }
-    // Delivers the current state at once, then each change. Failing is not fatal: without it the
-    // audio captures stay open through standby (the old behaviour).
-    g_display_notify = RegisterPowerSettingNotification(hwnd, &kConsoleDisplayStateGuid,
-                                                        DEVICE_NOTIFY_WINDOW_HANDLE);
-    if (!g_display_notify)
-        Log::Warn("RegisterPowerSettingNotification(display state) failed (err=%lu); audio stays open while the display is off",
-                  GetLastError());
-    return hwnd;
-}
-
-// CTRL_CLOSE_EVENT deliberately excluded: Windows gives that handler only ~5 seconds before
-// force-terminating the process, and is conventionally expected to block until cleanup is done —
-// returning TRUE immediately (as this handler does, since teardown happens back on the pump
-// thread on its own schedule) risks the process being killed mid-teardown (supervisor.Stop(),
-// audio_capture.Stop(), the screenshot worker join). CTRL_C_EVENT/CTRL_BREAK_EVENT carry no such
-// deadline, so they're what a dev session at a terminal actually needs; closing the console window
-// outright is not a supported way to stop the resident engine (use the tray's future "Exit", or
-// just close ombra normally).
-BOOL WINAPI EngineConsoleCtrlHandler(DWORD ctrl_type) {
-    switch (ctrl_type) {
-        case CTRL_C_EVENT:
-        case CTRL_BREAK_EVENT:
-            QuitEngineLoop();
-            return TRUE;
-        default:
-            return FALSE;
-    }
 }
 
 }  // namespace
@@ -538,10 +429,10 @@ int RunEngine(int argc, wchar_t** argv) {
     // nothing depends on pipeline state. Neither it nor the pipe server (started further down,
     // after the pipeline is actually up) exists for timedtest — it's an unmodified
     // scriptable test harness, not the always-resident engine this step introduces.
-    HWND hwnd = nullptr;
+    std::unique_ptr<EngineWindow> window;
     if (resident) {
-        hwnd = CreateEngineWindow(GetModuleHandleW(nullptr));
-        if (!hwnd) die("could not create the resident engine's window");
+        window = EngineWindow::Open();
+        if (!window) die("could not create the resident engine's window");
         PruneThumbs();
     }
     MemoryLayout memory_layout;  // declared before pipe_server so it outlives the handler reading it
@@ -1195,9 +1086,7 @@ int RunEngine(int argc, wchar_t** argv) {
         g_addon_triggers.Publish(exe, NarrowUtf8(name), pid);
     });
     controller.Start();
-    // On the pump thread, the one the window procedure runs on, so no change is missed between these.
-    controller.SetDisplayOff(g_display_off.load(std::memory_order_relaxed));
-    g_controller_for_display.store(&controller, std::memory_order_release);
+    if (window) window->SetDisplaySink([&controller](bool off) { controller.SetDisplayOff(off); });
     for (auto& mp : pipelines) mp->save_ctx.controller = &controller;
 
     // Audio target watcher: the only thread that starts, stops or retargets any source's
@@ -1215,7 +1104,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // (AudioTrackHub::Append).
     std::atomic<bool> audio_target_watcher_running{true};
     std::thread audio_target_watcher([&audio_sources, &audio_hub, &audio_control, &controller,
-                                      &audio_target_watcher_running, start_audio_source,
+                                      &audio_target_watcher_running, &window, start_audio_source,
                                       make_audio_runtime]() {
             Log::SetThreadName("audio-watch");
             using C = AudioTargetCapture;
@@ -1288,7 +1177,8 @@ int RunEngine(int argc, wchar_t** argv) {
             } com;
             AudioStandbyGate    standby_gate;
             OutputActivityProbe output_probe;
-            bool                standby = false;
+            bool                standby     = false;
+            const auto          display_off = [&] { return window && window->DisplayOff(); };
             for (int poll = 0; audio_target_watcher_running.load(std::memory_order_acquire); ++poll) {
                 bool snapshot_now = poll % kSnapshotEveryPolls == 0;
                 if (auto next = audio_control.Take()) snapshot_now = apply_sources(std::move(*next)) || snapshot_now;
@@ -1299,7 +1189,7 @@ int RunEngine(int argc, wchar_t** argv) {
                 audio_control.board.SetPaused(unwanted);
                 // Only read the meters when the answer matters (display off, captures wanted): the probe walks
                 // every audio session. Otherwise the gate resets.
-                const bool may_hold = !unwanted && g_display_off.load(std::memory_order_relaxed);
+                const bool may_hold = !unwanted && display_off();
                 standby = standby_gate.Update(may_hold, may_hold && (FAILED(com.hr) || output_probe.Audible()));
                 const bool any_exe_target = std::any_of(audio_sources.begin(), audio_sources.end(),
                                                         [&](const auto& rt) { return exe_targeted(rt->spec); });
@@ -1370,7 +1260,7 @@ int RunEngine(int argc, wchar_t** argv) {
                     slept += slice;
                     // Held: sound or the display coming back reopens the captures now, not up to a second
                     // later, so the start of what you put your earphones on to hear is still recorded.
-                    if (standby && (!g_display_off.load(std::memory_order_relaxed) ||
+                    if (standby && (!display_off() ||
                                     (FAILED(com.hr) || output_probe.Audible())))
                         break;
                     if (audio_hub.Suspended() != unwanted) break;
@@ -1423,16 +1313,13 @@ int RunEngine(int argc, wchar_t** argv) {
                     cfg.capture_mode.c_str(), cfg.capture_target.c_str());
     }
 
-    // Tray icon + "Open Settings"/"Exit" menu, resident mode only (timedtest
-    // has no window to host Shell_NotifyIconW on). Built after the controller so the
-    // startup tooltip can report the real initial armed state rather than a guess.
-    std::unique_ptr<Tray> tray;
+    // The tray icon and its menu, resident mode only. Shown after the controller so the startup
+    // tooltip can report the real initial armed state rather than a guess. Null where there is no tray.
+    EngineTray* tray = nullptr;
     if (resident) {
         SetUiLanguage(cfg.ui_language);  // the tooltip below; the menu follows changes on each open
-        tray = std::make_unique<Tray>(hwnd, kTrayCallbackMessage, [] { PostQuitMessage(0); },
-                                      cfg.ui_accent, cfg.ui_theme);
-        g_tray_for_wndproc = tray.get();
-        tray->SetTooltip(TrayTooltip(controller.UserEnabled()));
+        tray = window->ShowTray(cfg.ui_accent, cfg.ui_theme);
+        if (tray) tray->SetTooltip(TrayTooltip(controller.UserEnabled()));
     }
 
     // Started only now, after supervisor/controller are up: an earlier get_status request would
@@ -1451,7 +1338,7 @@ int RunEngine(int argc, wchar_t** argv) {
         memory_layout.file_backed     = (cfg.buffer_storage == "file");
         auto handle = [&](const JsonValue& req, PipeSurface surface, const PipeCaller* caller) {
             return HandlePipeRequest(req, cfg, supervisor, controller, save_ctx, gpu_summary,
-                                      tray.get(), &screenshot_ctx, &autotune_ctx, &pipelines,
+                                      tray, &screenshot_ctx, &autotune_ctx, &pipelines,
                                       &raw_config, &memory_layout, &audio_control,
                                       ReplayFeedback(cfg, surface == PipeSurface::kApi ? WideFromUtf8(caller->app) : std::wstring{}),
                                       surface, &pipe_api, caller);
@@ -1640,7 +1527,7 @@ int RunEngine(int argc, wchar_t** argv) {
                                       r.monitors      = static_cast<uint32_t>(pipelines.size());
                                       r.audio_sources = static_cast<uint32_t>(audio_hub.SourceCount());
                                   }});
-    if (resident && hwnd) crash_uploader.Start();  // refuses an isolated instance
+    if (resident) crash_uploader.Start();  // refuses an isolated instance
 
     // The controller's PID covers a game it records; Instant Replay off or a One-window target
     // records none, so the open windows are also checked against the Games list.
@@ -1683,9 +1570,11 @@ int RunEngine(int argc, wchar_t** argv) {
         WakeLoopStep();  // an outage that began before the step existed
     }
 
+    // Before the updater, which may ask the loop to end: asked this early, it ends as soon as it runs.
+    SetEngineLoopThread();
     // Updates (update.h): resident, non-isolated engines only; Start() refuses an isolated one.
     std::unique_ptr<Updater> updater;
-    if (resident && hwnd && !Instance().isolated) {
+    if (resident && !Instance().isolated) {
         Updater::Hooks hooks;
         hooks.check_enabled = [&] { return ReadLiveConfig(cfg, [](const Config& c) { return c.updates_check; }); };
         hooks.auto_install  = [&] { return ReadLiveConfig(cfg, [](const Config& c) { return c.updates_auto_install; }); };
@@ -1704,9 +1593,7 @@ int RunEngine(int argc, wchar_t** argv) {
             return g;
         };
         // The shutdown command's path: quit the pump, then the normal teardown (pipe, tray, hotkeys).
-        hooks.request_exit = [hwnd] {
-            if (!QuitEngineLoop()) PostMessageW(hwnd, WM_CLOSE, 0, 0);
-        };
+        hooks.request_exit = [] { QuitEngineLoop(); };
         // Add-on updates, only as often as Ombra's own: catalog add-ons that may update by
         // themselves do, and link add-ons' latest releases are looked up (the Add-ons tab's "Update").
         if (AddonCatalogService* catalog = addon_catalog.get())
@@ -1758,75 +1645,51 @@ int RunEngine(int argc, wchar_t** argv) {
     hotkey_actions.push_back({4, "hotkeys.overlay", "Alt+Z", [&] {
         if (tray) tray->ToggleOverlay();
     }});
-    WindowHotkeys hotkeys(std::move(hotkey_actions), backend_policy);
-    // Before registering: WM_HOTKEY goes to this window, so a press during the tray menu isn't lost.
-    if (hwnd && !Instance().isolated) hotkeys.SetNotifyWindow(hwnd);
+    std::unique_ptr<HotkeyRegistry> hotkeys =
+        MakeHotkeys(std::move(hotkey_actions), backend_policy, Instance().isolated ? nullptr : window.get());
     // An isolated instance (OMBRA_HOME) binds no global hotkeys: it would answer
     // Alt+Z/Alt+F10 alongside the real engine. Unpublished below, so set_config can't bind them either.
     if (!Instance().isolated) {
-        hotkeys.RequestBindings(backend_policy, HotkeySpecsFromConfig(cfg));
-        hotkeys.ApplyPending();
+        hotkeys->RequestBindings(backend_policy, HotkeySpecsFromConfig(cfg));
+        hotkeys->ApplyPending();
     }
-    for (const auto& b : hotkeys.Status().bindings) {
+    for (const auto& b : hotkeys->Status().bindings) {
         if (b.ok) std::printf("  hotkey         %-22s %s via %s\n", b.key.c_str(), b.spec.c_str(), b.backend.c_str());
         else      std::printf("  hotkey         %-22s %s FAILED to register\n", b.key.c_str(), b.spec.c_str());
     }
-    if (hwnd && !Instance().isolated) {
-        g_hotkeys_for_wndproc = &hotkeys;
-        g_hotkeys_for_engine  = &hotkeys;
-    }
-    g_foreground_game.Attach(&hotkeys);
+    if (resident && !Instance().isolated) g_hotkeys_for_engine = hotkeys.get();
+    g_foreground_game.Attach(hotkeys.get());
 
-    // timedtest only: a timer thread ends the run after total_seconds, keeping [total_seconds]
-    // usable as a scriptable test harness even though the pump thread is blocked in GetMessage
-    // rather than polling. PostQuitMessage only affects the calling thread's own queue, so from
-    // this separate thread the quit has to be posted explicitly at the pump thread's id.
-    // resident's equivalent is EngineConsoleCtrlHandler (Ctrl+C) and the tray's
-    // "Exit" — both eventually funnel into the same PostThreadMessage(..., WM_QUIT, ...)/
-    // DestroyWindow -> WM_DESTROY -> PostQuitMessage path.
-    const DWORD pump_tid = GetCurrentThreadId();
-    std::thread timeout_thread;
+    if (resident) StopOnCtrlC(true);
+
+    // timedtest only: prints its progress every 250 ms, and ends the run after total_seconds.
     if (timedtest) {
-        timeout_thread = std::thread([&] {
-            std::this_thread::sleep_for(std::chrono::duration<double>(total_seconds));
-            PostThreadMessage(pump_tid, WM_QUIT, 0, 0);
-        });
-    }
-    if (resident) {
-        SetEngineLoopThread();
-        SetConsoleCtrlHandler(EngineConsoleCtrlHandler, TRUE);
-    }
-
-    // 250ms progress print (timedtest only), moved off the pacer thread (see the comment on the
-    // atomics above) and now off a polling sleep loop too, onto a timer delivered through the same
-    // pump.
-    if (timedtest) SetTimer(nullptr, 0, 250, nullptr);
-
-    MSG msg;
-    // A new install: the setup is how anyone learns this is running. ombra-ui writes the marker.
-    if (tray && !Instance().isolated && !Instance().config_dir.empty() &&
-        GetFileAttributesW((Instance().config_dir + L"\\first_run_done").c_str()) == INVALID_FILE_ATTRIBUTES) {
-        tray->OpenOverlay();
-    }
-    while (GetMessage(&msg, nullptr, 0, 0)) {
-        if (msg.message == WM_HOTKEY) {
-            hotkeys.DispatchWmHotkey(msg.wParam, msg.lParam, msg.time);
-        } else if (msg.message == WM_TIMER && msg.hwnd == nullptr) {
-            // Only timedtest's thread timer; window timers (the hotkey lease) go to their window.
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                                std::chrono::duration<double>(total_seconds));
+        const bool stepping = SetLoopStep([&, end]() -> std::optional<std::chrono::milliseconds> {
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(end - std::chrono::steady_clock::now());
+            if (left.count() <= 0) {
+                QuitEngineLoop();
+                return std::nullopt;
+            }
             std::printf("\r  %u frames, %.1f MB", frames.load(),
                         static_cast<double>(total_bytes.load()) / (1024.0 * 1024.0));
             std::fflush(stdout);
-        } else {
-            // Only reached in resident mode (timedtest has no window, hwnd is NULL
-            // throughout its run) — routes WM_DESTROY etc. to EngineWndProc.
-            TranslateMessage(&msg);
-            DispatchMessage(&msg);
-        }
+            return (std::min)(left, std::chrono::milliseconds(250));
+        });
+        if (!stepping) die("the timed test can't end by itself");
+        WakeLoopStep();
     }
+
+    // A new install: the setup is how anyone learns this is running. ombra-ui writes the marker.
+    if (tray && !Instance().isolated && !Instance().config_dir.empty() &&
+        !LookAtFile(PathText(std::filesystem::path(Instance().config_dir) / L"first_run_done"))) {
+        tray->OpenOverlay();
+    }
+    RunEngineLoop();
     // From here a GPU fault must not restart the engine: files may take long to finish, and the user
     // who chose Exit would get it back.
     EngineLoopEnded();
-    if (timeout_thread.joinable()) timeout_thread.join();
     // A step of teardown stuck this long is a hang, reported as a crash (exit_watchdog.h), well
     // inside the 2 minutes an update's setup waits. Never deleted, so it also watches the destructors that run
     // after RunEngine returns.
@@ -1885,16 +1748,13 @@ int RunEngine(int argc, wchar_t** argv) {
     g_updater_for_engine = nullptr;
     if (updater) updater->Stop();
     exit_watch->Step("hotkeys and tray");
-    g_hotkeys_for_engine  = nullptr;
-    g_hotkeys_for_wndproc = nullptr;
+    g_hotkeys_for_engine = nullptr;
     g_foreground_game.Attach(nullptr);
-    hotkeys.Shutdown();
-    if (resident) SetConsoleCtrlHandler(EngineConsoleCtrlHandler, FALSE);
-    // Dropped here, not left to tray's own destructor further down: the message pump has already
-    // exited by this point, but clearing the global before tearing anything else down removes any
-    // chance of EngineWndProc reaching a half-destroyed Tray if a stray message is still in flight.
-    g_tray_for_wndproc = nullptr;
-    tray.reset();
+    hotkeys->Shutdown();
+    hotkeys.reset();  // out of the window's reach: a request still queued would bind them again
+    if (resident) StopOnCtrlC(false);
+    tray = nullptr;
+    if (window) window->HideTray();
 
     // If the hotkey was never pressed, save once now so timedtest remains a scriptable end-to-end
     // test — every pipeline, same as a real hotkey press would.
@@ -1936,7 +1796,7 @@ int RunEngine(int argc, wchar_t** argv) {
     if (audio_target_watcher.joinable()) audio_target_watcher.join();
 
     exit_watch->Step("controller stop");
-    g_controller_for_display.store(nullptr, std::memory_order_release);
+    if (window) window->SetDisplaySink(nullptr);
     controller.Stop();
     exit_watch->Step("pipeline stop");
     for (auto& mp : pipelines) mp->supervisor->Stop();
@@ -2029,7 +1889,7 @@ int RunEngine(int argc, wchar_t** argv) {
                     static_cast<unsigned long long>(rt->packets.load()));
     }
 
-    if (hwnd) DestroyWindow(hwnd);
+    window.reset();
     Log::Shutdown();  // prints pending repeat-suppression counts
 
     // Resident mode exiting cleanly (a closed window / Ctrl+C) is success regardless of whether a

@@ -87,6 +87,7 @@ add_library(ombra_core STATIC
     src/ombra/engine_pipe.cpp
     src/ombra/engine_pipe_linux.cpp
     src/ombra/engine_system_linux.cpp
+    src/ombra/engine_window_linux.cpp
     src/ombra/events.cpp
     src/ombra/exit_watchdog.cpp
     src/ombra/files_linux.cpp

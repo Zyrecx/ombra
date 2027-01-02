@@ -8,8 +8,8 @@
 
 namespace ombra {
 
-// On the loop's own thread, just before it runs. Resident engine only: a timed test's loop and a
-// test that calls the pipe handlers directly stay "not running".
+// On the loop's own thread, before it runs: from here it can be asked to end. A test that calls
+// the pipe handlers directly stays "not running".
 void SetEngineLoopThread();
 // The loop has ended, whatever ended it: the engine is closing. Drops the step, which may reach what
 // teardown destroys.
@@ -19,7 +19,8 @@ void EngineLoopEnded();
 // delay it returns, or only when woken if it returns none. A wake doesn't add to a pending delay, it
 // replaces it. Set on the loop's thread; it may be set and woken before the loop runs.
 using LoopStep = std::function<std::optional<std::chrono::milliseconds>()>;
-void SetLoopStep(LoopStep step);
+// False, and logged, when the system refuses: it never runs.
+bool SetLoopStep(LoopStep step);
 // Any thread. Nothing without a step.
 void WakeLoopStep();
 

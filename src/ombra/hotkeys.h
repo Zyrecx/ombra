@@ -86,7 +86,7 @@ public:
 
     HotkeyRegistry(std::vector<HotkeyActionSpec> actions, std::unique_ptr<HotkeyBackend> backend,
                    HotkeyPolicy initial_policy = HotkeyPolicy::kAuto);
-    ~HotkeyRegistry();
+    virtual ~HotkeyRegistry();
 
     HotkeyRegistry(const HotkeyRegistry&)            = delete;
     HotkeyRegistry& operator=(const HotkeyRegistry&) = delete;
