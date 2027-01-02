@@ -284,6 +284,7 @@ add_executable(ombra-tests
     tests/support/hevc_fixture.cpp
     tests/support/media_probe.cpp
     tests/support/process_linux.cpp
+    tests/support/raw_pipe_linux.cpp
     tests/support/test_env_linux.cpp
     tests/aac_bench_tests.cpp
     tests/addon_catalog_tests.cpp
@@ -352,6 +353,7 @@ add_executable(ombra-tests
     tests/paths_linux_tests.cpp
     tests/perf_feed_tests.cpp
     tests/pipe_client_linux_tests.cpp
+    tests/pipe_server_tests.cpp
     tests/pipeline_tests.cpp
     tests/pool_timer_tests.cpp
     tests/process_watch_tests.cpp

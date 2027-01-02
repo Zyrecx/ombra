@@ -405,6 +405,7 @@ add_executable(ombra-tests
     tests/support/watchdog.cpp
     tests/support/quiet_output.cpp
     tests/support/process_win.cpp
+    tests/support/raw_pipe_win.cpp
     tests/support/file_blocks_win.cpp
     tests/support/cs2_fixture.cpp
     tests/support/cs2_fixture_win.cpp
@@ -417,6 +418,7 @@ add_executable(ombra-tests
     tests/support/media_probe.cpp
     tests/support/synthetic_capture.cpp
     tests/instance_tests.cpp
+    tests/pipe_server_tests.cpp
     tests/addon_tests.cpp
     tests/cs2_data_tests.cpp
     tests/hud_edit_tests.cpp
