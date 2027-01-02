@@ -128,7 +128,7 @@ const char* SelfRestartReason() { return g_self_restart_reason.load(); }
 // relaunch a fresh ombra.exe (which re-reads config.json, including the just-persisted
 // capture.monitors), then shut this instance down through the exact same path Ctrl+C/tray-Exit
 // already use, so nothing about shutdown itself is new or under-tested.
-bool EngineSelfRestart(const char* reason) {
+bool EngineSelfRestart(const char* reason, EnvironmentValues handed_over) {
     // Once per process: a config change and an encoder-leak restart (or two pipelines) arriving
     // together would otherwise spawn two successors racing for the single-instance mutex.
     // A failed attempt clears it, so a later one can still restart.
@@ -145,7 +145,7 @@ bool EngineSelfRestart(const char* reason) {
     // Spawn first, then quit, so there's a live successor as early as possible: it waits for this
     // process to exit before taking the instance lock (wmain). Shutdown finishes running saves and
     // closes encoders first, which has no useful upper bound.
-    if (!StartSuccessorEngine()) {
+    if (!StartSuccessorEngine(std::move(handed_over))) {
         started = false;
         return false;
     }

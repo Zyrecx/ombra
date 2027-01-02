@@ -53,7 +53,26 @@ std::vector<std::pair<std::string, std::string>> ListRunningProcessesUtf8() {
     return out;
 }
 
-bool StartSuccessorEngine() {
+std::wstring EnvironmentWith(const EnvironmentValues& values) {
+    std::wstring env;
+    if (wchar_t* block = GetEnvironmentStringsW()) {
+        for (const wchar_t* var = block; *var; var += wcslen(var) + 1) {
+            const std::wstring_view v        = var;
+            const auto              replaces = [&](const auto& value) {
+                const std::wstring& key = value.first;
+                return v.size() > key.size() && v[key.size()] == L'=' &&
+                       CompareStringOrdinal(v.data(), int(key.size()), key.data(), int(key.size()), TRUE) == CSTR_EQUAL;
+            };
+            if (std::none_of(values.begin(), values.end(), replaces)) env.append(v).push_back(L'\0');
+        }
+        FreeEnvironmentStringsW(block);
+    }
+    for (const auto& [name, value] : values) env.append(name).append(L"=").append(value).push_back(L'\0');
+    env.push_back(L'\0');
+    return env;
+}
+
+bool StartSuccessorEngine(EnvironmentValues handed_over) {
     wchar_t exe_path[MAX_PATH]{};
     if (GetModuleFileNameW(nullptr, exe_path, MAX_PATH) == 0) {
         Log::Warn("self-restart: GetModuleFileNameW failed (%lu) -- not restarting", GetLastError());
@@ -63,20 +82,8 @@ bool StartSuccessorEngine() {
     PROCESS_INFORMATION pi = {};
     // The successor's own copy of the environment carries our pid, so no other child spawned
     // meanwhile sees it.
-    std::wstring env;
-    if (wchar_t* block = GetEnvironmentStringsW()) {
-        const std::wstring_view key = kSelfRestartEnv;
-        for (const wchar_t* var = block; *var; var += wcslen(var) + 1) {
-            const std::wstring_view v = var;
-            if (v.size() > key.size() && v[key.size()] == L'=' &&
-                CompareStringOrdinal(v.data(), int(key.size()), key.data(), int(key.size()), TRUE) == CSTR_EQUAL)
-                continue;
-            env.append(v).push_back(L'\0');
-        }
-        FreeEnvironmentStringsW(block);
-    }
-    env.append(kSelfRestartEnv).append(L"=").append(std::to_wstring(GetCurrentProcessId())).push_back(L'\0');
-    env.push_back(L'\0');
+    handed_over.emplace_back(kSelfRestartEnv, std::to_wstring(GetCurrentProcessId()));
+    std::wstring env = EnvironmentWith(handed_over);
     const BOOL spawned = CreateProcessW(exe_path, nullptr, nullptr, nullptr, FALSE,
                                         CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, env.data(), nullptr, &si, &pi);
     const DWORD spawn_error = GetLastError();

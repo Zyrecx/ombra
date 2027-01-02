@@ -1570,25 +1570,18 @@ int RunEngine(int argc, wchar_t** argv) {
             // Quick and non-blocking (spawn, then WM_QUIT to the pump), so the watchdog can call it.
             mp->supervisor->SetEncoderLeakCallback([problem](uint32_t leaked, int strikes, const std::string& auto_preset) {
                 Log::Warn("engine            %u encoder sessions leaked after GPU hangs: restarting to free them", leaked);
-                // The successor's copy of the environment (EngineSelfRestart) carries the schedule.
-                SetEnvironmentVariableW(kHangStrikesEnv, std::to_wstring(strikes).c_str());
-                if (!auto_preset.empty()) SetEnvironmentVariableW(kAutoPresetEnv, WideFromUtf8(auto_preset).c_str());
+                EnvironmentValues schedule{{kHangStrikesEnv, std::to_wstring(strikes)}};
+                if (!auto_preset.empty()) schedule.emplace_back(kAutoPresetEnv, WideFromUtf8(auto_preset));
                 // Its toast comes from the exit path, before those of the recordings the exit ends.
-                if (!EngineSelfRestart("encoder_leaks")) {
-                    SetEnvironmentVariableW(kHangStrikesEnv, nullptr);  // no later child or restart inherits them
-                    SetEnvironmentVariableW(kAutoPresetEnv, nullptr);
-                    return false;
-                }
-                return true;
+                return EngineSelfRestart("encoder_leaks", std::move(schedule));
             });
             // Every pipeline on the AMD GPU meets a replaced driver at once.
             mp->supervisor->SetRuntimeReplacedCallback([runtime_restart](int strikes) {
                 return runtime_restart->Request([strikes] {
                     Log::Warn("engine            the AMD driver was replaced while running: restarting to load its runtime");
-                    if (strikes > 0) SetEnvironmentVariableW(kHangStrikesEnv, std::to_wstring(strikes).c_str());
-                    if (EngineSelfRestart("amf_runtime_replaced")) return true;
-                    SetEnvironmentVariableW(kHangStrikesEnv, nullptr);
-                    return false;
+                    EnvironmentValues schedule;
+                    if (strikes > 0) schedule.emplace_back(kHangStrikesEnv, std::to_wstring(strikes));
+                    return EngineSelfRestart("amf_runtime_replaced", std::move(schedule));
                 });
             });
         }

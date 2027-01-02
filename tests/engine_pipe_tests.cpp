@@ -18,16 +18,18 @@
 #include "ombra/displays_down.h"
 #include "ombra/engine_loop.h"
 #include "ombra/engine_pipe.h"
+#include "ombra/engine_pipe_system.h"
 #include "ombra/games.h"
 #include "ombra/json.h"
-#include "ombra/pipe.h"
 #include "ombra/paths.h"
+#include "ombra/pipe.h"
 #include "ombra/ring.h"
 #include "ombra/save.h"
 #include "ombra/supervisor.h"
 #include "ombra/util.h"
 #include "support/test_env.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -1456,6 +1458,22 @@ TEST_CASE("engine pipe: raw keys set through set_config come back from get_confi
     const auto parsed_games = ParseGamesList(*got_games);
     REQUIRE(parsed_games.size() == 1);
     CHECK(parsed_games[0].path == L"C:\\Games\\pipetest");
+}
+
+TEST_CASE("self-restart: what the successor is handed is in its environment once, and the rest stays") {
+    SetEnvironmentVariableW(L"OMBRA_TEST_RESTARTED", L"1");
+    SetEnvironmentVariableW(L"OMBRA_TEST_RESTARTED_TOO", L"kept");
+    const std::wstring block = EnvironmentWith({{L"ombra_test_restarted", L"42"}, {L"OMBRA_TEST_NEW", L"7"}});
+    SetEnvironmentVariableW(L"OMBRA_TEST_RESTARTED", nullptr);
+    SetEnvironmentVariableW(L"OMBRA_TEST_RESTARTED_TOO", nullptr);
+    std::vector<std::wstring> entries;
+    for (size_t at = 0; at < block.size() && block[at]; at += entries.back().size() + 1) entries.push_back(block.c_str() + at);
+    const auto count = [&](const wchar_t* entry) { return std::count(entries.begin(), entries.end(), entry); };
+    CHECK(count(L"ombra_test_restarted=42") == 1);
+    CHECK(count(L"OMBRA_TEST_RESTARTED=1") == 0);
+    CHECK(count(L"OMBRA_TEST_RESTARTED_TOO=kept") == 1);
+    CHECK(count(L"OMBRA_TEST_NEW=7") == 1);
+    CHECK(block.ends_with(std::wstring(2, L'\0')));
 }
 
 }  // namespace ombra::test

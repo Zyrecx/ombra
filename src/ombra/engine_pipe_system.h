@@ -16,8 +16,15 @@ namespace ombra {
 std::vector<std::pair<std::string, std::string>> ListRunningProcessesUtf8();
 
 // Starts a fresh resident engine that waits for this process to exit (kSelfRestartEnv, engine_pipe.h).
-// False when it can't; the log says why.
-bool StartSuccessorEngine();
+// `handed_over` is added to its environment alone. False when it can't; the log says why.
+using EnvironmentValues = std::vector<std::pair<std::wstring, std::wstring>>;
+bool StartSuccessorEngine(EnvironmentValues handed_over);
+// This process's environment with `values` set, whatever they were.
+#ifdef __linux__
+std::vector<std::string> EnvironmentWith(const EnvironmentValues& values);  // "NAME=value" each
+#else
+std::wstring EnvironmentWith(const EnvironmentValues& values);  // as CreateProcessW takes it
+#endif
 
 // Starts the benchmark (`ombra.exe capturebench`) in its own console, allowed to take the foreground.
 // What it returns blocks until the benchmark ends and says whether it succeeded, and must be called

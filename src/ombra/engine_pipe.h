@@ -6,6 +6,7 @@
 #include "ombra/audio_tracks.h"
 #include "ombra/config.h"
 #include "ombra/controller.h"
+#include "ombra/engine_pipe_system.h"
 #include "ombra/game_library.h"
 #include "ombra/gpu_summary.h"
 #include "ombra/hotkeys.h"
@@ -168,9 +169,9 @@ private:
 
 std::map<std::string, std::string> HotkeySpecsFromConfig(const Config& cfg);
 // Spawns a fresh resident ombra.exe, then quits this one through the normal shutdown path. Only the
-// first call in a process does anything. `reason` goes to telemetry. Resident engine only. True
-// when this call started the successor.
-bool EngineSelfRestart(const char* reason);
+// first call in a process does anything. `reason` goes to telemetry, `handed_over` to the successor's
+// environment. Resident engine only. True when this call started the successor.
+bool EngineSelfRestart(const char* reason, EnvironmentValues handed_over = {});
 // The reason of the restart this process is exiting for; null when it isn't. Any thread.
 const char* SelfRestartReason();
 // Set in a self-restarted engine's environment to the predecessor's pid: it waits for that process
