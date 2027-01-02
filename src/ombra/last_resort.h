@@ -20,7 +20,7 @@ FolderRefusal RefusalOf(const FolderCheck& check);
 const char*   RefusalName(FolderRefusal r);
 FolderRefusal RefusalFromName(const std::string& s);  // an unknown name is "blocked"
 
-// Windows only (last_resort_win.cpp), down to ControlledFolderAccessMode.
+// Windows only (last_resort_win.cpp), down to VideosPlace.
 // Where a folder that couldn't be created sits against the Videos folder, for a report that
 // carries no paths: "videos" (Videos itself), "in_videos" (below it), "above_videos" (one of its
 // parents), "elsewhere"; "" when `failed_dir` is empty.
@@ -31,7 +31,7 @@ const char* VideosPlace(const std::wstring& videos, const std::wstring& profile,
                         const std::vector<std::wstring>& onedrive_roots);
 // Defender's Controlled folder access mode, policy first: "off", "block", "audit", "disk_block",
 // "disk_audit", "value_N" for another value, "absent" with no Defender key, "unknown" when the
-// registry can't be read.
+// registry can't be read. Always "absent" on Linux.
 std::string ControlledFolderAccessMode();
 // Why a folder refused, past its error code, as path-free key/value pairs for an error report:
 // where the refusing folder sits, whether Videos is there, where it lives, Controlled folder

@@ -23,4 +23,7 @@ void ReportError(ErrorKind kind, const std::string& code, const std::string& ven
     Log::Info("error %s/%s vendor=%s: %s%s", ErrorKindName(kind), code.c_str(), vendor.c_str(), detail.c_str(), facts.c_str());
 }
 
+// Nothing is sent from Linux so far.
+void UploadSoon() {}
+
 }  // namespace ombra::crash_upload

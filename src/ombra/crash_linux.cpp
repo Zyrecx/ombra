@@ -24,6 +24,8 @@ std::wstring CrashesDir() {
 std::wstring UnansweredCrash() { return {}; }
 void         AnswerCrash(const std::wstring&, bool) {}
 void         SetContext(Context, const std::string&) {}
+// Nothing is sent from Linux so far, so nothing reads whether it may be.
+void         SetSharingEnabled(bool, bool) {}
 
 std::string NewReportId() { return RandomHex(16); }
 

@@ -57,6 +57,9 @@ bool SetupCompleted();
 // first_run_done is in config_dir: the setup has finished or stopped asking.
 bool FirstRunDone();
 
+// Where `ombra.exe capturebench` leaves its result and the engine reads it. Empty if data_dir is unresolvable.
+std::wstring AutotuneResultFilePath();
+
 // The engine's last preview grab of a monitor (`device` as MonitorSpec carries it) or a window, in
 // data_dir's thumbs folder. Stable names, overwritten by each grab, so a freshly spawned ombra-ui can draw the
 // previous grab the moment Settings opens instead of a placeholder. Empty if data_dir is unresolvable.

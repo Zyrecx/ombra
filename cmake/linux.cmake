@@ -138,6 +138,7 @@ add_library(ombra_core STATIC
     src/ombra/supervisor_linux.cpp
     src/ombra/telemetry.cpp
     src/ombra/telemetry_linux.cpp
+    src/ombra/tray_linux.cpp
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp

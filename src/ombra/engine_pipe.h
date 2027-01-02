@@ -109,7 +109,7 @@ struct ScreenshotContext {
 // set_config spawns ombra.exe capturebench detached and returns immediately (ApplySettingChange's
 // 3s Request timeout can't wait out an ~14s bench run), so completion has to be surfaced through
 // get_status instead of the set_config response. state is the only field the UI polls each Show();
-// last_result mirrors capturebench.cpp's AutotuneResultFilePath() JSON once the watcher thread below
+// last_result mirrors AutotuneResultFilePath()'s (paths.h) JSON once the watcher thread below
 // has read it. "done"/"failed" stay latched until the UI acks them (set_config{"engine.autotune":
 // "ack"}) back to "idle" — otherwise every future get_status would keep re-reporting a stale result
 // and the UI would have to invent its own "have I already shown this" bookkeeping.

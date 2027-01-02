@@ -402,13 +402,6 @@ AutotuneRecommendation RecommendPreset(const std::string& current_preset, uint32
 
 }  // namespace
 
-std::wstring AutotuneResultFilePath() {
-    const std::wstring& dir = Instance().data_dir;
-    if (dir.empty()) return L"";
-    CreateDirectoryW(dir.c_str(), nullptr);
-    return dir + L"\\autotune_result.json";
-}
-
 int RunCaptureBench(const Config& cfg, const std::string& monitor_device) {
     const uint32_t fps = static_cast<uint32_t>(ResolveFramerate(cfg.capture_framerate, DisplayRefreshHz(monitor_device)));
     const uint32_t bitrate_kbps = static_cast<uint32_t>(cfg.encode_bitrate_kbps);
@@ -887,6 +880,7 @@ int RunCaptureBench(const Config& cfg, const std::string& monitor_device) {
 
     const std::wstring result_path = AutotuneResultFilePath();
     if (!result_path.empty()) {
+        EnsureParentDir(result_path);
         std::ofstream out(result_path, std::ios::binary | std::ios::trunc);
         if (out) {
             WriteJson(out, result);

@@ -54,6 +54,8 @@ std::vector<std::pair<std::string, std::string>> FolderRefusalContext(const Fold
     return {{"volume_read_only", check.volume_read_only < 0 ? "unknown" : check.volume_read_only ? "1" : "0"}};
 }
 
+std::string ControlledFolderAccessMode() { return "absent"; }
+
 // A drive's root is where it is mounted, and only some let a user write there.
 std::vector<std::wstring> LastResortClipsDirs(uint64_t bytes) {
     if (Instance().isolated) return {JoinPath(Instance().data_dir, L"last-resort-clips")};

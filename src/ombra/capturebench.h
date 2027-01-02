@@ -19,12 +19,6 @@ namespace ombra {
 struct Config;
 int RunCaptureBench(const Config& cfg, const std::string& monitor_device);
 
-// Path to the JSON result file RunCaptureBench writes on every exit path (refusal excepted —
-// nothing ran) — currently "%LOCALAPPDATA%\Ombra\autotune_result.json". Shared so the engine's
-// autotune-completion watcher (main.cpp) reads the exact path this writes, with no second
-// hardcoded constant to drift out of sync.
-std::wstring AutotuneResultFilePath();
-
 // The fullscreen-foreground gate, exported because game-mode
 // arming needs the exact same "is this a real fullscreen app, not the desktop" test — Progman/
 // WorkerW exclusion included. `out_label`, if non-null, gets that process's full image path

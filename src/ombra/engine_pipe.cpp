@@ -8,7 +8,6 @@
 
 #include "ombra/audio_devices.h"
 #include "ombra/capture_picker.h"
-#include "ombra/capturebench.h"
 #include "ombra/clip.h"
 #include "ombra/conditions.h"
 #include "ombra/displays_down.h"

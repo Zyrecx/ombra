@@ -28,6 +28,11 @@ bool FirstRunDone() {
     return !dir.empty() && paths_detail::Exists(JoinPath(dir, L"first_run_done"));
 }
 
+std::wstring AutotuneResultFilePath() {
+    const std::wstring& base = Instance().data_dir;
+    return base.empty() ? std::wstring() : JoinPath(base, L"autotune_result.json");
+}
+
 std::wstring ThumbsDir() {
     const std::wstring& base = Instance().data_dir;
     return base.empty() ? std::wstring() : JoinPath(base, L"thumbs");
