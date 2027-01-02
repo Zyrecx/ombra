@@ -49,7 +49,7 @@ const ToastEntry* ToastEntries(size_t* count) {
         // The output folder couldn't take the clip (a removed drive, a full disk); save.cpp's fallback.
         {L"save_elsewhere", I::Alert, N_(L"Clip saved to Videos\\" OMBRA_PRODUCT_NAME), N_(L"Output folder unavailable"),
          T::Warning, false},
-        // A frame-exact trim that ended after the overlay closed (engine.cpp RunExport): nobody saw it.
+        // A frame-exact trim that ended after the overlay closed (export_command.cpp): nobody saw it.
         {L"trim_saved", I::None, N_(L"Trim saved"), L"", T::Success, true},
         {L"trim_replaced", I::None, N_(L"Trim saved"), N_(L"Replaced the original"), T::Success, true},
         {L"trim_kept", I::Alert, N_(L"Trim saved"), N_(L"Original kept"), T::Warning, false},

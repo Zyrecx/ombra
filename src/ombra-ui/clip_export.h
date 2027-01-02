@@ -1,6 +1,6 @@
 #pragma once
 
-// A clip saved by `ombra export` (engine.cpp RunExport), a program of its own so the save goes on when the
+// A clip saved by `ombra export` (export_command.cpp), a program of its own so the save goes on when the
 // overlay closes. clip_export.cpp holds what is said between the two, clip_export_win.cpp and
 // clip_export_linux.cpp how the program is started, stopped and listened to.
 

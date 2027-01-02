@@ -247,6 +247,7 @@ add_library(ombra_core STATIC
     src/ombra/derived_clip.cpp
     src/ombra/derived_clip_win.cpp
     src/ombra/frame_pass.cpp
+    src/ombra/export_command.cpp
     src/ombra/frame_pass_export_win.cpp
     src/ombra/addon_launch_win.cpp
     src/ombra/engine_pipe.cpp

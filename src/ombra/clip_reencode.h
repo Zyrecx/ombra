@@ -6,7 +6,7 @@
 // clip in ~1.5 s at VMAF ~99 against the source,
 // and one path also serves crop and other export formats later.
 //
-// Runs in `ombra.exe export` (engine.cpp), never inside the resident engine or the overlay.
+// Runs in `ombra.exe export` (export_command.cpp), never inside the resident engine or the overlay.
 #pragma once
 
 #include "ombra/clip_edits.h"
