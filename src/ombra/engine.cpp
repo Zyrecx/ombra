@@ -24,7 +24,10 @@
 #include "ombra/amf_probe.h"
 #include "ombra/qsv_probe.h"
 #include "ombra/encode_target.h"
+#include "ombra/child_process_platform.h"
 #include "ombra/engine_loop.h"
+#include "ombra/engine_system.h"
+#include "ombra/files.h"
 #include "ombra/exit_watchdog.h"
 #include "ombra/encoder.h"
 #include "ombra/encoder_health.h"
@@ -63,7 +66,6 @@
 #include <psapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -76,8 +78,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cwchar>
 #include <cwctype>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -85,6 +89,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -109,46 +114,19 @@ void LogRssStage(const char* stage) {
 void PruneThumbs() {
     const std::wstring dir = ThumbsDir();
     if (dir.empty()) return;
-    FILETIME now_ft;
-    GetSystemTimeAsFileTime(&now_ft);
-    const uint64_t now = (static_cast<uint64_t>(now_ft.dwHighDateTime) << 32) | now_ft.dwLowDateTime;
-    constexpr uint64_t kMaxAge = 7ull * 24 * 3600 * 10'000'000;  // FILETIME ticks are 100 ns
-    WIN32_FIND_DATAW fd;
-    HANDLE find = FindFirstFileW((dir + L"\\*").c_str(), &fd);
-    if (find == INVALID_HANDLE_VALUE) return;
-    int removed = 0;
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        const std::wstring name = fd.cFileName;
-        const uint64_t written =
-            (static_cast<uint64_t>(fd.ftLastWriteTime.dwHighDateTime) << 32) | fd.ftLastWriteTime.dwLowDateTime;
-        const bool current_name = (name.rfind(L"mon_", 0) == 0 || name.rfind(L"win_", 0) == 0) &&
-                                  name.size() > 4 && name.compare(name.size() - 4, 4, L".png") == 0;
-        if (!current_name || (now > written && now - written > kMaxAge)) {
-            if (DeleteFileW((dir + L"\\" + name).c_str())) ++removed;
-        }
-    } while (FindNextFileW(find, &fd));
-    FindClose(find);
-    if (removed > 0) Log::Info("thumbs: removed %d old preview files", removed);
-}
-
-// GetVersionEx lies (app-manifest-gated compatibility shims) on anything past Win8; the registry
-// value is what Settings > About shows and isn't subject to that. Missing outright only on
-// pre-Win10 systems Ombra doesn't support anyway, so a fallback of 0 there is fine — it will show
-// up as an obviously-wrong build number in a bug report, not a crash.
-std::wstring OsBuildString() {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0,
-                       KEY_READ, &key) != ERROR_SUCCESS) {
-        return L"unknown";
+    const int64_t     now_ns    = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                      std::chrono::system_clock::now().time_since_epoch()).count();
+    constexpr int64_t kMaxAgeNs = 7ll * 24 * 3600 * 1'000'000'000;
+    int               removed   = 0;
+    std::error_code   ec;
+    for (std::filesystem::directory_iterator at(std::filesystem::path(dir), ec), end; !ec && at != end; at.increment(ec)) {
+        const std::wstring path = PathText(at->path()), name = PathText(at->path().filename());
+        const auto         file = LookAtFile(path);
+        if (!file || file->folder) continue;
+        const bool current_name = (name.starts_with(L"mon_") || name.starts_with(L"win_")) && name.ends_with(L".png");
+        if ((!current_name || file->written_ns < now_ns - kMaxAgeNs) && RemoveFile(path)) ++removed;
     }
-    wchar_t build[32] = L"0";
-    DWORD   build_size = sizeof(build);
-    RegGetValueW(key, nullptr, L"CurrentBuildNumber", RRF_RT_REG_SZ, nullptr, build, &build_size);
-    DWORD ubr = 0, ubr_size = sizeof(ubr);
-    RegGetValueW(key, nullptr, L"UBR", RRF_RT_REG_DWORD, nullptr, &ubr, &ubr_size);
-    RegCloseKey(key);
-    return std::wstring(build) + L"." + std::to_wstring(ubr);
+    if (removed > 0) Log::Info("thumbs: removed %d old preview files", removed);
 }
 
 // The first line of every run, test modes included. Non-default settings follow once the config is
@@ -156,42 +134,28 @@ std::wstring OsBuildString() {
 // own Open/probe calls.
 void LogStartupHeader() {
     Log::Info("ombra %s (%s) starting, pid %lu, OS build %s", AppVersion(), BuildCommit(),
-              GetCurrentProcessId(), NarrowUtf8(OsBuildString()).c_str());
+              OwnProcessId(), NarrowUtf8(OsBuildString()).c_str());
 }
 
 // Not a crash: another engine owns the single-instance lock (a UI spawn racing a starting engine
-// lands here). No dump, no "previous run crashed"; TerminateProcess like the fatal path, since
-// threads may be running.
+// lands here). No dump, no "previous run crashed"; ends at once like the fatal path, since threads may
+// be running.
 [[noreturn]] void StopAsSecondInstance(const char* what) {
     std::printf("\n  %s\n", what);
     Log::Info("%s", what);
     Log::Shutdown();
-    TerminateProcess(GetCurrentProcess(), 1);
-    for (;;) Sleep(INFINITE);
+    child_process_detail::EndThisProcess(1);
 }
 
 // A self-restarted engine (EngineSelfRestart) waits here until the engine that spawned it has
 // exited, so it never gives up on the lock while that one is still shutting down. The pid is only
 // trusted while it names this same executable: a reused pid is not waited on.
 void WaitForSelfRestartPredecessor() {
-    wchar_t value[16]{};
-    if (GetEnvironmentVariableW(kSelfRestartEnv, value, DWORD(std::size(value))) == 0) return;
-    SetEnvironmentVariableW(kSelfRestartEnv, nullptr);  // not for its children
-    const DWORD pid = wcstoul(value, nullptr, 10);
-    HANDLE predecessor = pid ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
-    if (!predecessor) return;  // already gone
-    wchar_t mine[MAX_PATH]{}, theirs[MAX_PATH]{};
-    DWORD   theirs_len = DWORD(std::size(theirs));
-    const bool same = GetModuleFileNameW(nullptr, mine, DWORD(std::size(mine))) > 0 &&
-                      QueryFullProcessImageNameW(predecessor, 0, theirs, &theirs_len) &&
-                      CompareStringOrdinal(mine, -1, theirs, -1, TRUE) == CSTR_EQUAL;
-    if (same) {
-        const int64_t start = QpcNow();
-        WaitForSingleObject(predecessor, INFINITE);
-        Log::Info("engine            predecessor pid %lu exited after %lld ms", pid,
-                  static_cast<long long>((QpcNow() - start) * 1000 / QpcFrequency()));
-    }
-    CloseHandle(predecessor);
+    const unsigned long pid   = std::wcstoul(TakeEnvVar(kSelfRestartEnv).c_str(), nullptr, 10);
+    const int64_t       start = QpcNow();
+    if (!WaitForEngineProcess(pid)) return;
+    Log::Info("engine            predecessor pid %lu exited after %lld ms", pid,
+              static_cast<long long>((QpcNow() - start) * 1000 / QpcFrequency()));
 }
 
 // A leak restart's successor continues the hang schedule (encoder_health.h) and Auto's preset where
@@ -199,15 +163,10 @@ void WaitForSelfRestartPredecessor() {
 int g_inherited_hang_strikes = 0;
 std::string g_inherited_auto_preset;
 void TakeInheritedEncoderState() {
-    wchar_t preset[16]{};
-    if (GetEnvironmentVariableW(kAutoPresetEnv, preset, DWORD(std::size(preset))) != 0) {
-        SetEnvironmentVariableW(kAutoPresetEnv, nullptr);
-        g_inherited_auto_preset = NarrowUtf8(preset);
-    }
-    wchar_t value[16]{};
-    if (GetEnvironmentVariableW(kHangStrikesEnv, value, DWORD(std::size(value))) == 0) return;
-    SetEnvironmentVariableW(kHangStrikesEnv, nullptr);
-    g_inherited_hang_strikes = static_cast<int>((std::min)(wcstoul(value, nullptr, 10), 100ul));
+    g_inherited_auto_preset    = NarrowUtf8(TakeEnvVar(kAutoPresetEnv));
+    const std::wstring strikes = TakeEnvVar(kHangStrikesEnv);
+    if (strikes.empty()) return;
+    g_inherited_hang_strikes = static_cast<int>((std::min)(std::wcstoul(strikes.c_str(), nullptr, 10), 100ul));
     Log::Info("engine            restarted after encoder hangs (strike %d) -- probes keep their spacing",
               g_inherited_hang_strikes);
 }
@@ -275,10 +234,10 @@ struct AddonTriggerRelay {
     std::mutex   mutex;
     std::wstring exe;
     std::string  name;
-    DWORD        pid  = 0;
+    uint32_t     pid  = 0;
     AddonHost*   host = nullptr;
 
-    void Publish(const std::wstring& game_exe, const std::string& game_name, DWORD game_pid) {
+    void Publish(const std::wstring& game_exe, const std::string& game_name, uint32_t game_pid) {
         std::lock_guard<std::mutex> lock(mutex);
         exe  = game_exe;
         name = game_name;
@@ -345,17 +304,11 @@ LRESULT CALLBACK EngineWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
 // Another Ombra process besides this engine: the overlay or a toast (ombra-ui), or an ombra.exe
 // child such as a trim export. An update waits for them, since setup would close them.
 bool OtherOmbraProcessRunning() {
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return true;  // can't tell: assume busy
-    const DWORD    self = GetCurrentProcessId();
-    PROCESSENTRY32W pe{sizeof(pe)};
-    bool            found = false;
-    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe)) {
-        if (pe.th32ProcessID == self) continue;
-        found = _wcsicmp(pe.szExeFile, L"" OMBRA_UI_EXE) == 0 || _wcsicmp(pe.szExeFile, L"" OMBRA_ENGINE_EXE) == 0;
-    }
-    CloseHandle(snap);
-    return found;
+    const auto processes = SnapshotProcesses();
+    if (!processes) return true;  // can't tell: assume busy
+    return std::any_of(processes->begin(), processes->end(), [self = OwnProcessId()](const RunningProcess& p) {
+        return p.pid != self && (SameIgnoringCase(p.exe, L"" OMBRA_UI_EXE) || SameIgnoringCase(p.exe, L"" OMBRA_ENGINE_EXE));
+    });
 }
 
 HWND CreateEngineWindow(HINSTANCE hinst) {
@@ -401,22 +354,6 @@ BOOL WINAPI EngineConsoleCtrlHandler(DWORD ctrl_type) {
         default:
             return FALSE;
     }
-}
-
-// Every running process's PID, parent PID and image name, for FindTargetRootPid (audio_targets.h).
-std::vector<RunningProcess> SnapshotProcesses() {
-    std::vector<RunningProcess> out;
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return out;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            out.push_back({pe.th32ProcessID, pe.th32ParentProcessID, pe.szExeFile});
-        } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
-    return out;
 }
 
 // `ombra.exe export SRC DST START END [--parts START:END,...] [--tracks 1,0,...]`: a frame-exact trim
@@ -1025,7 +962,7 @@ int RunEngine(int argc, wchar_t** argv) {
         AudioCapture              capture;
         AudioCapture::PcmCallback cb;
         TargetWatcherState        watch;        // watcher thread only
-        DWORD                     exe_pid = 0;  // watcher thread only
+        uint32_t                  exe_pid = 0;  // watcher thread only
         std::atomic<uint64_t>     packets{0};
         int64_t                   last_cb_qpc = 0;  // capture thread only
         struct {
@@ -1420,7 +1357,7 @@ int RunEngine(int argc, wchar_t** argv) {
         SpawnInfoToast(L"buffer_ready", what);
     });
     controller.SetForegroundGameSink([](const std::wstring& name) { g_foreground_game.Publish(name); });
-    controller.SetGameProcessSink([](const std::wstring& exe, const std::wstring& name, DWORD pid) {
+    controller.SetGameProcessSink([](const std::wstring& exe, const std::wstring& name, uint32_t pid) {
         g_addon_triggers.Publish(exe, NarrowUtf8(name), pid);
     });
     controller.Start();
@@ -1533,9 +1470,11 @@ int RunEngine(int argc, wchar_t** argv) {
                 const bool any_exe_target = std::any_of(audio_sources.begin(), audio_sources.end(),
                                                         [&](const auto& rt) { return exe_targeted(rt->spec); });
                 if (any_exe_target && snapshot_now) {
-                    const std::vector<RunningProcess> processes = SnapshotProcesses();
-                    for (auto& rt : audio_sources) {
-                        if (exe_targeted(rt->spec)) rt->exe_pid = FindTargetRootPid(processes, WideFromUtf8(rt->spec.target));
+                    // Unreadable this time: each keeps its process, since none would record an excluded program.
+                    if (const auto processes = SnapshotProcesses()) {
+                        for (auto& rt : audio_sources) {
+                            if (exe_targeted(rt->spec)) rt->exe_pid = FindTargetRootPid(*processes, WideFromUtf8(rt->spec.target));
+                        }
                     }
                 }
 
@@ -1543,11 +1482,11 @@ int RunEngine(int argc, wchar_t** argv) {
                     AudioSourceRuntime&    rt   = *audio_sources[i];
                     const AudioSourceSpec& spec = rt.spec;
                     const bool  enabled = spec.enabled;
-                    const DWORD pid = !AudioSourceHasTarget(spec.kind, spec.mode) ? 0
+                    const uint32_t pid = !AudioSourceHasTarget(spec.kind, spec.mode) ? 0
                                       : spec.mode == "game_only"                   ? controller.CurrentGamePid()
                                                                                    : rt.exe_pid;
                     const C     want = WantedSourceCapture(enabled && !standby && !unwanted, spec.kind, spec.mode, pid);
-                    const DWORD want_pid = (want == C::kTargetOnly || want == C::kAllExceptTarget) ? pid : 0;
+                    const uint32_t want_pid = (want == C::kTargetOnly || want == C::kAllExceptTarget) ? pid : 0;
                     TargetWatcherState& cur = rt.watch;
                     if (cur.started && rt.capture.StreamLost()) {
                         Log::Info("audio source \"%s\": process-loopback stream lost, starting it again", spec.id.c_str());

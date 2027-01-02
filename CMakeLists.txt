@@ -127,6 +127,7 @@ add_library(ombra_core STATIC
     src/ombra/telemetry_win.cpp
     src/ombra/json.cpp
     src/ombra/pipe.cpp
+    src/ombra/engine_system_win.cpp
     src/ombra/events.cpp
     src/ombra/wake_event_win.cpp
     src/ombra/tray.cpp
@@ -427,6 +428,7 @@ add_executable(ombra-tests
     tests/perf_feed_win_tests.cpp
     tests/pool_timer_tests.cpp
     tests/process_watch_tests.cpp
+    tests/engine_system_tests.cpp
     tests/events_tests.cpp
     tests/wake_event_tests.cpp
     tests/log_tests.cpp

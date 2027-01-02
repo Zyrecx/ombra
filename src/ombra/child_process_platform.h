@@ -1,4 +1,4 @@
-// The system's side of child_process.h: child_process_win.cpp and child_process_linux.cpp.
+// The system's side of child_process.h, and how engine.cpp ends itself: child_process_win.cpp and child_process_linux.cpp.
 #pragma once
 
 #include <string>

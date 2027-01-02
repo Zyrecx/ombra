@@ -25,14 +25,29 @@ std::wstring ProcessImagePath(pid_t pid) {
     return PathText(program);
 }
 
-std::optional<double> ProcessAgeSeconds(pid_t pid) {
+namespace {
+// What /proc/PID/stat says after the program's name, which is in brackets and may hold spaces and brackets
+// itself. The first of them is the state. Nothing in it: the process is gone.
+std::istringstream StatFields(pid_t pid) {
     std::ifstream file("/proc/" + std::to_string(pid) + "/stat");
     std::string   stat;
     std::getline(file, stat);
-    // The program's name, in brackets, may hold spaces and brackets itself; the start is the 20th field after it.
-    std::istringstream fields(stat.substr(std::min(stat.size(), stat.rfind(')') + 1)));
+    return std::istringstream(stat.substr(std::min(stat.size(), stat.rfind(')') + 1)));
+}
+}  // namespace
+
+std::optional<pid_t> ParentProcess(pid_t pid) {
+    std::istringstream fields = StatFields(pid);
+    std::string        state;
+    pid_t              parent = 0;
+    if (!(fields >> state >> parent)) return std::nullopt;
+    return parent;
+}
+
+std::optional<double> ProcessAgeSeconds(pid_t pid) {
+    std::istringstream fields = StatFields(pid);
     std::string        skipped;
-    for (int i = 0; i < 19; ++i) fields >> skipped;
+    for (int i = 0; i < 19; ++i) fields >> skipped;  // the start is the 20th
     double   start = 0;
     timespec now{};
     if (!(fields >> start) || clock_gettime(CLOCK_BOOTTIME, &now) != 0) return std::nullopt;
