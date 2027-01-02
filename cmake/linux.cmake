@@ -148,6 +148,8 @@ add_library(ombra_core STATIC
     src/ombra/telemetry.cpp
     src/ombra/telemetry_linux.cpp
     src/ombra/tray_linux.cpp
+    src/ombra/update.cpp
+    src/ombra/update_linux.cpp
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
@@ -338,6 +340,7 @@ add_executable(ombra-tests
     tests/sha256_tests.cpp
     tests/supervisor_tests.cpp
     tests/telemetry_tests.cpp
+    tests/update_tests.cpp
     tests/ui_linux_tests.cpp
     tests/wake_event_tests.cpp
     tests/window_target_tests.cpp)

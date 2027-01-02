@@ -218,6 +218,7 @@ add_library(ombra_core STATIC
     src/ombra/sha256.cpp
     src/ombra/sha256_win.cpp
     src/ombra/update.cpp
+    src/ombra/update_win.cpp
     src/ombra/cli.cpp
     src/ombra/addon_manifest.cpp
     src/ombra/addon_path.cpp

@@ -1,6 +1,8 @@
 #include "ombra/update.h"
+#include "ombra/update_platform.h"
 
 #include "ombra/crash_upload.h"
+#include "ombra/files.h"
 #include "ombra/http.h"
 #include "ombra/json.h"
 #include "ombra/log.h"
@@ -9,16 +11,12 @@
 #include "ombra/util.h"
 #include "ombra/version.h"
 
-#include <shellapi.h>
-#include <tlhelp32.h>
-#include <winhttp.h>
-#include <wtsapi32.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -338,23 +336,21 @@ UpdateCheckResult ParseUpdateCheckOutput(const std::string& text) {
 namespace {
 
 std::wstring UpdatesDir() {
-    return Instance().data_dir.empty() ? L"" : Instance().data_dir + L"\\updates";
-}
-
-std::wstring EnvOr(const wchar_t* name, const wchar_t* fallback) {
-    wchar_t     buf[1024];
-    const DWORD n = GetEnvironmentVariableW(name, buf, ARRAYSIZE(buf));
-    return n > 0 && n < ARRAYSIZE(buf) ? std::wstring(buf, n) : std::wstring(fallback);
+    return Instance().data_dir.empty() ? L"" : JoinPath(Instance().data_dir, L"updates");
 }
 
 // Manual tests against another repo's release: OMBRA_UPDATE_FEED and OMBRA_UPDATE_ASSET.
-std::wstring FeedUrl() { return EnvOr(L"OMBRA_UPDATE_FEED", kDefaultUpdateFeed); }
-std::string  InstallerAssetName() {
-    return NarrowUtf8(EnvOr(L"OMBRA_UPDATE_ASSET", WideFromUtf8(kInstallerAssetName).c_str()));
+std::wstring FeedUrl() {
+    const std::wstring other = EnvVar("OMBRA_UPDATE_FEED");
+    return other.empty() ? kDefaultUpdateFeed : other;
+}
+std::string InstallerAssetName() {
+    const std::wstring other = EnvVar("OMBRA_UPDATE_ASSET");
+    return other.empty() ? kInstallerAssetName : NarrowUtf8(other);
 }
 
 // The feed's statuses the UI words for the user (screens.cpp matches the 404 text).
-std::string DescribeFeedError(DWORD status, const std::string& error) {
+std::string DescribeFeedError(uint32_t status, const std::string& error) {
     // releases/latest answers 404 until a release is published (drafts and prereleases don't count).
     if (status == 404) return "no release is published yet";
     if (status == 403 || status == 429) return "GitHub is limiting requests (HTTP " + std::to_string(status) + ")";
@@ -394,7 +390,7 @@ int RunUpdateCheckChild(int argc, wchar_t** argv) {
         std::printf("notes_more=%d\n", more ? 1 : 0);
     }
     std::fflush(stdout);
-    if (!download || !newer) return 0;
+    if (!download || !newer || !update_detail::kRunsSetup) return 0;
 
     const std::string   asset_name = InstallerAssetName();
     const ReleaseAsset* asset      = release->FindAsset(asset_name);
@@ -402,33 +398,32 @@ int RunUpdateCheckChild(int argc, wchar_t** argv) {
     if (asset->sha256.empty()) return report_error("release lists no SHA-256 for the installer");
     const std::wstring dir = UpdatesDir();
     if (dir.empty()) return report_error("no data folder");
-    const std::wstring final_path = dir + L"\\Ombra-Setup-" + WideFromUtf8(release->version) + L".exe";
+    const std::wstring final_path = JoinPath(dir, L"Ombra-Setup-" + WideFromUtf8(release->version) + L".exe");
     if (Sha256File(final_path) == asset->sha256) {  // already fetched by an earlier check
         std::printf("installer=%s\ninstaller_sha256=%s\n", NarrowUtf8(final_path).c_str(), asset->sha256.c_str());
         return 0;
     }
     const std::wstring part = final_path + L".part";
     if (!EnsureParentDir(part)) return report_error("couldn't create the updates folder");
-    HANDLE f = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return report_error("couldn't write the download");
+    DiskFile file(part, DiskFile::Mode::kCreate);
+    if (!file.IsOpen()) return report_error("couldn't write the download");
     Sha256         hash;
     const uint64_t cap = asset->size ? asset->size : (256ull << 20);
     const bool     got = HttpGet(WideFromUtf8(asset->url), L"application/octet-stream", cap,
                                  [&](const char* p, size_t n) {
                                  hash.Update(p, n);
-                                 DWORD wrote = 0;
-                                 return WriteFile(f, p, static_cast<DWORD>(n), &wrote, nullptr) && wrote == n;
+                                 return file.Write(p, n);
                              },
                                  &error, &status);
     if (!got) error = DescribeFeedError(status, error);
-    CloseHandle(f);
+    file.Close();
     const std::string digest = got ? hash.Finish() : std::string();
     if (!got || digest != asset->sha256) {
-        DeleteFileW(part.c_str());
+        RemoveFile(part);
         return report_error(got ? "download doesn't match the release's SHA-256" : "download: " + error);
     }
-    if (!MoveFileExW(part.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        DeleteFileW(part.c_str());
+    if (!RenameOver(part, final_path)) {
+        RemoveFile(part);
         return report_error("couldn't move the download into place");
     }
     std::printf("installer=%s\ninstaller_sha256=%s\n", NarrowUtf8(final_path).c_str(), digest.c_str());
@@ -447,31 +442,13 @@ constexpr int64_t  kCheckIntervalS  = 12 * 3600;
 constexpr int64_t  kRetryIntervalS  = 3600;
 constexpr int64_t  kReapplyAfterS   = 24 * 3600;
 constexpr auto     kGatePoll        = std::chrono::minutes(1);
-constexpr DWORD    kChildTimeoutMs  = 10 * 60 * 1000;
-
-std::wstring ExeDir() {
-    wchar_t     exe[MAX_PATH]{};
-    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return {};
-    std::wstring dir(exe, n);
-    const size_t slash = dir.find_last_of(L'\\');
-    return slash == std::wstring::npos ? std::wstring() : dir.substr(0, slash);
-}
-
-bool DirWritable(const std::wstring& dir) {
-    const std::wstring probe = dir + L"\\.ombra-write-test";
-    HANDLE f = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return false;
-    CloseHandle(f);
-    return true;
-}
+constexpr uint32_t kChildTimeoutMs  = 10 * 60 * 1000;
 
 bool SetupFinished() { return FirstRunDone(); }
 
 std::wstring StatePath() {
     const std::wstring dir = UpdatesDir();
-    return dir.empty() ? L"" : dir + L"\\state.json";
+    return dir.empty() ? L"" : JoinPath(dir, L"state.json");
 }
 
 // updates\state.json: survives the engine's restarts.
@@ -484,7 +461,7 @@ struct PersistedState {
 
 PersistedState ReadState() {
     PersistedState st;
-    std::ifstream  in(StatePath(), std::ios::binary);
+    std::ifstream  in(std::filesystem::path(StatePath()), std::ios::binary);
     if (!in) return st;
     std::stringstream ss;
     ss << in.rdbuf();
@@ -513,88 +490,14 @@ void WriteState(const PersistedState& st) {
     v.Set("attempted_version", JsonValue::MakeStr(st.attempted_version));
     v.Set("attempted_unix", JsonValue::MakeNum(static_cast<double>(st.attempted_unix)));
     v.Set("attempt_checked", JsonValue::MakeBool(st.attempt_checked));
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    std::ofstream out(std::filesystem::path(path), std::ios::binary | std::ios::trunc);
     out << WriteJsonCompact(v);
-}
-
-int64_t UnixFromFileTime(uint64_t ticks) { return static_cast<int64_t>(ticks / 10'000'000) - 11'644'473'600; }
-
-// When this Windows session was signed in to; 0 when unknown. Not the uptime: Fast Startup keeps that
-// running across a shutdown, which does end the session (and a setup still working in it).
-int64_t SignedInUnix() {
-    WTSINFOW* info  = nullptr;
-    DWORD     bytes = 0;
-    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfo,
-                                     reinterpret_cast<LPWSTR*>(&info), &bytes))
-        return 0;
-    const int64_t ticks = bytes >= sizeof(WTSINFOW) ? info->LogonTime.QuadPart : 0;
-    WTSFreeMemory(info);
-    return ticks > 0 ? UnixFromFileTime(static_cast<uint64_t>(ticks)) : 0;
-}
-
-void ReportSetupLeftOldVersion(const std::wstring& setup_log, int64_t attempted_unix) {
-    const std::string state     = SetupLogState(setup_log, attempted_unix);
-    const int64_t     signed_in = SignedInUnix();
-    std::optional<std::string> log;  // unset sends Ombra's own log, as every report does
-    if (state == "present") log = crash_upload::TodaysLogWith(setup_log, "setup.log");
-    crash_upload::ReportError(crash_upload::ErrorKind::Update, "setup_left_old_version", "",
-                              "update setup ran, the old version is still installed", log,
-                              {{"setup_log", state},
-                               {"seconds_since_attempt", std::to_string(static_cast<int64_t>(std::time(nullptr)) - attempted_unix)},
-                               {"signed_in_since_attempt", signed_in == 0 ? "unknown" : signed_in > attempted_unix ? "yes" : "no"}});
 }
 
 }  // namespace
 
-const char* SetupLogState(const std::wstring& path, int64_t attempted_unix) {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return "missing";
-    const int64_t written = UnixFromFileTime(ULARGE_INTEGER{{data.ftLastWriteTime.dwLowDateTime, data.ftLastWriteTime.dwHighDateTime}}.QuadPart);
-    // Apply deletes the old log and notes the attempt just after starting setup, which may already have
-    // written by then: a minute of slack.
-    if (written < attempted_unix - 60) return "stale";
-    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return "unreadable";
-    CloseHandle(f);
-    return "present";
-}
-
-void CleanupStaleInstallers(const std::wstring& dir, const std::string& current_version) {
-    const auto current = ParseSemVer(current_version);
-    if (dir.empty() || !current) return;
-    WIN32_FIND_DATAW entry{};
-    const HANDLE search = FindFirstFileW((dir + L"\\Ombra-Setup-*.exe").c_str(), &entry);
-    if (search == INVALID_HANDLE_VALUE) return;
-    do {
-        if (entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-        const std::wstring name = entry.cFileName;
-        const std::wstring prefix = L"Ombra-Setup-", suffix = L".exe";
-        if (!name.starts_with(prefix) || !name.ends_with(suffix)) continue;
-        const auto version = ParseSemVer(NarrowUtf8(name.substr(prefix.size(), name.size() - prefix.size() - suffix.size())));
-        if (!version || CompareSemVer(*version, *current) > 0) continue;
-
-        // An exclusive handle refuses a setup that is open/running. Delete by that same handle,
-        // so no other process can open it for a handoff between the check and the deletion.
-        const HANDLE file = CreateFileW((dir + L"\\" + name).c_str(), DELETE | FILE_READ_ATTRIBUTES, 0,
-                                        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        if (file == INVALID_HANDLE_VALUE) continue;
-        BY_HANDLE_FILE_INFORMATION info{};
-        if (GetFileInformationByHandle(file, &info) &&
-            !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
-            FILE_DISPOSITION_INFO disposition{TRUE};
-            SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition));
-        }
-        CloseHandle(file);
-    } while (FindNextFileW(search, &entry));
-    FindClose(search);
-}
-
 Updater::Updater(Hooks hooks) : hooks_(std::move(hooks)) {
-    const std::wstring dir = ExeDir();
-    const bool uninstaller = !dir.empty() &&
-                             GetFileAttributesW((dir + L"\\unins000.exe").c_str()) != INVALID_FILE_ATTRIBUTES;
-    kind_                = DetectInstallKind(dir, uninstaller, uninstaller && DirWritable(dir));
+    kind_                = update_detail::ThisInstallKind();
     updates_dir_         = UpdatesDir();
     status_.current      = AppVersion();
     status_.install_kind = InstallKindName(kind_);
@@ -610,7 +513,7 @@ void Updater::Start() {
     if (PersistedState st = ReadState(); !st.attempted_version.empty() && !st.attempt_checked) {
         if (st.attempted_version != AppVersion()) {
             Log::Warn("update            setup for %s left %s installed", st.attempted_version.c_str(), AppVersion());
-            ReportSetupLeftOldVersion(updates_dir_ + L"\\setup.log", st.attempted_unix);
+            update_detail::ReportSetupLeftOldVersion(JoinPath(updates_dir_, L"setup.log"), st.attempted_unix);
         }
         st.attempt_checked = true;
         WriteState(st);
@@ -728,29 +631,14 @@ bool Updater::Apply(std::string* error) {
         ready_installer_.clear();
         return false;
     }
-    // /UPDATE tells setup (installer/ombra.iss) to wait for this engine (/ENGINEPID) to exit and
-    // start it again afterwards, whether or not the install worked. A silent setup shows nothing,
-    // so its log goes beside the download.
-    std::wstring cmd = L"\"" + path + L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE /ENGINEPID=" +
-                       std::to_wstring(GetCurrentProcessId());
-    if (!updates_dir_.empty()) {
-        const std::wstring log = updates_dir_ + L"\\setup.log";
-        DeleteFileW(log.c_str());  // so one found later is this attempt's (SetupLogState)
-        cmd += L" /LOG=\"" + log + L"\"";
-    }
-    STARTUPINFOW        si{sizeof(si)};
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(path.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                        nullptr, &si, &pi)) {
-        const DWORD start_error = GetLastError();
+    if (const uint32_t start_error = update_detail::StartSetup(
+            path, updates_dir_.empty() ? std::wstring() : JoinPath(updates_dir_, L"setup.log"))) {
         *error = "couldn't start the installer (" + std::to_string(start_error) + ")";
         crash_upload::ReportError(crash_upload::ErrorKind::Update, "installer_start:" + std::to_string(start_error), "",
                                   "couldn't start the installer");
         SetState("failed", *error);
         return false;
     }
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
     {
         // If setup fails and Ombra comes back on the old version, the same update isn't
         // auto-applied again for a day (Install now still can), so a broken setup can't loop.

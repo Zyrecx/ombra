@@ -6,7 +6,9 @@
 #include "ombra/update.h"
 #include "support/test_env.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <ctime>
 #include <fstream>
@@ -218,6 +220,7 @@ TEST_CASE("update: notes survive the child's one-line report") {
     CHECK(r.notes_more);
 }
 
+#ifdef _WIN32  // only there does an update run a setup
 TEST_CASE("update: setup's log is told apart from an earlier attempt's") {
     const std::filesystem::path log = std::filesystem::temp_directory_path() /
                                       (L"ombra-setup-log-" + std::to_wstring(GetCurrentProcessId()) + L".log");
@@ -265,5 +268,6 @@ TEST_CASE("update: startup removes applied installers but preserves newer and bu
     CHECK_FALSE(std::filesystem::exists(path(names[3])));
     CHECK(std::filesystem::exists(path(names[2])));  // ready to hand off, never stale
 }
+#endif
 
 }  // namespace ombra::test
