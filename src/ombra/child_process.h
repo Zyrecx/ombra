@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ombra {
 
@@ -15,18 +16,21 @@ struct ChildRun {
     std::string error;              // why the child never ran; empty when it did
     bool        timed_out = false;  // ended by us
     bool        stopped   = false;  // likewise, for `stop`
-    bool        lingering = false;  // still alive 5 s after TerminateProcess (stuck in a driver call)
+    bool        lingering = false;  // still alive 5 s after it was ended (stuck in a driver call)
     uint32_t    exit_code = 0;
     uint32_t    elapsed_ms = 0;
 };
 
 // Hidden, and blocks until the child exits, `timeout_ms` passes or `stop` is signalled: an
 // event's Native(), or null (-1) for none. `below_normal`: at that priority, not this process's own.
-// The child inherits the environment (OMBRA_HOME) and no handle but its output.
-ChildRun RunThisExe(const std::wstring& args, WakeEvent::NativeHandle stop, uint32_t timeout_ms, bool below_normal = false);
+// The child inherits the environment (OMBRA_HOME) and no handle but its output. On Linux a child that a signal
+// ended has exit code 128 and its number.
+ChildRun RunThisExe(const std::vector<std::wstring>& args, WakeEvent::NativeHandle stop, uint32_t timeout_ms, bool below_normal = false);
 
+#ifdef _WIN32
 // Waits for any child to end, without a limit, and closes `process`. True when its exit code is 0.
 bool WaitForSuccess(WakeEvent::NativeHandle process);
+#endif
 
 // The child's side. Writes one line to stdout at once, so it survives a crash or kill right after.
 void WriteChildLine(const std::string& line);

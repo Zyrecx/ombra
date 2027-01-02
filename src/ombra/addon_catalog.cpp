@@ -742,14 +742,13 @@ std::optional<AddonCatalog> LoadCachedAddonCatalog(int64_t* fetched_unix) {
 
 AddonFetchResult FetchAddonCatalog(const StopEvent& stop) {
     std::string       error;
-    const std::string out = RunOmbraChild(L"addon-fetch catalog", stop.Native(), kCatalogTimeoutMs, &error);
+    const std::string out = RunOmbraChild({L"addon-fetch", L"catalog"}, stop.Native(), kCatalogTimeoutMs, &error);
     return ParseFetchOutput(out, error);
 }
 
 AddonFetchResult FetchAddonPackage(const AddonCatalogEntry& entry, const std::wstring& folder, const StopEvent& stop) {
-    // ParseAddonCatalog keeps quotes and spaces out of the URL; a Windows path holds no quote.
-    const std::wstring args = L"addon-fetch package \"" + WideFromUtf8(entry.url) + L"\" " + WideFromUtf8(entry.sha256) +
-                              L" " + std::to_wstring(entry.size) + L" \"" + folder + L"\"";
+    const std::vector<std::wstring> args{L"addon-fetch", L"package", WideFromUtf8(entry.url), WideFromUtf8(entry.sha256),
+                                         std::to_wstring(entry.size), folder};
     std::string       error;
     const std::string out = RunOmbraChild(args, stop.Native(), kPackageTimeoutMs, &error);
     return ParseFetchOutput(out, error);
@@ -822,7 +821,7 @@ void AddonCatalogService::FetchIcons() {
     const StopEvent* stop = Begin();
     if (!stop) return;
     std::string            error;
-    const std::string      out = RunOmbraChild(L"addon-fetch icons", stop->Native(), kCatalogTimeoutMs, &error);
+    const std::string      out = RunOmbraChild({L"addon-fetch", L"icons"}, stop->Native(), kCatalogTimeoutMs, &error);
     const AddonFetchResult r   = ParseFetchOutput(out, error);
     End(stop);
     if (!r.ok) Log::Warn("addons: catalog: pictures: %s", r.error.c_str());
@@ -1094,7 +1093,7 @@ std::string SharedListId(const std::string& url) {
 }
 
 AddonFetchResult FetchSharedList(const std::string& url, const std::string& id, const StopEvent& stop) {
-    const std::wstring args = L"addon-fetch list \"" + WideFromUtf8(url) + L"\" \"" + SharedListCopyPath(id) + L"\"";
+    const std::vector<std::wstring> args{L"addon-fetch", L"list", WideFromUtf8(url), SharedListCopyPath(id)};
     std::string        error;
     const std::string  out = RunOmbraChild(args, stop.Native(), kCatalogTimeoutMs, &error);
     return ParseFetchOutput(out, error);
@@ -1238,9 +1237,8 @@ std::optional<AddonCatalogService::LinkResult> AddonCatalogService::Link(const s
         return std::nullopt;
     }
     Log::Info("addons: link: looking at %s", where.c_str());
-    // ParseAddonRepoLink kept quotes and spaces out of the names, and ValidAddonId out of the id.
-    const std::wstring args = L"addon-fetch link " + WideFromUtf8(repo->owner) + L" " + WideFromUtf8(repo->name) + L" " +
-                              WideFromUtf8(update.empty() ? std::string("-") : update) + L" \"" + download + L"\"";
+    const std::vector<std::wstring> args{L"addon-fetch", L"link", WideFromUtf8(repo->owner), WideFromUtf8(repo->name),
+                                         WideFromUtf8(update.empty() ? std::string("-") : update), download};
     std::string            run_error;
     const AddonFetchResult fetched = ParseFetchOutput(RunOmbraChild(args, stop->Native(), kPackageTimeoutMs, &run_error), run_error);
     End(stop);
@@ -1305,7 +1303,7 @@ bool AddonCatalogService::RemoveList(const std::string& id, std::string& error) 
 void AddonCatalogService::CheckLinkReleases(int64_t unless_within_s) {
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
     if (unless_within_s > 0 && now - releases_checked_unix_.load() < unless_within_s) return;
-    std::wstring          args = L"addon-fetch latest";
+    std::vector<std::wstring> args{L"addon-fetch", L"latest"};
     bool                  any  = false;
     std::set<std::string> asked;  // one lookup per repo: they spend GitHub's 60 an hour
     for (const AddonApproval& a : LoadAddonApprovals()) {
@@ -1314,7 +1312,7 @@ void AddonCatalogService::CheckLinkReleases(int64_t unless_within_s) {
         if (!repo) continue;
         const std::string name = repo->owner + "/" + repo->name;
         if (!asked.insert(Lowered(name)).second) continue;
-        args += L" " + WideFromUtf8(name);
+        args.push_back(WideFromUtf8(name));
         any = true;
     }
     if (!any || !AddonCatalogAllowed()) return;  // nothing is asked of GitHub without a link add-on

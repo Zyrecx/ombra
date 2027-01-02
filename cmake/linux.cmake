@@ -38,6 +38,7 @@ add_custom_target(ombra_build_info
 # taking pictures from them; 7.1 is the first that reads an MP4's clean aperture.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+pkg_check_modules(OMBRA_CURL REQUIRED libcurl>=7.85)  # its headers: http_linux.cpp opens the library itself
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
@@ -53,6 +54,8 @@ add_library(ombra_core STATIC
     src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
     src/ombra/capture_picker_linux.cpp
+    src/ombra/child_process.cpp
+    src/ombra/child_process_linux.cpp
     src/ombra/clip.cpp
     src/ombra/clip_edits.cpp
     src/ombra/clip_file.cpp
@@ -95,6 +98,8 @@ add_library(ombra_core STATIC
     src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
     src/ombra/hotkeys.cpp
+    src/ombra/http.cpp
+    src/ombra/http_linux.cpp
     src/ombra/hud_layout.cpp
     src/ombra/i18n.cpp
     src/ombra/i18n_linux.cpp
@@ -150,6 +155,7 @@ add_library(ombra_core STATIC
     src/ombra/window_target.cpp
     src/ombra/window_target_linux.cpp
     src/ombra/zip_writer.cpp)
+target_include_directories(ombra_core PRIVATE ${OMBRA_CURL_INCLUDE_DIRS})
 target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG)
 add_dependencies(ombra_core ombra_build_info)
 
@@ -266,6 +272,7 @@ add_executable(ombra-tests
     tests/audio_tests.cpp
     tests/audio_tracks_tests.cpp
     tests/canvas_gsk_tests.cpp
+    tests/child_process_tests.cpp
     tests/clip_export_tests.cpp
     tests/clip_ops_tests.cpp
     tests/clip_pictures_tests.cpp
@@ -296,6 +303,7 @@ add_executable(ombra-tests
     tests/gpu_summary_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp
+    tests/http_tests.cpp
     tests/hud_layout_tests.cpp
     tests/i18n_linux_tests.cpp
     tests/i18n_tests.cpp

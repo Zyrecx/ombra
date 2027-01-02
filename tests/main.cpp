@@ -10,6 +10,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
+#include "support/child_verbs.h"
 #include "support/test_env.h"
 #include "support/watchdog.h"
 
@@ -23,6 +24,7 @@
 #include <shellapi.h>
 
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace ombra::test {
@@ -49,6 +51,13 @@ int main(int argc, char** argv) {
         int       wargc = 0;
         wchar_t** wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
         return wargv ? ombra::RunAddonFetchChild(wargc, wargv) : 1;
+    }
+    if (argc > 1 && std::strcmp(argv[1], "child-test") == 0) {  // child_process_tests.cpp
+        int                      wargc = 0;
+        wchar_t**                wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+        std::vector<std::string> args;
+        for (int i = 1; wargv && i < wargc; ++i) args.push_back(ombra::NarrowUtf8(wargv[i]));
+        return ombra::test::RunTestChild(args);
     }
     // The encoder health child (encoder_health.h), likewise.
     if (argc > 1 && std::strcmp(argv[1], "encprobe") == 0) {

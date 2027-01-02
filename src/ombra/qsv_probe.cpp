@@ -572,7 +572,7 @@ QsvProbeResult ProbeQsvOutOfProcess(bool use_kept) {
             Log::Info("quick sync probe  %s  (kept from an earlier start)", line.c_str());
         return result;
     }
-    const ChildRun run = RunThisExe(L"qsvprobe", nullptr, kParentTimeoutMs);
+    const ChildRun run = RunThisExe({L"qsvprobe"}, nullptr, kParentTimeoutMs);
     if (run.error.empty()) {
         result = FinishQsvProbe(run.output, run.timed_out, run.exit_code);
     } else {

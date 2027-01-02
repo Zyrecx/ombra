@@ -157,6 +157,7 @@ add_library(ombra_core STATIC
     src/ombra/amf_probe.cpp
     src/ombra/qsv_probe.cpp
     src/ombra/child_process.cpp
+    src/ombra/child_process_win.cpp
     src/ombra/encoder_health.cpp
     src/ombra/encoder_health_win.cpp
     src/ombra/engine_loop_win.cpp
@@ -212,6 +213,7 @@ add_library(ombra_core STATIC
     src/ombra/open_recording.cpp
     src/ombra/open_recording_win.cpp
     src/ombra/http.cpp
+    src/ombra/http_win.cpp
     src/ombra/zip_reader.cpp
     src/ombra/sha256.cpp
     src/ombra/sha256_win.cpp
@@ -452,6 +454,7 @@ add_executable(ombra-tests
     tests/clip_file_tests.cpp
     tests/clip_ops_tests.cpp
     tests/derived_clip_tests.cpp
+    tests/child_process_tests.cpp
     tests/clip_export_tests.cpp
     tests/clip_pictures_tests.cpp
     tests/desktop_tests.cpp
@@ -470,6 +473,7 @@ add_executable(ombra-tests
     tests/telemetry_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp
+    tests/http_tests.cpp
     tests/hotkey_win_tests.cpp
     tests/aac_bench_tests.cpp
     tests/audio_tracks_tests.cpp

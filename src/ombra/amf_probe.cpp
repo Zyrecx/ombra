@@ -161,7 +161,7 @@ AmfProbeResult ProbeAmfOutOfProcess(bool use_kept) {
     if (kept) {
         result = FinishAmfProbe(*kept, false, 0);
     } else {
-        const ChildRun run = RunThisExe(L"amfprobe", nullptr, kParentTimeoutMs);
+        const ChildRun run = RunThisExe({L"amfprobe"}, nullptr, kParentTimeoutMs);
         if (run.error.empty()) {
             result = FinishAmfProbe(run.output, run.timed_out, run.exit_code);
         } else {

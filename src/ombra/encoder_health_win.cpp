@@ -147,7 +147,7 @@ EncoderHealthResult FinishEncoderHealth(const ChildRun& run) {
 }
 
 EncoderHealthResult CheckEncoderHealth(const EncoderHealthRequest& req, WakeEvent* stop) {
-    const ChildRun      run = RunThisExe(L"encprobe " + EncoderHealthArgs(req), stop ? stop->Native() : nullptr, kParentTimeoutMs);
+    const ChildRun      run = RunThisExe({L"encprobe", EncoderHealthArgs(req)}, stop ? stop->Native() : nullptr, kParentTimeoutMs);
     EncoderHealthResult r   = FinishEncoderHealth(run);
     r.lingering             = run.lingering;
     return r;

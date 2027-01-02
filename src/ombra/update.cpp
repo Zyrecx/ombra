@@ -664,7 +664,8 @@ void Updater::SetState(const char* state, const std::string& error) {
 void Updater::RunCheck(bool download) {
     SetState(download ? "downloading" : "checking");
     std::string error;
-    const std::string out = RunOmbraChild(download ? L"update-check --download" : L"update-check",
+    const std::string out = RunOmbraChild(download ? std::vector<std::wstring>{L"update-check", L"--download"}
+                                                   : std::vector<std::wstring>{L"update-check"},
                                           stop_child_.Native(), kChildTimeoutMs, &error);
     if (error == "stopped") return;
     const UpdateCheckResult r = ParseUpdateCheckOutput(out);
