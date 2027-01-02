@@ -632,8 +632,7 @@ JsonValue PipeRequest::OnSetConfig() {
         // launch picks up the new list. Delayed on a detached
         // thread so this response reaches the client before the pipe server goes down.
         //
-        // Gated on `tray` being non-null (below): only the real resident engine has one; a test
-        // harness calling HandlePipeRequest directly must not spawn a second ombra.exe.
+        // Only in the resident engine (PipeApi::resident, below).
         audio_sources_written =
             std::find(raw_written.begin(), raw_written.end(), "audio.sources") != raw_written.end();
         restart_needed =
@@ -719,9 +718,8 @@ JsonValue PipeRequest::OnSetConfig() {
     }
     LiveApplyResult live_res = ApplyLiveConfig(cfg, filtered_patch, live_pipelines, controller, tray,
                                                RecordingGpuCapsOf(gpu_summary));
-    // `tray` is only non-null in the real resident engine, so test harnesses driving this
-    // function never switch telemetry on.
-    if (tray) Telemetry::SetEnabled(cfg.engine_telemetry);
+    const bool resident = api && api->resident;
+    if (resident) Telemetry::SetEnabled(cfg.engine_telemetry);
     crash::SetSharingEnabled(cfg.diagnostics_sharing != "off", cfg.diagnostics_sharing == "usage");
     {
         const std::string changed = DescribeNonDefaultSettings(cfg, raw_store ? *raw_store : RawConfigMap{});
@@ -756,7 +754,7 @@ JsonValue PipeRequest::OnSetConfig() {
         if (memory) memory->audio_sources = recordable.size();
         audio_sources->Post(std::move(recordable));
     }
-    if (tray && restart_needed) {
+    if (resident && restart_needed) {
         // Debounced: two startup-only key changes within 300 ms used to each spawn
         // a detached thread calling EngineSelfRestart(), two CreateProcessW calls racing for
         // the single-instance mutex with the loser dying loudly. A generation counter makes

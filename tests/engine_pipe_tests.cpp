@@ -2,9 +2,9 @@
 // engine answers that doesn't need footage, with no GPU and no named pipe. A save against real
 // footage is the gpu suite's ("gpu: save_now through the pipe handler ...").
 //
-// tray and autotune_ctx stay null throughout: a null Tray is what keeps a capture.monitors change
-// from self-restarting (EngineSelfRestart would relaunch this test binary), and a null
-// AutotuneContext refuses engine.autotune instead of spawning capturebench.
+// PipeApi::resident stays false throughout, or a capture.monitors change would self-restart
+// (EngineSelfRestart would relaunch this test binary). autotune_ctx stays null: that refuses
+// engine.autotune instead of spawning capturebench.
 
 #include <doctest/doctest.h>
 

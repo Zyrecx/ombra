@@ -39,6 +39,9 @@ struct PipeCaller;
 
 // What the public API (protocol.h) acts through, one per engine: the engine's, or a test's.
 struct PipeApi {
+    // The real resident engine: a setting may restart it and switch telemetry. Never set by a test, which
+    // would start a second engine.
+    bool        resident   = false;
     AppClips*   clips      = nullptr;  // clip.h; nullptr refuses `clip`
     // An app's clip's toast, naming the app (never silent: it follows no toast setting). Empty
     // shows nothing.

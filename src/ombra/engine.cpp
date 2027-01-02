@@ -407,6 +407,7 @@ int RunEngine(int argc, wchar_t** argv) {
     AppClips     app_clips;      // the API's clips, likewise
     Recordings   recordings;     // the API's recordings
     PipeApi      pipe_api;
+    pipe_api.resident     = resident;
     pipe_api.clips        = &app_clips;
     pipe_api.recordings   = &recordings;
     pipe_api.replay_toast = [](const std::string& app, bool on) {
