@@ -295,7 +295,9 @@ public:
         std::string   capture_target_window;
         std::string   capture_resolution = "native";
     };
-    bool RequestReconfigure(const SupervisorReconfigParams& req);
+    // False when nothing records with it yet: a pinned ring refused it and nothing changed (`refused`), or the
+    // new pipeline didn't build and the watchdog tries again, as after a fault.
+    bool RequestReconfigure(const SupervisorReconfigParams& req, bool* refused = nullptr);
 
     // The *current* generation's live tick count (0 between a teardown and the next rebuild
     // completing) — tests use this to confirm the pipeline is actually ticking again after

@@ -1650,7 +1650,7 @@ void PipelineSupervisor::WatchdogLoop() {
     }
 }
 
-bool PipelineSupervisor::RequestReconfigure(const SupervisorReconfigParams& req) {
+bool PipelineSupervisor::RequestReconfigure(const SupervisorReconfigParams& req, bool* refused) {
     // Every accepted tier stores the preset: the running pacer applies it, or the next Open does
     // (Pacer::SetPresetSource). Quiet: the constructor already warned about a hand-edited value.
     const int preset = PresetIndex(req.encoder_opts.preset) ? PresetIndex(req.encoder_opts.preset) : kAutoStartPreset;
@@ -1671,6 +1671,7 @@ bool PipelineSupervisor::RequestReconfigure(const SupervisorReconfigParams& req)
     if (req.tier == ApplyTier::Realloc) {
         if (ring_ && ring_->IsPinned()) {
             Log::Warn("pipeline reconfigure: Ring is currently pinned, refusing realloc");
+            if (refused) *refused = true;
             return false;
         }
         my_realloc_seq = realloc_seq_.fetch_add(1, std::memory_order_acq_rel) + 1;

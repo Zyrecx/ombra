@@ -549,6 +549,39 @@ TEST_CASE("supervisor: a disarm ends the wait for a closed One window program, s
     sup.Stop();
 }
 
+TEST_CASE("reconfig: a buffer change applies while the recorded program is closed") {
+    constexpr size_t kMb = 1024 * 1024;
+    Ring video;
+    video.Init(1 * kMb, 64 * 1024);
+    CaptureTarget target;
+    target.mode         = CaptureTarget::Mode::Window;
+    target.window.match = L"ombra-test-no-such-program.exe";
+    PipelineSupervisor sup(60, 10000, 2, &video, EncoderOptions{}, false, target);
+    UseMadeUpGpu(sup);
+    sup.SetCaptureFactory([] { return std::make_unique<ClosedWindowCapture>(); });
+    sup.Start([](const IVideoEncoder::AccessUnit&, const Tick&) {}, /*initial_armed=*/true);
+    const bool waiting = WaitFor([&] { return sup.Rebuilding(); }, std::chrono::seconds(3));
+
+    BufferController controller(&sup);
+    Config cfg{};
+    cfg.buffer_seconds = 10.0;
+    SaveContext save_ctx;
+    save_ctx.ring = &video;
+    JsonValue longer = JsonValue::MakeObject();
+    longer.Set("buffer.seconds", JsonValue::MakeNum(30));
+    const LiveApplyResult res = ApplyLiveConfig(cfg, longer, sup, controller, save_ctx, video);
+    // And it goes on waiting for the program.
+    const bool waits_on = WaitFor([&] { return sup.Rebuilding(); }, std::chrono::seconds(3));
+    sup.Stop();
+    CHECK(waiting);
+    CHECK(res.ok);
+    CHECK(res.error == "");
+    CHECK(cfg.buffer_seconds == 30.0);
+    CHECK(save_ctx.buffer_seconds == 30.0);
+    CHECK(video.Capacity() != 1 * kMb);
+    CHECK(waits_on);
+}
+
 TEST_CASE("supervisor: a monitor no display shows yet is waited for, at startup too") {
     // An engine started at sign-in before any display was lit: CreateForMonitor refused the primary
     // monitor with E_INVALIDARG, and the startup build's fatal Open() exited the engine for the day.

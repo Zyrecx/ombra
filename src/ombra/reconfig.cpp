@@ -175,10 +175,12 @@ LiveApplyResult ApplyLiveConfig(Config& live_cfg, const JsonValue& patch_json,
             req.ring_file_path   = file_backed ? ResolveRingFilePath(working, p.suffix) : std::wstring{};
         }
 
-        const bool reconfigured = p.supervisor.RequestReconfigure(req);
+        // A pipeline that didn't build still has the new settings and ring, and is tried again with them.
+        bool refused = false;
+        p.supervisor.RequestReconfigure(req, &refused);
 
         if (preview.apply_tier == ApplyTier::Realloc) {
-            if (reconfigured) {
+            if (!refused) {
                 result.realloc_sizing = sizing;
                 result.realloc_file_backed = file_backed;
             } else {
