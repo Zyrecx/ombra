@@ -40,8 +40,9 @@
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
-#include <string>
 #include <limits>
+#include <string>
+#include <thread>
 #include <vector>
 
 namespace ombra::test {
