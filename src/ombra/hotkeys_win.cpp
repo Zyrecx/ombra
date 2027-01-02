@@ -97,7 +97,11 @@ HotkeyRegistration HotkeyManager::Register(int id, HotkeyBinding binding) {
                 std::lock_guard<std::mutex> lock(bindings_mutex_);
                 // Latched like a fallback binding: a rebind landing while the combo is held,
                 // with the poll already running for a focused game, must not fire.
-                if (shadowed) rh.pressed = HeldNow(rh.binding);
+                if (shadowed) {
+                    rh.pressed = HeldNow(rh.binding);
+                    for (const RegisteredHotkey& old : unregistered_)
+                        if (old.id == id) rh.pairing = old.pairing;
+                }
                 bindings_.push_back(std::move(rh));
                 ++poll_generation_;
             }
@@ -339,7 +343,9 @@ void HotkeyManager::UnregisterAll() {
         std::lock_guard<std::mutex> lock(bindings_mutex_);
         for (const auto& rh : bindings_)
             if (!rh.via_ll_hook && !rh.via_polling) UnregisterHotKey(target_, rh.id);
-        bindings_.clear();
+        // Kept when there is nothing to unregister: a suspend and the apply after it both come here.
+        if (!bindings_.empty()) unregistered_ = std::exchange(bindings_, {});
+        for (RegisteredHotkey& rh : unregistered_) rh.binding.action = nullptr;
     }
     if (ll_hook_) {
         UnhookWindowsHookEx(ll_hook_);

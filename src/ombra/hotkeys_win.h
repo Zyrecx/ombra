@@ -165,7 +165,10 @@ private:
     HotkeyPolicy                  policy_;
     std::atomic<HWND>             target_{nullptr};
     std::vector<RegisteredHotkey> bindings_;
-    std::mutex                    bindings_mutex_;  // guards bindings_ against the poll thread
+    // What the last UnregisterAll removed: a press reported once before a rebind and once after it
+    // is still one press, so an id registered again goes on with its `pairing`, whatever its combo is now.
+    std::vector<RegisteredHotkey> unregistered_;
+    std::mutex                    bindings_mutex_;  // guards both lists against the poll thread
     HHOOK                         ll_hook_ = nullptr;
     std::thread                   poll_thread_;
     DWORD                         pump_thread_ = 0;  // where a polled press goes without a window

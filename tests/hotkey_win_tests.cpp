@@ -307,6 +307,35 @@ TEST_CASE("hotkey manager: under auto a registered binding is polled only while 
     HotkeyManager::SetKeyStateForTest(nullptr);
 }
 
+TEST_CASE("hotkey manager: a press reported before and after a rebind fires once") {
+    int           fired = 0;
+    HotkeyManager manager(HotkeyPolicy::kAuto);
+    const auto    bind = [&](UINT vk) {
+        REQUIRE(manager.Register(12, HotkeyBinding{"test", MOD_ALT, vk, [&] { ++fired; }}).backend == "register_hotkey");
+    };
+    const LPARAM delivered = MAKELPARAM(MOD_ALT, VK_F20), polled = 0;
+    bind(VK_F20);
+    manager.DispatchWmHotkey(12, delivered, 1000);
+    CHECK(fired == 1);
+    manager.UnregisterAll();
+    manager.UnregisterAll();  // a suspend, then the apply
+    bind(VK_F20);
+    manager.DispatchWmHotkey(12, polled, 1015);  // was still queued
+    CHECK(fired == 1);
+    manager.DispatchWmHotkey(12, polled, 1200);  // the next press
+    CHECK(fired == 2);
+
+    manager.DispatchWmHotkey(12, delivered, 3000);
+    CHECK(fired == 3);
+    manager.UnregisterAll();
+    bind(VK_F21);  // another combo for the same action: the old press's second report is no new press
+    manager.DispatchWmHotkey(12, polled, 3015);
+    CHECK(fired == 3);
+    manager.DispatchWmHotkey(12, polled, 4000);
+    CHECK(fired == 4);
+    manager.UnregisterAll();
+}
+
 TEST_CASE("hotkey registry: the window applies a request and notices a lapsed suspend") {
     HWND hwnd = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
     REQUIRE(hwnd);
