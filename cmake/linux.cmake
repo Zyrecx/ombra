@@ -38,6 +38,7 @@ add_custom_target(ombra_build_info
 # taking pictures from them; 7.1 is the first that reads an MP4's clean aperture.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
+pkg_check_modules(OMBRA_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)  # the screen, and the UI's level meters
 pkg_check_modules(OMBRA_CURL REQUIRED libcurl>=7.85)  # its headers: http_linux.cpp opens the library itself
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
 # The GPU without a window (gpu_linux.cpp), and the CPU encoder.
@@ -152,6 +153,7 @@ add_library(ombra_core STATIC
     src/ombra/cli.cpp
     src/ombra/cli_system_linux.cpp
     src/ombra/pool_timer_linux.cpp
+    src/ombra/pipewire_capture_linux.cpp
     src/ombra/portal_linux.cpp
     src/ombra/proc_linux.cpp
     src/ombra/process_watch_linux.cpp
@@ -193,13 +195,12 @@ add_library(ombra_core STATIC
     src/ombra/zip_writer.cpp)
 target_include_directories(ombra_core PRIVATE ${OMBRA_CURL_INCLUDE_DIRS})
 target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE puff PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG PkgConfig::OMBRA_VA
-    PkgConfig::OMBRA_GL PkgConfig::OMBRA_X264)
+    PkgConfig::OMBRA_GL PkgConfig::OMBRA_PIPEWIRE PkgConfig::OMBRA_X264)
 add_dependencies(ombra_core ombra_build_info)
 
 # The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
 pkg_check_modules(OMBRA_GTK REQUIRED IMPORTED_TARGET gtk4>=4.20 librsvg-2.0 pangocairo pangofc fontconfig harfbuzz)
 pkg_check_modules(OMBRA_LAYER_SHELL REQUIRED IMPORTED_TARGET gtk4-layer-shell-0)
-pkg_check_modules(OMBRA_PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 pkg_check_modules(OMBRA_WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
 pkg_get_variable(OMBRA_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
 pkg_get_variable(OMBRA_WAYLAND_SCANNER wayland-scanner wayland_scanner)
@@ -377,6 +378,8 @@ add_executable(ombra-tests
     tests/pipe_client_linux_tests.cpp
     tests/pipe_server_tests.cpp
     tests/pipeline_tests.cpp
+    tests/pipewire_capture_linux_tests.cpp
+    tests/support/pipewire_linux.cpp
     tests/pool_timer_tests.cpp
     tests/process_watch_tests.cpp
     tests/reconfig_tests.cpp
@@ -401,5 +404,5 @@ add_executable(ombra-tests
 target_include_directories(ombra-tests PRIVATE tests)
 target_compile_definitions(ombra-tests PRIVATE
     OMBRA_TEST_FIXTURE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-target_link_libraries(ombra-tests PRIVATE ombra_ui_core)
+target_link_libraries(ombra-tests PRIVATE ombra_ui_core PkgConfig::OMBRA_PIPEWIRE)
 add_dependencies(ombra-tests ombra)  # engine_linux_tests.cpp starts it
