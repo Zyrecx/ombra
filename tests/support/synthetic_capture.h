@@ -7,10 +7,9 @@
 // fresh WGC session.
 #pragma once
 
-#include "ombra/capture_source.h"
-#include "ombra/encode_target.h"
+#include "support/synthetic_gpu.h"
 
-#include <winrt/base.h>
+#include "ombra/capture_source.h"
 
 #include <atomic>
 #include <cstdint>
@@ -70,8 +69,8 @@ public:
     explicit SyntheticCapture(std::shared_ptr<SyntheticScene> scene);
     ~SyntheticCapture() override;
 
-    bool Open(bool capture_cursor, const CaptureTarget& target, const LUID& adapter) override;
-    bool TryOpen(bool capture_cursor, const CaptureTarget& target, const LUID& adapter) override {
+    bool Open(bool capture_cursor, const CaptureTarget& target, const AdapterId& adapter) override;
+    bool TryOpen(bool capture_cursor, const CaptureTarget& target, const AdapterId& adapter) override {
         return Open(capture_cursor, target, adapter);
     }
     const std::string& FaultReason() const override { return fault_reason_; }
@@ -80,10 +79,10 @@ public:
     void SetCursorCaptureEnabled(bool enabled) override { scene_->cursor.store(enabled); }
     void SetOutputFramerate(uint32_t fps) override { scene_->output_fps.store(fps); }
 
-    ID3D11Device*    Device() const override { return device_.get(); }
-    ID3D11Texture2D* SlotTexture(uint32_t slot) const override { return slots_[slot].get(); }
-    uint32_t         Width() const override { return width_.load(std::memory_order_acquire); }
-    uint32_t         Height() const override { return height_.load(std::memory_order_acquire); }
+    GpuDevice*  Device() const override { return gpu_.Device(); }
+    GpuTexture* SlotTexture(uint32_t slot) const override { return gpu_.Slot(slot); }
+    uint32_t    Width() const override { return width_.load(std::memory_order_acquire); }
+    uint32_t    Height() const override { return height_.load(std::memory_order_acquire); }
 
     SlotClaim ClaimSlotForEncoding() override;
     void     ReleaseEncodingSlot() override { encoding_slot_.store(kNoSlot, std::memory_order_release); }
@@ -114,13 +113,9 @@ private:
 
     std::shared_ptr<SyntheticScene> scene_;
 
-    winrt::com_ptr<ID3D11Device>           device_;
-    winrt::com_ptr<ID3D11DeviceContext>    context_;
-    winrt::com_ptr<ID3D11Texture2D>        slots_[kSlots];
-    winrt::com_ptr<ID3D11RenderTargetView> rtvs_[kSlots];
-    winrt::com_ptr<ID3D11Texture2D>        staging_;
+    SyntheticGpu gpu_;
 
-    std::mutex            mutex_;  // every ID3D11DeviceContext call, and slot selection
+    std::mutex            mutex_;  // every draw and read, and slot selection
     uint32_t              write_slot_ = 0;
     std::atomic<uint32_t> latest_slot_{0};
     uint64_t              frames_published_ = 0;  // under mutex_; never reset (SlotClaim)

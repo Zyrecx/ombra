@@ -1,12 +1,8 @@
 #include "support/synthetic_capture.h"
 
-#include "ombra/encode_target.h"
 #include "ombra/util.h"
 
-#include <d3d11_4.h>
-
 #include <chrono>
-#include <cstring>
 #include <string>
 
 namespace ombra::test {
@@ -15,7 +11,7 @@ SyntheticCapture::SyntheticCapture(std::shared_ptr<SyntheticScene> scene) : scen
 
 SyntheticCapture::~SyntheticCapture() { Close(); }
 
-bool SyntheticCapture::Open(bool capture_cursor, const CaptureTarget&, const LUID& adapter) {
+bool SyntheticCapture::Open(bool capture_cursor, const CaptureTarget&, const AdapterId& adapter) {
     int fails_left = scene_->fail_next_opens.load(std::memory_order_acquire);
     while (fails_left > 0) {
         if (scene_->fail_next_opens.compare_exchange_weak(fails_left, fails_left - 1,
@@ -25,14 +21,10 @@ bool SyntheticCapture::Open(bool capture_cursor, const CaptureTarget&, const LUI
         }
     }
     std::string error;
-    if (!CreateD3D11DeviceOnAdapter(adapter, device_, context_, error)) {
+    if (!gpu_.Open(adapter, error)) {
         fault_reason_ = error;
         return false;
     }
-    // The encoder maps the slot textures on the pacer thread while this source draws on its own thread,
-    // both through the device's immediate context. Without multithread protection the two race
-    // (the first pipeline run hung in the first encode).
-    if (auto multithread = device_.try_as<ID3D11Multithread>()) multithread->SetMultithreadProtected(TRUE);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         CreateSlots(scene_->width.load() & ~1u, scene_->height.load() & ~1u);
@@ -47,23 +39,7 @@ void SyntheticCapture::CreateSlots(uint32_t w, uint32_t h) {
     width_.store(w, std::memory_order_release);
     height_.store(h, std::memory_order_release);
 
-    D3D11_TEXTURE2D_DESC td{};
-    td.Width            = w;
-    td.Height           = h;
-    td.MipLevels        = 1;
-    td.ArraySize        = 1;
-    td.Format           = DXGI_FORMAT_B8G8R8A8_UNORM;
-    td.SampleDesc.Count = 1;
-    td.Usage            = D3D11_USAGE_DEFAULT;
-    td.BindFlags        = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    for (uint32_t i = 0; i < kSlots; ++i) {
-        rtvs_[i]  = nullptr;
-        slots_[i] = nullptr;
-        if (FAILED(device_->CreateTexture2D(&td, nullptr, slots_[i].put()))) continue;
-        if (FAILED(device_->CreateRenderTargetView(slots_[i].get(), nullptr, rtvs_[i].put()))) continue;
-        context_->ClearRenderTargetView(rtvs_[i].get(), scene_->fresh_slot_rgba);
-    }
-    context_->Flush();
+    for (uint32_t i = 0; i < kSlots; ++i) gpu_.MakeSlot(i, w, h, scene_->fresh_slot_rgba);
     write_slot_ = 0;
     latest_slot_.store(0, std::memory_order_release);
     encoding_slot_.store(kNoSlot, std::memory_order_release);
@@ -101,9 +77,8 @@ void SyntheticCapture::PresentLoop() {
             std::lock_guard<std::mutex> lock(mutex_);
             uint32_t next_slot = (write_slot_ + 1) % kSlots;
             if (next_slot == encoding_slot_.load(std::memory_order_acquire)) next_slot = (next_slot + 1) % kSlots;
-            if (!rtvs_[next_slot]) continue;
-            context_->ClearRenderTargetView(rtvs_[next_slot].get(), flash ? white : dim);
-            context_->Flush();
+            if (!gpu_.Slot(next_slot)) continue;
+            gpu_.Fill(next_slot, flash ? white : dim);
             write_slot_ = next_slot;
             ++frames_published_;
             latest_slot_.store(next_slot, std::memory_order_release);
@@ -134,13 +109,13 @@ bool SyntheticCapture::Recreate(uint32_t w, uint32_t h) {
 bool SyntheticCapture::IsHealthy() const {
     if (item_closed_.load(std::memory_order_acquire)) return false;
     if (device_removed_.load(std::memory_order_acquire)) return false;
-    return device_ && device_->GetDeviceRemovedReason() == S_OK;
+    return gpu_.Device() && !gpu_.Lost();
 }
 
 const char* SyntheticCapture::HealthIssue() const {
     if (item_closed_.load(std::memory_order_acquire)) return "synthetic capture item closed (test)";  // the supervisor matches "capture item closed"
     if (device_removed_.load(std::memory_order_acquire)) return "synthetic device removed (test)";
-    if (device_ && device_->GetDeviceRemovedReason() != S_OK) return "DXGI_ERROR_DEVICE_REMOVED/RESET";
+    if (gpu_.Device() && gpu_.Lost()) return "DXGI_ERROR_DEVICE_REMOVED/RESET";
     return "healthy";
 }
 
@@ -149,30 +124,12 @@ void SyntheticCapture::ReadSlotRegionBGRA(uint32_t slot, uint32_t x, uint32_t y,
     std::lock_guard<std::mutex> lock(mutex_);
     out_bgra.clear();
     out_row_pitch = 0;
-    D3D11_TEXTURE2D_DESC sd{};
-    sd.Width            = w;
-    sd.Height           = h;
-    sd.MipLevels        = 1;
-    sd.ArraySize        = 1;
-    sd.Format           = DXGI_FORMAT_B8G8R8A8_UNORM;
-    sd.SampleDesc.Count = 1;
-    sd.Usage            = D3D11_USAGE_STAGING;
-    sd.CPUAccessFlags   = D3D11_CPU_ACCESS_READ;
-    staging_            = nullptr;
-    if (FAILED(device_->CreateTexture2D(&sd, nullptr, staging_.put()))) return;
-    D3D11_BOX box{x, y, 0, x + w, y + h, 1};
-    context_->CopySubresourceRegion(staging_.get(), 0, 0, 0, 0, slots_[slot].get(), 0, &box);
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(context_->Map(staging_.get(), 0, D3D11_MAP_READ, 0, &mapped))) return;
-    out_bgra.resize(static_cast<size_t>(mapped.RowPitch) * h);
-    std::memcpy(out_bgra.data(), mapped.pData, out_bgra.size());
-    out_row_pitch = mapped.RowPitch;
-    context_->Unmap(staging_.get(), 0);
+    gpu_.Read(slot, x, y, w, h, out_bgra, out_row_pitch);
 }
 
 void SyntheticCapture::ReleaseReadbackStaging() {
     std::lock_guard<std::mutex> lock(mutex_);
-    staging_ = nullptr;
+    gpu_.ReleaseStaging();
 }
 
 void SyntheticCapture::TestForceContentSize(uint32_t w, uint32_t h) {
@@ -184,11 +141,7 @@ void SyntheticCapture::Close() {
     running_.store(false, std::memory_order_release);
     if (thread_.joinable()) thread_.join();
     std::lock_guard<std::mutex> lock(mutex_);
-    for (uint32_t i = 0; i < kSlots; ++i) {
-        rtvs_[i]  = nullptr;
-        slots_[i] = nullptr;
-    }
-    staging_ = nullptr;
+    gpu_.DropSlots();
 }
 
 }  // namespace ombra::test

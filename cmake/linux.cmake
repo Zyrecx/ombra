@@ -40,6 +40,9 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(OMBRA_GIO REQUIRED IMPORTED_TARGET gio-2.0)
 pkg_check_modules(OMBRA_CURL REQUIRED libcurl>=7.85)  # its headers: http_linux.cpp opens the library itself
 pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavcodec>=61.19 libswscale libswresample libavutil)
+# The GPU without a window (gpu_linux.cpp), and the CPU encoder.
+pkg_check_modules(OMBRA_GL REQUIRED IMPORTED_TARGET egl opengl)
+pkg_check_modules(OMBRA_X264 REQUIRED IMPORTED_TARGET x264)
 add_subdirectory(third_party/puff)  # unpacks add-on packages (zip_reader.cpp)
 add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
@@ -103,6 +106,7 @@ add_library(ombra_core STATIC
     src/ombra/game_library.cpp
     src/ombra/game_library_linux.cpp
     src/ombra/games.cpp
+    src/ombra/gpu_linux.cpp
     src/ombra/gpu_summary.cpp
     src/ombra/gpuwatch_linux.cpp
     src/ombra/hevc.cpp
@@ -122,6 +126,7 @@ add_library(ombra_core STATIC
     src/ombra/marker.cpp
     src/ombra/mux.cpp
     src/ombra/notice_log.cpp
+    src/ombra/nv12_readback_linux.cpp
     src/ombra/open_recording.cpp
     src/ombra/open_recording_linux.cpp
     src/ombra/pacer.cpp
@@ -173,10 +178,12 @@ add_library(ombra_core STATIC
     src/ombra/wake_event_linux.cpp
     src/ombra/window_target.cpp
     src/ombra/window_target_linux.cpp
+    src/ombra/x264_encoder.cpp
     src/ombra/zip_reader.cpp
     src/ombra/zip_writer.cpp)
 target_include_directories(ombra_core PRIVATE ${OMBRA_CURL_INCLUDE_DIRS})
-target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE puff PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG)
+target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE puff PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG
+    PkgConfig::OMBRA_GL PkgConfig::OMBRA_X264)
 add_dependencies(ombra_core ombra_build_info)
 
 # The controls and the drawing layer, on GTK 4 (4.20: the light or dark setting).
@@ -285,6 +292,8 @@ add_executable(ombra-tests
     tests/support/media_probe.cpp
     tests/support/process_linux.cpp
     tests/support/raw_pipe_linux.cpp
+    tests/support/synthetic_capture.cpp
+    tests/support/synthetic_gpu_linux.cpp
     tests/support/test_env_linux.cpp
     tests/aac_bench_tests.cpp
     tests/addon_catalog_tests.cpp
@@ -328,6 +337,7 @@ add_executable(ombra-tests
     tests/fullscreen_tests.cpp
     tests/game_library_linux_tests.cpp
     tests/games_tests.cpp
+    tests/gpu_linux_tests.cpp
     tests/gpu_summary_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp
@@ -365,6 +375,7 @@ add_executable(ombra-tests
     tests/save_tests.cpp
     tests/setup_tests.cpp
     tests/sha256_tests.cpp
+    tests/shared_pipeline_gpu_tests.cpp
     tests/supervisor_tests.cpp
     tests/telemetry_tests.cpp
     tests/toasts_tests.cpp

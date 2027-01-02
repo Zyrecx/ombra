@@ -127,15 +127,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # ffmpeg makes the clips the tests play; de_DE is for the test of numbers under a comma locale.
+      # ffmpeg makes the clips the tests play; Mesa draws the recorded ones, on the CPU;
+      # de_DE is for the test of numbers under a comma locale.
       - name: Install packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ccache cmake ffmpeg g++ ninja-build pkg-config \
             libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev \
-            libcurl4-openssl-dev libgtk-4-dev libgtk4-layer-shell-dev libpipewire-0.3-dev librsvg2-dev \
-            libwayland-dev libwayland-bin wayland-protocols
+            libcurl4-openssl-dev libegl-dev libegl-mesa0 libgl-dev libgl1-mesa-dri libgtk-4-dev libgtk4-layer-shell-dev \
+            libopengl-dev libpipewire-0.3-dev librsvg2-dev libwayland-dev libwayland-bin libx264-dev wayland-protocols
           sudo locale-gen de_DE.UTF-8
           echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
 

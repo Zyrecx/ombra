@@ -418,6 +418,7 @@ add_executable(ombra-tests
     tests/support/audio_analysis.cpp
     tests/support/media_probe.cpp
     tests/support/synthetic_capture.cpp
+    tests/support/synthetic_gpu_win.cpp
     tests/instance_tests.cpp
     tests/pipe_server_tests.cpp
     tests/addon_tests.cpp
@@ -480,6 +481,7 @@ add_executable(ombra-tests
     tests/json_tests.cpp
     tests/notice_log_tests.cpp
     tests/sha256_tests.cpp
+    tests/shared_pipeline_gpu_tests.cpp
     tests/toasts_tests.cpp
     tests/update_tests.cpp
     tests/schema_tests.cpp

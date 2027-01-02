@@ -1,0 +1,119 @@
+// The GPU on Linux: an EGL context without a window, and the textures and drawing passes of the capture
+// source, the scaler and the encoders. One context per GpuDevice, used by one thread at a time (GpuUse).
+//
+// Pictures are stored with their top row first, in framebuffers too: row 0 is y = 0 in a shader and in
+// what ReadPixels returns, so nothing is ever flipped.
+#pragma once
+
+#include "ombra/gpu_types.h"
+
+#ifndef EGL_NO_X11
+#define EGL_NO_X11  // else X11's macros (None, Success, Bool) come along
+#endif
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#ifndef GL_GLEXT_PROTOTYPES
+#define GL_GLEXT_PROTOTYPES
+#endif
+#include <GL/glcorearb.h>
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+
+namespace ombra {
+
+// Passed around as a plain pointer (gpu_types.h). Who keeps one takes shared_from_this(), so the context
+// outlives everything made in it.
+struct GpuDevice : std::enable_shared_from_this<GpuDevice> {
+    // `adapter`: the device number of the GPU's render node, or 0 to draw on the CPU (Mesa's software GPU).
+    // Null with `error` set when that GPU isn't there or won't open.
+    static std::shared_ptr<GpuDevice> Open(const AdapterId& adapter, std::string& error);
+    ~GpuDevice();
+    GpuDevice(const GpuDevice&) = delete;
+    GpuDevice& operator=(const GpuDevice&) = delete;
+
+    // The driver was reset or the GPU is gone: nothing drawn here counts any more. Any thread.
+    bool Lost() const { return lost_.load(std::memory_order_acquire); }
+
+private:
+    friend class GpuUse;
+    GpuDevice() = default;
+
+    EGLDisplay display_         = EGL_NO_DISPLAY;
+    bool       owns_display_    = false;  // the display counts its users, so closing it is safe
+    EGLContext context_         = EGL_NO_CONTEXT;
+    GLuint     vertices_        = 0;      // a core context draws nothing without one, even an empty one
+    PFNGLGETGRAPHICSRESETSTATUSPROC reset_status_ = nullptr;  // null: this driver doesn't report resets
+
+    std::recursive_mutex mutex_;
+    int                  depth_   = 0;      // under mutex_
+    bool                 current_ = false;  // under mutex_
+    std::atomic<bool>    lost_{false};
+};
+
+// The context is this thread's while one of these lives; every gl call needs one. Nests, but only on
+// one device: a second one's would leave the first without its context. Hold it only for GPU calls: the
+// capture and the encoder threads wait for each other here.
+class GpuUse {
+public:
+    explicit GpuUse(GpuDevice& device);
+    ~GpuUse();  // hands what was drawn to the GPU
+    GpuUse(const GpuUse&) = delete;
+    GpuUse& operator=(const GpuUse&) = delete;
+
+    bool Ok() const { return device_.current_; }
+
+private:
+    GpuDevice& device_;
+};
+
+// True, with `error` naming `what`, when a gl call since the last check failed. Needs a GpuUse.
+bool GlFailed(const char* what, std::string& error);
+
+// A texture that can be drawn into. Kept as GpuDevice is.
+struct GpuTexture : std::enable_shared_from_this<GpuTexture> {
+    // `format`: GL_RGBA8 for a picture, GL_R8 and GL_RG8 for NV12's planes. `pixels` is null or the
+    // picture, tightly packed (BGRA for GL_RGBA8).
+    static std::shared_ptr<GpuTexture> Create(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
+                                              std::string& error, const void* pixels = nullptr);
+    ~GpuTexture();
+    GpuTexture(const GpuTexture&) = delete;
+    GpuTexture& operator=(const GpuTexture&) = delete;
+
+    void Clear(const float rgba[4]);
+    // A region, tightly packed, in the texture's own channels (BGRA for GL_RGBA8). Waits for the GPU.
+    bool ReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t* out, std::string& error);
+
+    std::shared_ptr<GpuDevice> device;
+    GLuint                     id          = 0;
+    GLuint                     framebuffer = 0;
+    GLenum                     channels    = 0;  // as glReadPixels names them
+    uint32_t                   width = 0, height = 0;
+
+private:
+    GpuTexture() = default;
+};
+
+// A fragment shader drawn over a whole texture. It reads `src` (a sampler2D, with texelFetch) and
+// gl_FragCoord.
+class GpuPass {
+public:
+    GpuPass() = default;
+    ~GpuPass();
+    GpuPass(const GpuPass&) = delete;
+    GpuPass& operator=(const GpuPass&) = delete;
+
+    bool Open(GpuDevice& device, const char* name, const char* fragment_shader, std::string& error);
+    void Set(const char* uniform, float x, float y);
+    void Set(const char* uniform, int x, int y);
+    void Draw(const GpuTexture& source, const GpuTexture& target) const;
+
+private:
+    std::shared_ptr<GpuDevice> device_;
+    GLuint                     program_ = 0;
+};
+
+}  // namespace ombra

@@ -18,11 +18,11 @@ using GpuDevice  = ID3D11Device;
 using GpuTexture = ID3D11Texture2D;
 using AdapterId  = LUID;  // changes on reboot: never saved
 #else
-// Defined by the capture source that makes them; everything between only passes pointers on.
+// gpu_linux.h.
 struct GpuDevice;
 struct GpuTexture;
 struct AdapterId {
-    uint64_t value = 0;
+    uint64_t value = 0;  // the device number of its render node; 0: no GPU (GpuDevice::Open draws on the CPU)
 };
 #endif
 
