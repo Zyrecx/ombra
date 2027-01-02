@@ -4,6 +4,7 @@
 #include "ombra/log.h"
 
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -36,13 +37,8 @@ const char* X264PresetFor(const std::string& preset) {
     return "veryfast";  // p4 (the default), p5, anything unknown
 }
 
-bool X264Encoder::OpenFailed(const std::string& what, HRESULT hr) {
-    std::string reason = "x264: " + what;
-    if (FAILED(hr)) {
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), " (0x%08lX)", static_cast<unsigned long>(hr));
-        reason += buf;
-    }
+bool X264Encoder::OpenFailed(const std::string& what) {
+    const std::string reason = "x264: " + what;
     if (!nonfatal_open_) die(reason.c_str());
     faulted_      = true;
     fault_reason_ = reason;
@@ -58,51 +54,19 @@ void X264Encoder::ReportFault(const std::string& what) {
     fault_code_   = what;
 }
 
-bool X264Encoder::TryOpen(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t fps,
+bool X264Encoder::TryOpen(GpuDevice* device, uint32_t w, uint32_t h, uint32_t fps,
                           uint32_t bitrate_kbps, uint32_t keyframe_sec, const EncoderOptions& options) {
     nonfatal_open_ = true;
     return Open(device, w, h, fps, bitrate_kbps, keyframe_sec, options);
 }
 
-bool X264Encoder::Open(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t fps,
+bool X264Encoder::Open(GpuDevice* device, uint32_t w, uint32_t h, uint32_t fps,
                        uint32_t bitrate_kbps, uint32_t keyframe_sec, const EncoderOptions& options) {
     // ResolveOutputSize rounds the encode size down to even; 4:2:0 can't code (or crop) odd sizes.
     if ((w & 1) || (h & 1) || w == 0 || h == 0) return OpenFailed("odd or empty size");
 
-    // --- GPU side: NV12 conversion targets and their staging copies ---------------------------
-    device_.copy_from(device);
-    device->GetImmediateContext(context_.put());
-    multithread_ = context_.try_as<ID3D11Multithread>();
-
-    HRESULT hr = converter_.Init(device, w, h);
-    if (FAILED(hr)) return OpenFailed("NV12 converter", hr);
-
-    auto make_plane = [&](DXGI_FORMAT fmt, uint32_t pw, uint32_t ph, winrt::com_ptr<ID3D11Texture2D>& target,
-                          winrt::com_ptr<ID3D11RenderTargetView>& rtv,
-                          winrt::com_ptr<ID3D11Texture2D>& stage) -> HRESULT {
-        D3D11_TEXTURE2D_DESC td{};
-        td.Width            = pw;
-        td.Height           = ph;
-        td.MipLevels        = 1;
-        td.ArraySize        = 1;
-        td.Format           = fmt;
-        td.SampleDesc.Count = 1;
-        td.Usage            = D3D11_USAGE_DEFAULT;
-        td.BindFlags        = D3D11_BIND_RENDER_TARGET;
-        HRESULT r = device->CreateTexture2D(&td, nullptr, target.put());
-        if (SUCCEEDED(r)) r = device->CreateRenderTargetView(target.get(), nullptr, rtv.put());
-        if (FAILED(r)) return r;
-        td.Usage          = D3D11_USAGE_STAGING;
-        td.BindFlags      = 0;
-        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        return device->CreateTexture2D(&td, nullptr, stage.put());
-    };
-    hr = make_plane(DXGI_FORMAT_R8_UNORM, w, h, luma_, planes_.luma, luma_stage_);
-    if (FAILED(hr)) return OpenFailed("luma plane textures", hr);
-    hr = make_plane(DXGI_FORMAT_R8G8_UNORM, w / 2, h / 2, chroma_, planes_.chroma, chroma_stage_);
-    if (FAILED(hr)) return OpenFailed("chroma plane textures", hr);
-    planes_.width  = w;
-    planes_.height = h;
+    std::string error;
+    if (!input_.Open(device, w, h, error)) return OpenFailed(error);
 
     // --- x264 ----------------------------------------------------------------------------------
     x264_param_t p;
@@ -182,38 +146,20 @@ bool X264Encoder::Open(ID3D11Device* device, uint32_t w, uint32_t h, uint32_t fp
     return true;
 }
 
-bool X264Encoder::RegisterSlot(ID3D11Texture2D* tex, uint32_t, uint32_t) {
-    winrt::com_ptr<ID3D11ShaderResourceView> srv;
-    const HRESULT hr = device_->CreateShaderResourceView(tex, nullptr, srv.put());
-    if (FAILED(hr)) return OpenFailed("CreateShaderResourceView(slot)", hr);
-    srvs_.push_back(std::move(srv));
-    return true;
+bool X264Encoder::RegisterSlot(GpuTexture* tex, uint32_t, uint32_t) {
+    std::string error;
+    return input_.AddSlot(tex, error) || OpenFailed(error);
 }
 
 X264Encoder::AccessUnit X264Encoder::EncodeSlot(uint32_t slot, uint32_t, uint32_t, uint64_t timestamp) {
-    if (slot >= srvs_.size()) {
+    if (slot >= input_.Slots()) {
         ReportFault("EncodeSlot on an unregistered slot");
         return AccessUnit{.ok = false};
     }
-    ID3D11DeviceContext* ctx = context_.get();
-
-    // Convert and copy under the device lock (the capture thread shares the immediate context); the
-    // Maps wait for the GPU. The lock is released before x264 runs, so capture isn't held off for
-    // the encode.
-    if (multithread_) multithread_->Enter();
-    converter_.Draw(ctx, srvs_[slot].get(), planes_);
-    ctx->CopyResource(luma_stage_.get(), luma_.get());
-    ctx->CopyResource(chroma_stage_.get(), chroma_.get());
-
-    D3D11_MAPPED_SUBRESOURCE y{}, uv{};
-    HRESULT hr = ctx->Map(luma_stage_.get(), 0, D3D11_MAP_READ, 0, &y);
-    if (SUCCEEDED(hr)) {
-        hr = ctx->Map(chroma_stage_.get(), 0, D3D11_MAP_READ, 0, &uv);
-        if (FAILED(hr)) ctx->Unmap(luma_stage_.get(), 0);
-    }
-    if (multithread_) multithread_->Leave();
-    if (FAILED(hr)) {
-        ReportFault("Map(staging) failed");
+    Nv12Readback::Planes planes;
+    std::string          error;
+    if (!input_.Map(slot, planes, error)) {
+        ReportFault(error);
         return AccessUnit{.ok = false};
     }
 
@@ -221,23 +167,20 @@ X264Encoder::AccessUnit X264Encoder::EncodeSlot(uint32_t slot, uint32_t, uint32_
     x264_picture_init(&in);
     in.img.i_csp       = X264_CSP_NV12;
     in.img.i_plane     = 2;
-    in.img.plane[0]    = static_cast<uint8_t*>(y.pData);
-    in.img.i_stride[0] = static_cast<int>(y.RowPitch);
-    in.img.plane[1]    = static_cast<uint8_t*>(uv.pData);
-    in.img.i_stride[1] = static_cast<int>(uv.RowPitch);
+    in.img.plane[0]    = planes.luma;
+    in.img.i_stride[0] = planes.luma_pitch;
+    in.img.plane[1]    = planes.chroma;
+    in.img.i_stride[1] = planes.chroma_pitch;
     in.i_pts           = static_cast<int64_t>(timestamp);
 
     x264_picture_t out;
     x264_nal_t*    nals  = nullptr;
     int            n_nal = 0;
-    // x264 copies the picture into its own frame before returning, so the planes can be unmapped
-    // right after.
+    // x264 copies the picture into its own frame before returning, so the planes can go right
+    // after.
     const int bytes = x264_encoder_encode(enc_, &nals, &n_nal, &in, &out);
 
-    if (multithread_) multithread_->Enter();
-    ctx->Unmap(chroma_stage_.get(), 0);
-    ctx->Unmap(luma_stage_.get(), 0);
-    if (multithread_) multithread_->Leave();
+    input_.Unmap();
 
     if (bytes < 0) {
         ReportFault("x264_encoder_encode failed");
@@ -260,7 +203,7 @@ void X264Encoder::Close() {
         x264_encoder_close(enc_);
         enc_ = nullptr;
     }
-    srvs_.clear();
+    input_.ClearSlots();
 }
 
 }  // namespace ombra

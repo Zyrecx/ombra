@@ -3,19 +3,14 @@
 // PipelineSupervisor). It costs far more than NVENC/AMF: ~1-1.6 cores of a Ryzen 7 250 at 1080p
 // veryfast on a synthetic pattern, more on real footage and on a weaker CPU.
 //
-// Per frame: the BGRA slot is converted to BT.709 limited NV12 on the capture device
-// (nv12_converter.h), the planes are copied to staging textures and mapped (~3 MB at 1080p instead
-// of 8 MB of BGRA), and x264 encodes from the mapped memory. Synchronous like the hardware encoders:
+// Per frame: the BGRA slot is converted to NV12 on the capture device and read back
+// (nv12_readback.h), and x264 encodes from that memory. Synchronous like the hardware encoders:
 // tune=zerolatency means no lookahead, no B-frames and sliced threads, so every frame in returns its
 // own AU (the pacer's one-in-one-out pairing).
 #pragma once
 
 #include "ombra/encoder.h"
-#include "ombra/nv12_converter.h"
-
-#include <d3d11_4.h>
-
-#include <winrt/base.h>
+#include "ombra/nv12_readback.h"
 
 #include <atomic>
 #include <string>
@@ -31,17 +26,17 @@ const char* X264PresetFor(const std::string& preset);
 
 class X264Encoder : public IVideoEncoder {
 public:
-    bool Open(ID3D11Device* device, uint32_t width, uint32_t height, uint32_t fps,
+    bool Open(GpuDevice* device, uint32_t width, uint32_t height, uint32_t fps,
               uint32_t bitrate_kbps, uint32_t keyframe_sec,
               const EncoderOptions& options = {}) override;
-    bool TryOpen(ID3D11Device* device, uint32_t width, uint32_t height, uint32_t fps,
+    bool TryOpen(GpuDevice* device, uint32_t width, uint32_t height, uint32_t fps,
                  uint32_t bitrate_kbps, uint32_t keyframe_sec,
                  const EncoderOptions& options = {}) override;
     // Always H.264: an AV1 request records H.264, the same fallback as a GPU without AV1.
     VideoCodec Codec() const override { return VideoCodec::H264; }
     VideoCodec CodecFor(VideoCodec) const override { return VideoCodec::H264; }
     const std::vector<uint8_t>& SequenceParams() const override { return sequence_params_; }
-    bool RegisterSlot(ID3D11Texture2D* tex, uint32_t width, uint32_t height) override;
+    bool RegisterSlot(GpuTexture* tex, uint32_t width, uint32_t height) override;
     AccessUnit EncodeSlot(uint32_t slot, uint32_t width, uint32_t height,
                           uint64_t timestamp) override;
     // No-op: the AU points into x264's own output buffer, valid until the next EncodeSlot.
@@ -54,21 +49,14 @@ public:
     ~X264Encoder() override { Close(); }
 
 private:
-    bool OpenFailed(const std::string& what, HRESULT hr = S_OK);  // die()s unless opened via TryOpen
+    bool OpenFailed(const std::string& what);  // die()s unless opened via TryOpen
     void ReportFault(const std::string& what);
 
     bool                 nonfatal_open_ = false;
     x264_t*              enc_ = nullptr;
     std::vector<uint8_t> sequence_params_;
 
-    winrt::com_ptr<ID3D11Device>          device_;
-    winrt::com_ptr<ID3D11DeviceContext>   context_;
-    winrt::com_ptr<ID3D11Multithread>     multithread_;
-    Nv12Converter                         converter_;
-    winrt::com_ptr<ID3D11Texture2D>       luma_, chroma_;             // render targets
-    Nv12Target                            planes_;                    // their views
-    winrt::com_ptr<ID3D11Texture2D>       luma_stage_, chroma_stage_;  // CPU-readable copies
-    std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> srvs_;     // one per registered slot
+    Nv12Readback         input_;
 
     std::atomic<bool> faulted_{false};
     std::string       fault_reason_;

@@ -158,6 +158,7 @@ add_library(ombra_core STATIC
     src/ombra/amf_encoder.cpp
     src/ombra/qsv_encoder.cpp
     src/ombra/nv12_converter.cpp
+    src/ombra/nv12_readback_win.cpp
     src/ombra/x264_encoder.cpp
     src/ombra/amf_probe.cpp
     src/ombra/qsv_probe.cpp
