@@ -5,6 +5,7 @@
 #include "ombra/log.h"
 
 #include <algorithm>
+#include <system_error>
 
 namespace ombra {
 
@@ -245,7 +246,12 @@ bool HotkeyManager::EnsurePollingStarted() {
     if (poll_thread_.joinable()) return true;
     pump_thread_ = GetCurrentThreadId();
     poll_stop_.store(false, std::memory_order_relaxed);
-    poll_thread_ = std::thread(&HotkeyManager::PollLoop, this);
+    try {
+        poll_thread_ = std::thread(&HotkeyManager::PollLoop, this);
+    } catch (const std::system_error& e) {
+        Log::Warn("hotkeys: no thread for polling (%s)", e.what());
+        return false;
+    }
     return true;
 }
 
