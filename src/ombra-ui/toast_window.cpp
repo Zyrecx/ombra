@@ -135,6 +135,8 @@ public:
                 info_reason  = ombra::ToastReason(*saved);
                 info_title   = ombra::ToastTitle(*saved);
                 info_icon    = ombra::ToastIcon(*saved);
+                info_game    = ombra::ToastGame(*saved);
+                info_hotkey  = ombra::ToastHotkey(*saved);
                 last_resort  = ombra::ToastLastResort(*saved);
                 displays_down = saved->displays_down;
                 partly        = saved->partly;
@@ -148,6 +150,8 @@ public:
     std::wstring info_reason;  // an add-on's failure in its own words; empty: none
     std::wstring info_title;   // a held clip's title; empty: none
     std::wstring info_icon;    // an add-on's picture file; empty: none
+    std::wstring info_game;    // the game that opened; empty: none
+    std::wstring info_hotkey;  // and the save hotkey its toast names; empty: none
     // Reads `path` for the card, sharp up to 320%. One that is gone or can't be read leaves the
     // event's icon.
     void LoadPicture(const std::wstring& path) {
@@ -731,6 +735,8 @@ int RunToast(const std::wstring& event, std::vector<HANDLE> save_waits, HANDLE s
     params.count       = toast.info_count;
     params.reason      = toast.info_reason;
     params.title       = toast.info_title;
+    params.game        = toast.info_game;
+    params.hotkey      = toast.info_hotkey;
     params.last_resort = toast.last_resort;
     params.displays_down = toast.displays_down;
     params.partly        = toast.partly;
@@ -818,13 +824,15 @@ int RunToastTest(const std::wstring& out_png_path, const std::wstring& event, bo
     params.seconds = seconds;
     params.count   = clips;
     params.reason  = reason;
+    params.game    = game;
+    if (event == L"buffer_ready") params.hotkey = title;  // TITLE is the hotkey
     if (event == L"save_partly") params.partly = {1, (std::max)(2u, clips), game == L"displays", true};
     ToastWindow toast;
     ApplyEventParams(event, params, &info, &toast.note);
     toast.note = reason;  // any event's, for wording trials
     if (event == L"clip_held") info.text = ombra::HeldClipText(title);  // the clip's own title
     else if (event == L"clip_recovered") info.text = ombra::ClipRecoveredText(title, seconds, clips);
-    else if (!title.empty()) info.text.title = title;
+    else if (event != L"buffer_ready" && !title.empty()) info.text.title = title;
     if (!detail.empty()) info.text.detail = detail;
     toast.info = info;
     toast.app = app;

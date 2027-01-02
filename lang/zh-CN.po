@@ -329,6 +329,11 @@ msgstr[0] "已保存 {0} 个片段"
 msgid "Last {0}"
 msgstr "最近 {0}"
 
+#: src/ombra/save_toast.h
+#: src/ombra-ui/toast_card.cpp
+msgid "Ready to clip"
+msgstr "可以保存片段了"
+
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra/save_toast.h
 msgid "Saved {0} of {1} clip"
@@ -3169,8 +3174,8 @@ msgid "Buffer on/off"
 msgstr "缓冲开关"
 
 #: src/ombra-ui/screens.cpp
-msgid "The replay buffer turning on or off."
-msgstr "回放缓冲开启或关闭。"
+msgid "The replay buffer turning on or off, or starting for a game."
+msgstr "回放缓冲开启、关闭，或为游戏启动。"
 
 #: src/ombra-ui/screens.cpp
 msgid "Problems"
@@ -5234,3 +5239,6 @@ msgstr "昨天 {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{0} {1} {2}"
+
+#~ msgid "The replay buffer turning on or off."
+#~ msgstr "回放缓冲开启或关闭。"

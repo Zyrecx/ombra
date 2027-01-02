@@ -67,6 +67,8 @@ const ToastEntry* ToastEntries(size_t* count) {
         {L"buffer_storage_lost", I::Alert, N_(L"Buffering to RAM"), N_(L"Buffer drive unavailable"), T::Warning, false},
         {L"buffer_on", I::Replay, N_(L"Buffer on"), L"", T::Success, false},
         {L"buffer_off", I::Replay, N_(L"Buffer off"), L"", T::Muted, false},
+        // A game opened in Only in games; gains its name and the save hotkey (save_toast.h GameReadyText).
+        {L"buffer_ready", I::Replay, N_(L"Ready to clip"), L"", T::Success, false},
         // A recording's start and end (recording.h RecordEndToast). Saved gains its length (save_toast.h).
         {L"record_started", I::Record, N_(L"Recording started"), L"", T::Success, false},
         // Started while the picture is gone (RecordFeedback::waiting); "Recording started" follows it.
@@ -131,6 +133,7 @@ void ShowLastResort(ToastInfo* info, const std::wstring& event, const ombra::Las
 
 void ApplyEventParams(const std::wstring& event, const ombra::NoticeParams& params, ToastInfo* info,
                       std::wstring* note) {
+    if (event == L"buffer_ready") info->text = ombra::GameReadyText(params.game, params.hotkey);
     if (event == L"clip_held") info->text = ombra::HeldClipText(params.title);
     if (event == L"clip_recovered") info->text = ombra::ClipRecoveredText(params.title, params.seconds, params.count);
     if (event == L"record_saved") info->text = ombra::RecordingSavedText(params.seconds);

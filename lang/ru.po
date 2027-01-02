@@ -347,6 +347,11 @@ msgstr[2] "Сохранено {0} клипов"
 msgid "Last {0}"
 msgstr "Последние {0}"
 
+#: src/ombra/save_toast.h
+#: src/ombra-ui/toast_card.cpp
+msgid "Ready to clip"
+msgstr "Можно сохранять клипы"
+
 #. {0}, {1}... are filled in; keep them, in any order
 #: src/ombra/save_toast.h
 msgid "Saved {0} of {1} clip"
@@ -3209,8 +3214,8 @@ msgid "Buffer on/off"
 msgstr "Буфер вкл/выкл"
 
 #: src/ombra-ui/screens.cpp
-msgid "The replay buffer turning on or off."
-msgstr "Буфер повтора включается или выключается."
+msgid "The replay buffer turning on or off, or starting for a game."
+msgstr "Буфер повтора включается, выключается или запускается для игры."
 
 #: src/ombra-ui/screens.cpp
 msgid "Problems"
@@ -5286,3 +5291,6 @@ msgstr "Вчера {0}"
 msgctxt "date: month, day, time or year"
 msgid "{0} {1} {2}"
 msgstr "{1} {0} {2}"
+
+#~ msgid "The replay buffer turning on or off."
+#~ msgstr "Буфер повтора включается или выключается."

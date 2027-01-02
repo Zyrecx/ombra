@@ -45,6 +45,7 @@ inline constexpr ToastEventRow kToastEventRows[] = {
     {L"shot_saved", ToastRow::kScreenshots, ToastSound::kSuccess},
     {L"buffer_on", ToastRow::kBuffer, ToastSound::kNeutral},
     {L"buffer_off", ToastRow::kBuffer, ToastSound::kNeutral},
+    {L"buffer_ready", ToastRow::kBuffer, ToastSound::kNeutral},  // a game opened and the buffer started for it
     {L"save_failed", ToastRow::kProblems, ToastSound::kProblem},
     {L"save_partly", ToastRow::kProblems, ToastSound::kProblem},
     {L"save_elsewhere", ToastRow::kProblems, ToastSound::kProblem},

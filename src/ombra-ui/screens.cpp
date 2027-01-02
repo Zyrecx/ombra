@@ -3117,7 +3117,7 @@ std::shared_ptr<Widget> SettingsScreen::MakeToastEventTable() {
          "ui.toast_sound_on_screenshot"},
         {IconType::Bookmark, N_(L"Bookmarks"), N_(L"Each one marked, and \"Nothing to mark\"."), "ui.toast_on_bookmark",
          "ui.toast_sound_on_bookmark"},
-        {IconType::Replay, N_(L"Buffer on/off"), N_(L"The replay buffer turning on or off."), "ui.toast_on_buffer_toggle",
+        {IconType::Replay, N_(L"Buffer on/off"), N_(L"The replay buffer turning on or off, or starting for a game."), "ui.toast_on_buffer_toggle",
          "ui.toast_sound_on_buffer_toggle"},
         {IconType::Alert, N_(L"Problems"), N_(L"A failed save, a full disk, recording on the CPU."), "ui.toast_on_problem",
          "ui.toast_sound_on_problem"},

@@ -303,6 +303,145 @@ TEST_CASE("controller: a recording keeps capture armed with the switch off, and 
     CHECK(reach == std::vector<std::pair<bool, bool>>{{true, true}, {false, true}, {false, false}, {true, false}});
 }
 
+TEST_CASE("Only in games says a game is ready once, when it opens and the buffer starts for it") {
+    const std::wstring client = L"C:\\Games\\One\\client.exe", match = L"C:\\Games\\One\\match.exe",
+                       other = L"C:\\Games\\Two\\two.exe";
+    GameLibrary lib(LauncherRoots{}, L"");
+    lib.SetDecisions({Entry(L"One", client.c_str(), true), Entry(L"One", match.c_str(), true),
+                      Entry(L"Two", other.c_str(), true)});
+    std::mutex mutex;
+    std::vector<WindowCandidate> windows;
+    std::vector<std::wstring>    ready;
+    bool exclusive = false;
+    int  passes = 0;
+    std::string what;  // capture.target
+    const auto show = [&](const std::vector<std::wstring>& exes) {  // the first is in front
+        std::lock_guard<std::mutex> lock(mutex);
+        windows.clear();
+        for (const std::wstring& exe : exes) {
+            WindowCandidate w;
+            w.id         = std::hash<std::wstring>{}(exe);
+            w.pid        = OwnProcessId();
+            w.image_path = exe;
+            w.foreground = windows.empty();
+            windows.push_back(w);
+        }
+    };
+    using Names = std::vector<std::wstring>;
+    const auto run = [&](const char* mode, const char* target, const auto& steps) {
+        ready.clear();
+        what = target;
+        BufferController c(mode, target, "", {}, &lib);
+        c.SetDisarmSettleForTest(0);
+        c.SetExclusiveProbeForTest([&](uint64_t) {
+            std::lock_guard<std::mutex> lock(mutex);
+            return exclusive;
+        });
+        c.SetWindowSnapshotForTest([&] {
+            std::lock_guard<std::mutex> lock(mutex);
+            ++passes;
+            return windows;
+        });
+        c.SetGameReadySink([&](const std::wstring& name) {
+            std::lock_guard<std::mutex> lock(mutex);
+            ready.push_back(name);
+        });
+        c.Start();
+        int wakes = 0;
+        // What it has said once a whole pass has seen the windows as they are: the third to begin
+        // from here comes after one that began and ended.
+        const auto said = [&] {
+            const auto count = [&] {
+                std::lock_guard<std::mutex> lock(mutex);
+                return passes;
+            };
+            const int want = count() + 3;
+            for (int i = 0; i < 300 && count() < want; ++i) {
+                c.SetTarget(what, std::to_string(++wakes));
+                SleepMs(10);
+            }
+            CHECK(count() >= want);
+            std::lock_guard<std::mutex> lock(mutex);
+            return ready;
+        };
+        said();
+        steps(c, said);
+        c.Stop();
+    };
+
+    show({});
+    run("game", "monitor", [&](BufferController& c, const auto& said) {
+        show({client});
+        CHECK(said() == Names{L"One"});
+        show({match, client});  // the same game by name
+        CHECK(said() == Names{L"One"});
+        c.SetDisplayOff(true);
+        CHECK(said() == Names{L"One"});
+        c.SetDisplayOff(false);
+        CHECK(said() == Names{L"One"});
+        show({other, client});
+        CHECK(said() == Names{L"One", L"Two"});
+        show({client, other});  // back and forth between two open games
+        CHECK(said() == Names{L"One", L"Two"});
+        show({other});
+        said();
+        show({client, other});  // one of them closed and opened again
+        CHECK(said() == Names{L"One", L"Two", L"One"});
+        show({});
+        said();
+        show({client});
+        CHECK(said() == Names{L"One", L"Two", L"One", L"One"});
+    });
+    // Already open when the engine starts.
+    show({client, other});
+    run("game", "monitor", [&](BufferController&, const auto& said) {
+        CHECK(said().empty());
+        show({other, client});
+        CHECK(said().empty());
+    });
+    exclusive = true;
+    run("game", "game", [&](BufferController&, const auto& said) {
+        CHECK(said().empty());
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            exclusive = false;
+        }
+        CHECK(said().empty());
+    });
+    run("game", "window", [&](BufferController&, const auto& said) {
+        CHECK(said().empty());
+        what = "monitor";  // the setting changed, no game opened
+        CHECK(said().empty());
+    });
+    show({});
+    run("desktop", "monitor", [&](BufferController& c, const auto& said) {
+        show({client});
+        CHECK(said().empty());
+        c.SetMode("game");  // the setting changed, no game opened
+        CHECK(said().empty());
+    });
+    show({});
+    run("game", "monitor", [&](BufferController& c, const auto& said) {
+        c.SetUserEnabled(false);
+        show({client});
+        CHECK(said().empty());
+        c.SetUserEnabled(true);  // the switch has its own answer
+        CHECK(said().empty());
+    });
+    // Exclusive fullscreen: The game can't record it, so the buffer starts once it leaves that.
+    show({});
+    exclusive = true;
+    run("game", "game", [&](BufferController&, const auto& said) {
+        show({client});
+        CHECK(said().empty());
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            exclusive = false;
+        }
+        CHECK(said() == Names{L"One"});
+    });
+}
+
 // Two games open while a display records: the one in front is the one on screen.
 TEST_CASE("Always + displays with two games: the clip follows the one in front") {
     const std::wstring first = L"C:\\Games\\First\\first.exe", second = L"C:\\Games\\Second\\second.exe";

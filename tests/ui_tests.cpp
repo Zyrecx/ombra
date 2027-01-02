@@ -4738,6 +4738,17 @@ TEST_CASE("ui: a toast card words an event's parameters as the popup does") {
     REQUIRE(ombra_ui::ToastCardFor(L"recording_down_some_gpu", {}, &down));
     CHECK(down.title == L"Some displays aren't recording");
 
+    ombra_ui::ToastCard ready;
+    p = {};
+    p.game   = L"Renderer";
+    p.hotkey = L"Alt+F10";
+    REQUIRE(ombra_ui::ToastCardFor(L"buffer_ready", p, &ready));
+    CHECK(ready.title == L"Ready to clip");
+    CHECK(ready.detail == L"Renderer · Alt+F10");
+    p.hotkey.clear();  // unbound, or another program has it
+    REQUIRE(ombra_ui::ToastCardFor(L"buffer_ready", p, &ready));
+    CHECK(ready.detail == L"Renderer");
+
     ombra_ui::ToastCard some;
     p = {};
     p.partly = {1, 2, false, true};

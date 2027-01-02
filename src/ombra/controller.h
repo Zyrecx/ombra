@@ -43,6 +43,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -144,6 +145,11 @@ public:
     // Set before Start.
     using GameSessionSink = std::function<void(const std::wstring& exe_path, const std::wstring& name, int64_t qpc)>;
     void SetGameSessionSink(GameSessionSink sink) { game_sink_ = std::move(sink); }
+    // Called on the worker thread when a game opens and the replay buffer starts for it (Only in games):
+    // its name. Once while it stays open, whatever happens to the display or the focus; never for one
+    // that was already open when the engine, the switch or the mode began to count. Set before Start.
+    using GameReadySink = std::function<void(const std::wstring& name)>;
+    void SetGameReadySink(GameReadySink sink) { game_ready_sink_ = std::move(sink); }
     // Called on the worker thread, in every mode, when the focused window's program starts or stops
     // being a game (GameLibrary::GameFilter): its name, or empty. The hotkeys poll while one is
     // focused (hotkeys_win.h). Set before Start.
@@ -202,6 +208,7 @@ private:
     bool ScoreForeground(uint64_t window, bool rescore);
     void PublishForegroundGame(uint64_t window);
     void Evaluate(const Settings& s);
+    void NoteGameReady(const ArmInputs& in, const WindowCandidate* game, std::set<std::wstring> open);
     std::function<std::vector<WindowCandidate>()> window_snapshot_;  // SetWindowSnapshotForTest
     void ApplyArmed(bool armed);
     void ApplyGameFallback();  // under replay_mutex_ (but in the constructor), so no stale value lands last
@@ -236,6 +243,9 @@ private:
     uint64_t               game_window_ = 0;  // the game window last named
     GameSessionSink        game_sink_;
     GameProcessSink        game_process_sink_;
+    GameReadySink          game_ready_sink_;
+    std::set<std::wstring> games_seen_;  // open games game_ready_sink_ was told of or never will be
+    bool                   games_looked_ = false;  // a game on the first pass was open before the engine
     ForegroundGameSink     foreground_game_sink_;
     std::wstring           foreground_game_;  // what foreground_game_sink_ was last told
     bool                   foreground_seen_ = false;  // the first pass looks without an event

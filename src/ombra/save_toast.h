@@ -42,7 +42,8 @@ struct SaveToastInfo {
     // empty for the user's own save. NUL-terminated; read it through ReadToastLive or ToastApp.
     wchar_t  app[kToastAppUnits + 1] = {};
     // The game the clip is of (its folder name, SanitizeFolderName: at most 64), written with the
-    // result before its event is signalled; empty off a game. Read it through ToastGame.
+    // result before its event is signalled, or the game that opened, written before the toast starts;
+    // empty off a game. Read it through ToastGame.
     wchar_t  game[kToastAppUnits + 1] = {};
     // An add-on's failure in its own words (its `fail`), written before the toast starts; empty
     // for anything else. Read it through ToastReason.
@@ -66,6 +67,9 @@ struct SaveToastInfo {
     DisplaysDown displays_down;
     // Set when a failed save wrote some of its files; written with the result.
     PartlySaved partly;
+    // The save hotkey ("Alt+F10") the toast for a game that opened names, written before the toast
+    // starts; empty when none is bound. Read it through ToastHotkey.
+    wchar_t  hotkey[kToastAppUnits + 1] = {};
 };
 
 // Engine side, before the result's signal or the spawn. A folder at a drive's root always fits.
@@ -125,6 +129,20 @@ inline std::wstring ToastGame(const SaveToastInfo& info) {
     size_t n = 0;
     while (n < kToastAppUnits && info.game[n]) ++n;
     return std::wstring(info.game, n);
+}
+
+// A hotkey is no use cut short: one that doesn't fit leaves none. Engine side, before the spawn.
+inline void SetToastHotkey(SaveToastInfo& info, std::wstring_view spec) {
+    const size_t n = spec.size() <= kToastAppUnits ? spec.size() : 0;
+    std::copy_n(spec.data(), n, info.hotkey);
+    info.hotkey[n] = L'\0';
+}
+
+// From a mapping another process wrote: bounded even if it isn't terminated.
+inline std::wstring ToastHotkey(const SaveToastInfo& info) {
+    size_t n = 0;
+    while (n < kToastAppUnits && info.hotkey[n]) ++n;
+    return std::wstring(info.hotkey, n);
 }
 
 // Copies a clip's title in without control characters, cut to the buffer on a code-point boundary.
@@ -346,6 +364,11 @@ inline ToastText SavedToastText(const SaveToastInfo& info) {
         ? DisplaysWerentRecordingText(info.displays_down)
         : JoinToastDetail({t.stat.empty() || info.held ? t.stat : TrF(L"Last {0}", {t.stat}), ToastGame(info)});
     return t;
+}
+
+// A game opened and the buffer started for it: which, and the key that saves a clip.
+inline ToastText GameReadyText(std::wstring_view game, std::wstring_view hotkey) {
+    return {Tr(L"Ready to clip"), JoinToastDetail({game, hotkey}), {}};
 }
 
 // A save that wrote only some of its files: how many, then what to do about the rest.

@@ -446,6 +446,7 @@ void BufferController::Evaluate(const Settings& s) {
 
     const WindowCandidate* game = nullptr;
     const WindowCandidate* subject = nullptr;  // the game, or One window's program
+    std::set<std::wstring> open_games;         // every open game's name, not just the one picked
     std::vector<WindowCandidate> windows;
     // Always + displays looks too, not to arm but to name the game: {game}, per-game folders and
     // game_only audio read it. It has no poll, so this runs on a foreground change (a game opening or
@@ -476,6 +477,8 @@ void BufferController::Evaluate(const Settings& s) {
             const int pick = ChooseTargetWindow(t, windows, current);
             if (pick >= 0) subject = game = &windows[static_cast<size_t>(pick)];
             in.target_present = game != nullptr;
+            for (const WindowCandidate& w : windows)
+                if (WindowMatchesTarget(t, w)) open_games.insert(ResolveGameName(w.image_path));
         }
     }
     UpdateGameGpu(game);  // before arming, so the first build already records on the game's GPU
@@ -533,6 +536,29 @@ void BufferController::Evaluate(const Settings& s) {
             at -= (SteadyMs() - arm_.leaving_since) * QpcFrequency() / 1000;
         if (game_sink_) game_sink_(exe, exe.empty() ? std::wstring() : ResolveGameName(exe), at);
     }
+    NoteGameReady(in, game, std::move(open_games));
+}
+
+// By name, so a game whose client and match are two programs counts once.
+void BufferController::NoteGameReady(const ArmInputs& in, const WindowCandidate* game, std::set<std::wstring> open) {
+    if (in.window_target) {  // it looks for no game, so the next look that does is a first one
+        games_looked_ = false;
+        games_seen_.clear();
+        return;
+    }
+    const bool first_look = !games_looked_;
+    games_looked_ = true;
+    if (!arm_.leaving) std::erase_if(games_seen_, [&](const std::wstring& name) { return !open.contains(name); });
+    if (first_look || !in.only_in_games || !in.user_enabled) {
+        games_seen_.merge(open);
+        return;
+    }
+    if (!game || in.display_off || in.exclusive) return;         // the buffer starts for it later
+    if (exclusive_.pending != 0 && exclusive_.pid == 0) return;  // the next look decides (StepExclusive)
+    const std::wstring name = ResolveGameName(game->image_path);
+    if (!games_seen_.insert(name).second) return;
+    if (exclusive_.pid != 0) return;  // covers any toast, also where it doesn't stop the buffer (Displays)
+    if (game_ready_sink_) game_ready_sink_(name);
 }
 
 double BufferController::ComputeGameConfidence(uint32_t pid, bool covers_monitor) const {

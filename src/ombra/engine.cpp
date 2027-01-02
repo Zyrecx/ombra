@@ -255,6 +255,14 @@ struct ForegroundGameRelay {
         hotkeys = registry;
         if (hotkeys) hotkeys->SetForegroundGame(name);
     }
+    // The combo `key` is bound to now; empty while it is bound to none (another program has it).
+    std::wstring BoundTo(std::string_view key) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!hotkeys) return {};
+        for (const HotkeyBindingStatus& b : hotkeys->Status().bindings)
+            if (b.ok && b.key == key) return WideFromUtf8(b.spec);
+        return {};
+    }
 };
 ForegroundGameRelay g_foreground_game;
 
@@ -460,6 +468,8 @@ DWORD SpawnToastProcess(const std::wstring& args, const std::vector<HANDLE>& inh
         if (WaitForSingleObject(g_last_toast_process, 0) == WAIT_TIMEOUT) {
             // A save's answer matters more than word that a clip is being held.
             if (g_last_toast_is_save && args.starts_with(L"clip_held")) return 0;
+            // Any toast matters more than word that a game opened.
+            if (args.starts_with(L"buffer_ready")) return 0;
             // Still showing a previous toast — best-effort kill so it doesn't linger with stale
             // state once this newer one replaces it. Ignore failure: it may have just exited on
             // its own between the wait above and this call.
@@ -616,6 +626,25 @@ std::shared_ptr<SaveToastSignal> SpawnSaveToast(const std::vector<std::wstring>&
     return sig;
 }
 
+// A one-shot toast whose words come from `what`, through the inheritable mapping a save toast reads.
+void SpawnInfoToast(const wchar_t* event, const SaveToastInfo& what) {
+    SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
+    HANDLE info = CreateFileMappingW(INVALID_HANDLE_VALUE, &inheritable, PAGE_READWRITE, 0,
+                                     sizeof(SaveToastInfo), nullptr);
+    if (!info) {
+        Log::Warn("SpawnInfoToast: mapping failed (err=%lu)", GetLastError());
+        return;
+    }
+    if (void* view = MapViewOfFile(info, FILE_MAP_WRITE, 0, 0, sizeof(SaveToastInfo))) {
+        *static_cast<SaveToastInfo*>(view) = what;
+        UnmapViewOfFile(view);
+    }
+    SpawnToastProcess(std::wstring(event) + L" --info " +
+                          std::to_wstring(static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(info))),
+                      {info});
+    CloseHandle(info);  // the toast holds its own inherited handle
+}
+
 // A one-shot toast for an API app's action (`event` as ombra-ui's LookupToastInfo knows it), naming
 // the app through the same inheritable SaveToastInfo mapping a save toast reads: the name is
 // untrusted text, kept off the command line. `seconds`: the length the title names, if it names one.
@@ -627,29 +656,17 @@ void SpawnAppToast(const wchar_t* event, const std::wstring& app, double seconds
                    const std::wstring& reason = {}, const LastResort& last_resort = {},
                    const DisplaysDown& displays_down = {}, const std::wstring& icon = {},
                    const PartlySaved& partly = {}, const std::wstring& title = {}) {
-    SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
-    HANDLE info = CreateFileMappingW(INVALID_HANDLE_VALUE, &inheritable, PAGE_READWRITE, 0,
-                                     sizeof(SaveToastInfo), nullptr);
-    if (!info) {
-        Log::Warn("SpawnAppToast: mapping failed (err=%lu)", GetLastError());
-        return;
-    }
-    if (void* view = MapViewOfFile(info, FILE_MAP_WRITE, 0, 0, sizeof(SaveToastInfo))) {
-        SetToastApp(*static_cast<SaveToastInfo*>(view), app);
-        static_cast<SaveToastInfo*>(view)->seconds = static_cast<float>(seconds);
-        static_cast<SaveToastInfo*>(view)->clips   = count;
-        static_cast<SaveToastInfo*>(view)->displays_down = displays_down;
-        static_cast<SaveToastInfo*>(view)->partly        = partly;
-        SetToastReason(*static_cast<SaveToastInfo*>(view), reason);
-        SetToastTitle(*static_cast<SaveToastInfo*>(view), title);
-        SetToastIcon(*static_cast<SaveToastInfo*>(view), icon);
-        SetToastLastResort(*static_cast<SaveToastInfo*>(view), last_resort);
-        UnmapViewOfFile(view);
-    }
-    SpawnToastProcess(std::wstring(event) + L" --info " +
-                          std::to_wstring(static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(info))),
-                      {info});
-    CloseHandle(info);  // the toast holds its own inherited handle
+    SaveToastInfo info;
+    SetToastApp(info, app);
+    info.seconds       = static_cast<float>(seconds);
+    info.clips         = count;
+    info.displays_down = displays_down;
+    info.partly        = partly;
+    SetToastReason(info, reason);
+    SetToastTitle(info, title);
+    SetToastIcon(info, icon);
+    SetToastLastResort(info, last_resort);
+    SpawnInfoToast(event, info);
 }
 
 // A save that failed, went elsewhere or found recording down, into the Earlier list (NoteIfProblem).
@@ -1707,6 +1724,14 @@ int RunEngine(int argc, wchar_t** argv) {
             open_game = {exe_path.empty() ? std::string() : NarrowUtf8(exe_path.substr(slash == std::wstring::npos ? 0 : slash + 1)),
                          crash_upload::GameSessionGroup(entry_key), now, total_saves()};
         });
+    controller.SetGameReadySink([&cfg](const std::wstring& game) {
+        const ToastShow show = ReadLiveConfig(cfg, [](const Config& c) { return ToastShowFor(c, L"buffer_ready"); });
+        if (show != ToastShow::kPopup) return SpawnToast(L"buffer_ready", show);
+        SaveToastInfo what;
+        SetToastGame(what, game);
+        SetToastHotkey(what, g_foreground_game.BoundTo("hotkeys.save_replay"));
+        SpawnInfoToast(L"buffer_ready", what);
+    });
     controller.SetForegroundGameSink([](const std::wstring& name) { g_foreground_game.Publish(name); });
     controller.SetGameProcessSink([](const std::wstring& exe, const std::wstring& name, DWORD pid) {
         g_addon_triggers.Publish(exe, NarrowUtf8(name), pid);

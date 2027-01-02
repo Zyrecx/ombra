@@ -30,6 +30,7 @@ struct NoticeParams {
     DisplaysDown displays_down;  // the displays a "recording is down" entry is about, when not all
     PartlySaved  partly;         // the files a save that failed did write
     std::wstring title;          // a held clip's title; never in the list, which holds only problems
+    std::wstring hotkey;         // the save hotkey a game's start names; never in the list either
 };
 
 struct Notice {
