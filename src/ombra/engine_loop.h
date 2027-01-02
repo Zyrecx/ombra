@@ -2,13 +2,27 @@
 // Ctrl+C, a shutdown request, a self-restart) ends this loop, and the normal teardown follows.
 #pragma once
 
+#include <chrono>
+#include <functional>
+#include <optional>
+
 namespace ombra {
 
 // On the loop's own thread, just before it runs. Resident engine only: a timed test's loop and a
 // test that calls the pipe handlers directly stay "not running".
 void SetEngineLoopThread();
-// The loop has ended, whatever ended it: the engine is closing.
+// The loop has ended, whatever ended it: the engine is closing. Drops the step, which may reach what
+// teardown destroys.
 void EngineLoopEnded();
+
+// What the loop does besides waiting, on its own thread: runs after WakeLoopStep and again after the
+// delay it returns, or only when woken if it returns none. A wake doesn't add to a pending delay, it
+// replaces it. Set on the loop's thread; it may be set and woken before the loop runs.
+using LoopStep = std::function<std::optional<std::chrono::milliseconds>()>;
+void SetLoopStep(LoopStep step);
+// Any thread. Nothing without a step.
+void WakeLoopStep();
+
 // The rest: any thread.
 bool EngineLoopRunning();
 // Asks it to end, without waiting. False when it never ran; true while the engine is already closing,
@@ -16,7 +30,7 @@ bool EngineLoopRunning();
 bool QuitEngineLoop();
 
 #ifdef __linux__
-// The loop itself, on its own thread: returns once someone has asked it to end.
+// The loop itself, on its own thread: runs the step, returns once someone has asked it to end.
 void WaitForEngineQuit();
 #endif
 

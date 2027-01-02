@@ -303,6 +303,7 @@ add_executable(ombra-tests
     tests/drives_tests.cpp
     tests/encoder_health_tests.cpp
     tests/encoder_tests.cpp
+    tests/engine_loop_tests.cpp
     tests/engine_pipe_linux_tests.cpp
     tests/engine_pipe_tests.cpp
     tests/engine_system_tests.cpp

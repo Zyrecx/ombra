@@ -1,32 +1,16 @@
-// What the engine's requests ask of Linux itself (engine_pipe_system.h), and its main loop (engine_loop.h).
+// What the engine's requests ask of Linux itself (engine_pipe_system.h).
 
 #include <doctest/doctest.h>
 
 #include "support/scoped_env_linux.h"
 
-#include "ombra/engine_loop.h"
 #include "ombra/engine_pipe_system.h"
 
 #include <algorithm>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace ombra::test {
-
-TEST_CASE("engine loop: nothing to end before it runs, and asking ends the wait") {
-    CHECK_FALSE(QuitEngineLoop());
-    CHECK_FALSE(EngineLoopRunning());
-    SetEngineLoopThread();
-    CHECK(EngineLoopRunning());
-    std::thread other([] { CHECK(QuitEngineLoop()); });
-    WaitForEngineQuit();
-    other.join();
-    WaitForEngineQuit();  // asked once is enough
-    EngineLoopEnded();
-    CHECK_FALSE(EngineLoopRunning());
-    CHECK(QuitEngineLoop());  // already closing: whoever asks gets what they asked for
-}
 
 TEST_CASE("self-restart: what the successor is handed is in its environment once, and the rest stays") {
     const ScopedEnv older("OMBRA_TEST_RESTARTED", "1"), longer("OMBRA_TEST_RESTARTED_TOO", "kept");

@@ -256,12 +256,6 @@ AddonTriggerRelay g_addon_triggers;
 constexpr GUID kConsoleDisplayStateGuid = {0x6fe69556, 0x704a, 0x47a0,
                                            {0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47}};
 
-// Recording went down or came back (supervisor.h SetOutageCallback); while it's down, a timer runs
-// the same step each second. Pump thread only: set before the pump starts, cleared once it ends.
-constexpr UINT        kOutageMessage = WM_APP + 60;
-constexpr UINT_PTR    kOutageTimerId = 0x4F55;
-std::function<void()> g_outage_step;
-
 LRESULT CALLBACK EngineWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     // Windows is shutting down, restarting or signing out and may end the process once this returns.
     // First, so no other handler can swallow it.
@@ -278,10 +272,6 @@ LRESULT CALLBACK EngineWndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
                 controller->SetDisplayOff(off);
         }
         return TRUE;
-    }
-    if (msg == kOutageMessage || (msg == WM_TIMER && wparam == kOutageTimerId)) {
-        if (g_outage_step) g_outage_step();
-        return 0;
     }
     if (g_hotkeys_for_wndproc && g_hotkeys_for_wndproc->HandleWindowMessage(hwnd, msg, wparam, lparam)) {
         return 0;
@@ -1040,9 +1030,8 @@ int RunEngine(int argc, wchar_t** argv) {
     for (auto& mp : pipelines) audio_gate->supervisors.push_back(mp->supervisor.get());
     auto runtime_restart = std::make_shared<SharedRestart>();
     for (auto& mp : pipelines) {
-        if (resident && hwnd)
-            mp->supervisor->SetOutageCallback([hwnd] { PostMessageW(hwnd, kOutageMessage, 0, 0); });
         if (resident) {
+            mp->supervisor->SetOutageCallback(WakeLoopStep);
             const auto problem = [&cfg](const wchar_t* event) {
                 NoteIfProblem(event);
                 SpawnToast(event, ReadLiveConfig(cfg, [](const Config& c) { return ToastShowFor(c, ToastRow::kProblems); }));
@@ -1664,33 +1653,34 @@ int RunEngine(int argc, wchar_t** argv) {
     };
 
     // What says that recording is down (conditions.h OutageNotices). The hourly limit is this run's:
-    // the restart that frees leaked encoders starts it over.
-    if (resident && hwnd) {
-        g_outage_step = [&, notices = OutageNotices(), all_down = false]() mutable {
+    // the restart that frees leaked encoders starts it over. Runs when recording goes down or comes
+    // back (SetOutageCallback), and again and again while it is down.
+    if (resident) {
+        SetLoopStep([&, notices = OutageNotices(), all_down = false]() mutable -> std::optional<std::chrono::milliseconds> {
             const RecordingDown down = RecordingDownNow(all_save_ctxs);
             // A display is back: a toast still saying nothing records is wrong now.
             if (all_down && !down.displays.All()) CloseOutageToast();
             all_down = down.displays.All();
             const auto step = notices.Tick(down, std::chrono::steady_clock::now(), game_running);
             if (!down.displays.Any() && !down.settling) {
-                KillTimer(hwnd, kOutageTimerId);
                 CloseOutageToast();
-                return;
+                return std::nullopt;
             }
             // Past the threshold a step only waits for a game to start, which lists every window.
-            SetTimer(hwnd, kOutageTimerId, down.settling || down.Seconds() < 12 ? 1000 : 5000, nullptr);
+            const std::chrono::milliseconds again(down.settling || down.Seconds() < 12 ? 1000 : 5000);
             const bool some = down.displays.Partial();
             const wchar_t* event = some ? (down.gpu ? L"recording_down_some_gpu" : L"recording_down_some")
                                         : (down.gpu ? L"recording_down_gpu" : L"recording_down");
             NoticeParams params;
             if (some) params.displays_down = down.displays;
             if (step.note) NoteIfProblem(event, params);
-            if (!step.popup) return;
+            if (!step.popup) return again;
             const ToastShow show = ReadLiveConfig(cfg, [](const Config& c) { return ToastShowFor(c, ToastRow::kProblems); });
             if (some && show == ToastShow::kPopup) SpawnAppToast(event, {}, 0, 0, {}, {}, down.displays);
             else SpawnToast(event, show);
-        };
-        PostMessageW(hwnd, kOutageMessage, 0, 0);  // an outage that began before the step existed
+            return again;
+        });
+        WakeLoopStep();  // an outage that began before the step existed
     }
 
     // Updates (update.h): resident, non-isolated engines only; Start() refuses an isolated one.
@@ -1836,7 +1826,6 @@ int RunEngine(int argc, wchar_t** argv) {
     // From here a GPU fault must not restart the engine: files may take long to finish, and the user
     // who chose Exit would get it back.
     EngineLoopEnded();
-    g_outage_step = nullptr;  // it reaches what teardown destroys
     if (timeout_thread.joinable()) timeout_thread.join();
     // A step of teardown stuck this long is a hang, reported as a crash (exit_watchdog.h), well
     // inside the 2 minutes an update's setup waits. Never deleted, so it also watches the destructors that run

@@ -500,6 +500,7 @@ add_executable(ombra-tests
     tests/supervisor_tests.cpp
     tests/encode_static_bench.cpp
     tests/reconfig_tests.cpp
+    tests/engine_loop_tests.cpp
     tests/engine_pipe_tests.cpp
     tests/audio_hw_tests.cpp
     tests/capture_gpu_tests.cpp
