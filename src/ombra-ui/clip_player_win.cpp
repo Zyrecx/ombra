@@ -57,7 +57,7 @@ public:
     double Rate() const override { return rate_; }
     void SetLoop(double start, double end) override { loop_start_ = start; loop_end_ = end; }
     bool Tick(uint32_t max_w, uint32_t max_h) override;
-    Image* Frame() const override { return image_.get(); }  // sized to fit Tick's box, aspect kept
+    Image* Frame() const override { return have_frame_ ? image_.get() : nullptr; }  // sized to fit Tick's box, aspect kept
     uint32_t VideoWidth() const override { return video_w_; }
     uint32_t VideoHeight() const override { return video_h_; }
 
@@ -83,7 +83,7 @@ private:
     std::wstring error_;
     UINT         video_w_ = 0, video_h_ = 0;
     bool         muted_ = false;
-    bool         have_frame_ = false;       // a frame was transferred since the last Open/Seek
+    bool         have_frame_ = false;       // a frame was transferred since the last Open
     bool         play_when_ready_ = false;  // Play() arrived while loading
     double       volume_ = 1.0;
     double       rate_ = 1.0;

@@ -83,6 +83,13 @@ TEST_CASE("clip player: the first Play after a seek starts there, not over from 
     player.Play();
     Pump(player, 500);
     CHECK(player.Position() > 2.5);
+
+    // Another clip: nothing to show until its own first picture, never the last one of this clip.
+    CHECK(player.Frame());
+    player.Open(clip);
+    CHECK_FALSE(player.Frame());
+    for (int i = 0; i < 300 && !player.Frame(); ++i) Pump(player, 16);
+    CHECK(player.Frame());
     player.Close();
 }
 

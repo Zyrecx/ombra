@@ -66,7 +66,7 @@ public:
     // Frame timer: follows the player's threads and takes the frame that is due, shown at up to
     // `max_w` x `max_h`. True when anything visible changed.
     virtual bool Tick(uint32_t max_w, uint32_t max_h) = 0;
-    virtual Image* Frame() const = 0;  // null before the first; may be another one after a Tick
+    virtual Image* Frame() const = 0;  // null while there is none to show; may be another one after a Tick
     virtual uint32_t VideoWidth() const = 0;
     virtual uint32_t VideoHeight() const = 0;
 
