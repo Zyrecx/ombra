@@ -1,10 +1,11 @@
-// The events file only so far: no TelemetrySampler on Linux yet.
+// The events file only so far: the sampler does nothing on Linux yet.
 #include "ombra/proc_linux.h"
 #include "ombra/telemetry.h"
 #include "ombra/telemetry_platform.h"
 
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 #include <unistd.h>
 
@@ -36,5 +37,8 @@ bool GetProcessRssMb(double& ws_mb, double& private_mb) {
 }
 
 double Telemetry::LastGpuDedicatedMb() { return -1.0; }
+
+TelemetrySampler::TelemetrySampler(Probe probe, std::chrono::seconds interval) : probe_(std::move(probe)), interval_(interval) {}
+TelemetrySampler::~TelemetrySampler() = default;
 
 }  // namespace ombra

@@ -56,6 +56,7 @@ add_library(ombra_core STATIC
     src/ombra/audio_targets.cpp
     src/ombra/audio_tracks.cpp
     src/ombra/av1.cpp
+    src/ombra/capture_picker.cpp
     src/ombra/capture_picker_linux.cpp
     src/ombra/child_process.cpp
     src/ombra/child_process_linux.cpp
@@ -83,6 +84,8 @@ add_library(ombra_core STATIC
     src/ombra/encode_target.cpp
     src/ombra/encoder.cpp
     src/ombra/encoder_health.cpp
+    src/ombra/engine.cpp
+    src/ombra/export_command_linux.cpp
     src/ombra/engine_gpu_linux.cpp
     src/ombra/engine_loop_linux.cpp
     src/ombra/engine_pipe.cpp
@@ -267,6 +270,9 @@ add_executable(ombra-ui
     src/ombra-ui/driver_linux.cpp)
 target_link_libraries(ombra-ui PRIVATE ombra_ui_core)
 
+add_executable(ombra src/ombra/main_linux.cpp)
+target_link_libraries(ombra PRIVATE ombra_core)
+
 add_executable(ombra-tests
     tests/main_linux.cpp
     tests/support/audio_analysis.cpp
@@ -309,6 +315,7 @@ add_executable(ombra-tests
     tests/drives_tests.cpp
     tests/encoder_health_tests.cpp
     tests/encoder_tests.cpp
+    tests/engine_linux_tests.cpp
     tests/engine_loop_tests.cpp
     tests/engine_pipe_linux_tests.cpp
     tests/engine_pipe_tests.cpp
@@ -368,3 +375,4 @@ target_include_directories(ombra-tests PRIVATE tests)
 target_compile_definitions(ombra-tests PRIVATE
     OMBRA_TEST_FIXTURE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(ombra-tests PRIVATE ombra_ui_core)
+add_dependencies(ombra-tests ombra)  # engine_linux_tests.cpp starts it

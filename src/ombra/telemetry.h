@@ -63,7 +63,7 @@ struct EngineSample {
     uint64_t     saves = 0;
 };
 
-// Windows only so far (telemetry_win.cpp).
+// Does nothing on Linux so far (telemetry_linux.cpp).
 class TelemetrySampler {
 public:
     using Probe = std::function<EngineSample()>;

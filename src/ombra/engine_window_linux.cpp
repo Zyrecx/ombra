@@ -39,6 +39,17 @@ void OnStopSignal(int) {
     errno = error;
 }
 
+// A handler does nothing where SIG_IGN would too, but programs the engine starts don't inherit it.
+void OnBrokenPipe(int) {}
+
+void Handle(int signal, void (*handler)(int)) {
+    struct sigaction action{};
+    action.sa_handler = handler;
+    action.sa_flags   = SA_RESTART;
+    sigemptyset(&action.sa_mask);
+    sigaction(signal, &action, nullptr);
+}
+
 }  // namespace
 
 std::unique_ptr<EngineWindow> EngineWindow::Open() { return std::make_unique<NoWindow>(); }
@@ -49,12 +60,15 @@ std::unique_ptr<HotkeyRegistry> MakeHotkeys(std::vector<HotkeyActionSpec> action
 
 // A handler, not a blocked signal: programs the engine starts would inherit the block.
 void StopOnCtrlC(bool on) {
-    struct sigaction action{};
-    action.sa_handler = on ? OnStopSignal : SIG_DFL;
-    action.sa_flags   = SA_RESTART;
-    sigemptyset(&action.sa_mask);
-    sigaction(SIGINT, &action, nullptr);
-    sigaction(SIGTERM, &action, nullptr);
+    Handle(SIGINT, on ? OnStopSignal : SIG_DFL);
+    Handle(SIGTERM, on ? OnStopSignal : SIG_DFL);
+    if (!on) return;
+    // These two stay until the process ends: the terminal, or a program reading the output, can go while the
+    // engine is still closing.
+    struct sigaction hangup{};
+    sigaction(SIGHUP, nullptr, &hangup);
+    if (hangup.sa_handler != SIG_IGN) Handle(SIGHUP, OnStopSignal);  // ignored: nohup, which keeps it running
+    Handle(SIGPIPE, OnBrokenPipe);
 }
 
 void RunEngineLoop() { WaitForEngineQuit(); }

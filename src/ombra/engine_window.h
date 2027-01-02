@@ -35,7 +35,7 @@ public:
 // Made before the loop runs, gone after it.
 std::unique_ptr<HotkeyRegistry> MakeHotkeys(std::vector<HotkeyActionSpec> actions, HotkeyPolicy policy, EngineWindow* window);
 
-// Ctrl+C in a terminal, and on Linux a request to terminate, end the loop like the tray's Exit. After
+// Ctrl+C in a terminal, and on Linux a request to terminate or a closed terminal, end the loop like the tray's Exit. After
 // SetEngineLoopThread: before it there is no loop to end.
 void StopOnCtrlC(bool on);
 

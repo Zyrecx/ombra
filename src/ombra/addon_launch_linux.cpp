@@ -73,4 +73,6 @@ WakeEvent::NativeHandle OpenToGive(const std::wstring&) {
 
 bool DeleteAddonContainer(const std::string&) { return true; }  // there is none
 
+bool PrepareAddonDesktop() { return true; }  // no hidden desktop to make here
+
 }  // namespace ombra

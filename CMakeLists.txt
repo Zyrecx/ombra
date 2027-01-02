@@ -138,6 +138,7 @@ add_library(ombra_core STATIC
     src/ombra/config_win.cpp
     src/ombra/setup_plan.cpp
     src/ombra/capture.cpp
+    src/ombra/capture_picker.cpp
     src/ombra/window_target.cpp
     src/ombra/window_target_win.cpp
     src/ombra/games.cpp

@@ -5,6 +5,7 @@
 #include "ombra/capturebench.h"
 #include "ombra/crash_upload.h"
 #include "ombra/encode_target.h"
+#include "ombra/encoder_health.h"
 #include "ombra/gputopo.h"
 #include "ombra/qsv_probe.h"
 
@@ -19,6 +20,11 @@ std::optional<int> RunEncoderProbeMode(int argc, wchar_t** argv) {
     const std::wstring_view mode = argc > 1 ? argv[1] : L"";
     if (mode == L"amfprobe") return RunAmfProbeChild();
     if (mode == L"qsvprobe") return RunQsvProbeChild();
+    if (mode == L"encprobe") {
+        std::wstring args;
+        for (int i = 2; i < argc; ++i) args.append(i > 2 ? L" " : L"").append(argv[i]);
+        return RunEncoderHealthChild(args);
+    }
     return std::nullopt;
 }
 

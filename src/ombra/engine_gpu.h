@@ -11,7 +11,7 @@
 
 namespace ombra {
 
-// A mode that checks an encoder in a process of its own (amf_probe.h, qsv_probe.h). Runs beside a
+// A mode that checks an encoder in a process of its own (amf_probe.h, qsv_probe.h, encoder_health.h). Runs beside a
 // starting engine, so it comes before the log and the instance lock. Its exit code; nullopt: argv
 // names none of them.
 std::optional<int> RunEncoderProbeMode(int argc, wchar_t** argv);

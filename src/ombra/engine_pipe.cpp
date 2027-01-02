@@ -278,7 +278,7 @@ void ScreenshotWorkerLoop(ScreenshotContext* ctx) {
         if (path.empty()) {
             Log::Error("screenshot: \"%ls\" can't take it (drive missing, disk full or read-only); not saved",
                        wanted.c_str());
-            std::printf("\n  screenshot     FAILED — could not write to \"%ls\"\n", wanted.c_str());
+            std::printf("\n  screenshot     FAILED — could not write to \"%s\"\n", NarrowUtf8(wanted).c_str());
             notify(L"shot_failed");
             continue;
         }
@@ -288,7 +288,7 @@ void ScreenshotWorkerLoop(ScreenshotContext* ctx) {
         const bool ok = WriteBgraPng(path, width, height, row_pitch, bgra);
         if (!ok) Log::Error("screenshot: could not write \"%ls\"", path.c_str());
         std::printf("\n  screenshot     %s\n", ok ? "ok" : "FAILED — could not write PNG");
-        std::wprintf(L"  output         %s\n\n", path.c_str());
+        std::printf("  output         %s\n\n", NarrowUtf8(path).c_str());
         if (ok) notify(path != wanted ? L"shot_elsewhere" : L"shot_saved", last_resort);
         else notify(L"shot_failed");
     }

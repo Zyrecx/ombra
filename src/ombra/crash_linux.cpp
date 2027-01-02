@@ -20,6 +20,12 @@ std::wstring CrashesDir() {
     return data.empty() ? std::wstring() : JoinPath(data, L"crashes");
 }
 
+// Nothing to catch a crash with either: the system's own handling (a core dump, where it keeps them) applies.
+bool                         Install(const char*) { return false; }
+std::optional<PreviousCrash> TakePreviousCrash(const char*) { return std::nullopt; }
+void                         PruneDumps(int) {}
+void                         RecheckFilter() {}
+
 // Without dumps there is nothing to ask about.
 std::wstring UnansweredCrash() { return {}; }
 void         AnswerCrash(const std::wstring&, bool) {}

@@ -237,11 +237,6 @@ int RunEngine(int argc, wchar_t** argv) {
     // The encoder probes' children: before logging and the instance lock, since they run alongside a
     // starting engine and must touch nothing of the engine's.
     if (const auto code = RunEncoderProbeMode(argc, argv)) return *code;
-    if (argc > 1 && std::wstring(argv[1]) == L"encprobe") {  // encoder_health.h, likewise
-        std::wstring args;
-        for (int i = 2; i < argc; ++i) args.append(i > 2 ? L" " : L"").append(argv[i]);
-        return RunEncoderHealthChild(args);
-    }
     // The update check (update.h): same reasons, it runs beside the engine and owns nothing of it.
     if (argc > 1 && std::wstring(argv[1]) == L"update-check") return RunUpdateCheckChild(argc, argv);
     if (argc > 1 && std::wstring(argv[1]) == L"addon-fetch") return RunAddonFetchChild(argc, argv);
@@ -256,7 +251,7 @@ int RunEngine(int argc, wchar_t** argv) {
     const std::wstring log_path = Log::Init();
     LogStartupHeader();
     crash::Install("ombra");
-    if (!log_path.empty()) std::wprintf(L"  log            %s\n", log_path.c_str());
+    if (!log_path.empty()) std::printf("  log            %s\n", NarrowUtf8(log_path).c_str());
 
     // Loaded once here regardless of mode (ringtest etc. don't read it) so every invocation logs
     // the same config issues a real capture run would. defaults -> config.json -> positional CLI
@@ -292,8 +287,8 @@ int RunEngine(int argc, wchar_t** argv) {
     // interpreted as a total_seconds number.
     const bool resident = argc == 1;
     if (!resident && !timedtest) {
-        std::fwprintf(stderr, L"unrecognized argument: %s (run with no arguments for the resident "
-                               L"engine, or \"timedtest\" for the scriptable test harness)\n", argv[1]);
+        std::fprintf(stderr, "unrecognized argument: %s (\"" OMBRA_CLI_NAME " help\" lists the commands; no arguments runs the engine)\n",
+                     NarrowUtf8(argv[1]).c_str());
         return 1;
     }
     const double       total_seconds  = timedtest ? ((argc > 2) ? std::wcstod(argv[2], nullptr) : 15.0) : 15.0;
@@ -757,7 +752,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // The Games list: launcher scans + games.list, shared by the controller (Game mode) and every
     // pipeline ("The game" target). Scanned once here, then again by Game mode as it runs.
     GameLibrary games(DefaultLauncherRoots(),
-                      Instance().data_dir.empty() ? std::wstring{} : Instance().data_dir + L"\\games_seen.json");
+                      Instance().data_dir.empty() ? std::wstring{} : JoinPath(Instance().data_dir, L"games_seen.json"));
     games.SetDecisions(ParseGamesList(cfg_result.raw.at("games.list")));
     SetTrayUserThemes(ParseUserThemes(cfg_result.raw.at("ui.themes")));
     games.Rescan();
@@ -905,7 +900,7 @@ int RunEngine(int argc, wchar_t** argv) {
             });
             mp->supervisor->SetRingStorageLostCallback([problem] { problem(L"buffer_storage_lost"); });
             // Quick and non-blocking (spawn, then WM_QUIT to the pump), so the watchdog can call it.
-            mp->supervisor->SetEncoderLeakCallback([problem](uint32_t leaked, int strikes, const std::string& auto_preset) {
+            mp->supervisor->SetEncoderLeakCallback([](uint32_t leaked, int strikes, const std::string& auto_preset) {
                 Log::Warn("engine            %u encoder sessions leaked after GPU hangs: restarting to free them", leaked);
                 EnvironmentValues schedule{{kHangStrikesEnv, std::to_wstring(strikes)}};
                 if (!auto_preset.empty()) schedule.emplace_back(kAutoPresetEnv, WideFromUtf8(auto_preset));
@@ -1388,7 +1383,7 @@ int RunEngine(int argc, wchar_t** argv) {
         }
         // GPU drivers and anything injected have loaded by now: make sure the crash filter is still ours.
         crash::RecheckFilter();
-        std::printf("  pipe           listening on %ls\n", Instance().pipe_name.c_str());
+        std::printf("  pipe           listening on %s\n", NarrowUtf8(Instance().pipe_name).c_str());
         Log::Info("pipe listening on %ls%s", Instance().pipe_name.c_str(),
                   Instance().isolated ? " (isolated instance, OMBRA_HOME)" : "");
     }
