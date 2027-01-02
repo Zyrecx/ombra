@@ -17,8 +17,8 @@
 #else
 #define OMBRA_ENGINE_EXE "ombra.exe"
 #define OMBRA_UI_EXE "ombra-ui.exe"
-#endif
 #define OMBRA_CLI_EXE "ombra.com"  // the console twin a bare `ombra` runs from a shell (cli.h)
+#endif
 // What a shell user types: the usage text's command name.
 #define OMBRA_CLI_NAME "ombra"
 

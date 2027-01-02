@@ -1066,6 +1066,20 @@ public:
 
 }  // namespace
 
+TEST_CASE("pipe server: an add-on is refused before the server starts and after it stops") {
+    AddonServer server;
+    HandedOver  early;
+    REQUIRE(early.client != INVALID_HANDLE_VALUE);
+    CHECK_FALSE(server.server_.ServeAddon(early.server, AddonRecord(AddonScopes{})));
+    CloseHandle(early.client);
+    REQUIRE(server.server_.Start());
+    server.server_.Stop();
+    HandedOver late;
+    REQUIRE(late.client != INVALID_HANDLE_VALUE);
+    CHECK_FALSE(server.server_.ServeAddon(late.server, AddonRecord(AddonScopes{})));
+    CloseHandle(late.client);
+}
+
 TEST_CASE("pipe server: each connection has a number of its own, told when it ends") {
     std::mutex            mutex;
     std::vector<uint64_t> asked, ended;

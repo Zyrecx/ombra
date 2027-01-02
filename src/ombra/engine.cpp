@@ -306,10 +306,8 @@ int RunEngine(int argc, wchar_t** argv) {
     // run's crash, prune dumps, probe encoders (seconds, in children), re-save the bitrate, or set
     // up a GPU, capture or audio. Held from here, it also tells a UI launched during this startup
     // that an engine is coming (IsEngineInstanceRunning), so it waits instead of spawning another.
-    // PipeServer::Start() adopts this handle (external_lock) instead of acquiring its own: a second
-    // CreateMutexW from the same process wouldn't take ownership and would misreport "already
-    // running" against ourselves.
-    HANDLE instance_lock = nullptr;
+    // PipeServer::Start() takes it over: a second one is refused even to this process.
+    EngineInstanceLock instance_lock;
     if (resident) {
         // A self-restarted engine (EngineSelfRestart) first waits for its predecessor to exit,
         // however long its shutdown takes (running saves finish, a hung encoder is closed). The
@@ -317,7 +315,7 @@ int RunEngine(int argc, wchar_t** argv) {
         WaitForSelfRestartPredecessor();
         TakeInheritedEncoderState();
         for (int attempt = 0; !instance_lock && attempt < 20; ++attempt) {
-            instance_lock = AcquireEngineInstanceLock();
+            instance_lock = EngineInstanceLock::Acquire();
             if (!instance_lock) std::this_thread::sleep_for(std::chrono::milliseconds(250));
         }
         if (!instance_lock) {
@@ -1322,7 +1320,7 @@ int RunEngine(int argc, wchar_t** argv) {
             nullptr, &events);
         // Installed add-ons cost nothing until one runs: no thread, no handle (addon_host.h).
         addon_host = std::make_unique<AddonHost>(
-            [server = pipe_server.get()](HANDLE pipe, PipeCaller caller) { return server->ServeAddon(pipe, std::move(caller)); },
+            [server = pipe_server.get()](WakeEvent::NativeHandle pipe, PipeCaller caller) { return server->ServeAddon(pipe, std::move(caller)); },
             [&cfg] { return ResolveOutputRoot(ReadLiveConfig(cfg, [](const Config& c) { return c.output_root; })); },
             // The run's end, named after the add-on like an app's toast; a cancel was the user's own.
             // A run the user didn't pick (a game's, a saved clip's) tells only of a failure.
@@ -1381,10 +1379,10 @@ int RunEngine(int argc, wchar_t** argv) {
         addon_catalog   = std::make_unique<AddonCatalogService>(*addon_host);
         pipe_api.addon_catalog = addon_catalog.get();
         // A failed Start() here means another ombra.exe instance already owns the pipe's single-
-        // instance mutex (pipe.cpp) — i.e. this IS the "Ombra is already running" case, not merely
+        // instance lock (pipe_link.h) — i.e. this IS the "Ombra is already running" case, not merely
         // "no pipe available". The message says so explicitly rather than the more generic wording
         // a first read might expect.
-        if (!pipe_server->Start(instance_lock)) {
+        if (!pipe_server->Start(std::move(instance_lock))) {
             StopAsSecondInstance("could not start the pipe server — another " OMBRA_PRODUCT_NAME
                                  " engine instance is very likely already running (see the log for the exact reason)");
         }

@@ -1,4 +1,4 @@
-// Named pipe transport for protocol.h.
+// The transport for protocol.h: a named pipe, or a Unix socket on Linux (pipe_link.h).
 //
 // One accept thread, one worker thread per connected client, newline-delimited compact JSON
 // framing (json.h's WriteJsonCompact on the way out; a line is read up to '\n' and handed to
@@ -14,20 +14,21 @@
 // etc.), the same ones DoSave already calls from a third thread. This class adds no new
 // cross-thread contract by itself.
 //
-// SECURITY: the pipe is created with PIPE_REJECT_REMOTE_CLIENTS and a DACL granting access only
-// to the creating user — this pipe can trigger a save and rewrite output.root, so it is not a
-// general local service open to every account on the machine.
+// SECURITY: only the creating user may connect (pipe_link.h). This pipe can trigger a save and rewrite
+// output.root, so it is not a general local service open to every account on the machine.
 #pragma once
 
+#include "ombra/brand.h"
 #include "ombra/events.h"
 #include "ombra/json.h"
 #include "ombra/paths.h"
 #include "ombra/pipe_caller.h"
+#include "ombra/pipe_link.h"
 #include "ombra/protocol.h"
-
-#include <windows.h>
+#include "ombra/wake_event.h"
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -38,29 +39,14 @@
 
 namespace ombra {
 
-// The pipe name and the single-instance mutex name are paths.h's Instance().pipe_name and
+// The pipe name and the single-instance lock's are paths.h's Instance().pipe_name and
 // .instance_mutex: the installed names by default, per-folder names under OMBRA_HOME. ombra-ui
-// reads them from there too (it probes the mutex with OpenMutexW before connecting or spawning).
+// reads them from there too.
 
-// Acquires the single-instance mutex and returns it held, or nullptr if another instance already
-// owns it (a Log::Error already named the reason). This used to happen only inside
-// PipeServer::Start(), which wmain calls after the whole pipeline (GPU/capture/audio,
-// several seconds) is already up — a second `ombra.exe` launched in that window would build a
-// full second pipeline (second NVENC session, second WGC session, a 300MB+ ring) before dying on
-// this same check. Callers should call this immediately after argument/config parsing, before any
-// GPU/capture/audio setup, and pass the result to PipeServer::Start() below.
-HANDLE AcquireEngineInstanceLock();
-
-// Releases a lock returned by AcquireEngineInstanceLock, e.g. on a fatal exit before a PipeServer
-// is ever constructed to take ownership of it.
-void ReleaseEngineInstanceLock(HANDLE lock);
-
-// True when `exe` is the file `name` beside this process's own image (compared by file identity).
-bool IsSiblingImage(const std::wstring& exe, const wchar_t* name);
-// True when `exe` is the ombra-ui.exe beside this process's own image: the internal gate.
-inline bool IsSiblingOverlay(const std::wstring& exe) { return IsSiblingImage(exe, L"ombra-ui.exe"); }
-// Ombra's command line: ombra.com or ombra.exe beside the engine, or this process (tests).
-bool IsCommandLineClient(DWORD pid, const std::wstring& exe);
+// True when `exe` is the overlay beside this process's own image: the internal gate.
+inline bool IsSiblingOverlay(const std::wstring& exe) { return IsSiblingImage(exe, L"" OMBRA_UI_EXE); }
+// Ombra's command line: ombra.com or the engine's own program beside the engine, or this process (tests).
+bool IsCommandLineClient(uint32_t pid, const std::wstring& exe);
 
 class PipeServer {
 public:
@@ -70,7 +56,7 @@ public:
     using Handler = std::function<JsonValue(const JsonValue& request, const PipeCaller& caller)>;
     // Decides whether a client may use the internal surface. The default allows this process
     // (in-process tests) and IsSiblingOverlay.
-    using InternalGate = std::function<bool(DWORD pid, const std::wstring& exe)>;
+    using InternalGate = std::function<bool(uint32_t pid, const std::wstring& exe)>;
 
     // Without `api`, an API hello is refused with not_allowed. With `events` (outliving this), the
     // `subscribe` is the transport's on both surfaces: it pushes the hub's events down that connection.
@@ -81,18 +67,14 @@ public:
     PipeServer(const PipeServer&) = delete;
     PipeServer& operator=(const PipeServer&) = delete;
 
-    // Starts the accept-loop thread. `external_lock`, if non-null, must be a handle previously
-    // returned by AcquireEngineInstanceLock — PipeServer adopts it (and releases/closes it in
-    // Stop()) instead of acquiring its own, since a second CreateMutexW in the same process
-    // wouldn't take ownership and would misreport "already running". If null (anything that
-    // didn't hoist the lock), Start() acquires it itself, same as
-    // before this step.
+    // Starts the accept-loop thread. `lock`, if held, is the EngineInstanceLock the engine took before
+    // anything else (a second engine must not build a whole pipeline before it finds out); Stop()
+    // releases it. Without one (tests) Start() takes its own.
     //
-    // Returns false if the pipe name/mutex is already taken (another PipeServer — in this process
-    // or another ombra.exe instance — already owns it, or any other process created the pipe name
-    // first) or DACL/pipe setup fails; either way a
-    // Log::Error already named the reason.
-    bool Start(HANDLE external_lock = nullptr);
+    // Returns false if the pipe name or the lock is already taken (another PipeServer, in this process
+    // or another engine, or any other process that created the pipe name first) or the setup fails;
+    // either way the log already named the reason.
+    bool Start(EngineInstanceLock lock = {});
 
     // Before Start: who counts as Ombra's own command line (default IsCommandLineClient). Tests
     // run in this process, which the default counts.
@@ -115,17 +97,17 @@ public:
     // refused, and no gate applies, because the kernel sees this process as the pipe's client,
     // which every gate would admit. Takes `pipe` either way; false (and closed) when not running
     // or when `caller.addon` is empty.
-    bool ServeAddon(HANDLE pipe, PipeCaller caller);
+    bool ServeAddon(WakeEvent::NativeHandle pipe, PipeCaller caller);
 
 private:
-    void AcceptLoop(HANDLE first);  // `first`: the instance Start() created
+    void AcceptLoop();
     // `addon`: the launch record of a handed-over connection (ServeAddon), else null.
-    void ServeClient(HANDLE pipe, const PipeCaller* addon = nullptr);
+    void ServeClient(WakeEvent::NativeHandle pipe, const PipeCaller* addon = nullptr);
     // Runs `serve` on a new client thread Stop() joins; false (not run) once Stop() has begun.
     bool AddClientThread(std::function<void()> serve);
     // Answers the connection's first message into `resp`; the surface it opened, or nullopt
     // (refused: the connection closes after `resp`).
-    std::optional<PipeSurface> Hello(const JsonValue& req, HANDLE pipe, PipeCaller& caller, JsonValue& resp);
+    std::optional<PipeSurface> Hello(const JsonValue& req, const PipeLink& link, PipeCaller& caller, JsonValue& resp);
     // Answers `subscribe`, making the connection's subscription on the first. `privileged`: it
     // hears the paths only Ombra's own may (Subscription).
     JsonValue Subscribe(const JsonValue& req, bool privileged, std::unique_ptr<Subscription>& subscription);
@@ -141,11 +123,16 @@ private:
     std::atomic<bool>        running_{false};
     std::atomic<int>         api_clients_{0};  // live API connections, capped at kMaxApiClients
     std::atomic<int>         command_line_clients_{0};  // Ombra's own command line's, kMaxCommandLineClients
-    HANDLE                   instance_mutex_ = nullptr;  // single-instance guard, see pipe.cpp
-    HANDLE                   stop_event_ = nullptr;      // manual-reset; every pipe wait includes it
+    EngineInstanceLock       instance_lock_;
+    std::unique_ptr<StopEvent> stop_;  // this Start()'s; every wait on a pipe includes it
+    PipeListener             listener_;
     std::thread              accept_thread_;
+    struct ClientThread {
+        std::thread                        thread;
+        std::shared_ptr<std::atomic<bool>> done;  // it has finished serving
+    };
     std::mutex                client_threads_mutex_;
-    std::vector<std::thread>  client_threads_;
+    std::vector<ClientThread> client_threads_;
 };
 
 }  // namespace ombra

@@ -8,10 +8,9 @@
 #include "ombra/util.h"
 #include "ombra/version.h"
 
-#include <sddl.h>
-
 #include <algorithm>
-#include <cstring>
+#include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -21,79 +20,23 @@ namespace ombra {
 
 namespace {
 
-constexpr DWORD kBufferSize = 8192;
+using Clock = std::chrono::steady_clock;
+
 // A request is a small JSON line. A client that never sends a newline is dropped here rather than
 // growing the engine's memory until an allocation fails on a worker thread.
 constexpr size_t kMaxMessageBytes = 16 * 1024 * 1024;
 // A subscriber whose pipe stays full this long has stopped reading: it's dropped, never waited on.
-constexpr DWORD kEventWriteTimeoutMs = 5000;
-
-// Only the creating user and Local System get access — PIPE_REJECT_REMOTE_CLIENTS already blocks
-// other machines, but a per-user DACL is what keeps another *local* account on the same machine
-// from connecting: this pipe can trigger a save and rewrite output.root, so it isn't
-// a general local service open to every account.
-PSECURITY_DESCRIPTOR MakeOwnerOnlySecurityDescriptor() {
-    PSECURITY_DESCRIPTOR sd = nullptr;
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:(A;;GA;;;OW)(A;;GA;;;SY)", SDDL_REVISION_1, &sd, nullptr)) {
-        Log::Error("pipe: ConvertStringSecurityDescriptorToSecurityDescriptorW failed (%lu)",
-                   GetLastError());
-        return nullptr;
-    }
-    return sd;
-}
-
-// Pipe instances are overlapped so Stop() can wake a blocked connect/read/write with an event.
-// The synchronous alternative, CancelSynchronousIo from Stop(), itself blocked forever when it hit
-// a thread just entering ConnectNamedPipe (ombra-tests hung ~1 run in 3).
-struct PipeIo {
-    OVERLAPPED ov{};
-    PipeIo() { ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr); }
-    ~PipeIo() { if (ov.hEvent) CloseHandle(ov.hEvent); }
-    PipeIo(const PipeIo&) = delete;
-    PipeIo& operator=(const PipeIo&) = delete;
-    OVERLAPPED* Next() {
-        const HANDLE e = ov.hEvent;
-        ov = {};
-        ov.hEvent = e;
-        return &ov;
-    }
-};
-
-// Completes the overlapped call that returned `started`, or abandons it once `stop` is set or
-// `timeout_ms` passes. While it waits, `wake` (optional) runs `on_wake` without disturbing the call;
-// `on_wake` returning false abandons it too. Returns false on failure, stop, timeout or that.
-bool FinishIo(HANDLE pipe, PipeIo& io, BOOL started, HANDLE stop, DWORD& n, DWORD timeout_ms = INFINITE,
-              HANDLE wake = nullptr, const std::function<bool()>* on_wake = nullptr) {
-    n = 0;
-    if (!started && GetLastError() != ERROR_IO_PENDING) return false;
-    const ULONGLONG deadline = timeout_ms == INFINITE ? 0 : GetTickCount64() + timeout_ms;
-    const HANDLE waits[3] = {io.ov.hEvent, stop, wake};
-    for (;;) {
-        DWORD wait_ms = INFINITE;
-        if (deadline) {
-            const ULONGLONG now = GetTickCount64();
-            wait_ms = now >= deadline ? 0 : static_cast<DWORD>(deadline - now);
-        }
-        const DWORD r = WaitForMultipleObjects(wake ? 3 : 2, waits, FALSE, wait_ms);
-        if (r == WAIT_OBJECT_0) return GetOverlappedResult(pipe, &io.ov, &n, FALSE) != FALSE;
-        if (r == WAIT_OBJECT_0 + 2 && (*on_wake)()) continue;
-        CancelIoEx(pipe, &io.ov);
-        GetOverlappedResult(pipe, &io.ov, &n, TRUE);  // the kernel owns `ov` until the cancel lands
-        return false;
-    }
-}
+constexpr unsigned long kEventWriteTimeoutMs = 5000;
 
 // Reads one newline-delimited message, using `pending` to carry bytes already read off the pipe
-// that belong to the *next* message. A byte-mode pipe makes no promise that one WriteFile on the
-// client end is one ReadFile here — two small messages written in a single call commonly arrive
+// that belong to the *next* message. A byte-mode pipe makes no promise that one write on the
+// client end is one read here — two small messages written in a single call commonly arrive
 // together — so `pending` must live with the connection (ServeClient's loop), not this call, or
 // everything after the first '\n' in a chunk is silently lost. Returns false on disconnect, error,
 // or stop.
-// `deadline` (GetTickCount64, 0 for none) bounds the whole line. `wake`/`on_wake` as FinishIo's.
-bool ReadLine(HANDLE pipe, PipeIo& io, HANDLE stop, std::string& pending, std::string& out,
-              size_t max_bytes, ULONGLONG deadline, HANDLE wake = nullptr,
-              const std::function<bool()>* on_wake = nullptr) {
+// `deadline` (none: it may take forever) bounds the whole line. `wake`/`on_wake` as PipeLink::Read's.
+bool ReadLine(PipeLink& link, std::string& pending, std::string& out, size_t max_bytes,
+              std::optional<Clock::time_point> deadline, WakeEvent* wake, const std::function<bool()>& on_wake) {
     size_t searched = 0;  // only new bytes: rescanning all of `pending` per read is quadratic
     for (;;) {
         const size_t nl  = pending.find('\n', searched);
@@ -109,43 +52,16 @@ bool ReadLine(HANDLE pipe, PipeIo& io, HANDLE stop, std::string& pending, std::s
         }
         searched = pending.size();
         char  buf[256];
-        DWORD n = 0;
-        DWORD timeout = INFINITE;
+        unsigned long timeout = WakeEvent::kForever;
         if (deadline) {
-            const ULONGLONG now = GetTickCount64();
-            if (now >= deadline) return false;
-            timeout = static_cast<DWORD>(deadline - now);
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(*deadline - Clock::now()).count();
+            if (left <= 0) return false;
+            timeout = static_cast<unsigned long>(left);
         }
-        const BOOL ok = ReadFile(pipe, buf, sizeof(buf), nullptr, io.Next());
-        if (!FinishIo(pipe, io, ok, stop, n, timeout, wake, on_wake) || n == 0) return false;
+        const size_t n = link.Read(buf, sizeof(buf), timeout, wake, on_wake);
+        if (n == 0) return false;
         pending.append(buf, n);
     }
-}
-
-// FILE_ID_INFO of the file at `path`: the same file under any spelling (short names, subst
-// drives, \\?\ prefixes) compares equal.
-std::optional<FILE_ID_INFO> FileIdentity(const std::wstring& path) {
-    HANDLE f = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
-                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                           OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return std::nullopt;
-    FILE_ID_INFO id{};
-    const bool ok = GetFileInformationByHandleEx(f, FileIdInfo, &id, sizeof(id)) != FALSE;
-    CloseHandle(f);
-    if (!ok) return std::nullopt;
-    return id;
-}
-
-// Image paths can reach 32767 characters; MAX_PATH-sized buffers would fail a long install path.
-constexpr DWORD kMaxImagePath = 32768;
-
-// The full image path of the process on the other end of `pipe`, empty when it can't be read.
-std::wstring ClientImagePath(HANDLE pipe, uint32_t& pid) {
-    DWORD client = 0;
-    pid          = 0;
-    if (!GetNamedPipeClientProcessId(pipe, &client)) return {};
-    pid = client;
-    return ProcessImagePath(client);
 }
 
 JsonValue ErrorReply(const std::string& type, const char* code, const std::string& message) {
@@ -191,181 +107,71 @@ std::string StringField(const JsonValue& obj, const char* key) {
     return (v && v->type == JsonValue::Type::String) ? v->str : std::string{};
 }
 
-// `timeout_ms` bounds each write call: a client that stops reading fills the pipe's buffer.
-bool WriteAll(HANDLE pipe, PipeIo& io, HANDLE stop, const std::string& data, DWORD timeout_ms = INFINITE) {
-    size_t written = 0;
-    while (written < data.size()) {
-        DWORD n = 0;
-        const BOOL ok = WriteFile(pipe, data.data() + written,
-                                  static_cast<DWORD>(data.size() - written), nullptr, io.Next());
-        if (!FinishIo(pipe, io, ok, stop, n, timeout_ms) || n == 0) return false;
-        written += n;
-    }
-    return true;
-}
-
-// `first` adds FILE_FLAG_FIRST_PIPE_INSTANCE: without it, a process that created the name before
-// the engine would keep receiving the overlay's requests (same user only: owner-only DACL, remote
-// clients rejected).
-HANDLE CreatePipeInstance(bool first) {
-    PSECURITY_DESCRIPTOR sd = MakeOwnerOnlySecurityDescriptor();
-    SECURITY_ATTRIBUTES  sa{sizeof(SECURITY_ATTRIBUTES), sd, FALSE};
-    HANDLE pipe = CreateNamedPipeW(
-        Instance().pipe_name.c_str(),
-        PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
-        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-        PIPE_UNLIMITED_INSTANCES, kBufferSize, kBufferSize, 0, sd ? &sa : nullptr);
-    if (pipe == INVALID_HANDLE_VALUE) {
-        const DWORD err = GetLastError();
-        if (first && err == ERROR_ACCESS_DENIED) {
-            Log::Warn("pipe: another process already owns %ls", Instance().pipe_name.c_str());
-        } else {
-            Log::Error("pipe: CreateNamedPipeW failed (%lu)", err);
-        }
-    }
-    if (sd) LocalFree(sd);
-    return pipe;
-}
-
 }  // namespace
 
-bool IsSiblingImage(const std::wstring& exe, const wchar_t* name) {
-    if (exe.empty()) return false;
-    std::wstring self(kMaxImagePath, L'\0');
-    const DWORD n = GetModuleFileNameW(nullptr, self.data(), kMaxImagePath);
-    if (n == 0 || n >= kMaxImagePath) return false;
-    self.resize(n);
-    self.erase(self.find_last_of(L'\\') + 1);
-    const auto want = FileIdentity(self + name);
-    const auto got  = FileIdentity(exe);
-    return want && got && want->VolumeSerialNumber == got->VolumeSerialNumber &&
-           std::memcmp(&want->FileId, &got->FileId, sizeof(FILE_ID_128)) == 0;
-}
-
-bool IsCommandLineClient(DWORD pid, const std::wstring& exe) {
-    return pid == GetCurrentProcessId() || IsSiblingImage(exe, L"ombra.com") ||
-           IsSiblingImage(exe, L"ombra.exe");
+bool IsCommandLineClient(uint32_t pid, const std::wstring& exe) {
+#ifdef OMBRA_CLI_EXE
+    if (IsSiblingImage(exe, L"" OMBRA_CLI_EXE)) return true;
+#endif
+    return pid == OwnProcessId() || IsSiblingImage(exe, L"" OMBRA_ENGINE_EXE);
 }
 
 PipeServer::PipeServer(Handler internal, Handler api, InternalGate gate, EventHub* events)
     : handler_(std::move(internal)),
       api_handler_(std::move(api)),
-      internal_gate_(gate ? std::move(gate) : InternalGate([](DWORD pid, const std::wstring& exe) {
-          return pid == GetCurrentProcessId() || IsSiblingOverlay(exe);
+      internal_gate_(gate ? std::move(gate) : InternalGate([](uint32_t pid, const std::wstring& exe) {
+          return pid == OwnProcessId() || IsSiblingOverlay(exe);
       })),
-      events_(events),
-      stop_event_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+      events_(events) {}
 
-PipeServer::~PipeServer() {
-    Stop();
-    if (stop_event_) CloseHandle(stop_event_);
-}
+PipeServer::~PipeServer() { Stop(); }
 
-HANDLE AcquireEngineInstanceLock() {
-    // A named mutex, not a "try to connect as a client" probe. A connect probe is racy against
-    // the accept thread's own startup (CreateNamedPipeW/ConnectNamedPipe haven't necessarily run
-    // yet by the time a second Start() checks), and multi-instance named pipes let
-    // CreateNamedPipeW itself always succeed regardless of whether anyone is actually serving —
-    // so it can't reliably answer "is another engine already running" on its own. A mutex answers
-    // it independent of thread timing.
-    HANDLE h = CreateMutexW(nullptr, TRUE, Instance().instance_mutex.c_str());
-    if (!h || GetLastError() == ERROR_ALREADY_EXISTS) {
-        Log::Info("pipe: another " OMBRA_PRODUCT_NAME " engine instance already owns %ls", Instance().pipe_name.c_str());
-        if (h) { CloseHandle(h); }
-        return nullptr;
-    }
-    return h;
-}
-
-void ReleaseEngineInstanceLock(HANDLE lock) {
-    if (!lock) return;
-    ReleaseMutex(lock);
-    CloseHandle(lock);
-}
-
-bool PipeServer::Start(HANDLE external_lock) {
-    if (running_.exchange(true)) return true;  // already started
-    if (!stop_event_) {
-        Log::Error("pipe: CreateEventW failed");
-        running_.store(false);
+bool PipeServer::Start(EngineInstanceLock lock) {
+    if (running_.load()) return true;  // already started
+    stop_ = std::make_unique<StopEvent>();
+    if (!stop_->Valid()) {
+        Log::Error("pipe: no event to stop it by");
         return false;
     }
-    ResetEvent(stop_event_);
-
-    if (external_lock) {
-        instance_mutex_ = external_lock;
-    } else {
-        instance_mutex_ = AcquireEngineInstanceLock();
-        if (!instance_mutex_) {
-            running_.store(false);
-            return false;
-        }
-    }
-
-    // The first instance is created here rather than on the accept thread so a squatted name fails
-    // Start() instead of leaving an engine that nobody can reach.
-    HANDLE first = CreatePipeInstance(true);
-    if (first == INVALID_HANDLE_VALUE) {
-        ReleaseMutex(instance_mutex_);
-        CloseHandle(instance_mutex_);
-        instance_mutex_ = nullptr;
-        running_.store(false);
+    instance_lock_ = lock ? std::move(lock) : EngineInstanceLock::Acquire();
+    // Opened here rather than on the accept thread so a squatted name fails Start() instead of
+    // leaving an engine that nobody can reach.
+    if (!instance_lock_ || !listener_.Open()) {
+        instance_lock_.Release();
         return false;
     }
-    accept_thread_ = std::thread([this, first] { AcceptLoop(first); });
+    // Only now: from here ServeAddon, on another thread, may add clients, which use stop_ and which
+    // only a started server's Stop() joins.
+    running_.store(true);
+    accept_thread_ = std::thread([this] { AcceptLoop(); });
     return true;
 }
 
 void PipeServer::Stop() {
     if (!running_.exchange(false)) return;
 
-    // Every blocking pipe call also waits on stop_event_ (FinishIo), so this wakes the accept loop
-    // and every client worker wherever they are; an event set before a wait starts is still seen.
-    SetEvent(stop_event_);
+    // Every wait on a pipe includes stop_, so this wakes the accept loop and every client worker
+    // wherever they are; one set before a wait starts is still seen.
+    stop_->Set();
     // The accept thread first: once it's gone, nothing adds to client_threads_.
     if (accept_thread_.joinable()) accept_thread_.join();
     {
         std::lock_guard<std::mutex> lock(client_threads_mutex_);
-        for (auto& t : client_threads_) {
-            if (t.joinable()) t.join();
-        }
+        for (ClientThread& t : client_threads_) t.thread.join();
         client_threads_.clear();
     }
-
-    if (instance_mutex_) {
-        ReleaseMutex(instance_mutex_);
-        CloseHandle(instance_mutex_);
-        instance_mutex_ = nullptr;
-    }
+    // The name before the lock: the next engine makes it again as soon as it has the lock.
+    listener_.Close();
+    instance_lock_.Release();
 }
 
-void PipeServer::AcceptLoop(HANDLE first) {
+void PipeServer::AcceptLoop() {
     Log::SetThreadName("pipe-accept");
-    while (running_.load()) {
-        HANDLE pipe = first ? std::exchange(first, nullptr) : CreatePipeInstance(false);
-        if (pipe == INVALID_HANDLE_VALUE) break;
-
-        // ERROR_PIPE_CONNECTED: a client connected between CreateNamedPipeW and this call.
-        PipeIo     io;
-        const BOOL started   = ConnectNamedPipe(pipe, io.Next());
-        DWORD      unused    = 0;
-        const bool connected = started || GetLastError() == ERROR_PIPE_CONNECTED ||
-                               FinishIo(pipe, io, FALSE, stop_event_, unused);
-        if (!running_.load()) {
-            // Stop() fired while this instance was being set up. Tear it down rather than serving
-            // a client on a server that's shutting down.
-            CloseHandle(pipe);
-            break;
-        }
-        if (!connected) {
-            Log::Warn("pipe: ConnectNamedPipe failed (%lu) — dropping this instance", GetLastError());
-            CloseHandle(pipe);
-            continue;
-        }
-
-        if (!AddClientThread([this, pipe] { ServeClient(pipe); })) CloseHandle(pipe);
+    for (;;) {
+        const WakeEvent::NativeHandle pipe = listener_.Accept(*stop_);
+        if (pipe == WakeEvent::kNoHandle) break;
+        if (!AddClientThread([this, pipe] { ServeClient(pipe); })) PipeLink::Close(pipe);
     }
-    if (first) CloseHandle(first);  // Stop() before the loop ran once
 }
 
 bool PipeServer::AddClientThread(std::function<void()> serve) {
@@ -373,40 +179,35 @@ bool PipeServer::AddClientThread(std::function<void()> serve) {
     // Stop() clears running_ before it takes this mutex to join: a thread added after that would
     // never be joined.
     if (!running_.load()) return false;
-    // Reap threads for clients that have already disconnected before adding a new one —
-    // otherwise an always-resident engine accumulates one dead thread
-    // handle per past connection for the life of the process. WaitForSingleObject with a 0
-    // timeout is non-blocking: it only removes threads that have already returned from
-    // ServeClient.
-    client_threads_.erase(
-        std::remove_if(client_threads_.begin(), client_threads_.end(),
-                        [](std::thread& t) {
-                            if (!t.joinable()) return false;
-                            if (WaitForSingleObject(t.native_handle(), 0) != WAIT_OBJECT_0)
-                                return false;
-                            t.join();
-                            return true;
-                        }),
-        client_threads_.end());
-    client_threads_.emplace_back([serve = std::move(serve)] {
-        Log::SetThreadName("pipe-client");
-        serve();
+    // Reap threads for clients that have already disconnected before adding a new one, or an
+    // always-resident engine accumulates one dead thread per past connection.
+    std::erase_if(client_threads_, [](ClientThread& t) {
+        if (!t.done->load()) return false;
+        t.thread.join();
+        return true;
     });
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    client_threads_.push_back({std::thread([serve = std::move(serve), done] {
+                                   Log::SetThreadName("pipe-client");
+                                   serve();
+                                   done->store(true);
+                               }),
+                               done});
     return true;
 }
 
-bool PipeServer::ServeAddon(HANDLE pipe, PipeCaller caller) {
+bool PipeServer::ServeAddon(WakeEvent::NativeHandle pipe, PipeCaller caller) {
     caller.command_line = false;
     // Hello tells an add-on by its id: without one it would be gated as this process, which the
     // command-line gate admits.
     if (caller.addon.empty() || !AddClientThread([this, pipe, caller = std::move(caller)] { ServeClient(pipe, &caller); })) {
-        CloseHandle(pipe);
+        PipeLink::Close(pipe);
         return false;
     }
     return true;
 }
 
-std::optional<PipeSurface> PipeServer::Hello(const JsonValue& req, HANDLE pipe, PipeCaller& caller,
+std::optional<PipeSurface> PipeServer::Hello(const JsonValue& req, const PipeLink& link, PipeCaller& caller,
                                              JsonValue& resp) {
     resp = JsonValue::MakeObject();
     resp.Set("type", JsonValue::MakeStr("hello"));
@@ -429,7 +230,7 @@ std::optional<PipeSurface> PipeServer::Hello(const JsonValue& req, HANDLE pipe, 
     // A handed-over connection's client is this process as far as the kernel knows: its pid, exe
     // and name come from the launch record instead.
     const bool addon = !caller.addon.empty();
-    if (!addon) caller.exe = ClientImagePath(pipe, caller.pid);
+    if (!addon) caller.exe = link.ClientImage(caller.pid);
 
     if (req.Find("api")) {
         const int api = version_of("api");
@@ -518,18 +319,15 @@ JsonValue PipeServer::Subscribe(const JsonValue& req, bool privileged,
     return resp;
 }
 
-void PipeServer::ServeClient(HANDLE pipe, const PipeCaller* addon) {
+void PipeServer::ServeClient(WakeEvent::NativeHandle pipe, const PipeCaller* addon) {
+    PipeLink link(pipe, *stop_);  // closes the connection, last of all
     // The hello is the transport's job (protocol.h), not the Handler's: it picks the surface, and
     // nothing reaches a Handler before it.
     std::optional<PipeSurface> surface;
     PipeCaller  caller = addon ? *addon : PipeCaller{};
     caller.connection = last_connection_.fetch_add(1) + 1;
     std::string pending;  // bytes read off the pipe past the last message's '\n' — see ReadLine
-    // Apart, because events are written while a read is pending.
-    PipeIo read_io, write_io;
-    auto write = [&](const JsonValue& resp) {
-        return WriteAll(pipe, write_io, stop_event_, WriteJsonCompact(resp) + "\n");
-    };
+    auto write = [&](const JsonValue& resp) { return link.Write(WriteJsonCompact(resp) + "\n"); };
     // Made by the first `subscribe`; its lines go out while the next request is awaited.
     std::unique_ptr<Subscription> subscription;
     const std::function<bool()> send_events = [&] {
@@ -537,7 +335,7 @@ void PipeServer::ServeClient(HANDLE pipe, const PipeCaller* addon) {
         const bool kept = subscription->Take(lines);
         std::string data;
         for (const std::string& line : lines) data += line + "\n";
-        const bool wrote = data.empty() || WriteAll(pipe, write_io, stop_event_, data, kEventWriteTimeoutMs);
+        const bool wrote = data.empty() || link.Write(data, kEventWriteTimeoutMs);
         subscription->Sent(lines.size());
         if (!kept || !wrote)
             Log::Warn("pipe: app \"%s\" stopped reading its events; disconnecting", caller.app.c_str());
@@ -549,9 +347,10 @@ void PipeServer::ServeClient(HANDLE pipe, const PipeCaller* addon) {
             surface == PipeSurface::kInternal ? kMaxMessageBytes : kMaxApiMessageBytes;
         std::string line;
         // A client that never says hello would hold this thread and its pipe instance forever.
-        const ULONGLONG deadline = surface || caller.addon_dev ? 0 : GetTickCount64() + kHelloTimeoutMs;
-        if (!ReadLine(pipe, read_io, stop_event_, pending, line, max_bytes, deadline,
-                      subscription && surface ? subscription->Wake().Native() : nullptr, &send_events))
+        std::optional<Clock::time_point> deadline;
+        if (!surface && !caller.addon_dev) deadline = Clock::now() + std::chrono::milliseconds(kHelloTimeoutMs);
+        if (!ReadLine(link, pending, line, max_bytes, deadline, subscription && surface ? &subscription->Wake() : nullptr,
+                      send_events))
             break;
         if (line.empty()) continue;
 
@@ -584,7 +383,7 @@ void PipeServer::ServeClient(HANDLE pipe, const PipeCaller* addon) {
             // hello reply is built: a change saved meanwhile follows the reply.
             if (addon && events_ && !subscription)
                 subscription = std::make_unique<Subscription>(*events_, false, caller.addon);
-            surface = Hello(request, pipe, caller, resp);
+            surface = Hello(request, link, caller, resp);
             if (!reply(std::move(resp)) || !surface) break;
             continue;
         }
@@ -622,11 +421,6 @@ void PipeServer::ServeClient(HANDLE pipe, const PipeCaller* addon) {
     // Add-ons take no app place: Ombra starts them, so the add-on host bounds how many there are.
     if (surface == PipeSurface::kApi && !addon)
         (caller.command_line ? command_line_clients_ : api_clients_).fetch_sub(1);
-
-    // Each client has its own instance, so closing it is the disconnect, and what's written stays
-    // readable until the client closes its end. DisconnectNamedPipe would discard that, and the
-    // FlushFileBuffers it needs blocks with no way out on a client that never reads, hanging Stop().
-    CloseHandle(pipe);
 }
 
 }  // namespace ombra

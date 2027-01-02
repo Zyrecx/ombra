@@ -135,6 +135,8 @@ add_library(ombra_core STATIC
     src/ombra/paths_linux.cpp
     src/ombra/perf_feed.cpp
     src/ombra/perf_feed_linux.cpp
+    src/ombra/pipe.cpp
+    src/ombra/pipe_link_linux.cpp
     src/ombra/pool_timer_linux.cpp
     src/ombra/proc_linux.cpp
     src/ombra/process_watch_linux.cpp
