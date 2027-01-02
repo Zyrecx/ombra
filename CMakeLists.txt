@@ -217,6 +217,8 @@ add_library(ombra_core STATIC
     src/ombra/zip_reader.cpp
     src/ombra/sha256.cpp
     src/ombra/sha256_win.cpp
+    src/ombra/toasts.cpp
+    src/ombra/ui_process_win.cpp
     src/ombra/update.cpp
     src/ombra/update_win.cpp
     src/ombra/cli.cpp
@@ -465,6 +467,7 @@ add_executable(ombra-tests
     tests/json_tests.cpp
     tests/notice_log_tests.cpp
     tests/sha256_tests.cpp
+    tests/toasts_tests.cpp
     tests/update_tests.cpp
     tests/schema_tests.cpp
     tests/ring_tests.cpp

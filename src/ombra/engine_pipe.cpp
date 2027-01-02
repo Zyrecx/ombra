@@ -1543,7 +1543,7 @@ JsonValue PipeRequest::OnGetStatus() {
 }
 
 JsonValue PipeRequest::OnSaveNow() {
-    // The toast follows its rows, read as the save starts (engine.cpp ReplayFeedback).
+    // The toast follows its rows, read as the save starts (toasts.cpp ReplayFeedback).
     const StartSaveFeedback feedback = save_feedback;
     config_lock.unlock();
     const std::vector<SaveContext*> contexts = Contexts();

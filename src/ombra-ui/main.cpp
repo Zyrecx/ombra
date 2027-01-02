@@ -1181,19 +1181,19 @@ int RunUi() {
     if (argv && argc > 1 && std::wstring(argv[1]) == L"--toast") {
         const std::wstring event = (argc > 2) ? argv[2] : L"";
         // --toast save --wait <ok> <nothing_new> <failed> <engine> <elsewhere> <changed> <info>:
-        // handles the engine made inheritable for this process (SpawnSaveToast, engine.cpp).
+        // handles the engine made inheritable for this process (OpenSaveToastChannel, ui_process_win.cpp).
         std::vector<HANDLE> waits;
         HANDLE info = nullptr;
         const auto handle = [&](int i) { return reinterpret_cast<HANDLE>(static_cast<uintptr_t>(_wcstoui64(argv[i], nullptr, 10))); };
         // --toast <event> --info <info>: an API app's one-shot toast, the mapping naming the app
-        // (SpawnAppToast, engine.cpp).
+        // (SpawnAppToast, toasts.cpp).
         if (argc == 11 && std::wstring(argv[3]) == L"--wait") {
             for (int i = 4; i < 10; ++i) waits.push_back(handle(i));
             info = handle(10);
         } else if (argc == 5 && std::wstring(argv[3]) == L"--info") {
             info = handle(4);
         }
-        // --toast <event> --sound-only: the popup's row is off, its sound's on (engine.cpp SpawnToast).
+        // --toast <event> --sound-only: the popup's row is off, its sound's on (toasts.cpp SpawnToast).
         const bool sound_only = argc == 4 && std::wstring(argv[3]) == L"--sound-only";
         const int rc = ombra_ui::RunToast(event, std::move(waits), info, sound_only);
         LocalFree(argv);

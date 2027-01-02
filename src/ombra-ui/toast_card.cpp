@@ -21,7 +21,7 @@ constexpr float kEdgeGapDip = 4.0f;   // gap from the work-area's edge on the sl
                                       // The gap is inside the window, which sits flush with the edge, so the
                                       // slide clips at the screen edge rather than 4 dip short of it.
 
-// An event the engine names (engine.cpp's SpawnToast argv).
+// An event the engine names (toasts.cpp's SpawnToast argv).
 struct ToastEntry {
     const wchar_t*  event;
     IconType        icon;

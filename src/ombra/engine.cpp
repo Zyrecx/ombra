@@ -50,8 +50,8 @@
 #include "ombra/recording.h"
 #include "ombra/clip.h"
 #include "ombra/save.h"
-#include "ombra/save_toast.h"
-#include "ombra/toast_events.h"
+#include "ombra/toasts.h"
+#include "ombra/ui_process.h"
 #include "ombra/util.h"
 #include "ombra/telemetry.h"
 #include "ombra/update.h"
@@ -403,317 +403,6 @@ BOOL WINAPI EngineConsoleCtrlHandler(DWORD ctrl_type) {
     }
 }
 
-// Toast notifications: a short-lived `ombra-ui.exe --toast <event>` process, spawned
-// fresh per event rather than a resident process, so a disabled setting costs literally nothing.
-//
-// Single-slot, newest-wins: a rapid run of hotkey presses would otherwise spawn overlapping toast
-// processes (each standing up its own D3D11/DComp device), and a superseded toast could linger on
-// screen showing stale state. Guarded by a mutex because this is called from two different threads
-// — the buffer-toggle hotkey's pump thread and a detached save-completion thread.
-std::mutex g_toast_mutex;
-HANDLE     g_last_toast_process = nullptr;
-bool       g_last_toast_is_outage = false;  // it says recording is down (CloseOutageToast)
-bool       g_last_toast_is_save   = false;  // it waits for a save's result or shows it (SpawnSaveToast)
-
-// Starts ombra-ui.exe with `args`. The `inherit` handles (already inheritable) pass to it and nothing
-// else does: the explicit handle list keeps every other inheritable handle in the engine out of it.
-// Its process handle, the caller's to close; null when it didn't start.
-HANDLE StartUi(const std::wstring& ui_path, const std::wstring& args, const std::vector<HANDLE>& inherit) {
-    std::wstring cmdline = L"\"" + ui_path + L"\" " + args;
-    STARTUPINFOEXW si{};
-    si.StartupInfo.cb = sizeof(si);
-    // No "app starting" cursor while it starts: it takes no input.
-    si.StartupInfo.dwFlags = STARTF_FORCEOFFFEEDBACK;
-    std::vector<uint8_t> attr_storage;
-    DWORD flags = 0;
-    if (!inherit.empty()) {
-        SIZE_T size = 0;
-        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-        attr_storage.resize(size);
-        si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_storage.data());
-        if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size) ||
-            !UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                       const_cast<HANDLE*>(inherit.data()),
-                                       inherit.size() * sizeof(HANDLE), nullptr, nullptr)) {
-            Log::Warn("StartUi: handle list setup failed (err=%lu)", GetLastError());
-            return nullptr;
-        }
-        flags = EXTENDED_STARTUPINFO_PRESENT;
-    }
-    PROCESS_INFORMATION pi{};
-    const BOOL created = CreateProcessW(ui_path.c_str(), cmdline.data(), nullptr, nullptr,
-                                        inherit.empty() ? FALSE : TRUE, flags, nullptr, nullptr,
-                                        &si.StartupInfo, &pi);
-    if (si.lpAttributeList) DeleteProcThreadAttributeList(si.lpAttributeList);
-    if (!created) {
-        Log::Warn("StartUi: CreateProcessW failed for %ls (err=%lu)", ui_path.c_str(), GetLastError());
-        return nullptr;
-    }
-    CloseHandle(pi.hThread);
-    return pi.hProcess;
-}
-
-// `inherit`: as StartUi.
-// A sound-only toast (`popup` false) has no window to replace: it neither kills the popup on
-// screen nor takes its slot, so the next popup doesn't cut its sound short.
-// Returns the process id, 0 when none started.
-DWORD SpawnToastProcess(const std::wstring& args, const std::vector<HANDLE>& inherit, bool popup = true) {
-    // An isolated instance (OMBRA_HOME: tests, ombra-ui --drive) puts nothing on the user's screen.
-    if (Instance().isolated) return 0;
-    const std::wstring ui_path = ResolveOmbraUiExePath();
-    if (ui_path.empty()) return 0;
-
-    std::lock_guard<std::mutex> lock(g_toast_mutex);
-    if (popup && g_last_toast_process) {
-        if (WaitForSingleObject(g_last_toast_process, 0) == WAIT_TIMEOUT) {
-            // A save's answer matters more than word that a clip is being held.
-            if (g_last_toast_is_save && args.starts_with(L"clip_held")) return 0;
-            // Any toast matters more than word that a game opened.
-            if (args.starts_with(L"buffer_ready")) return 0;
-            // Still showing a previous toast — best-effort kill so it doesn't linger with stale
-            // state once this newer one replaces it. Ignore failure: it may have just exited on
-            // its own between the wait above and this call.
-            TerminateProcess(g_last_toast_process, 0);
-        }
-        CloseHandle(g_last_toast_process);
-        g_last_toast_process = nullptr;
-    }
-
-    const HANDLE process = StartUi(ui_path, L"--toast " + args, inherit);
-    if (!process) return 0;
-    const DWORD pid = GetProcessId(process);
-    if (popup) {
-        g_last_toast_process   = process;
-        g_last_toast_is_outage = args.starts_with(L"recording_down");  // each of its events
-        g_last_toast_is_save   = args.starts_with(L"save --wait");
-    } else {
-        CloseHandle(process);
-    }
-    return pid;
-}
-
-// Recording is back: the toast saying it's down goes. Drawn on the GPU that hung, it may only get
-// its first frame out once that GPU answers again.
-void CloseOutageToast() {
-    std::lock_guard<std::mutex> lock(g_toast_mutex);
-    if (!g_last_toast_process || !g_last_toast_is_outage) return;
-    TerminateProcess(g_last_toast_process, 0);  // fails if it already exited, which is as good
-    CloseHandle(g_last_toast_process);
-    g_last_toast_process = nullptr;
-}
-
-// A Problems-row event goes into the Notifications panel's Earlier list (notice_log.h) before any
-// toast setting decides whether it shows: with Problems toasts off it is still there. Every site
-// that ends in a Problems event calls this, whatever toast it spawns or doesn't. A few ms of file
-// I/O: never on the pacer.
-void NoteIfProblem(const wchar_t* event, const NoticeParams& params = {}) {
-    if (!event || ToastRowFor(event) != ToastRow::kProblems) return;
-    RecordNotice(event, params, static_cast<int64_t>(std::time(nullptr)));
-}
-
-// kSoundOnly: a windowless toast process that plays the event's sound and exits.
-void SpawnToast(const wchar_t* event, ToastShow show = ToastShow::kPopup) {
-    if (show == ToastShow::kNothing) return;
-    const bool popup = show == ToastShow::kPopup;
-    SpawnToastProcess(popup ? std::wstring(event) : std::wstring(event) + L" --sound-only", {}, popup);
-}
-
-// The last-resort folder an action's files went to, over its monitors; an empty one: none needed it.
-template <typename Results>
-LastResort LastResortOf(const Results& monitors) {
-    for (const auto& m : monitors)
-        if (!m.last_resort.folder.empty()) return m.last_resort;
-    return {};
-}
-
-// A save toast spawned at the press, not after the save: it waits on these events (inherited by
-// the toast process), so it appears within its own startup time and resolves in place when the
-// save ends. The engine's own process handle goes along too, so a crash mid-save still resolves it.
-struct SaveToastSignal {
-    HANDLE ok = nullptr, nothing_new = nullptr, failed = nullptr, engine = nullptr, elsewhere = nullptr;
-    HANDLE changed = nullptr;  // auto-reset: the end or the names moved (Extend), not a result
-    HANDLE info = nullptr;  // a SaveToastInfo (save_toast.h), written before the result's event
-    DWORD  pid = 0;         // the toast's process; 0 when none started
-    std::mutex                mutex;  // end_qpc, apps: an app's clip is extended from pipe threads
-    int64_t                   end_qpc = 0;
-    std::vector<std::wstring> apps;   // every app that asked for this clip, first first
-    bool                      held = false;  // SaveToastInfo::held; set before Resolve
-    ~SaveToastSignal() {
-        for (HANDLE h : {ok, nothing_new, failed, engine, elsewhere, changed, info})
-            if (h) CloseHandle(h);
-    }
-    // The clip's footage now runs to `until_qpc` (never earlier than before), asked for by `app`
-    // too: the toast counts down to it and names every app that asked.
-    void Extend(int64_t until_qpc, const std::wstring& app) {
-        std::lock_guard<std::mutex> lock(mutex);
-        end_qpc = (std::max)(end_qpc, until_qpc);
-        if (!app.empty() && std::find(apps.begin(), apps.end(), app) == apps.end()) apps.push_back(app);
-        if (void* view = MapViewOfFile(info, FILE_MAP_WRITE, 0, 0, sizeof(SaveToastInfo))) {
-            SetToastLive(*static_cast<SaveToastInfo*>(view), end_qpc, ToastAppNames(apps));
-            UnmapViewOfFile(view);
-        } else {
-            Log::Warn("SaveToastSignal: the clip's end couldn't be written (err=%lu)", GetLastError());
-        }
-        SetEvent(changed);
-    }
-    // The clip is held now, for minutes maybe: this toast leaves, and one with the result comes.
-    void Withdraw() {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (void* view = MapViewOfFile(info, FILE_MAP_WRITE, 0, 0, sizeof(SaveToastInfo))) {
-            SetToastLive(*static_cast<SaveToastInfo*>(view), kToastWithdrawn, ToastAppNames(apps));
-            UnmapViewOfFile(view);
-        }
-        SetEvent(changed);
-        // No result will come of it: the held notice may take its place.
-        std::lock_guard<std::mutex> toast_lock(g_toast_mutex);
-        if (pid && g_last_toast_process && GetProcessId(g_last_toast_process) == pid) g_last_toast_is_save = false;
-    }
-    void Resolve(const ReplaySaveResults& r) {
-        SaveToastInfo summary;
-        bool fell_back = false;
-        for (const auto& m : r.monitors) {
-            fell_back |= m.fell_back;
-            if (m.paths.empty()) continue;
-            summary.clips += static_cast<uint32_t>(m.paths.size());
-            summary.seconds = (std::max)(summary.seconds, static_cast<float>(m.seconds));
-        }
-        if (void* view = MapViewOfFile(info, FILE_MAP_WRITE, 0, 0, sizeof(SaveToastInfo))) {
-            auto* out = static_cast<SaveToastInfo*>(view);  // its app was written at the spawn
-            out->clips = summary.clips;
-            out->seconds = summary.seconds;
-            out->down_seconds = static_cast<float>(r.down_seconds);
-            out->displays_down = r.displays_down;
-            out->held = held;
-            out->partly = PartlySavedOf(r);
-            SetToastGame(*out, r.game);
-            SetToastLastResort(*out, LastResortOf(r.monitors));
-            UnmapViewOfFile(view);
-        }
-        // SetEvent orders the write above before the toast's wait returns.
-        SetEvent(r.outcome == SaveOutcome::kSaved        ? (fell_back ? elsewhere : ok)
-                 : r.outcome == SaveOutcome::kNothingNew ? nothing_new
-                                                         : failed);
-    }
-};
-
-// `app` names the app whose action this is (empty for the user's own): the toast shows it from the
-// start, pending included. `end_qpc`: an app's clip still taking footage runs to it (0: none).
-std::shared_ptr<SaveToastSignal> SpawnSaveToast(const std::vector<std::wstring>& apps, int64_t end_qpc = 0) {
-    SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
-    auto sig = std::make_shared<SaveToastSignal>();
-    sig->ok          = CreateEventW(&inheritable, TRUE, FALSE, nullptr);
-    sig->nothing_new = CreateEventW(&inheritable, TRUE, FALSE, nullptr);
-    sig->failed      = CreateEventW(&inheritable, TRUE, FALSE, nullptr);
-    sig->engine      = OpenProcess(SYNCHRONIZE, TRUE, GetCurrentProcessId());
-    sig->elsewhere   = CreateEventW(&inheritable, TRUE, FALSE, nullptr);
-    sig->changed     = CreateEventW(&inheritable, FALSE, FALSE, nullptr);
-    sig->info        = CreateFileMappingW(INVALID_HANDLE_VALUE, &inheritable, PAGE_READWRITE, 0,
-                                          sizeof(SaveToastInfo), nullptr);
-    if (!sig->ok || !sig->nothing_new || !sig->failed || !sig->engine || !sig->elsewhere || !sig->changed ||
-        !sig->info) {
-        Log::Warn("SpawnSaveToast: handle setup failed (err=%lu)", GetLastError());
-        return nullptr;
-    }
-    for (const std::wstring& app : apps) sig->Extend(end_qpc, app);  // before the spawn: every state shows it
-    // The toast's argv: the five result handles (in WaitForMultipleObjects order), the change
-    // event, then the info.
-    const std::vector<HANDLE> handles = {sig->ok,        sig->nothing_new, sig->failed, sig->engine,
-                                         sig->elsewhere, sig->changed,     sig->info};
-    std::wstring args = L"save --wait";
-    for (HANDLE h : handles)
-        args += L" " + std::to_wstring(static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(h)));
-    sig->pid = SpawnToastProcess(args, handles);
-    return sig;
-}
-
-// A one-shot toast whose words come from `what`, through the inheritable mapping a save toast reads.
-void SpawnInfoToast(const wchar_t* event, const SaveToastInfo& what) {
-    SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
-    HANDLE info = CreateFileMappingW(INVALID_HANDLE_VALUE, &inheritable, PAGE_READWRITE, 0,
-                                     sizeof(SaveToastInfo), nullptr);
-    if (!info) {
-        Log::Warn("SpawnInfoToast: mapping failed (err=%lu)", GetLastError());
-        return;
-    }
-    if (void* view = MapViewOfFile(info, FILE_MAP_WRITE, 0, 0, sizeof(SaveToastInfo))) {
-        *static_cast<SaveToastInfo*>(view) = what;
-        UnmapViewOfFile(view);
-    }
-    SpawnToastProcess(std::wstring(event) + L" --info " +
-                          std::to_wstring(static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(info))),
-                      {info});
-    CloseHandle(info);  // the toast holds its own inherited handle
-}
-
-// A one-shot toast for an API app's action (`event` as ombra-ui's LookupToastInfo knows it), naming
-// the app through the same inheritable SaveToastInfo mapping a save toast reads: the name is
-// untrusted text, kept off the command line. `seconds`: the length the title names, if it names one.
-// `reason`: an add-on's failure in its own words, shown under its name. `last_resort`: the folder
-// the file went to when its usual ones refused it. `displays_down`: the displays a "recording is down"
-// toast names. `icon`: an add-on's picture. `partly`: what a save that failed did write. `title`: a
-// held or recovered clip's.
-void SpawnAppToast(const wchar_t* event, const std::wstring& app, double seconds = 0, uint32_t count = 0,
-                   const std::wstring& reason = {}, const LastResort& last_resort = {},
-                   const DisplaysDown& displays_down = {}, const std::wstring& icon = {},
-                   const PartlySaved& partly = {}, const std::wstring& title = {}) {
-    SaveToastInfo info;
-    SetToastApp(info, app);
-    info.seconds       = static_cast<float>(seconds);
-    info.clips         = count;
-    info.displays_down = displays_down;
-    info.partly        = partly;
-    SetToastReason(info, reason);
-    SetToastTitle(info, title);
-    SetToastIcon(info, icon);
-    SetToastLastResort(info, last_resort);
-    SpawnInfoToast(event, info);
-}
-
-// A save that failed, went elsewhere or found recording down, into the Earlier list (NoteIfProblem).
-void NoteSaveResult(const ReplaySaveResults& r, const std::wstring& app) {
-    NoticeParams p;
-    p.app         = app;
-    p.game        = r.game;
-    p.last_resort = LastResortOf(r.monitors);
-    p.seconds     = r.down_seconds;
-    p.partly      = PartlySavedOf(r);
-    p.partly.retry = false;  // read later, when the footage may be gone: the row links the log instead
-    NoteIfProblem(SaveResultToast(r), p);
-}
-
-// Both entry points use the same ring claims, timestamp, grouping and completion result.
-// `app`: the API app asking (its hello name), empty for the user's own save. Read as each save
-// starts: Clip saved's popup on spawns the pending toast at the press (it then says how the save
-// ended, a failure too, since it is already on screen, and plays the result's sound if its row
-// has it on); off, a problem pops up if Problems is on, and otherwise the result's row may still
-// want its sound alone. A problem reaches the Earlier list whatever both rows say.
-StartSaveFeedback ReplayFeedback(const Config& cfg, std::wstring app = {}) {
-    return [&cfg, app = std::move(app)]() -> SaveFeedback {
-        const auto [clip, problems] = ReadLiveConfig(cfg, [](const Config& c) {
-            return std::pair(ToastShowFor(c, ToastRow::kClipSaved), ToastShowFor(c, ToastRow::kProblems));
-        });
-        if (clip == ToastShow::kPopup) {
-            auto toast = SpawnSaveToast({app});
-            return [toast, app](const ReplaySaveResults& r) {
-                NoteSaveResult(r, app);
-                if (toast) toast->Resolve(r);
-            };
-        }
-        return [app, clip, problems](const ReplaySaveResults& r) {
-            NoteSaveResult(r, app);
-            const wchar_t* event = SaveResultToast(r);
-            if (!event) return;
-            const ToastShow show = ToastRowFor(event) == ToastRow::kProblems ? problems : clip;
-            const LastResort last_resort = LastResortOf(r.monitors);
-            const PartlySaved partly = PartlySavedOf(r);
-            if (show == ToastShow::kPopup &&
-                (!app.empty() || !last_resort.folder.empty() || r.down_seconds > 0 || partly.Any()))
-                SpawnAppToast(event, app, r.down_seconds, 0, {}, last_resort, {}, {}, partly);
-            else SpawnToast(event, show);
-        };
-    };
-}
-
 // Every running process's PID, parent PID and image name, for FindTargetRootPid (audio_targets.h).
 std::vector<RunningProcess> SnapshotProcesses() {
     std::vector<RunningProcess> out;
@@ -736,7 +425,7 @@ std::vector<RunningProcess> SnapshotProcesses() {
 // buffer with it. Takes no instance lock, tray or hotkeys. Reports on stdout, one line each,
 // flushed: "progress DONE TOTAL", then "done START END" or "error MESSAGE". Exit code 0 on success.
 // `--overlay HANDLE` is the overlay's process: if it has exited by the end, nobody saw the result,
-// so a toast says it (an isolated instance shows none, SpawnToastProcess).
+// so a toast says it (an isolated instance shows none, toasts.cpp MayShow).
 int RunExport(const Config& cfg, int argc, wchar_t** argv) {
     if (argc < 6) {
         std::printf("error usage: export SRC DST START END [--parts START:END,...] [--tracks 1,0,...] [--gains 1.0,0.5,...] [--crop X,Y,W,H] [--max-bytes N] [--codec h264|av1] [--copy-video] [--replace] [--cancel HANDLE] [--overlay HANDLE] [--frame-pass HANDLE --frame-addon HANDLE --frame-fps N --output HANDLE [--frame-patient]]\n");
@@ -1103,7 +792,7 @@ int RunEngine(int argc, wchar_t** argv) {
             std::mutex                       mutex;  // requests join on pipe threads, the clip ends on its own
             std::vector<std::wstring>        apps;
             std::wstring                     title;  // the last one given, as the file's
-            std::shared_ptr<SaveToastSignal> toast;  // null while held
+            std::shared_ptr<SaveToast>       toast;  // null while held
             bool                             held = false;
             void Hold() {
                 held = true;
@@ -1122,9 +811,7 @@ int RunEngine(int argc, wchar_t** argv) {
             std::lock_guard<std::mutex> lock(state->mutex);
             NoteSaveResult(r, state->apps.front());
             if (state->held) state->toast = SpawnSaveToast(state->apps);
-            if (!state->toast) return;
-            state->toast->held = state->held;
-            state->toast->Resolve(r);
+            if (state->toast) state->toast->Resolve(r, state->held);
         };
         feedback.extended = [state](int64_t until, const ClipRequest& by) {
             std::lock_guard<std::mutex> lock(state->mutex);
@@ -2046,11 +1733,7 @@ int RunEngine(int argc, wchar_t** argv) {
         // An isolated instance (OMBRA_HOME) puts nothing on the user's screen.
         if (!Instance().isolated) {
             addon_host->SetPanelProcess(
-                [](HANDLE feed) -> HANDLE {
-                    const std::wstring ui_path = ResolveOmbraUiExePath();
-                    if (ui_path.empty()) return nullptr;
-                    return StartUi(ui_path, L"--panels " + std::to_wstring(reinterpret_cast<uintptr_t>(feed)), {feed});
-                },
+                StartPanelsUi,
                 // Those the user hasn't placed go in a corner the toasts don't use.
                 [&cfg](PanelFeed& feed) {
                     const std::string toasts = ReadLiveConfig(cfg, [](const Config& c) { return c.ui_toast_position; });

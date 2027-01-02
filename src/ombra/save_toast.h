@@ -1,4 +1,4 @@
-// What a save tells its toast (engine.cpp's SpawnSaveToast -> ombra-ui --toast save): the engine
+// What a save tells its toast (toasts.cpp's SpawnSaveToast -> ombra-ui --toast save): the engine
 // writes this into a small inheritable file mapping before it signals the result's event, and the
 // toast reads it once that event fires. Header-only: ombra_core and ombra_ui_core both use it.
 #pragma once
