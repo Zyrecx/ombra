@@ -205,13 +205,13 @@ bool VaapiEncoder::Open(GpuDevice* device, uint32_t width, uint32_t height, uint
         const AVDRMPlaneDescriptor&  p      = memory.layers[layer].planes[0];
         const AVDRMObjectDescriptor& object = memory.objects[p.object_index];
         return GpuTexture::Import(*device, format,
-                                  {.fd       = object.fd,
-                                   .fourcc   = memory.layers[layer].format,
+                                  {.fourcc   = memory.layers[layer].format,
                                    .modifier = object.format_modifier,
-                                   .offset   = static_cast<uint32_t>(p.offset),
-                                   .pitch    = static_cast<uint32_t>(p.pitch),
                                    .width    = w,
-                                   .height   = h},
+                                   .height   = h,
+                                   .planes   = {{.fd     = object.fd,
+                                                 .offset = static_cast<uint32_t>(p.offset),
+                                                 .pitch  = static_cast<uint32_t>(p.pitch)}}},
                                   error);
     };
     g.luma = plane(0, GL_R8, width, height);

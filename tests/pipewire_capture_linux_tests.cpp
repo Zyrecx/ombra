@@ -121,6 +121,43 @@ TEST_CASE("pipewire capture: a new size is reported, and its picture is there af
     CHECK(Pixel(capture, 399, 239) == 0x00332211);
 }
 
+TEST_CASE("pipewire capture: a turned monitor is recorded upright") {
+    OMBRA_TEST_PIPEWIRE(daemon)
+    PictureSource desktop(daemon, 320, 180);
+    desktop.Show(0x00112233);
+    struct Case {
+        uint32_t turn, w, h, x, y;  // the size it then has, and where the desktop's first pixel goes
+    };
+    for (const Case c : {Case{1, 180, 320, 179, 0}, Case{2, 320, 180, 319, 179}, Case{3, 180, 320, 0, 319}, Case{4, 320, 180, 319, 0},
+                         Case{5, 180, 320, 0, 0}, Case{6, 320, 180, 0, 179}, Case{7, 180, 320, 179, 319}}) {
+        CAPTURE(c.turn);
+        desktop.Place(c.turn, 0, 0, 0, 0);
+        PipeWireCapture capture(To(daemon, desktop.Node()));
+        REQUIRE_MESSAGE(capture.TryOpen(true, {}, {}), capture.FaultReason());
+        REQUIRE(Within5s([&] { return capture.HasFrame(); }));
+        CHECK(capture.Width() == c.w);
+        CHECK(capture.Height() == c.h);
+        CHECK_FALSE(capture.SizeChanged());
+        CHECK(Pixel(capture, c.x, c.y) == 0x00FFFFFF);
+        CHECK(Pixel(capture, c.w / 2, c.h / 2) == 0x00112233);
+    }
+}
+
+TEST_CASE("pipewire capture: only the part that is the picture is recorded") {
+    OMBRA_TEST_PIPEWIRE(daemon)
+    PictureSource desktop(daemon, 320, 180);
+    desktop.Show(0x00112233);
+    desktop.Place(0, 0, 0, 100, 50);
+    PipeWireCapture capture(To(daemon, desktop.Node()));
+    REQUIRE_MESSAGE(capture.TryOpen(true, {}, {}), capture.FaultReason());
+    CHECK(Shows(capture, 0x00112233));
+    CHECK(capture.Width() == 100);
+    CHECK(capture.Height() == 50);
+    CHECK(Pixel(capture, 0, 0) == 0x00FFFFFF);
+    desktop.Place(0, 20, 10, 100, 50);
+    CHECK(Within5s([&] { return Pixel(capture, 0, 0) == 0x00112233; }));
+}
+
 TEST_CASE("pipewire capture: another source on the same stream gets the picture again") {
     OMBRA_TEST_PIPEWIRE(daemon)
     PictureSource desktop(daemon, 320, 180);

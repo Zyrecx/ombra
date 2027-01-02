@@ -105,6 +105,8 @@ struct PictureSource::Impl {
     bool     streaming = false;
     bool     owed      = true;  // a picture not sent yet
     bool     empty     = false;
+    uint32_t   turn = 0;
+    spa_region crop{};
 
     std::mutex              mutex;
     std::condition_variable changed;
@@ -162,6 +164,12 @@ struct PictureSource::Impl {
         data.chunk->stride = static_cast<int32_t>(Stride());
         data.chunk->size   = empty ? 0 : Stride() * h;
         data.chunk->flags  = 0;
+        if (auto* const meta = static_cast<spa_meta_videotransform*>(
+                spa_buffer_find_meta_data(b->buffer, SPA_META_VideoTransform, sizeof(spa_meta_videotransform))))
+            meta->transform = turn;
+        if (auto* const meta =
+                static_cast<spa_meta_region*>(spa_buffer_find_meta_data(b->buffer, SPA_META_VideoCrop, sizeof(spa_meta_region))))
+            meta->region = crop;
         owed = empty = false;
         pw_stream_queue_buffer(stream, b);
         pw_thread_loop_signal(loop, false);
@@ -202,8 +210,14 @@ PictureSource::PictureSource(const TestPipeWire& daemon, uint32_t w, uint32_t h)
                 &pod, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers, SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(4, 2, 8),
                 SPA_PARAM_BUFFERS_blocks, SPA_POD_Int(1), SPA_PARAM_BUFFERS_size, SPA_POD_Int(static_cast<int>(s.Stride() * s.h)),
                 SPA_PARAM_BUFFERS_stride, SPA_POD_Int(static_cast<int>(s.Stride())), SPA_PARAM_BUFFERS_dataType,
-                SPA_POD_CHOICE_FLAGS_Int(1 << SPA_DATA_MemFd)))};
-            pw_stream_update_params(s.stream, params, 1);
+                SPA_POD_CHOICE_FLAGS_Int(1 << SPA_DATA_MemFd))),
+                static_cast<const spa_pod*>(spa_pod_builder_add_object(
+                    &pod, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta, SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoTransform),
+                    SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_videotransform)))),
+                static_cast<const spa_pod*>(spa_pod_builder_add_object(
+                    &pod, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta, SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoCrop),
+                    SPA_PARAM_META_size, SPA_POD_Int(sizeof(spa_meta_region))))};
+            pw_stream_update_params(s.stream, params, 3);
         };
         e.add_buffer = [](void* self, pw_buffer*) { static_cast<Impl*>(self)->owed = true; };
         e.process    = [](void* self) { static_cast<Impl*>(self)->Process(); };
@@ -250,6 +264,15 @@ void PictureSource::Show(uint32_t bgrx) {
     pw_thread_loop_lock(impl_->loop);
     impl_->colour = bgrx;
     impl_->owed   = true;
+    impl_->Send();
+    pw_thread_loop_unlock(impl_->loop);
+}
+
+void PictureSource::Place(uint32_t turn, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    pw_thread_loop_lock(impl_->loop);
+    impl_->turn = turn;
+    impl_->crop = {{static_cast<int32_t>(x), static_cast<int32_t>(y)}, {w, h}};
+    impl_->owed = true;
     impl_->Send();
     pw_thread_loop_unlock(impl_->loop);
 }

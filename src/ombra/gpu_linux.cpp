@@ -170,6 +170,36 @@ GpuDevice::~GpuDevice() {
     if (owns_display_) eglTerminate(display_);
 }
 
+std::vector<uint64_t> GpuDevice::ImportableModifiers(uint32_t fourcc) const {
+    const auto query = reinterpret_cast<PFNEGLQUERYDMABUFMODIFIERSEXTPROC>(eglGetProcAddress("eglQueryDmaBufModifiersEXT"));
+    EGLint     count = 0;
+    if (!query || !Has(eglQueryString(display_, EGL_EXTENSIONS), "EGL_EXT_image_dma_buf_import_modifiers") ||
+        !query(display_, static_cast<EGLint>(fourcc), 0, nullptr, nullptr, &count) || count <= 0)
+        return {};
+    std::vector<EGLuint64KHR> all(static_cast<size_t>(count));
+    std::vector<EGLBoolean>   external(all.size());  // only readable as a kind of texture desktop OpenGL doesn't have
+    if (!query(display_, static_cast<EGLint>(fourcc), count, all.data(), external.data(), &count)) return {};
+    std::vector<uint64_t> usable;
+    for (size_t i = 0; i < all.size() && i < static_cast<size_t>(count); ++i)
+        // kNoModifier is left out: two programs can't tell whether they mean the same layout by it.
+        if (!external[i] && all[i] != kNoModifier) usable.push_back(all[i]);
+    return usable;
+}
+
+GpuFence::GpuFence(GpuDevice& device)
+    : device_(device.shared_from_this()), sync_(eglCreateSync(device.display_, EGL_SYNC_FENCE, nullptr)) {
+    if (sync_ == EGL_NO_SYNC) glFinish();
+}
+
+GpuFence::~GpuFence() {
+    if (sync_ != EGL_NO_SYNC) eglDestroySync(device_->display_, sync_);
+}
+
+bool GpuFence::Wait(std::chrono::nanoseconds limit) const {
+    return sync_ == EGL_NO_SYNC ||
+           eglClientWaitSync(device_->display_, sync_, 0, static_cast<EGLTime>(limit.count())) == EGL_CONDITION_SATISFIED;
+}
+
 GpuUse::GpuUse(GpuDevice& device) : device_(device) {
     device_.mutex_.lock();
     if (device_.depth_++ > 0) return;
@@ -211,7 +241,7 @@ std::shared_ptr<GpuTexture> GpuTexture::Create(GpuDevice& device, GLenum format,
 }
 
 std::shared_ptr<GpuTexture> GpuTexture::Import(GpuDevice& device, GLenum format, const DmaBuf& buffer,
-                                               std::string& error) {
+                                               std::string& error, bool read_only) {
     return Make(device, format, buffer.width, buffer.height, [&] {
         const auto as_texture = reinterpret_cast<void (*)(GLenum, EGLImage)>(eglGetProcAddress("glEGLImageTargetTexture2DOES"));
         const char* const extensions = eglQueryString(device.display_, EGL_EXTENSIONS);
@@ -223,13 +253,31 @@ std::shared_ptr<GpuTexture> GpuTexture::Import(GpuDevice& device, GLenum format,
             return false;
         }
         const auto value = [](auto v) { return static_cast<EGLAttrib>(v); };
-        const EGLAttrib attributes[] = {
-            EGL_WIDTH, value(buffer.width), EGL_HEIGHT, value(buffer.height),
-            EGL_LINUX_DRM_FOURCC_EXT, value(buffer.fourcc), EGL_DMA_BUF_PLANE0_FD_EXT, value(buffer.fd),
-            EGL_DMA_BUF_PLANE0_OFFSET_EXT, value(buffer.offset), EGL_DMA_BUF_PLANE0_PITCH_EXT, value(buffer.pitch),
-            modifier ? EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT : EGL_NONE, value(buffer.modifier & 0xFFFFFFFFu),
-            EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, value(buffer.modifier >> 32), EGL_NONE};
-        const EGLImage image = eglCreateImage(device.display_, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attributes);
+        struct Names {
+            EGLAttrib fd, offset, pitch, modifier_low, modifier_high;
+        };
+        static constexpr Names kPlanes[DmaBuf::kMaxPlanes] = {
+            {EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGL_DMA_BUF_PLANE0_PITCH_EXT,
+             EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT},
+            {EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT, EGL_DMA_BUF_PLANE1_PITCH_EXT,
+             EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT},
+            {EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT, EGL_DMA_BUF_PLANE2_PITCH_EXT,
+             EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT},
+            {EGL_DMA_BUF_PLANE3_FD_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT, EGL_DMA_BUF_PLANE3_PITCH_EXT,
+             EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT}};
+        std::vector<EGLAttrib> attributes = {EGL_WIDTH, value(buffer.width), EGL_HEIGHT, value(buffer.height),
+                                             EGL_LINUX_DRM_FOURCC_EXT, value(buffer.fourcc)};
+        for (uint32_t i = 0; i < buffer.plane_count && i < DmaBuf::kMaxPlanes; ++i) {
+            const DmaBuf::Plane& p = buffer.planes[i];
+            attributes.insert(attributes.end(), {kPlanes[i].fd, value(p.fd), kPlanes[i].offset, value(p.offset),
+                                                 kPlanes[i].pitch, value(p.pitch)});
+            if (modifier)
+                attributes.insert(attributes.end(), {kPlanes[i].modifier_low, value(buffer.modifier & 0xFFFFFFFFu),
+                                                     kPlanes[i].modifier_high, value(buffer.modifier >> 32)});
+        }
+        attributes.push_back(EGL_NONE);
+        const EGLImage image =
+            eglCreateImage(device.display_, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attributes.data());
         if (image == EGL_NO_IMAGE) {
             error = EglError("sharing a picture");
             return false;
@@ -237,11 +285,11 @@ std::shared_ptr<GpuTexture> GpuTexture::Import(GpuDevice& device, GLenum format,
         as_texture(GL_TEXTURE_2D, image);
         eglDestroyImage(device.display_, image);  // the texture keeps the memory
         return true;
-    }, error);
+    }, error, read_only);
 }
 
 std::shared_ptr<GpuTexture> GpuTexture::Make(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
-                                             const std::function<bool()>& fill, std::string& error) {
+                                             const std::function<bool()>& fill, std::string& error, bool read_only) {
     const GpuUse use(device);
     if (!use.Ok()) {
         error = "the GPU is gone";
@@ -263,6 +311,7 @@ std::shared_ptr<GpuTexture> GpuTexture::Make(GpuDevice& device, GLenum format, u
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
+    if (read_only) return GlFailed("a shared picture", error) ? nullptr : texture;
     glGenFramebuffers(1, &texture->framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, texture->framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture->id, 0);

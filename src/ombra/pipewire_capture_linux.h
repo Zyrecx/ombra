@@ -4,6 +4,9 @@
 // PipeWire's loop thread copies each frame into the slot that isn't being encoded. A desktop that stands
 // still sends nothing, maybe for hours, so no frame that arrives early or at a new size is thrown away.
 //
+// The desktop shares its pictures on the GPU where it and the encode GPU know a layout in common. Else, as
+// maybe when the two are different GPUs, they come through the computer's memory: that works, and costs more.
+//
 // The negotiation (formats, parameters, newest buffer) follows OBS Studio 30.2.3, plugins/linux-pipewire/
 // pipewire.c, Copyright 2020 Georges Basile Stavracas Neto, GPL-2.0-or-later.
 #pragma once
@@ -17,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -74,11 +78,14 @@ public:
 
 private:
     struct Stream;   // PipeWire's objects
-    struct Picture;  // one frame in memory
+    struct Picture;  // one frame
 
     void Broken(const std::string& why, bool gpu = false);  // the first reason stays
     void OnFormat(uint32_t w, uint32_t h);
-    void OnPicture(const Picture& picture);
+    // The fence: the GPU reads the picture until then. Null for one in memory.
+    std::unique_ptr<GpuFence> OnPicture(const Picture& picture);
+    // Needs mutex_ and a GpuUse. `target` has the size the picture has once turned, or one that is cut off.
+    bool DrawInto(const GpuTexture& target, const Picture& picture, std::string& error);
     bool MakeSlots(uint32_t w, uint32_t h, std::string& error);  // needs mutex_
 
     const Connect              connect_;
@@ -92,6 +99,9 @@ private:
     mutable std::mutex          mutex_;
     std::condition_variable     changed_;
     std::shared_ptr<GpuTexture> slots_[kSlots];
+    std::optional<GpuPass>      place_;    // turns a picture, and copies one from the GPU
+    std::shared_ptr<GpuTexture> upload_;   // a picture from memory that has to be turned
+    uint32_t                    format_w_ = 0, format_h_ = 0;
     std::shared_ptr<GpuTexture> resized_;  // the newest frame of a size the slots don't have, for Recreate
     uint32_t                    latest_slot_      = 0;
     uint64_t                    frames_published_ = 0;

@@ -18,11 +18,13 @@
 #include <GL/glcorearb.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace ombra {
 
@@ -42,8 +44,12 @@ struct GpuDevice : std::enable_shared_from_this<GpuDevice> {
     // Its render node, "/dev/dri/renderD128"; empty for the software GPU.
     const std::string& Node() const { return node_; }
 
+    // The layouts (DRM_FORMAT_MOD_*) in which another program's `fourcc` picture can be read here. Needs no GpuUse.
+    std::vector<uint64_t> ImportableModifiers(uint32_t fourcc) const;
+
 private:
     friend class GpuUse;
+    friend class GpuFence;
     friend struct GpuTexture;
     GpuDevice() = default;
 
@@ -77,29 +83,52 @@ private:
     GpuDevice& device_;
 };
 
+// What was drawn up to here. Make it under a GpuUse, and wait once that has ended: nobody else is held up then.
+class GpuFence {
+public:
+    explicit GpuFence(GpuDevice& device);
+    ~GpuFence();
+    GpuFence(const GpuFence&) = delete;
+    GpuFence& operator=(const GpuFence&) = delete;
+
+    bool Wait(std::chrono::nanoseconds limit) const;  // false: not done yet, or eglGetError says what failed
+
+private:
+    std::shared_ptr<GpuDevice> device_;
+    EGLSync                    sync_;
+};
+
 // True, with `error` naming `what`, when a gl call since the last check failed. Needs a GpuUse.
 bool GlFailed(const char* what, std::string& error);
 
 inline constexpr uint64_t kNoModifier = 0x00FFFFFFFFFFFFFF;  // DRM_FORMAT_MOD_INVALID: the driver names none
 
-// One plane of GPU memory another API or program made, as Linux names it. The file descriptor stays its owner's.
+// A picture in GPU memory that another API or program made, as Linux names it. The file descriptors stay their
+// owner's. An RGB picture too can have several planes: the modifier's layout may keep more than the pixels.
 struct DmaBuf {
-    int      fd       = -1;
+    static constexpr uint32_t kMaxPlanes = 4;
+    struct Plane {
+        int      fd     = -1;
+        uint32_t offset = 0, pitch = 0;
+    };
     uint32_t fourcc   = 0;  // DRM_FORMAT_*
     uint64_t modifier = 0;  // DRM_FORMAT_MOD_*: how its pixels are laid out
-    uint32_t offset = 0, pitch = 0;
     uint32_t width = 0, height = 0;
+    uint32_t plane_count = 1;
+    Plane    planes[kMaxPlanes];
 };
 
-// A texture that can be drawn into. Kept as GpuDevice is.
+// A texture that can be drawn into, unless it was imported `read_only`: that one has no framebuffer, which Clear and
+// ReadPixels need. Kept as GpuDevice is.
 struct GpuTexture : std::enable_shared_from_this<GpuTexture> {
     // `format`: GL_RGBA8 for a picture, GL_R8 and GL_RG8 for NV12's planes. `pixels` is null or the
     // picture, tightly packed (BGRA for GL_RGBA8).
     static std::shared_ptr<GpuTexture> Create(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
                                               std::string& error, const void* pixels = nullptr);
-    // The memory itself, not a copy. `format`: as above, and what `buffer.fourcc` holds.
+    // The memory itself, not a copy. `format`: as above, and what `buffer.fourcc` holds. `read_only`: it is only
+    // ever a pass's source, so a layout the GPU can't draw into will do.
     static std::shared_ptr<GpuTexture> Import(GpuDevice& device, GLenum format, const DmaBuf& buffer,
-                                              std::string& error);
+                                              std::string& error, bool read_only = false);
     ~GpuTexture();
     GpuTexture(const GpuTexture&) = delete;
     GpuTexture& operator=(const GpuTexture&) = delete;
@@ -117,7 +146,7 @@ struct GpuTexture : std::enable_shared_from_this<GpuTexture> {
 private:
     GpuTexture() = default;
     static std::shared_ptr<GpuTexture> Make(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
-                                            const std::function<bool()>& fill, std::string& error);
+                                            const std::function<bool()>& fill, std::string& error, bool read_only = false);
 };
 
 // A fragment shader drawn over a whole texture. It reads `src` (a sampler2D, with texelFetch) and

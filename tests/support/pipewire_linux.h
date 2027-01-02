@@ -35,6 +35,8 @@ public:
     uint32_t Node() const;
     void     Show(uint32_t bgrx);              // the whole picture in that colour (0x00RRGGBB), its first pixel white
     void     Resize(uint32_t w, uint32_t h, uint32_t bgrx);
+    // From now on: how the monitor is turned (SPA_META_TRANSFORMATION_*), and the part that is the picture (0: all).
+    void     Place(uint32_t turn, uint32_t x, uint32_t y, uint32_t w, uint32_t h);
     void     SendEmpty();                      // a buffer without a picture; returns once it is sent
 
 private:
