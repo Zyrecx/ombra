@@ -83,6 +83,7 @@ add_library(ombra_core STATIC
     src/ombra/encode_target.cpp
     src/ombra/encoder.cpp
     src/ombra/encoder_health.cpp
+    src/ombra/engine_gpu_linux.cpp
     src/ombra/engine_loop_linux.cpp
     src/ombra/engine_pipe.cpp
     src/ombra/engine_pipe_linux.cpp

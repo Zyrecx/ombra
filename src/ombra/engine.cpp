@@ -5,8 +5,7 @@
 #include "ombra/engine_pipe.h"
 
 #include "ombra/audio.h"
-#include "ombra/capture.h"
-#include "ombra/capturebench.h"
+#include "ombra/capture_picker.h"
 #include "ombra/cli.h"
 #include "ombra/config.h"
 #include "ombra/controller.h"
@@ -18,10 +17,9 @@
 #include "ombra/addon_catalog.h"
 #include "ombra/addon_host.h"
 #include "ombra/addon_launch.h"
-#include "ombra/amf_probe.h"
-#include "ombra/qsv_probe.h"
 #include "ombra/encode_target.h"
 #include "ombra/child_process_platform.h"
+#include "ombra/engine_gpu.h"
 #include "ombra/engine_loop.h"
 #include "ombra/engine_system.h"
 #include "ombra/engine_window.h"
@@ -30,7 +28,6 @@
 #include "ombra/export_command.h"
 #include "ombra/encoder.h"
 #include "ombra/encoder_health.h"
-#include "ombra/gputopo.h"
 #include "ombra/hotkeys.h"
 #include "ombra/i18n.h"
 #include "ombra/json.h"
@@ -237,10 +234,9 @@ int RunEngine(int argc, wchar_t** argv) {
         RenderConfigHelp(stdout);
         return 0;
     }
-    // The AMF probe child (amf_probe.h): before logging and the instance lock, since it runs
-    // alongside a starting engine and must touch nothing of the engine's.
-    if (argc > 1 && std::wstring(argv[1]) == L"amfprobe") return RunAmfProbeChild();
-    if (argc > 1 && std::wstring(argv[1]) == L"qsvprobe") return RunQsvProbeChild();  // qsv_probe.h, likewise
+    // The encoder probes' children: before logging and the instance lock, since they run alongside a
+    // starting engine and must touch nothing of the engine's.
+    if (const auto code = RunEncoderProbeMode(argc, argv)) return *code;
     if (argc > 1 && std::wstring(argv[1]) == L"encprobe") {  // encoder_health.h, likewise
         std::wstring args;
         for (int i = 2; i < argc; ++i) args.append(i > 2 ? L" " : L"").append(argv[i]);
@@ -286,18 +282,9 @@ int RunEngine(int argc, wchar_t** argv) {
                     issue.message.c_str());
     }
 
-    if (argc > 1 && std::wstring(argv[1]) == L"gputest") {
-        uint32_t pid = 0;
-        for (int i = 2; i + 1 < argc; ++i)
-            if (std::wstring(argv[i]) == L"--pid") pid = static_cast<uint32_t>(std::wcstol(argv[i + 1], nullptr, 10));
-        return RunGpuTest(stdout, pid, ProbeEncoders(false).qsv);  // a diagnosis: the real probe
-    }
     if (argc > 1 && std::wstring(argv[1]) == L"export") return RunExport(cfg, argc, argv);
-    if (argc > 1 && std::wstring(argv[1]) == L"capturebench") {
-        // Before the bench window exists: the probes are child processes.
-        ProbeEncoders(!crash_upload::RunMarkerPresent());
-        return RunCaptureBench(cfg, ResolveCaptureMonitors(cfg_result.raw.at("capture.monitors")).front().device);
-    }
+    const std::string first_monitor = ResolveCaptureMonitors(cfg_result.raw.at("capture.monitors")).front().device;
+    if (const auto code = RunGpuToolMode(argc, argv, cfg, first_monitor)) return *code;
 
     const bool timedtest = argc > 1 && std::wstring(argv[1]) == L"timedtest";
     // No argv at all is the real default (resident forever). Any other unrecognized argv[1] (not
@@ -312,7 +299,7 @@ int RunEngine(int argc, wchar_t** argv) {
     const double       total_seconds  = timedtest ? ((argc > 2) ? std::wcstod(argv[2], nullptr) : 15.0) : 15.0;
     const double       buffer_seconds = (timedtest && argc > 3) ? std::wcstod(argv[3], nullptr) : cfg.buffer_seconds;
     const std::wstring out_path       = (timedtest && argc > 4) ? argv[4] : L"out\\ombra.mp4";
-    const uint32_t     fps            = EngineFps(cfg, ResolveCaptureMonitors(cfg_result.raw.at("capture.monitors")).front().device);
+    const uint32_t     fps            = EngineFps(cfg, first_monitor);
     uint32_t           bitrate_kbps   = static_cast<uint32_t>(cfg.encode_bitrate_kbps);  // re-derived below
 
     // The single-instance mutex, before anything a second `ombra.exe` must not do: take the last
@@ -365,13 +352,9 @@ int RunEngine(int argc, wchar_t** argv) {
     // returning). Skipped for the synthetic test modes above (ringtest etc.) the same way their
     // adapter-specific logging already is — they never touch a GPU. A machine with no hardware
     // encoder still starts: it records on the CPU (x264_encoder.h).
-    // AMF and Quick Sync count as encoders only once a child process has shown their init doesn't
-    // hang or crash (last_run_clean, above, decides whether a kept pass counts).
-    const EncoderProbeResults encoder_probes = ProbeEncoders(last_run_clean);
-    EnableEncoderReprobe();
-    const StartupGpuSummary gpu_summary = LogGpuTopologyStartup(
-        cfg.encode_adapter, {encoder_probes.amf.adapters, encoder_probes.qsv.adapters},
-        MonitorForDevice(ResolveCaptureMonitors(cfg_result.raw.at("capture.monitors")).front().device));
+    // last_run_clean, above, decides whether a kept probe counts.
+    const EngineGpuStart     gpus        = StartEngineGpus(cfg, first_monitor, last_run_clean);
+    const StartupGpuSummary& gpu_summary = gpus.summary;
     // The GPUs and drivers for a crash report. Once, here, where the topology log has just loaded
     // each driver anyway: asking again on a rebuild could wake a sleeping GPU.
     crash::SetContext(crash::Context::System, MachineInfo());
@@ -386,8 +369,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // guessed size would be saved over the value the last run derived, and that run's monitor is
     // most likely this one.
     const std::vector<MonitorInfo> monitors = EnumerateAllMonitors();
-    const MonitorInfo* capture_mon =
-        FindMonitor(monitors, ResolveCaptureMonitors(cfg_result.raw.at("capture.monitors")).front().device);
+    const MonitorInfo*             capture_mon = FindMonitor(monitors, first_monitor);
     const bool capture_mon_sized = capture_mon && capture_mon->width > 0 && capture_mon->height > 0;
     if (cfg.encode_quality_preset != "custom" && cfg.capture_target == "monitor") {
         if (!capture_mon_sized) {
@@ -412,9 +394,8 @@ int RunEngine(int argc, wchar_t** argv) {
     if (resident) {
         // After BeginRun, which starts this run's error queue. The resident engine only: the probe
         // ran above for every mode, but a test run's failure isn't a user's.
-        for (const auto& f : QsvProbeFailures(encoder_probes.qsv))
-            crash_upload::ReportError(crash_upload::ErrorKind::Encoder, f.code, "Quick Sync", f.detail, std::nullopt,
-                                      f.context);
+        for (const EncoderProbeProblem& p : gpus.problems)
+            crash_upload::ReportError(crash_upload::ErrorKind::Encoder, p.code, p.encoder, p.detail, std::nullopt, p.context);
     }
 
     // The resident window exists for the whole run — created early since
