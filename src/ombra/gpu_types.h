@@ -28,7 +28,7 @@ struct AdapterId {
 
 // Which encoder a pipeline uses. X264 is the CPU encoder (x264_encoder.h): its "adapter" is only where
 // capture runs.
-enum class EncoderBackend { Nvenc, Amf, X264, Qsv };
+enum class EncoderBackend { Nvenc, Amf, X264, Qsv, Vaapi };  // Amf, Qsv: Windows; Vaapi: Linux, AMD and Intel
 
 // A GPU in the system.
 struct AdapterFacts {
@@ -40,6 +40,7 @@ struct AdapterFacts {
     std::wstring              driver_version;  // user-mode driver, "32.0.15.6614"; empty if unknown
     std::vector<std::wstring> output_devices;  // e.g. L"\\\\.\\DISPLAY1", this adapter's outputs
     bool                      owns_target_monitor = false;
+    bool                      asleep              = false;  // powered down; Linux only, Windows doesn't say
 };
 
 }  // namespace ombra

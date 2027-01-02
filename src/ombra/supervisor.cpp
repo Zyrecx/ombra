@@ -249,16 +249,17 @@ bool PipelineSupervisor::ShouldReturnToPickedAdapter() {
     // Auto's pick follows the recorded monitor's GPU, so any adapter can be the wrong one. An explicit
     // nvidia on NVENC is where it should be, as are amd on AMF and intel on Quick Sync; off it, the
     // GPU was missing when the pipeline was built (a driver reset) and may be back. The CPU is always
-    // available. After a hardware encoder wouldn't open, retrying here would cut the ring every check.
+    // available. VAAPI doesn't say whose GPU it is on. After a hardware encoder wouldn't open, retrying
+    // here would cut the ring every check.
     const std::string&                  pref  = encoder_opts_.adapter;
-    const std::optional<EncoderBackend> named = pref == "nvidia" ? std::optional(EncoderBackend::Nvenc)
-                                              : pref == "amd"    ? std::optional(EncoderBackend::Amf)
-                                              : pref == "intel"  ? std::optional(EncoderBackend::Qsv)
+    const std::optional<EncoderBackend> named = pref == "nvidia" ? std::optional(BackendForVendor(kVendorNvidia))
+                                              : pref == "amd"    ? std::optional(BackendForVendor(kVendorAmd))
+                                              : pref == "intel"  ? std::optional(BackendForVendor(kVendorIntel))
                                                                  : std::nullopt;
     // The CPU because a GPU was given up on is different: another GPU may have come back since.
     const bool gave_up     = hang_gate_.GaveUp();
     const bool cpu_is_last = on_cpu_fallback_ && !(gave_up && !leaked_while_gated_ && CpuFallbackCode() == kFaultTestsLoseGpu);
-    const bool can_improve = !cpu_is_last && (pref == "auto" || (named && current.backend != *named));
+    const bool can_improve = !cpu_is_last && (pref == "auto" || (named && (current.backend != *named || *named == EncoderBackend::Vaapi)));
     if (!can_improve) {
         return_for_game_ = adapter_differed_ = false;
         return false;
@@ -951,13 +952,10 @@ bool PipelineSupervisor::IsHungGpu(const EncodeAdapter& adapter) {
 
 bool PipelineSupervisor::HungGpuIsBack() const {
     const EncoderHealthRequest& hung = hang_gate_.Request();
-    const uint32_t vendor = hung.backend == EncoderBackend::Nvenc ? kVendorNvidia
-                            : hung.backend == EncoderBackend::Amf ? kVendorAmd
-                                                                  : kVendorIntel;
     bool back = false;
     for (const AdapterFacts& a : ListAdapters()) {
         if (SameLuid(a.luid, hung.luid)) return false;
-        if (a.vendor_id == vendor && !a.software &&
+        if (HasHardwareEncoder(a) && BackendForVendor(a.vendor_id) == hung.backend &&
             std::none_of(adapters_at_hang_.begin(), adapters_at_hang_.end(),
                          [&](const AdapterId& l) { return SameLuid(l, a.luid); }))
             back = true;

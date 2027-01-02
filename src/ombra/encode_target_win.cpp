@@ -83,19 +83,6 @@ const AdapterFacts* PickIntel(const std::vector<AdapterFacts>& adapters, const s
 
 }  // namespace
 
-std::optional<EncodeAdapter> PickCpuEncodeAdapter(const std::vector<AdapterFacts>& adapters) {
-    const AdapterFacts* pick = nullptr;
-    for (const auto& a : adapters)
-        if (!pick && !a.software && a.owns_target_monitor) pick = &a;
-    for (const auto& a : adapters)
-        if (!pick && !a.software && !a.output_devices.empty()) pick = &a;
-    for (const auto& a : adapters)
-        if (!pick && !a.software) pick = &a;
-    if (!pick && !adapters.empty()) pick = &adapters.front();
-    if (!pick) return std::nullopt;
-    return MakeTarget(*pick, EncoderBackend::X264);
-}
-
 std::optional<EncodeAdapter> PickEncodeAdapter(const std::vector<AdapterFacts>& adapters,
                                                std::string_view preference,
                                                const EncoderProbeCaps& probed,

@@ -33,7 +33,10 @@ The MP4 writer (src/ombra/mux.cpp) is adapted from it. https://github.com/obspro
   GNU General Public License as published by the Free Software Foundation; either version 2 of
   the License, or (at your option) any later version.
 
-The byte-writer helpers in the same file mirror OBS's libobs/util/serializer.h and
+Sharing an encoder surface with the GPU's drawing (src/ombra/vaapi_encoder_linux.cpp) follows
+plugins/obs-ffmpeg/obs-ffmpeg-vaapi.c, also GPL-2.0-or-later.
+
+The byte-writer helpers in src/ombra/mux.cpp mirror OBS's libobs/util/serializer.h and
 array-serializer.c:
 
   Copyright (c) 2023 Lain Bailey <lain@obsproject.com>

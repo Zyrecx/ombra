@@ -6,13 +6,15 @@
 // on reboot. It is re-resolved on every pipeline build, so an adapter that vanished (MUX switch,
 // driver reset) falls back to auto on the next rebuild instead of refusing to start.
 //
-// What names a GPU is shared. Finding, probing and picking one is Windows only so far.
+// What names a GPU is shared. Finding, probing and picking one is below for Windows, gpus_linux.h for Linux.
 #pragma once
 
 #include "ombra/gpu_types.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #include "ombra/amf_probe.h"
@@ -26,9 +28,7 @@
 
 #include <chrono>
 #include <functional>
-#include <optional>
 #include <string_view>
-#include <vector>
 #endif
 
 namespace ombra {
@@ -38,7 +38,11 @@ inline constexpr uint32_t kVendorNvidia = 0x10DE;
 inline constexpr uint32_t kVendorAmd    = 0x1002;
 inline constexpr uint32_t kVendorIntel  = 0x8086;
 
-const char* BackendName(EncoderBackend b);  // "NVENC" / "AMF" / "x264" / "Quick Sync"
+const char*    BackendName(EncoderBackend b);  // "NVENC" / "AMF" / "x264" / "Quick Sync" / "VAAPI"
+EncoderBackend BackendForVendor(uint32_t vendor_id);  // the hardware encoder of an NVIDIA, AMD or Intel GPU
+inline bool HasHardwareEncoder(const AdapterFacts& a) {
+    return !a.software && (a.vendor_id == kVendorNvidia || a.vendor_id == kVendorAmd || a.vendor_id == kVendorIntel);
+}
 
 struct EncodeAdapter {
     EncoderBackend backend = EncoderBackend::Nvenc;
@@ -55,6 +59,11 @@ inline bool SameLuid(const AdapterId& a, const AdapterId& b) {
     return a.value == b.value;
 #endif
 }
+
+// The CPU target alone: it captures on the adapter that owns the captured monitor (AdapterFacts::
+// owns_target_monitor: no cross-adapter copy), else one that drives any display, else any hardware
+// adapter (a sleeping one last), else a software one.
+std::optional<EncodeAdapter> PickCpuEncodeAdapter(const std::vector<AdapterFacts>& adapters);
 
 #ifdef _WIN32
 
@@ -88,9 +97,6 @@ struct EncoderProbeCaps {
 // the CPU. Intel follows the AMD rules with `probed.qsv`: H.264 must have passed. An
 // explicit vendor that isn't available falls back to auto and says so in `note`. nullopt only when
 // there is no adapter at all to capture on (not even WARP).
-// The CPU target captures on the adapter that owns the captured monitor (AdapterFacts::
-// owns_target_monitor: no cross-adapter copy), else one that drives any display, else any hardware
-// adapter, else a software one.
 std::optional<EncodeAdapter> PickEncodeAdapter(const std::vector<AdapterFacts>& adapters,
                                                std::string_view preference,
                                                const EncoderProbeCaps& probed,
@@ -211,9 +217,6 @@ bool AmfRuntimeReplaced();
 // as for PickEncodeAdapter.
 std::optional<EncodeAdapter> ResolveEncodeAdapter(std::string_view preference, HMONITOR capture_monitor = nullptr,
                                                   const LUID* exclude = nullptr, const LUID* game_gpu = nullptr);
-
-// The CPU target alone.
-std::optional<EncodeAdapter> PickCpuEncodeAdapter(const std::vector<AdapterFacts>& adapters);
 
 // For capturebench: resolve or die() with a reason. The
 // resident engine never uses this; its pipelines resolve per build and retry.

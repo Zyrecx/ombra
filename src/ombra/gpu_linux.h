@@ -19,6 +19,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -38,9 +39,15 @@ struct GpuDevice : std::enable_shared_from_this<GpuDevice> {
     // The driver was reset or the GPU is gone: nothing drawn here counts any more. Any thread.
     bool Lost() const { return lost_.load(std::memory_order_acquire); }
 
+    // Its render node, "/dev/dri/renderD128"; empty for the software GPU.
+    const std::string& Node() const { return node_; }
+
 private:
     friend class GpuUse;
+    friend struct GpuTexture;
     GpuDevice() = default;
+
+    std::string node_;
 
     EGLDisplay display_         = EGL_NO_DISPLAY;
     bool       owns_display_    = false;  // the display counts its users, so closing it is safe
@@ -73,12 +80,26 @@ private:
 // True, with `error` naming `what`, when a gl call since the last check failed. Needs a GpuUse.
 bool GlFailed(const char* what, std::string& error);
 
+inline constexpr uint64_t kNoModifier = 0x00FFFFFFFFFFFFFF;  // DRM_FORMAT_MOD_INVALID: the driver names none
+
+// One plane of GPU memory another API or program made, as Linux names it. The file descriptor stays its owner's.
+struct DmaBuf {
+    int      fd       = -1;
+    uint32_t fourcc   = 0;  // DRM_FORMAT_*
+    uint64_t modifier = 0;  // DRM_FORMAT_MOD_*: how its pixels are laid out
+    uint32_t offset = 0, pitch = 0;
+    uint32_t width = 0, height = 0;
+};
+
 // A texture that can be drawn into. Kept as GpuDevice is.
 struct GpuTexture : std::enable_shared_from_this<GpuTexture> {
     // `format`: GL_RGBA8 for a picture, GL_R8 and GL_RG8 for NV12's planes. `pixels` is null or the
     // picture, tightly packed (BGRA for GL_RGBA8).
     static std::shared_ptr<GpuTexture> Create(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
                                               std::string& error, const void* pixels = nullptr);
+    // The memory itself, not a copy. `format`: as above, and what `buffer.fourcc` holds.
+    static std::shared_ptr<GpuTexture> Import(GpuDevice& device, GLenum format, const DmaBuf& buffer,
+                                              std::string& error);
     ~GpuTexture();
     GpuTexture(const GpuTexture&) = delete;
     GpuTexture& operator=(const GpuTexture&) = delete;
@@ -95,6 +116,8 @@ struct GpuTexture : std::enable_shared_from_this<GpuTexture> {
 
 private:
     GpuTexture() = default;
+    static std::shared_ptr<GpuTexture> Make(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
+                                            const std::function<bool()>& fill, std::string& error);
 };
 
 // A fragment shader drawn over a whole texture. It reads `src` (a sampler2D, with texelFetch) and

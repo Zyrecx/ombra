@@ -43,6 +43,7 @@ pkg_check_modules(OMBRA_FFMPEG REQUIRED IMPORTED_TARGET libavformat>=61.7 libavc
 # The GPU without a window (gpu_linux.cpp), and the CPU encoder.
 pkg_check_modules(OMBRA_GL REQUIRED IMPORTED_TARGET egl opengl)
 pkg_check_modules(OMBRA_X264 REQUIRED IMPORTED_TARGET x264)
+pkg_check_modules(OMBRA_VA REQUIRED IMPORTED_TARGET libva)
 add_subdirectory(third_party/puff)  # unpacks add-on packages (zip_reader.cpp)
 add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
@@ -108,6 +109,7 @@ add_library(ombra_core STATIC
     src/ombra/games.cpp
     src/ombra/gpu_linux.cpp
     src/ombra/gpu_summary.cpp
+    src/ombra/gpus_linux.cpp
     src/ombra/gpuwatch_linux.cpp
     src/ombra/hevc.cpp
     src/ombra/hotkey_spec.cpp
@@ -126,6 +128,7 @@ add_library(ombra_core STATIC
     src/ombra/marker.cpp
     src/ombra/mux.cpp
     src/ombra/notice_log.cpp
+    src/ombra/nv12_draw_linux.cpp
     src/ombra/nv12_readback_linux.cpp
     src/ombra/open_recording.cpp
     src/ombra/open_recording_linux.cpp
@@ -175,6 +178,7 @@ add_library(ombra_core STATIC
     src/ombra/util.cpp
     src/ombra/util_linux.cpp
     src/ombra/version.cpp
+    src/ombra/vaapi_encoder_linux.cpp
     src/ombra/wake_event_linux.cpp
     src/ombra/window_target.cpp
     src/ombra/window_target_linux.cpp
@@ -182,7 +186,7 @@ add_library(ombra_core STATIC
     src/ombra/zip_reader.cpp
     src/ombra/zip_writer.cpp)
 target_include_directories(ombra_core PRIVATE ${OMBRA_CURL_INCLUDE_DIRS})
-target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE puff PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG
+target_link_libraries(ombra_core PUBLIC ombra_common PRIVATE puff PkgConfig::OMBRA_GIO PkgConfig::OMBRA_FFMPEG PkgConfig::OMBRA_VA
     PkgConfig::OMBRA_GL PkgConfig::OMBRA_X264)
 add_dependencies(ombra_core ombra_build_info)
 
@@ -338,6 +342,8 @@ add_executable(ombra-tests
     tests/game_library_linux_tests.cpp
     tests/games_tests.cpp
     tests/gpu_linux_tests.cpp
+    tests/gpus_linux_tests.cpp
+    tests/vaapi_linux_tests.cpp
     tests/gpu_summary_tests.cpp
     tests/hotkey_spec_tests.cpp
     tests/hotkey_tests.cpp

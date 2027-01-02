@@ -30,7 +30,7 @@ std::string EglError(const char* what) {
 }
 
 // By device and not by desktop: the engine has no window, and the GPU is the recording's choice.
-EGLDeviceEXT FindDevice(const AdapterId& adapter, std::string& error) {
+EGLDeviceEXT FindDevice(const AdapterId& adapter, std::string& path, std::string& error) {
     const char* const client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
     const auto query_devices = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC>(eglGetProcAddress("eglQueryDevicesEXT"));
     const auto query_string =
@@ -59,7 +59,10 @@ EGLDeviceEXT FindDevice(const AdapterId& adapter, std::string& error) {
         if (!Has(extensions, "EGL_EXT_device_drm_render_node")) continue;
         const char* const node = query_string(device, EGL_DRM_RENDER_NODE_FILE_EXT);
         struct stat       info{};
-        if (node && stat(node, &info) == 0 && static_cast<uint64_t>(info.st_rdev) == adapter.value) return device;
+        if (node && stat(node, &info) == 0 && static_cast<uint64_t>(info.st_rdev) == adapter.value) {
+            path = node;
+            return device;
+        }
     }
     error = (adapter.value == 0 ? "no software GPU" : "the chosen GPU isn't") + std::string(" among EGL's ") +
             std::to_string(devices.size());
@@ -91,10 +94,12 @@ void main() {
 }  // namespace
 
 std::shared_ptr<GpuDevice> GpuDevice::Open(const AdapterId& adapter, std::string& error) {
-    const EGLDeviceEXT native = FindDevice(adapter, error);
+    std::string        node;
+    const EGLDeviceEXT native = FindDevice(adapter, node, error);
     if (native == EGL_NO_DEVICE_EXT) return nullptr;
 
     std::shared_ptr<GpuDevice> device(new GpuDevice);
+    device->node_ = node;
     // Everyone who opens this GPU gets the same display, and closing it closes it for all of them, unless
     // it counts them. Where it can't, it stays open until the engine exits.
     if (Has(eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS), "EGL_KHR_display_reference")) {
@@ -197,6 +202,46 @@ bool GlFailed(const char* what, std::string& error) {
 
 std::shared_ptr<GpuTexture> GpuTexture::Create(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
                                                std::string& error, const void* pixels) {
+    return Make(device, format, width, height, [&] {
+        const GLenum channels = format == GL_R8 ? GL_RED : format == GL_RG8 ? GL_RG : GL_BGRA;
+        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(format), static_cast<GLsizei>(width),
+                     static_cast<GLsizei>(height), 0, channels, GL_UNSIGNED_BYTE, pixels);
+        return true;
+    }, error);
+}
+
+std::shared_ptr<GpuTexture> GpuTexture::Import(GpuDevice& device, GLenum format, const DmaBuf& buffer,
+                                               std::string& error) {
+    return Make(device, format, buffer.width, buffer.height, [&] {
+        const auto as_texture = reinterpret_cast<void (*)(GLenum, EGLImage)>(eglGetProcAddress("glEGLImageTargetTexture2DOES"));
+        const char* const extensions = eglQueryString(device.display_, EGL_EXTENSIONS);
+        // Without a modifier the driver knows the layout itself: naming "none" as one may be refused.
+        const bool modifier = buffer.modifier != kNoModifier;
+        if (!as_texture || !Has(extensions, "EGL_EXT_image_dma_buf_import") ||
+            (modifier && !Has(extensions, "EGL_EXT_image_dma_buf_import_modifiers"))) {
+            error = "the GPU's driver can't share pictures";
+            return false;
+        }
+        const auto value = [](auto v) { return static_cast<EGLAttrib>(v); };
+        const EGLAttrib attributes[] = {
+            EGL_WIDTH, value(buffer.width), EGL_HEIGHT, value(buffer.height),
+            EGL_LINUX_DRM_FOURCC_EXT, value(buffer.fourcc), EGL_DMA_BUF_PLANE0_FD_EXT, value(buffer.fd),
+            EGL_DMA_BUF_PLANE0_OFFSET_EXT, value(buffer.offset), EGL_DMA_BUF_PLANE0_PITCH_EXT, value(buffer.pitch),
+            modifier ? EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT : EGL_NONE, value(buffer.modifier & 0xFFFFFFFFu),
+            EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, value(buffer.modifier >> 32), EGL_NONE};
+        const EGLImage image = eglCreateImage(device.display_, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attributes);
+        if (image == EGL_NO_IMAGE) {
+            error = EglError("sharing a picture");
+            return false;
+        }
+        as_texture(GL_TEXTURE_2D, image);
+        eglDestroyImage(device.display_, image);  // the texture keeps the memory
+        return true;
+    }, error);
+}
+
+std::shared_ptr<GpuTexture> GpuTexture::Make(GpuDevice& device, GLenum format, uint32_t width, uint32_t height,
+                                             const std::function<bool()>& fill, std::string& error) {
     const GpuUse use(device);
     if (!use.Ok()) {
         error = "the GPU is gone";
@@ -209,8 +254,10 @@ std::shared_ptr<GpuTexture> GpuTexture::Create(GpuDevice& device, GLenum format,
     texture->height   = height;
     glGenTextures(1, &texture->id);
     glBindTexture(GL_TEXTURE_2D, texture->id);
-    glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(format), static_cast<GLsizei>(width),
-                 static_cast<GLsizei>(height), 0, texture->channels, GL_UNSIGNED_BYTE, pixels);
+    if (!fill()) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return nullptr;
+    }
     // Without mipmaps it is incomplete, and reads black, until told so.
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);

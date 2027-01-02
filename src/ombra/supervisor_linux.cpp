@@ -1,8 +1,9 @@
-// The supervisor's system half on Linux: no capture source and no GPU encoder exist here yet. ResolveAdapter
+// The supervisor's system half on Linux: no capture source and no NVIDIA encoder exist here yet. ResolveAdapter
 // finds no GPU, so the engine's builds stop there and never ask for a source.
 #include "ombra/supervisor_system.h"
 
 #include "ombra/crash.h"
+#include "ombra/vaapi_encoder.h"
 #include "ombra/x264_encoder.h"
 
 namespace ombra::supervisor_system {
@@ -28,7 +29,7 @@ public:
     void               Close() override {}
 
 private:
-    const std::string    reason_ = "no GPU encoder on Linux yet";
+    const std::string    reason_ = "no NVIDIA encoder on Linux yet";
     std::vector<uint8_t> none_;
 };
 
@@ -40,6 +41,7 @@ bool GuardBuild(const char*, const std::function<bool()>& build) { return build(
 std::unique_ptr<ICaptureSource> MakeCapture() { crash::Fatal("no capture source on Linux yet"); }
 std::unique_ptr<IVideoEncoder>  MakeEncoder(EncoderBackend backend) {
     if (backend == EncoderBackend::X264) return std::make_unique<X264Encoder>();
+    if (backend == EncoderBackend::Vaapi) return std::make_unique<VaapiEncoder>();
     return std::make_unique<NoGpuEncoder>();
 }
 
