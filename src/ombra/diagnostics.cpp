@@ -43,7 +43,7 @@ int PathStartsAt(std::string_view s, size_t i) {
         if (bs(i + 2) && bs(i + 3) && alnum(i + 4)) return 2;
         if (alnum(i + 2)) return 1;
     }
-    if (kPathSeparator == L'/' && s[i] == '/' && i + 1 < s.size()) {
+    if (kPathSeparator == L'/' && i + 1 < s.size() && s[i] == '/') {
         const char next = s[i + 1], before = i > 0 ? s[i - 1] : ' ';
         if (next == '/' || next == '"' || std::isspace(static_cast<unsigned char>(next))) return 0;
         // Not in "60/1", "./logs", "<path>/clip.mp4" or "https://".
@@ -54,14 +54,15 @@ int PathStartsAt(std::string_view s, size_t i) {
     return 0;
 }
 
-// Where a path that starts at `i` ends. Paths hold spaces, parentheses and apostrophes, so the end
-// is a double quote, a line or field break, two spaces (log columns), or " key=" (the next pair).
+// Where a path that starts at `i` ends. Paths hold spaces, commas, parentheses and apostrophes, so the end
+// is a double quote, a line or field break, two spaces (log columns), " key=" (the next pair) or another path.
 size_t PathEnd(std::string_view s, size_t i) {
     for (; i < s.size(); ++i) {
         const char c = s[i];
-        if (c == '"' || c == '\r' || c == '\n' || c == '\t' || c == ',' || c == '<' || c == '>' ||
+        if (c == '"' || c == '\r' || c == '\n' || c == '\t' || c == '<' || c == '>' ||
             c == '|' || c == '\xC2' /* « » */)
             return i;
+        if (c == ',' && PathStartsAt(s, i + 1)) return i;
         if (c == ' ') {
             if (i + 1 < s.size() && (s[i + 1] == ' ' || PathStartsAt(s, i + 1))) return i;
             size_t j = i + 1;

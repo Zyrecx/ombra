@@ -125,6 +125,10 @@ TEST_CASE("scrub: an absolute path keeps only its last part") {
     ExpectScrub(R"(share \\nas\clips\a.mp4)", none, R"(share <path>\a.mp4)");
     ExpectScrub(R"(saved C:\Users\X\Ana's Clips\x.mp4)", none, R"(saved <path>\x.mp4)");
     ExpectScrub("C:/Users/X/file.txt", none, R"(<path>\file.txt)");
+    // A comma is part of a folder's name, unless another path follows it.
+    ExpectScrub(R"(saved C:\Games, Old\Ombra\x.mp4)", none, R"(saved <path>\x.mp4)");
+    ExpectScrub(R"(saved C:\a\x.mp4, 12 MB)", none, R"(saved <path>\x.mp4, 12 MB)");
+    ExpectScrub(R"(C:\a\one.mp4,D:\b\two.mp4, \\nas\c\three.mp4)", none, R"(<path>\one.mp4,<path>\two.mp4, <path>\three.mp4)");
     // Not paths: a word ending in a letter and colon, a monitor device name, a pipe name prefix.
     ExpectScrub(R"(ratio:\n x=1:\2)", none, R"(ratio:\n x=1:\2)");
     ExpectScrub(R"(monitor \\.\DISPLAY1)", none, R"(monitor \\.\DISPLAY1)");
