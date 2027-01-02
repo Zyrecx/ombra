@@ -1,5 +1,6 @@
 // One connection to the engine's pipe (paths.h), every wait with a timeout and an optional stop signal.
-// Shared by the overlay's two pipe clients (pipe_client.cpp, engine_events.cpp). pipe_io_win.cpp and
+// Shared by the command line (cli.cpp) and the overlay's two pipe clients (pipe_client.cpp,
+// engine_events.cpp), so nothing here may need the log. pipe_io_win.cpp and
 // pipe_io_linux.cpp each do it.
 #pragma once
 
@@ -10,9 +11,13 @@
 #include <memory>
 #include <string>
 
-namespace ombra_ui {
+namespace ombra {
 
 inline constexpr unsigned long kNoTimeLimit = ~0ul;  // as a timeout in ms: wait for as long as it takes
+
+// Whether an engine of this instance runs: it holds its lock (Instance().instance_mutex) from its start,
+// before the pipe opens, so one that is starting isn't mistaken for a missing one.
+bool EngineInstanceRunning();
 
 class Deadline {
 public:
@@ -62,9 +67,10 @@ public:
     EnginePipe(const EnginePipe&) = delete;
     EnginePipe& operator=(const EnginePipe&) = delete;
 
-    Opened Open(ombra::OsError* error = nullptr);  // closes the last one first; doesn't wait
+    Opened Open(OsError* error = nullptr);  // closes the last one first; doesn't wait
     static void WaitToRetry(Opened why);           // a moment, after Absent or Busy
     bool IsOpen() const;
+    unsigned long EnginePid() const;  // the process at the other end; 0 when unknown
     void Close();
 
     // All of it, or false: a dropped pipe, the timeout or `stop`.
@@ -78,4 +84,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace ombra_ui
+}  // namespace ombra

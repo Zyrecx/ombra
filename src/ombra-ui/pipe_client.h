@@ -6,7 +6,7 @@
 // itself is pipe_io.h's, different on each system.
 #pragma once
 
-#include "ombra-ui/pipe_io.h"
+#include "ombra/pipe_io.h"
 #include "ombra/json.h"
 
 #include <functional>
@@ -14,6 +14,11 @@
 #include <string>
 
 namespace ombra_ui {
+
+using ombra::Deadline;
+using ombra::EnginePipe;
+using ombra::kNoTimeLimit;
+using ombra::StopSignal;
 
 class PipeClient {
 public:

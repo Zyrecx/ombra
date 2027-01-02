@@ -305,7 +305,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // The single-instance mutex, before anything a second `ombra.exe` must not do: take the last
     // run's crash, prune dumps, probe encoders (seconds, in children), re-save the bitrate, or set
     // up a GPU, capture or audio. Held from here, it also tells a UI launched during this startup
-    // that an engine is coming (IsEngineInstanceRunning), so it waits instead of spawning another.
+    // that an engine is coming (EngineInstanceRunning), so it waits instead of spawning another.
     // PipeServer::Start() takes it over: a second one is refused even to this process.
     EngineInstanceLock instance_lock;
     if (resident) {

@@ -72,18 +72,8 @@ std::string StrField(const JsonValue& obj, const char* key) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Single-instance probe + spawn, on paths.h's Instance().instance_mutex:
-// the engine now acquires this mutex before any GPU/capture/audio setup, so its mere existence
-// (regardless of who currently holds pipe-serving duties) is a reliable "an ombra.exe process
-// object is alive" signal — no probe-then-race the way a connect attempt alone would be.
+// Starting the engine, when EngineInstanceRunning (pipe_io.h) says there is none.
 // ---------------------------------------------------------------------------------------------
-
-bool IsEngineInstanceRunning() {
-    HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, ombra::Instance().instance_mutex.c_str());
-    if (!h) return false;
-    CloseHandle(h);
-    return true;
-}
 
 // Locates ombra.exe next to this executable and launches it detached from ombra-ui's own console
 // (CREATE_NO_WINDOW — ombra.exe is a console-subsystem app; without this it would inherit
@@ -170,12 +160,12 @@ bool EnsureEngineRunningAndConnect(PipeClient& client, std::string* fatal_reason
     // this bound for one stuck in its startup.
     constexpr DWORD kStartupWaitMs = 60000;
 
-    if (IsEngineInstanceRunning()) {
+    if (ombra::EngineInstanceRunning()) {
         // An instance exists (mutex held) but isn't answering yet — it's still inside its own
         // startup (GPU/capture/audio setup takes a few seconds).
         // Don't spawn a second one; just wait longer for the first.
         Log::Info("ombra-ui: an engine instance is starting up, waiting for its pipe");
-        if (client.Connect(kStartupWaitMs, IsEngineInstanceRunning)) {
+        if (client.Connect(kStartupWaitMs, ombra::EngineInstanceRunning)) {
             const int r = try_hello(5000);
             if (r == 1) {
                 std::printf("  ombra-ui       waited for an already-starting engine, then connected\n");
@@ -195,7 +185,7 @@ bool EnsureEngineRunningAndConnect(PipeClient& client, std::string* fatal_reason
     // predecessor has exited) its process is what says it's still starting. One that lost the
     // instance race exits while the winner starts: the held mutex keeps the wait going.
     auto engine_alive = [&] {
-        return WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT || IsEngineInstanceRunning();
+        return WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT || ombra::EngineInstanceRunning();
     };
     bool connected = false;
     if (client.Connect(kStartupWaitMs, engine_alive)) {

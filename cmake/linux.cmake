@@ -136,7 +136,10 @@ add_library(ombra_core STATIC
     src/ombra/perf_feed.cpp
     src/ombra/perf_feed_linux.cpp
     src/ombra/pipe.cpp
+    src/ombra/pipe_io_linux.cpp
     src/ombra/pipe_link_linux.cpp
+    src/ombra/cli.cpp
+    src/ombra/cli_system_linux.cpp
     src/ombra/pool_timer_linux.cpp
     src/ombra/proc_linux.cpp
     src/ombra/process_watch_linux.cpp
@@ -212,7 +215,6 @@ add_library(ombra_ui_core STATIC
     src/ombra-ui/panel_board.cpp
     src/ombra-ui/panel_stack.cpp
     src/ombra-ui/pipe_client.cpp
-    src/ombra-ui/pipe_io_linux.cpp
     src/ombra-ui/screens.cpp
     src/ombra-ui/setup_screen.cpp
     src/ombra-ui/strip_thumbs.cpp

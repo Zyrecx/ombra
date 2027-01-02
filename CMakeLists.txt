@@ -226,6 +226,8 @@ add_library(ombra_core STATIC
     src/ombra/update.cpp
     src/ombra/update_win.cpp
     src/ombra/cli.cpp
+    src/ombra/cli_system_win.cpp
+    src/ombra/pipe_io_win.cpp
     src/ombra/addon_manifest.cpp
     src/ombra/addon_path.cpp
     src/ombra/addon_pictures.cpp
@@ -304,6 +306,8 @@ target_link_options(ombra PRIVATE /DELAYLOAD:winhttp.dll /DELAYLOAD:userenv.dll 
 add_executable(ombra-cli
     src/ombra/cli_main.cpp
     src/ombra/cli.cpp
+    src/ombra/cli_system_win.cpp
+    src/ombra/pipe_io_win.cpp
     src/ombra/json.cpp
     src/ombra/paths.cpp
     src/ombra/paths_win.cpp
@@ -320,7 +324,6 @@ set_target_properties(ombra-cli PROPERTIES OUTPUT_NAME ombra SUFFIX .com PDB_NAM
 # to avoid duplicate symbols when ombra-tests links both ombra_core and ombra_ui_core.
 add_library(ombra_ui_core STATIC
     src/ombra-ui/pipe_client.cpp
-    src/ombra-ui/pipe_io_win.cpp
     src/ombra-ui/engine_events.cpp
     src/ombra-ui/screens.cpp
     src/ombra-ui/addon_settings.cpp
@@ -582,6 +585,7 @@ add_executable(ombra-ui WIN32
     src/ombra/sent_records.cpp
     src/ombra/zip_writer.cpp
     src/ombra/util.cpp
+    src/ombra/pipe_io_win.cpp
     src/ombra/util_win.cpp
     src/ombra/files_win.cpp
     src/ombra/i18n.cpp

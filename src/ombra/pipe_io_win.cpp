@@ -1,12 +1,21 @@
-#include "ombra-ui/pipe_io.h"
+#include "ombra/pipe_io.h"
 
 #include "ombra/paths.h"
 
 #include <windows.h>
 
-namespace ombra_ui {
+namespace ombra {
 
 static_assert(kNoTimeLimit == INFINITE);
+
+bool EngineInstanceRunning() {
+    const HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, Instance().instance_mutex.c_str());
+    if (m) {
+        CloseHandle(m);
+        return true;
+    }
+    return GetLastError() == ERROR_ACCESS_DENIED;  // exists, not ours to open
+}
 
 struct StopSignal::Impl {
     HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -57,11 +66,11 @@ void EnginePipe::Close() {
 
 bool EnginePipe::IsOpen() const { return impl_->pipe != INVALID_HANDLE_VALUE; }
 
-EnginePipe::Opened EnginePipe::Open(ombra::OsError* error) {
+EnginePipe::Opened EnginePipe::Open(OsError* error) {
     Close();
     // Whoever created the name can see who connects, but not act as them.
     constexpr DWORD kFlags = FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
-    impl_->pipe = CreateFileW(ombra::Instance().pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+    impl_->pipe = CreateFileW(Instance().pipe_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                               OPEN_EXISTING, kFlags, nullptr);
     if (IsOpen()) return Opened::Yes;
     const DWORD why = GetLastError();
@@ -72,8 +81,13 @@ EnginePipe::Opened EnginePipe::Open(ombra::OsError* error) {
     return why == ERROR_PIPE_BUSY ? Opened::Busy : Opened::Failed;
 }
 
+unsigned long EnginePipe::EnginePid() const {
+    ULONG pid = 0;
+    return IsOpen() && GetNamedPipeServerProcessId(impl_->pipe, &pid) ? pid : 0;
+}
+
 void EnginePipe::WaitToRetry(Opened why) {
-    if (why == Opened::Busy) WaitNamedPipeW(ombra::Instance().pipe_name.c_str(), 200);
+    if (why == Opened::Busy) WaitNamedPipeW(Instance().pipe_name.c_str(), 200);
     else Sleep(20);
 }
 
@@ -91,4 +105,4 @@ size_t EnginePipe::Read(char* to, size_t size, unsigned long timeout_ms, const S
                : 0;
 }
 
-}  // namespace ombra_ui
+}  // namespace ombra

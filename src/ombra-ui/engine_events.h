@@ -10,7 +10,7 @@
 #pragma once
 
 #include "ombra-ui/engine_event.h"
-#include "ombra-ui/pipe_io.h"
+#include "ombra/pipe_io.h"
 
 #include <functional>
 #include <memory>
@@ -18,6 +18,11 @@
 #include <thread>
 
 namespace ombra_ui {
+
+using ombra::Deadline;
+using ombra::EnginePipe;
+using ombra::kNoTimeLimit;
+using ombra::StopSignal;
 
 class EngineEvents {
 public:

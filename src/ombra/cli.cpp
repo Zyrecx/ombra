@@ -2,14 +2,14 @@
 
 #include "ombra/app_name.h"
 #include "ombra/brand.h"
+#include "ombra/cli_system.h"
 #include "ombra/events.h"
 #include "ombra/json.h"
-#include "ombra/paths.h"
+#include "ombra/pipe_io.h"
 #include "ombra/protocol.h"
 
-#include <windows.h>
-
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cwchar>
@@ -17,9 +17,13 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace ombra {
+
+using namespace cli;
+
 namespace {
 
 // Exit codes (cli.h): a public contract once released.
@@ -33,66 +37,20 @@ constexpr int kExitNothingNew  = 6;
 
 // A cold engine holds its mutex while it probes GPUs, before it opens the pipe: a command right
 // after a login or `ombra start` waits that out rather than failing.
-constexpr DWORD  kConnectTimeoutMs = 30000;
-constexpr DWORD  kRequestTimeoutMs = 15000;
-constexpr DWORD  kStopTimeoutMs    = 30000;  // `stop`: the engine's exit, after it agreed
+constexpr unsigned long kConnectTimeoutMs = 30000;
+constexpr unsigned long kRequestTimeoutMs = 15000;
+constexpr unsigned long kStopTimeoutMs    = 30000;  // `stop`: the engine's exit, after it agreed
 constexpr double kClipMaxAfterS    = 120;    // the engine's cap on "after" (protocol.h)
 constexpr double kClipWaitMarginS  = 120;    // past "after": the clip's tail, then writing the file
 // record start waits for the first footage (the engine answers within 12 s, record_answer_seconds);
 // record stop for the last of it, then each file's index.
-constexpr DWORD  kRecordStartTimeoutMs = 30000;
-constexpr DWORD  kRecordStopTimeoutMs  = 300000;
+constexpr unsigned long kRecordStartTimeoutMs = 30000;
+constexpr unsigned long kRecordStopTimeoutMs  = 300000;
 
 constexpr const char* kDefaultApp = "Command line";
 
-std::string Utf8(const std::wstring& w) {
-    if (w.empty()) return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
-    std::string s(static_cast<size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
-    return s;
-}
-
-std::wstring Wide(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
-}
-
-// A console gets UTF-16 (any character shows). Redirected output (`$p = ombra clip`, a .bat's
-// `for /f`) is in the console's output code page, which is what PowerShell and cmd decode it
-// with; with no console at all, UTF-8. --json output is ASCII, so it reads the same everywhere.
-// A character that code page lacks (a CJK folder name under code page 437) can't reach the caller
-// intact in any encoding it would decode; stderr then says so and names the ways out.
-void Emit(DWORD which, const std::wstring& text) {
-    const HANDLE h = GetStdHandle(which);
-    if (!h || h == INVALID_HANDLE_VALUE) return;
-    DWORD mode = 0, written = 0;
-    if (GetConsoleMode(h, &mode)) {
-        WriteConsoleW(h, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
-        return;
-    }
-    UINT cp = GetConsoleOutputCP();
-    if (cp == 0) cp = CP_UTF8;
-    const int n = WideCharToMultiByte(cp, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string bytes(static_cast<size_t>(n), '\0');
-    BOOL lost = FALSE;
-    // UTF-8 (and UTF-7) take no lost-character flag, and lose nothing.
-    BOOL* lost_flag = (cp == CP_UTF8 || cp == CP_UTF7) ? nullptr : &lost;
-    WideCharToMultiByte(cp, 0, text.data(), static_cast<int>(text.size()), bytes.data(), n, nullptr, lost_flag);
-    WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-    static bool warned = false;
-    if (lost && which == STD_OUTPUT_HANDLE && !warned) {
-        warned = true;
-        Emit(STD_ERROR_HANDLE, L"" OMBRA_CLI_NAME ": this output has characters code page " + std::to_wstring(cp) +
-                                   L" can't show (printed as ?): use --json, or run chcp 65001 first\n");
-    }
-}
-
-void Out(const std::wstring& line) { Emit(STD_OUTPUT_HANDLE, line + L"\n"); }
-void Err(const std::wstring& line) { Emit(STD_ERROR_HANDLE, L"" OMBRA_CLI_NAME ": " + line + L"\n"); }
+void Out(const std::wstring& line) { Emit(Stream::kOut, line + L"\n"); }
+void Err(const std::wstring& line) { Emit(Stream::kErr, L"" OMBRA_CLI_NAME ": " + line + L"\n"); }
 
 int UsageError(const std::wstring& message) {
     Err(message);
@@ -117,64 +75,30 @@ std::string StrField(const JsonValue& v, const char* key) {
 
 enum class Connect { kOk, kNotRunning, kNoAnswer };
 
-// Whether an engine of this instance runs: its single-instance mutex (pipe.cpp) exists from the
-// start of wmain, before the pipe opens, so a starting engine isn't mistaken for a missing one.
-bool EngineRunning() {
-    const HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, Instance().instance_mutex.c_str());
-    if (m) {
-        CloseHandle(m);
-        return true;
-    }
-    return GetLastError() == ERROR_ACCESS_DENIED;  // exists, not ours to open
-}
-
 class Pipe {
 public:
-    Pipe() : event_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
-    ~Pipe() {
-        if (pipe_ != INVALID_HANDLE_VALUE) CloseHandle(pipe_);
-        if (event_) CloseHandle(event_);
-    }
-    Pipe(const Pipe&) = delete;
-    Pipe& operator=(const Pipe&) = delete;
-
-    Connect Open(DWORD timeout_ms) {
-        if (!EngineRunning()) return Connect::kNotRunning;
-        const ULONGLONG deadline = GetTickCount64() + timeout_ms;
-        const std::wstring& name = Instance().pipe_name;
+    Connect Open(unsigned long timeout_ms) {
+        if (!EngineInstanceRunning()) return Connect::kNotRunning;
+        const Deadline deadline(timeout_ms);
         while (true) {
-            pipe_ = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
-            if (pipe_ != INVALID_HANDLE_VALUE) return Connect::kOk;
-            const DWORD err = GetLastError();
-            const ULONGLONG now = GetTickCount64();
-            if (now >= deadline) return Connect::kNoAnswer;
-            if (err == ERROR_PIPE_BUSY) {
-                WaitNamedPipeW(name.c_str(), static_cast<DWORD>((std::min<ULONGLONG>)(deadline - now, 1000)));
-            } else if (err == ERROR_FILE_NOT_FOUND) {
-                if (!EngineRunning()) return Connect::kNotRunning;  // it exited meanwhile
-                Sleep(50);
-            } else {
-                return Connect::kNoAnswer;
-            }
+            const EnginePipe::Opened opened = pipe_.Open();
+            if (opened == EnginePipe::Opened::Yes) return Connect::kOk;
+            if (opened == EnginePipe::Opened::Failed || deadline.Left() == 0) return Connect::kNoAnswer;
+            if (opened == EnginePipe::Opened::Absent && !EngineInstanceRunning()) return Connect::kNotRunning;  // it exited meanwhile
+            EnginePipe::WaitToRetry(opened);
         }
     }
 
     // One request line out, one response line back; nullopt when the engine closed the pipe or
     // didn't answer in time.
-    std::optional<JsonValue> Request(const JsonValue& req, DWORD timeout_ms) {
-        const std::string line = WriteJsonCompact(req) + "\n";
-        DWORD done = 0;
-        if (!Io(true, const_cast<char*>(line.data()), static_cast<DWORD>(line.size()), &done, timeout_ms) ||
-            done != line.size())
-            return std::nullopt;
+    std::optional<JsonValue> Request(const JsonValue& req, unsigned long timeout_ms) {
+        if (!pipe_.Write(WriteJsonCompact(req) + "\n", timeout_ms)) return std::nullopt;
         return Read(timeout_ms);
     }
 
-    // The next line the engine sends (INFINITE: however long that takes); nullopt as Request's.
-    std::optional<JsonValue> Read(DWORD timeout_ms) {
-        const ULONGLONG deadline = timeout_ms == INFINITE ? 0 : GetTickCount64() + timeout_ms;
-        DWORD done = 0;
+    // The next line the engine sends (kNoTimeLimit: however long that takes); nullopt as Request's.
+    std::optional<JsonValue> Read(unsigned long timeout_ms) {
+        const Deadline deadline(timeout_ms);
         while (true) {
             if (const size_t nl = buffer_.find('\n'); nl != std::string::npos) {
                 const std::string text = buffer_.substr(0, nl);
@@ -186,43 +110,18 @@ public:
                 }
             }
             if (buffer_.size() > kMaxApiMessageBytes) return std::nullopt;
-            DWORD wait_ms = INFINITE;
-            if (deadline) {
-                const ULONGLONG now = GetTickCount64();
-                if (now >= deadline) return std::nullopt;
-                wait_ms = static_cast<DWORD>(deadline - now);
-            }
-            char chunk[4096];
-            if (!Io(false, chunk, sizeof(chunk), &done, wait_ms) || done == 0) return std::nullopt;
-            buffer_.append(chunk, done);
+            char         chunk[4096];
+            const size_t n = pipe_.Read(chunk, sizeof(chunk), deadline.Left());
+            if (n == 0) return std::nullopt;
+            buffer_.append(chunk, n);
         }
     }
 
-    // The engine process at the other end, opened to wait on; nullptr if that fails.
-    HANDLE OpenServerProcess() const {
-        ULONG pid = 0;
-        if (pipe_ == INVALID_HANDLE_VALUE || !GetNamedPipeServerProcessId(pipe_, &pid)) return nullptr;
-        return OpenProcess(SYNCHRONIZE, FALSE, pid);
-    }
+    // The engine process at the other end, to wait on; empty if that fails.
+    EngineProcess Engine() const { return EngineProcess::Open(pipe_.EnginePid()); }
 
 private:
-    bool Io(bool write, char* data, DWORD size, DWORD* done, DWORD timeout_ms) {
-        OVERLAPPED ov{};
-        ov.hEvent = event_;
-        ResetEvent(event_);
-        const BOOL started = write ? WriteFile(pipe_, data, size, nullptr, &ov)
-                                   : ReadFile(pipe_, data, size, nullptr, &ov);
-        if (!started && GetLastError() != ERROR_IO_PENDING) return false;
-        if (WaitForSingleObject(event_, timeout_ms) != WAIT_OBJECT_0) {
-            CancelIoEx(pipe_, &ov);
-            GetOverlappedResult(pipe_, &ov, done, TRUE);
-            return false;
-        }
-        return GetOverlappedResult(pipe_, &ov, done, FALSE) != FALSE;
-    }
-
-    HANDLE      pipe_ = INVALID_HANDLE_VALUE;
-    HANDLE      event_;
+    EnginePipe  pipe_;
     std::string buffer_;
 };
 
@@ -372,7 +271,7 @@ int OpenSession(const Args& args, const std::string& type, Pipe& pipe) {
     return SayHello(args, type, pipe);
 }
 
-Answer Ask(const Args& args, JsonValue req, DWORD timeout_ms) {
+Answer Ask(const Args& args, JsonValue req, unsigned long timeout_ms) {
     const bool json = args.Has(L"--json");
     const std::string type = StrField(req, "type");
     Answer answer;
@@ -390,13 +289,6 @@ JsonValue Request(const char* type) {
     JsonValue req = JsonValue::MakeObject();
     req.Set("type", JsonValue::MakeStr(type));
     return req;
-}
-
-// Ctrl+C while a clip is being waited for: the clip is the engine's, it still saves.
-BOOL WINAPI ClipWaitCtrlHandler(DWORD event) {
-    if (event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
-        Err(L"stopped waiting; the clip still saves to " OMBRA_PRODUCT_NAME "'s clips folder");
-    return FALSE;  // the default handler ends the process
 }
 
 int RunClip(int argc, wchar_t** argv) {
@@ -418,9 +310,11 @@ int RunClip(int argc, wchar_t** argv) {
 
     const JsonValue* after = req.Find("after");
     const double     wait_s = (std::min)(after ? after->num : 0, kClipMaxAfterS) + kClipWaitMarginS;
-    if (wait) SetConsoleCtrlHandler(ClipWaitCtrlHandler, TRUE);
-    const Answer answer = Ask(*args, std::move(req), wait ? static_cast<DWORD>(wait_s * 1000) : kRequestTimeoutMs);
-    if (wait) SetConsoleCtrlHandler(ClipWaitCtrlHandler, FALSE);
+    // Ctrl+C while the clip is being waited for: the clip is the engine's, it still saves.
+    std::optional<OnCtrlC> on_ctrl_c;
+    if (wait) on_ctrl_c.emplace(L"" OMBRA_CLI_NAME ": stopped waiting; the clip still saves to " OMBRA_PRODUCT_NAME "'s clips folder\n");
+    const Answer answer = Ask(*args, std::move(req), wait ? static_cast<unsigned long>(wait_s * 1000) : kRequestTimeoutMs);
+    on_ctrl_c.reset();
     if (!answer.resp) return answer.exit_code;
     const JsonValue& resp = *answer.resp;
     if (args->Has(L"--json")) {
@@ -469,13 +363,6 @@ int RunMarker(int argc, wchar_t** argv) {
     return kExitOk;
 }
 
-// Ctrl+C while a recording's stop is being waited for: the engine finishes its files anyway.
-BOOL WINAPI RecordStopCtrlHandler(DWORD event) {
-    if (event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
-        Err(L"stopped waiting; the recording still stops and saves to " OMBRA_PRODUCT_NAME "'s clips folder");
-    return FALSE;  // the default handler ends the process
-}
-
 int RunRecordStart(const Args& args) {
     if (args.positional.size() != 1) return UsageError(L"record start takes no arguments, only options");
     JsonValue req = Request("record_start");
@@ -516,9 +403,10 @@ int RunRecordStop(const Args& args) {
             return UsageError(L"a recording id is a whole number, 1 or more, as record start printed it");
         req.Set("recording", JsonValue::MakeNum(static_cast<double>(id)));
     }
-    SetConsoleCtrlHandler(RecordStopCtrlHandler, TRUE);
+    // Ctrl+C while the stop is being waited for: the engine finishes the files anyway.
+    std::optional<OnCtrlC> on_ctrl_c(std::in_place, L"" OMBRA_CLI_NAME ": stopped waiting; the recording still stops and saves to " OMBRA_PRODUCT_NAME "'s clips folder\n");
     const Answer answer = Ask(args, std::move(req), kRecordStopTimeoutMs);
-    SetConsoleCtrlHandler(RecordStopCtrlHandler, FALSE);
+    on_ctrl_c.reset();
     if (!answer.resp) return answer.exit_code;
     const JsonValue& resp = *answer.resp;
     if (args.Has(L"--json")) {
@@ -609,10 +497,9 @@ int RunReplay(int argc, wchar_t** argv) {
 
 // One event as a line of text: the local time, the event, what it says.
 std::wstring DescribeEvent(const JsonValue& ev) {
-    SYSTEMTIME now{};
-    GetLocalTime(&now);
+    const std::tm now = LocalNow();
     wchar_t stamp[16];
-    swprintf(stamp, 16, L"%02u:%02u:%02u", now.wHour, now.wMinute, now.wSecond);
+    swprintf(stamp, 16, L"%02d:%02d:%02d", now.tm_hour, now.tm_min, now.tm_sec);
     const std::string name = StrField(ev, "event");
     const auto flag = [&](const char* key) {
         const JsonValue* v = ev.Find(key);
@@ -692,7 +579,7 @@ int RunWatch(int argc, wchar_t** argv) {
     if (!reply) return Fail(json, "watch", "no_answer", L"" OMBRA_PRODUCT_NAME " didn't answer");
     if (!IsOk(*reply)) return EngineFailure(json, *reply);
     while (true) {
-        const std::optional<JsonValue> line = pipe.Read(INFINITE);
+        const std::optional<JsonValue> line = pipe.Read(kNoTimeLimit);
         if (!line) return Fail(json, "watch", "disconnected", L"lost the connection to " OMBRA_PRODUCT_NAME);
         if (StrField(*line, "type") != "event") continue;
         const bool exiting = StrField(*line, "event") == "exiting";
@@ -708,7 +595,7 @@ int RunWatch(int argc, wchar_t** argv) {
 // On a new install the engine opens its setup: nothing records before the user agrees to it.
 int RunStart(int argc) {
     if (argc > 2) return UsageError(L"start takes no options");
-    if (EngineRunning()) {
+    if (EngineInstanceRunning()) {
         // Possibly still starting (a login, another script): ready means its pipe answers.
         Pipe pipe;
         switch (pipe.Open(kConnectTimeoutMs)) {
@@ -719,44 +606,21 @@ int RunStart(int argc) {
         }
     }
 
-    std::wstring self(MAX_PATH, L'\0');
-    DWORD n = 0;
-    while ((n = GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size()))) == self.size())
-        self.resize(self.size() * 2);
-    if (n == 0) return Fail(false, "start", "failed", L"can't find " OMBRA_PRODUCT_NAME "'s folder");
-    self.resize(n);
-    const std::wstring engine = self.substr(0, self.find_last_of(L'\\') + 1) + L"" OMBRA_ENGINE_EXE;
-    std::wstring cmdline = L"\"" + engine + L"\"";
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    // No inherited handles (a caller capturing this command's output must not wait on the engine),
-    // no console and its own process group (the shell's Ctrl+C never reaches it).
-    if (!CreateProcessW(engine.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
-                        DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi))
-        return Fail(false, "start", "failed", L"couldn't start " + engine + L" (error " + std::to_wstring(GetLastError()) + L")");
-    CloseHandle(pi.hThread);
+    std::wstring        error;
+    const EngineProcess engine = EngineProcess::Start(error);
+    if (!engine) return Fail(false, "start", "failed", error);
 
-    const ULONGLONG deadline = GetTickCount64() + kConnectTimeoutMs;
-    int result = kExitError;
-    while (GetTickCount64() < deadline) {
+    const Deadline deadline(kConnectTimeoutMs);
+    while (deadline.Left() > 0) {
         Pipe pipe;
-        if (pipe.Open(500) == Connect::kOk) {
-            result = kExitOk;
-            break;
-        }
+        if (pipe.Open(500) == Connect::kOk) return kExitOk;
         // Exited: another engine won the race (fine if one runs now), or it failed to start.
-        if (WaitForSingleObject(pi.hProcess, 100) == WAIT_OBJECT_0 && !EngineRunning()) {
-            DWORD exit_code = 0;
-            GetExitCodeProcess(pi.hProcess, &exit_code);
-            CloseHandle(pi.hProcess);
+        if (engine.WaitForEnd(100) && !EngineInstanceRunning())
             return Fail(false, "start", "failed",
-                        L"" OMBRA_PRODUCT_NAME " stopped as it started (exit code " + std::to_wstring(exit_code) + L"); see its log");
-        }
+                        L"" OMBRA_PRODUCT_NAME " stopped as it started (" + engine.HowItEnded() + L"); see its log");
     }
-    CloseHandle(pi.hProcess);
-    if (result != kExitOk) Err(L"" OMBRA_PRODUCT_NAME " started but didn't answer within 30 s");
-    return result;
+    Err(L"" OMBRA_PRODUCT_NAME " started but didn't answer within 30 s");
+    return kExitError;
 }
 
 // Closes the engine the way the tray's Exit does and returns once its process has ended, so a
@@ -772,23 +636,21 @@ int RunStop(int argc) {
     const Args args;
     if (const int code = SayHello(args, "exit", pipe); code != kExitOk) return code;
     // Opened before asking, while the pipe still names it. Without access (another integrity
-    // level) the instance mutex tells when it has gone instead.
-    const HANDLE engine = pipe.OpenServerProcess();
+    // level) the instance lock tells when it has gone instead.
+    const EngineProcess engine = pipe.Engine();
     JsonValue req = Request("exit");
     req.Set("id", JsonValue::MakeNum(2));
     // No reply also counts: the engine may close the pipe as it exits. Its process decides.
     const std::optional<JsonValue> resp = pipe.Request(req, kRequestTimeoutMs);
-    if (resp && !IsOk(*resp)) {
-        if (engine) CloseHandle(engine);
-        return EngineFailure(false, *resp);
-    }
+    if (resp && !IsOk(*resp)) return EngineFailure(false, *resp);
     bool ended = false;
     if (engine) {
-        ended = WaitForSingleObject(engine, kStopTimeoutMs) == WAIT_OBJECT_0;
-        CloseHandle(engine);
+        ended = engine.WaitForEnd(kStopTimeoutMs);
     } else {
-        for (const ULONGLONG deadline = GetTickCount64() + kStopTimeoutMs; !ended && GetTickCount64() < deadline; Sleep(100))
-            ended = !EngineRunning();
+        for (const Deadline deadline(kStopTimeoutMs); !ended && deadline.Left() > 0;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            ended = !EngineInstanceRunning();
+        }
     }
     if (!ended)
         return Fail(false, "exit", "failed", L"" OMBRA_PRODUCT_NAME " is still closing after " +
@@ -797,16 +659,6 @@ int RunStop(int argc) {
 }
 
 // ---- a developer's add-on (addon_dev.h) ----------------------------------------------------------
-
-// A path as the engine needs it: absolute, from this shell's current folder.
-std::wstring FullPath(const std::wstring& path) {
-    const DWORD n = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
-    if (n == 0) return path;
-    std::wstring out(n, L'\0');
-    const DWORD m = GetFullPathNameW(path.c_str(), n, out.data(), nullptr);
-    out.resize(m < n ? m : 0);
-    return out.empty() ? path : out;
-}
 
 std::wstring JoinStrings(const JsonValue* list) {
     std::wstring out;
@@ -835,15 +687,6 @@ int RunAddonDev(const Args& args) {
     return kExitOk;
 }
 
-volatile LONG g_addon_cancel = 0;
-
-// Ctrl+C while an add-on runs: cancel it (what it was writing is deleted), then return.
-BOOL WINAPI AddonRunCtrlHandler(DWORD event) {
-    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) return FALSE;
-    InterlockedExchange(&g_addon_cancel, 1);
-    return TRUE;
-}
-
 // Runs a linked add-on's clip action on a clip, or its game run as if a game had started it, and
 // follows it to its end: its `log` lines on stderr as they come, the clip it made on stdout.
 int RunAddonRun(const Args& args) {
@@ -867,10 +710,8 @@ int RunAddonRun(const Args& args) {
         return pipe.Request(r, kRequestTimeoutMs);
     };
     // Before the run starts: a Ctrl+C at any point after must cancel it, not end only this process.
-    InterlockedExchange(&g_addon_cancel, 0);
-    SetConsoleCtrlHandler(AddonRunCtrlHandler, TRUE);
+    std::optional<OnCtrlC> on_ctrl_c(std::in_place);
     const std::optional<JsonValue> started = ask(std::move(req));
-    if (!started || !IsOk(*started)) SetConsoleCtrlHandler(AddonRunCtrlHandler, FALSE);
     if (!started) return Fail(json, "addon_dev_run", "no_answer", L"" OMBRA_PRODUCT_NAME " didn't answer");
     if (!IsOk(*started)) return EngineFailure(json, *started);
 
@@ -878,7 +719,7 @@ int RunAddonRun(const Args& args) {
     double                   from = 0;
     std::optional<JsonValue> status;
     while (true) {
-        if (InterlockedCompareExchange(&g_addon_cancel, 0, 0) && !cancel_sent) {
+        if (OnCtrlC::Pressed() && !cancel_sent) {
             JsonValue cancel = Request("addon_dev_cancel");
             cancel.Set("addon", JsonValue::MakeStr(id));
             ask(std::move(cancel));  // not running any more is fine: the status says how it ended
@@ -892,19 +733,19 @@ int RunAddonRun(const Args& args) {
         const JsonValue* first = status->Find("first_line");
         const JsonValue* lines = status->Find("lines");
         if (first && first->type == JsonValue::Type::Number && first->num > from)
-            Emit(STD_ERROR_HANDLE, L"(" + std::to_wstring(static_cast<long long>(first->num - from)) + L" lines dropped)\n");
+            Emit(Stream::kErr, L"(" + std::to_wstring(static_cast<long long>(first->num - from)) + L" lines dropped)\n");
         if (lines && lines->type == JsonValue::Type::Array) {
             for (const JsonValue& l : lines->arr)
-                if (l.type == JsonValue::Type::String) Emit(STD_ERROR_HANDLE, Wide(l.str) + L"\n");
+                if (l.type == JsonValue::Type::String) Emit(Stream::kErr, Wide(l.str) + L"\n");
             if (first && first->type == JsonValue::Type::Number) from = first->num + static_cast<double>(lines->arr.size());
         }
         const JsonValue* more = status->Find("more");
         if (more && more->type == JsonValue::Type::Bool && more->b) continue;  // the rest, now
         const JsonValue* running = status->Find("running");
         if (!running || running->type != JsonValue::Type::Bool || !running->b) break;
-        Sleep(250);
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
-    SetConsoleCtrlHandler(AddonRunCtrlHandler, FALSE);
+    on_ctrl_c.reset();
     if (!status) return Fail(json, "addon_dev_status", "no_answer", L"" OMBRA_PRODUCT_NAME " stopped answering");
     if (!IsOk(*status)) return EngineFailure(json, *status);
     if (json) {
@@ -920,7 +761,7 @@ int RunAddonRun(const Args& args) {
         return v && v->type == JsonValue::Type::Bool && v->b;
     };
     const JsonValue* code   = status->Find("exit_code");
-    const DWORD      exit   = code && code->type == JsonValue::Type::Number ? static_cast<DWORD>(code->num) : 0;
+    const unsigned long      exit   = code && code->type == JsonValue::Type::Number ? static_cast<unsigned long>(code->num) : 0;
     const std::string made  = StrField(*status, "written");
     if (!json && !made.empty()) Out(Wide(made));
     if (flag("cancelled")) {
@@ -1002,7 +843,7 @@ int PrintCliUsage(bool error) {
         L"\n"
         L"Exit codes: 0 ok, 1 error, 2 usage, 3 " OMBRA_PRODUCT_NAME " isn't running, 4 not allowed,\n"
         L"5 Instant Replay is off, 6 nothing new to save.\n";
-    Emit(error ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE, text);
+    Emit(error ? Stream::kErr : Stream::kOut, text);
     return error ? kExitUsage : kExitOk;
 }
 

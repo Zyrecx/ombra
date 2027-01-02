@@ -1,5 +1,5 @@
 // The engine's pipe on Linux: a Unix stream socket in the user's private runtime folder (paths.h).
-#include "ombra-ui/pipe_io.h"
+#include "ombra/pipe_io.h"
 
 #include "ombra/paths.h"
 #include "ombra/util.h"
@@ -9,13 +9,15 @@
 #include <climits>
 #include <cstring>
 
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/eventfd.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
 
-namespace ombra_ui {
+namespace ombra {
 
 namespace {
 
@@ -33,6 +35,19 @@ bool WaitFor(int fd, short events, const Deadline& deadline, int stop) {
 }
 
 }  // namespace
+
+// A shared lock is refused only while an engine holds its own. Held for a moment here, it could refuse an
+// engine just starting, which tries again (engine.cpp).
+bool EngineInstanceRunning() {
+    const int fd = open(NarrowUtf8(Instance().instance_mutex).c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    int refused = 0;
+    do refused = flock(fd, LOCK_SH | LOCK_NB);
+    while (refused != 0 && errno == EINTR);
+    const bool running = refused != 0 && errno == EWOULDBLOCK;
+    close(fd);
+    return running;
+}
 
 struct StopSignal::Impl {
     int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);  // never read, so once set it stays so
@@ -63,7 +78,7 @@ void EnginePipe::Close() {
 
 bool EnginePipe::IsOpen() const { return impl_->fd >= 0; }
 
-EnginePipe::Opened EnginePipe::Open(ombra::OsError* error) {
+EnginePipe::Opened EnginePipe::Open(OsError* error) {
     Close();
     const auto failed = [&](int why) {
         if (error) *error = why;
@@ -71,7 +86,7 @@ EnginePipe::Opened EnginePipe::Open(ombra::OsError* error) {
         if (why == ENOENT || why == ECONNREFUSED) return Opened::Absent;
         return why == EAGAIN ? Opened::Busy : Opened::Failed;
     };
-    const std::string path = ombra::NarrowUtf8(ombra::Instance().pipe_name);
+    const std::string path = NarrowUtf8(Instance().pipe_name);
     sockaddr_un       to{};
     to.sun_family = AF_UNIX;
     if (path.size() >= sizeof(to.sun_path)) return failed(ENAMETOOLONG);
@@ -86,6 +101,13 @@ EnginePipe::Opened EnginePipe::Open(ombra::OsError* error) {
     }
     impl_->fd = fd;
     return Opened::Yes;
+}
+
+unsigned long EnginePipe::EnginePid() const {
+    ucred     who{};  // whoever called listen()
+    socklen_t size = sizeof(who);
+    return IsOpen() && getsockopt(impl_->fd, SOL_SOCKET, SO_PEERCRED, &who, &size) == 0 && who.pid > 0
+               ? static_cast<unsigned long>(who.pid) : 0;
 }
 
 void EnginePipe::WaitToRetry(Opened) { usleep(20'000); }  // nothing tells when a socket starts to listen
@@ -117,4 +139,4 @@ size_t EnginePipe::Read(char* to, size_t size, unsigned long timeout_ms, const S
     }
 }
 
-}  // namespace ombra_ui
+}  // namespace ombra
