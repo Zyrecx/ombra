@@ -1016,7 +1016,7 @@ TEST_CASE("overlay events: subscribes, hears batched events, and reconnects afte
 
 namespace {
 
-// A connected private pair like an add-on's (addon_launch.cpp): the overlapped server end for
+// A connected private pair like an add-on's (addon_launch_win.cpp): the overlapped server end for
 // ServeAddon, the client end for the test, which plays the add-on.
 struct HandedOver {
     HANDLE server = INVALID_HANDLE_VALUE;

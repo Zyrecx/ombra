@@ -2036,6 +2036,7 @@ bool AddonHost::Start(const std::string& id, const StartFor& what, std::string& 
     StartProblem  unasked;
     StartProblem& why_not = problem_out ? *problem_out : unasked;
     why_not               = StartProblem::kFinal;
+    if (!CanLaunchAddons(error)) return false;
     AddonTrigger        trigger  = what.trigger;  // a developer's add-on with no clip action: kClipSaved
     const bool          for_game = trigger == AddonTrigger::kGame;
     const bool          desktop  = trigger == AddonTrigger::kDesktop;

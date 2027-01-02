@@ -440,6 +440,8 @@ std::wstring AddonContainerName(const std::string& id) {
     return name;
 }
 
+bool CanLaunchAddons(std::string&) { return true; }
+
 bool AddonNeedsFolderCopy(const InstalledAddon& addon) {
     const AddonManifest& m = addon.manifest;
     if (m.access != AddonAccess::kConfined) return false;

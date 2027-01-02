@@ -77,6 +77,9 @@ bool PrepareAddonDesktop();
 // The AppContainer profile name for add-on `id` in this instance.
 std::wstring AddonContainerName(const std::string& id);
 
+// Whether Ombra can start add-ons on this system at all. False with `error` (one sentence): trying again won't help.
+bool CanLaunchAddons(std::string& error);
+
 // Whether a confined add-on must run from a copy: its folder is on a drive without permissions, or
 // its sandbox can't be let into it (this tries, as LaunchAddon does). False when the sandbox itself
 // can't be made: a copy wouldn't help, and LaunchAddon says why.

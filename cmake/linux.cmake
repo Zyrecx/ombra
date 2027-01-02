@@ -43,6 +43,8 @@ add_library(ombra_core STATIC
     src/ombra/aac_encoder_linux.cpp
     src/ombra/addon_dev.cpp
     src/ombra/addon_dev_linux.cpp
+    src/ombra/addon_host.cpp
+    src/ombra/addon_launch_linux.cpp
     src/ombra/addon_manifest.cpp
     src/ombra/addon_path.cpp
     src/ombra/addon_pictures.cpp
@@ -77,6 +79,7 @@ add_library(ombra_core STATIC
     src/ombra/exit_watchdog.cpp
     src/ombra/files_linux.cpp
     src/ombra/flight_recorder.cpp
+    src/ombra/frame_pass_export_linux.cpp
     src/ombra/frame_scaler_linux.cpp
     src/ombra/fullscreen.cpp
     src/ombra/fullscreen_linux.cpp
@@ -250,6 +253,7 @@ add_executable(ombra-tests
     tests/support/test_env_linux.cpp
     tests/aac_bench_tests.cpp
     tests/addon_dev_tests.cpp
+    tests/addon_host_linux_tests.cpp
     tests/addon_pictures_tests.cpp
     tests/audio_levels_linux_tests.cpp
     tests/audio_targets_tests.cpp

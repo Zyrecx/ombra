@@ -242,7 +242,7 @@ add_library(ombra_core STATIC
     src/ombra/derived_clip_win.cpp
     src/ombra/frame_pass.cpp
     src/ombra/frame_pass_export_win.cpp
-    src/ombra/addon_launch.cpp
+    src/ombra/addon_launch_win.cpp
     src/ombra/engine_pipe.cpp
     src/ombra/engine_pipe_win.cpp)
 target_include_directories(ombra_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -285,7 +285,7 @@ add_executable(ombra WIN32
     src/ombra/ombra.rc)
 target_link_libraries(ombra PRIVATE ombra_core delayimp)
 # Only the `update-check` child calls WinHTTP (update.h); delay-loaded so the resident engine never maps it.
-# userenv: only starting an add-on calls it (addon_launch.cpp), so an engine without add-ons never maps it.
+# userenv: only starting an add-on calls it (addon_launch_win.cpp), so an engine without add-ons never maps it.
 # ws2_32: only an add-on that reads Counter-Strike 2's match data makes the engine call it (cs2_data_win.cpp).
 target_link_options(ombra PRIVATE /DELAYLOAD:winhttp.dll /DELAYLOAD:userenv.dll /DELAYLOAD:ws2_32.dll)
 
