@@ -3,6 +3,7 @@
 
 #include "ombra/audio_targets.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,5 +23,29 @@ bool WaitForEngineProcess(unsigned long pid);
 // Every running process with its parent and its program's file name, for FindTargetRootPid. Empty: it
 // couldn't be asked.
 std::optional<std::vector<RunningProcess>> SnapshotProcesses();
+
+// What the user is doing now, for an update that must not interrupt. What can't be told reads as busy:
+// no idle time.
+struct UserActivity {
+    uint32_t idle_ms         = 0;      // since the last keyboard or mouse input
+    bool     busy_fullscreen = false;  // a fullscreen program or a presentation
+};
+UserActivity ReadUserActivity();
+
+// Once, on the engine's main thread, before it opens capture: what Windows' capture needs there.
+void StartSystemApis();
+
+// The same for another thread that asks about sound outputs, as long as this lives.
+class SystemApiScope {
+public:
+    SystemApiScope();
+    ~SystemApiScope();
+    bool Ready() const { return entered_; }  // false: asking about sound outputs would fail
+    SystemApiScope(const SystemApiScope&)            = delete;
+    SystemApiScope& operator=(const SystemApiScope&) = delete;
+
+private:
+    bool entered_ = false;
+};
 
 }  // namespace ombra

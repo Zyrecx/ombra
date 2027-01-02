@@ -57,14 +57,6 @@
 #include "ombra/telemetry.h"
 #include "ombra/update.h"
 
-#include <winrt/base.h>
-#include <winrt/Windows.Foundation.h>
-
-#include <knownfolders.h>
-#include <psapi.h>
-#include <shellapi.h>
-#include <shlobj.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -295,9 +287,9 @@ int RunEngine(int argc, wchar_t** argv) {
     }
 
     if (argc > 1 && std::wstring(argv[1]) == L"gputest") {
-        DWORD pid = 0;
+        uint32_t pid = 0;
         for (int i = 2; i + 1 < argc; ++i)
-            if (std::wstring(argv[i]) == L"--pid") pid = static_cast<DWORD>(_wtoi(argv[i + 1]));
+            if (std::wstring(argv[i]) == L"--pid") pid = static_cast<uint32_t>(std::wcstol(argv[i + 1], nullptr, 10));
         return RunGpuTest(stdout, pid, ProbeEncoders(false).qsv);  // a diagnosis: the real probe
     }
     if (argc > 1 && std::wstring(argv[1]) == L"export") return RunExport(cfg, argc, argv);
@@ -317,8 +309,8 @@ int RunEngine(int argc, wchar_t** argv) {
                                L"engine, or \"timedtest\" for the scriptable test harness)\n", argv[1]);
         return 1;
     }
-    const double       total_seconds  = timedtest ? ((argc > 2) ? _wtof(argv[2]) : 15.0) : 15.0;
-    const double       buffer_seconds = (timedtest && argc > 3) ? _wtof(argv[3]) : cfg.buffer_seconds;
+    const double       total_seconds  = timedtest ? ((argc > 2) ? std::wcstod(argv[2], nullptr) : 15.0) : 15.0;
+    const double       buffer_seconds = (timedtest && argc > 3) ? std::wcstod(argv[3], nullptr) : cfg.buffer_seconds;
     const std::wstring out_path       = (timedtest && argc > 4) ? argv[4] : L"out\\ombra.mp4";
     const uint32_t     fps            = EngineFps(cfg, ResolveCaptureMonitors(cfg_result.raw.at("capture.monitors")).front().device);
     uint32_t           bitrate_kbps   = static_cast<uint32_t>(cfg.encode_bitrate_kbps);  // re-derived below
@@ -339,7 +331,7 @@ int RunEngine(int argc, wchar_t** argv) {
         TakeInheritedEncoderState();
         for (int attempt = 0; !instance_lock && attempt < 20; ++attempt) {
             instance_lock = AcquireEngineInstanceLock();
-            if (!instance_lock) Sleep(250);
+            if (!instance_lock) std::this_thread::sleep_for(std::chrono::milliseconds(250));
         }
         if (!instance_lock) {
             StopAsSecondInstance("another " OMBRA_PRODUCT_NAME " engine instance is already running (see the log "
@@ -581,7 +573,7 @@ int RunEngine(int argc, wchar_t** argv) {
     std::unique_ptr<PipeServer> pipe_server;
     LogRssStage("process start");
 
-    winrt::init_apartment(winrt::apartment_type::multi_threaded);
+    StartSystemApis();
     LogRssStage("after init_apartment");
 
     // Budget in bytes, not seconds, since bitrate is variable (ComputeRingSizing: seconds *
@@ -1170,11 +1162,7 @@ int RunEngine(int argc, wchar_t** argv) {
             // peak-meter probe needs COM on this thread and opens no stream, so it can tell when sound
             // returns while nothing is captured. Audio is placed by QPC, so the hole this leaves is the
             // same kind a missing target leaves.
-            struct ComScope {
-                ComScope() { hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED); }
-                ~ComScope() { if (SUCCEEDED(hr)) CoUninitialize(); }
-                HRESULT hr;
-            } com;
+            const SystemApiScope system_apis;
             AudioStandbyGate    standby_gate;
             OutputActivityProbe output_probe;
             bool                standby     = false;
@@ -1190,7 +1178,7 @@ int RunEngine(int argc, wchar_t** argv) {
                 // Only read the meters when the answer matters (display off, captures wanted): the probe walks
                 // every audio session. Otherwise the gate resets.
                 const bool may_hold = !unwanted && display_off();
-                standby = standby_gate.Update(may_hold, may_hold && (FAILED(com.hr) || output_probe.Audible()));
+                standby = standby_gate.Update(may_hold, may_hold && (!system_apis.Ready() || output_probe.Audible()));
                 const bool any_exe_target = std::any_of(audio_sources.begin(), audio_sources.end(),
                                                         [&](const auto& rt) { return exe_targeted(rt->spec); });
                 if (any_exe_target && snapshot_now) {
@@ -1261,7 +1249,7 @@ int RunEngine(int argc, wchar_t** argv) {
                     // Held: sound or the display coming back reopens the captures now, not up to a second
                     // later, so the start of what you put your earphones on to hear is still recorded.
                     if (standby && (!display_off() ||
-                                    (FAILED(com.hr) || output_probe.Audible())))
+                                    (!system_apis.Ready() || output_probe.Audible())))
                         break;
                     if (audio_hub.Suspended() != unwanted) break;
                 }
@@ -1580,12 +1568,9 @@ int RunEngine(int argc, wchar_t** argv) {
         hooks.auto_install  = [&] { return ReadLiveConfig(cfg, [](const Config& c) { return c.updates_auto_install; }); };
         hooks.gate          = [&] {
             ApplyGate g;
-            LASTINPUTINFO lii{sizeof(lii)};
-            if (GetLastInputInfo(&lii)) g.idle_ms = GetTickCount() - lii.dwTime;
-            QUERY_USER_NOTIFICATION_STATE quns{};
-            if (SUCCEEDED(SHQueryUserNotificationState(&quns)))
-                g.busy_fullscreen = quns == QUNS_BUSY || quns == QUNS_RUNNING_D3D_FULL_SCREEN ||
-                                    quns == QUNS_PRESENTATION_MODE;
+            const UserActivity user = ReadUserActivity();
+            g.idle_ms               = user.idle_ms;
+            g.busy_fullscreen       = user.busy_fullscreen;
             g.game_running = game_running();
             for (const auto& mp : pipelines)
                 if (mp->save_ctx.save_in_flight.load() || ClipsOpen(&mp->save_ctx)) g.save_in_flight = true;
@@ -1829,7 +1814,7 @@ int RunEngine(int argc, wchar_t** argv) {
     // this to a short, rare stall on shutdown rather than an unbounded one.
     exit_watch->Step(nullptr);  // its own ~14 s cap bounds it
     while (autotune_ctx.state.load(std::memory_order_acquire) == AutotuneContext::State::Running) {
-        Sleep(100);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 
     exit_watch->Step("run summary and process exit");

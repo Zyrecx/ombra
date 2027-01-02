@@ -3,7 +3,11 @@
 #include "ombra/util.h"
 
 #include <windows.h>
+#include <objbase.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
+
+#include <winrt/base.h>
 
 namespace ombra {
 
@@ -61,6 +65,23 @@ std::optional<std::vector<RunningProcess>> SnapshotProcesses() {
     CloseHandle(snap);
     if (out.empty()) return std::nullopt;
     return out;
+}
+
+UserActivity ReadUserActivity() {
+    UserActivity  now;
+    LASTINPUTINFO input{sizeof(input)};
+    if (GetLastInputInfo(&input)) now.idle_ms = GetTickCount() - input.dwTime;
+    QUERY_USER_NOTIFICATION_STATE state{};
+    if (SUCCEEDED(SHQueryUserNotificationState(&state)))
+        now.busy_fullscreen = state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE;
+    return now;
+}
+
+void StartSystemApis() { winrt::init_apartment(winrt::apartment_type::multi_threaded); }
+
+SystemApiScope::SystemApiScope() : entered_(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {}
+SystemApiScope::~SystemApiScope() {
+    if (entered_) CoUninitialize();
 }
 
 }  // namespace ombra

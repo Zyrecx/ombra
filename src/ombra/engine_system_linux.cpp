@@ -64,4 +64,11 @@ std::optional<std::vector<RunningProcess>> SnapshotProcesses() {
     return out;
 }
 
+// TODO: the desktop's idle time (ext-idle-notify). Until then an update waits to be asked for.
+UserActivity ReadUserActivity() { return {}; }
+
+void StartSystemApis() {}
+SystemApiScope::SystemApiScope() : entered_(true) {}
+SystemApiScope::~SystemApiScope() = default;
+
 }  // namespace ombra
